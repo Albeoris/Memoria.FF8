@@ -217,6 +217,14 @@ internal sealed class CrossoverGuestEncounter
         {
             throw new InvalidDataException("A mixed battle Guardian Force charge has a different caster or target occurrence.");
         }
+        if (GuardianCharge is { AttackIndex: not 0 } active)
+        {
+            GuardianDefinition? definition = origin.GetGuardianDefinition(active.Ability - 0xFE40);
+            if (definition is null || active.AttackIndex < 0 || active.AttackIndex >= definition.Effects.Length || active.Remaining != 0 || definition.Mode == GuardianEffectMode.Random && !active.Queued)
+            {
+                throw new InvalidDataException("A mixed battle Guardian Force attack cursor contradicts its summon list.");
+            }
+        }
         CommittedSpells = saved?.CommittedSpells ?? (NextOrdinal == 1 ? [] : Enumerable.Range(1, checked((int)(NextOrdinal - 1))).Select(ordinal => new CrossoverGuestCommittedSpell(ordinal, 1, rows.Single())).ToImmutableArray());
         int maximumDraw = DrawPolicy.MaximumQuantity;
         if (CommittedSpells.IsDefault || CommittedSpells.Length != NextOrdinal - 1 || CommittedSpells.Where((cost, index) => cost is null || cost.Ordinal != index + 1 || cost.Spell == 0 || cost.Spell >= Working.MagicSystem.SharedBattleMasks.Length || cost.DrawQuantity < 0 || cost.DrawQuantity > maximumDraw || cost.DrawQuantity > 0 && cost.Spell > 56 || !rows.Contains(cost.OriginRow)).Any() || CommittedSpells.Count(cost => cost.DrawQuantity == 0) > Working.MagicSystem.CommittedActionIds.Length)

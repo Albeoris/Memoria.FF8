@@ -81,7 +81,7 @@ public sealed partial class BattleSession
             return null;
         }
         byte flags = native.TargetFlags!.Value;
-        BattleCombatant target = native.SummonEffect is { Kind: GuardianEffectKind.Angelo } && (flags & 0x30) == 0x10
+        BattleCombatant target = GuardianEffectRules.ChoosesRandomTarget(native)
             ? candidates[NextRandomByte() % candidates.Length]
             : candidates.FirstOrDefault(candidate => candidate.Id == command.TargetId) ?? candidates[0];
         BattleTargetRequest request = CreatePlayerTargetRequest(actor, target, flags);
@@ -94,12 +94,12 @@ public sealed partial class BattleSession
 
     private bool StageFollowingGuardianAttack(BattleActionPresentation command, ref int next)
     {
-        if (command.Ability != BattleAbility.GuardianForce || FindAction(command.Ability, command.ActionId).GuardianSummon is not { Mode: GuardianEffectMode.Sequential } summon)
+        if (command.Ability != BattleAbility.GuardianForce || FindAction(command.Ability, command.ActionId).GuardianSummon is not { } summon)
         {
             return false;
         }
         BattleCombatant actor = GetActor(command.ActorId);
-        while (next < summon.Attacks.Length && actor.IsAlive && enemies.Any(IsNativeBattleCapable))
+        while (summon.CanContinue(next) && actor.IsAlive && enemies.Any(IsNativeBattleCapable))
         {
             int start = expandedOperationCursor.Operations.Length;
             CommitExpandedActionAtIndex(command, next++);

@@ -291,7 +291,7 @@ public sealed partial class MenuController
         }
         if (draft.AutoSummon is GuardianAutoSummon.Odin or GuardianAutoSummon.Gilgamesh || draft.Effects.Any(effect => effect is { Kind: GuardianEffectKind.Odin } or { Kind: GuardianEffectKind.Gilgamesh, Variant: 10 }))
         {
-            options.Add(new("damage", R("damage", "Zantetsuken"), draft.DamagePower?.ToString() ?? R("native", "Original"), R("damage.help", "Use the original effect or choose a damage power."), () => ShowRosterChoices("damage", draft.DamagePower ?? 0)));
+            options.Add(new("damage", R("damage", "Zantetsuken"), draft.DamagePower?.ToString() ?? R("native", "Original"), R("damage.help", "Choose the original effect or set damage power for the GF command. Automatic summons keep the original effect."), () => ShowRosterChoices("damage", draft.DamagePower ?? 0)));
         }
         options.Add(new("apply", R("apply", "Apply to roster"), "", R("apply.help", "Keep these edits in the draft and return to the roster."), CommitRosterEdit, RosterIcon(222)));
         if (rosterRows.Any(row => row.Id == draft.Id))

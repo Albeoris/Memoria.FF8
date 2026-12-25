@@ -107,6 +107,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         private readonly bool inclusiveLowHitPointThreshold;
         private readonly GameplayPreferences? preferences;
         private readonly CrossoverArenaSurfaceCapture? arenaCapture;
+        private readonly NativePocketStationState? pocket;
+        private readonly bool guardianOncePerBattle;
         private Ff7BattleSession host;
         private CrossoverGunbladeHostAttack attack = null!;
         private CrossoverGuestHostActions provider = null!;
@@ -117,7 +119,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         private readonly CrossoverAngelWingRules? angelWingRules;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4, GuardianDefinition? guardianDefinition = null, ushort? guardianHp = null, int? fragileEnemySlot = null, uint fragileEnemyHp = 1, NativePocketStationState? pocket = null, bool guardianOncePerBattle = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -127,6 +129,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             this.inclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold;
             this.preferences = preferences;
             this.arenaCapture = arenaCapture;
+            this.pocket = pocket;
+            this.guardianOncePerBattle = guardianOncePerBattle;
             game = new(ff8!);
             assets = new(ff8!);
             if (character >= 6)
@@ -158,7 +162,17 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 origin = origin.ChangeMagicStock(row, spell.ActionId, 4, MagicOperationReason.ScriptReward, out _);
             }
             BattleActionDefinition? guardian = assets.ActionDefinitions.SingleOrDefault(item => item.Ability == BattleAbility.GuardianForce && (item.DisplayName ?? item.Name) == name);
-            if (guardian is not null)
+            if (guardianDefinition is not null)
+            {
+                int id = guardianDefinition.NativeId ?? 16;
+                origin = origin.WithGuardianRoster([guardianDefinition]).AcquireGuardianForce(id).RefreshGuardianForces();
+                NativeGuardianForceVital extra = origin.GuardianForces[id];
+                origin.GuardianForces[id] = extra with { HitPoints = guardianHp ?? origin.Definitions.GuardianForceMaximum(id, extra) };
+                origin = origin.ToggleGuardianForceJunction(row, id);
+                int guardianCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
+                origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)(magicCommand | guardianCommand << 8) } };
+            }
+            else if (guardian is not null)
             {
                 int guardianCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
                 origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)(magicCommand | guardianCommand << 8), GuardianForces = checked((ushort)(1 << guardian.Id)) } };
@@ -189,7 +203,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             }
             separateLinkedRig = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, WeaponId = kit.Weapon }).LinkedPoseSource is not null;
             learned = GameplaySaveLimitProgress.Capture(game.ReadNewGameLimitProgress()) with { BlueMagicFlags = ushort.MaxValue, DuelFlags = ushort.MaxValue, AngeloFlags = 255 };
-            ability = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, origin, kit, learned, crisis), item => item.Name == name);
+            ability = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, origin, kit, learned, crisis, pocket: pocket), item => item.Name == name);
             action = nativeProcess ? fire : Assert.IsType<BattleNativeAction>(ability.NativeAction);
             Ff7Installation installation = Ff7Installation.Discover(ff7!);
             original = Ff7Session.NewGame(installation);
@@ -212,7 +226,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 {
                     Gauge = 0,
                     AwaitingTurn = false,
-                    Actor = actor.Actor with { HitPoints = actor.Actor.Slot == deadTarget ? 0u : damagedAllies && actor.Actor.Slot < 3 ? 30000u : 60000u, MaxHitPoints = 60000u, Statuses = actor.Actor.Slot == deadTarget ? 1u : 0x400u },
+                    Actor = actor.Actor with { HitPoints = actor.Actor.Slot == deadTarget ? 0u : actor.Actor.Slot == fragileEnemySlot ? fragileEnemyHp : damagedAllies && actor.Actor.Slot < 3 ? 30000u : 60000u, MaxHitPoints = 60000u, Statuses = actor.Actor.Slot == deadTarget ? 1u : 0x400u },
                     Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, actor.Actor.Slot == deadTarget ? 1u : 0x400u)
                 }).ToArray()
             };
@@ -1010,7 +1024,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 }
                 economy = economy with { Items = items };
             }
-            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules, InclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold };
+            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules, InclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold, PocketStation = pocket, GuardianOncePerBattle = guardianOncePerBattle };
             provider = new(roster, kit, attack, host, game, assets, encounter, saved?.ActorState(), originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null);
             provider.BindLimitProgress(learned);
             if (nativeProcess)

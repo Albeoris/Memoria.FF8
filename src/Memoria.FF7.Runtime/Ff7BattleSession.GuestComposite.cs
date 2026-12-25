@@ -407,6 +407,17 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("A composite action published an unowned action cue.");
         }
+        // An outcome-dependent animation needs the very same receipts that will settle at contact.
+        if (update.ReplaceGuardianContacts is { } replace)
+        {
+            if (current.NextContact != 0 || current.GroupPublication || update.GuardianBoostPercent is not byte percent)
+            {
+                throw new InvalidDataException("A Guardian Force must replace its prepared contacts before the first hit.");
+            }
+            ImmutableArray<Ff7BattleGuestCompositeContact> contacts = current.Contacts.Select(contact => contact with { HitDescription = ApplyGuestGuardianBoost(contact.HitDescription, percent) }).ToImmutableArray();
+            replace(contacts);
+            current = current with { Contacts = contacts };
+        }
         ImmutableArray<int> settled = GuestCompositeSettledContacts(current);
         HashSet<int> pending = settled.ToHashSet();
         List<int> ordinals = [];
@@ -490,8 +501,8 @@ public sealed partial class Ff7BattleSession
                 CompleteGuestContinuationWhenReady(active with { GuestContinuation = continuation with { ResponsesPublished = true } });
                 return;
             }
-            CompleteGuestMagic(active.Command);
             QueueGuestPhoenixRevival(active.Command);
+            CompleteGuestMagic(active.Command);
             state = state with { Action = null };
             CompleteEconomyStatusPhase();
             FlushFormationAi();

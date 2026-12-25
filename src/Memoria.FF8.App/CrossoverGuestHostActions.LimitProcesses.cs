@@ -640,11 +640,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         }
     }
 
-    public Ff7BattleGuestProcessAction? PollProcess(long hostTick)
+    public Ff7BattleGuestProcessAction? PollProcess(long hostTick, Func<byte> nextRandomByte)
     {
         if (GuardianCharge is { } charge)
         {
-            return PollGuardianCharge(charge);
+            return PollGuardianCharge(charge, nextRandomByte);
         }
         if (!mixedProcessActive && angelWing)
         {
@@ -824,7 +824,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     {
         if (GuardianCharge is { Queued: true } charge && charge.Ability == ability)
         {
-            encounter.GuardianCharge = null;
+            encounter.GuardianCharge = charge.Following(GuardianAbility(ability).GuardianSummon);
             return;
         }
         if (angelWingFallback && ability == 0)

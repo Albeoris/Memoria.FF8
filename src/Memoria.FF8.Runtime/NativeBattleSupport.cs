@@ -44,13 +44,6 @@ public sealed partial class BattleSession
             guardianForces.TryGetValue(id, out BattleGuardianForceVital? guardian) && guardian is { Acquired: true, HitPoints: > 0 };
     }
 
-    private int? AutomaticSummonDamage(GuardianAutoSummon kind)
-    {
-        return definition.MagicVitals is { } vitals && vitals.GetAutomaticGuardianId(kind) is int id
-            ? vitals.GetGuardianDefinition(id)!.DamagePower
-            : null;
-    }
-
     public bool HasNativeGilgameshSupport => nativeSupport is not null && AllowsAutomaticSummon(GuardianAutoSummon.Gilgamesh) &&
         (definition.NativeSavedBattleFlagsKnownMask & NativeBattleSupportPolicy.GilgameshUnlock) != 0 &&
         NativeBattleSupportPolicy.HasGilgameshUnlock(CurrentNativeSavedBattleFlags(), HasAcquiredGuardianForce);
@@ -152,10 +145,6 @@ public sealed partial class BattleSession
 
     private bool? CheckNativeOdinTargets()
     {
-        if (AutomaticSummonDamage(GuardianAutoSummon.Odin).HasValue)
-        {
-            return enemies.Any(actor => actor.IsActive && actor.IsAlive && !actor.Untargetable);
-        }
         IEnumerable<BattleCombatant> candidates = enemies.Where(actor => actor.IsActive);
         foreach (BattleCombatant actor in candidates)
         {

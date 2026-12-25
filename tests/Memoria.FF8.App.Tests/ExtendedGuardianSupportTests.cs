@@ -94,7 +94,7 @@ public sealed class ExtendedGuardianSupportTests
     [Theory]
     [InlineData(GuardianAutoSummon.Odin)]
     [InlineData(GuardianAutoSummon.Gilgamesh)]
-    public void AutomaticZantetsukenHonorsPassiveAndSplitsOnlyDefeatedTargets(GuardianAutoSummon kind)
+    public void AutomaticZantetsukenUsesInstalledInstantDeathAndHonorsPassive(GuardianAutoSummon kind)
     {
         const int id = 16;
         bool odin = kind == GuardianAutoSummon.Odin;
@@ -128,8 +128,8 @@ public sealed class ExtendedGuardianSupportTests
                 continue;
             }
             BattleCombatant[] enemies = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable).ToArray();
-            enemies[0].CurrentHp = 1;
-            int survivorHp = enemies[1].CurrentHp;
+            Assert.True(enemies.Length >= 2);
+            Assert.All(enemies, enemy => Assert.True(enemy.CurrentHp > 8));
             BattlePresentationProcess process = battle.Presentation!;
             NativeBattleContactHalf[] contacts = [];
             NativeBattleActionPresentationData? presentation = null;
@@ -150,18 +150,27 @@ public sealed class ExtendedGuardianSupportTests
                 }
             }
             Assert.Single(battle.Events.Skip(start), entry => entry.ActorId == queued.ActorId && entry.Kind == "ActionComplete");
-            Assert.True(presentation?.SplitOnDefeat);
-            Assert.False(enemies[0].IsAlive);
-            Assert.InRange(enemies[1].CurrentHp, 1, survivorHp - 1);
-            Assert.Single(contacts, presentation!.ShouldSplit);
-            Assert.All(contacts, contact => Assert.InRange(contact.PresentedAmount, 1, 8));
+            Assert.False(presentation?.SplitOnDefeat);
+            Assert.Equal(enemies.Length, contacts.Length);
+            Assert.All(enemies, enemy => Assert.False(enemy.IsAlive));
+            Assert.All(contacts, contact =>
+            {
+                Assert.True(presentation!.ShouldSplit(contact));
+                Assert.False(contact.SplitOnImpact);
+                Assert.Equal(0, contact.PresentedAmount);
+            });
             using GameWorld disabled = Start(seed, false);
             Assert.DoesNotContain(disabled.Battle!.QueuedActions, command => command.NativePlayerReaction == BattleNativePlayerReaction.AutomaticGuardian);
+            if (odin)
+            {
+                using GameWorld resisted = Start(seed, true, resistant: true);
+                Assert.DoesNotContain(resisted.Battle!.QueuedActions, command => command.NativePlayerReaction == BattleNativePlayerReaction.AutomaticGuardian);
+            }
             return;
         }
         Assert.Fail("No entry seed selected Zantetsuken.");
 
-        GameWorld Start(byte seed, bool enabled)
+        GameWorld Start(byte seed, bool enabled, bool resistant = false)
         {
             GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, 71, nativeSeed: seed, prepareVitals: vitals =>
             {
@@ -169,6 +178,14 @@ public sealed class ExtendedGuardianSupportTests
                 Assert.True(vitals.AllowsAutomaticSummon(kind));
                 return enabled ? vitals : vitals.SetGuardianForcePassiveAbilityEnabled(id, entry.PassiveAbility, false);
             });
+            if (resistant)
+            {
+                BattleSession battle = world.Battle!;
+                BattleCombatant immune = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable);
+                Assert.NotNull(battle.FindOdinEffectForPreparation());
+                immune.MutableNativeStatusResistances[24] = 200;
+                Assert.Null(battle.FindOdinEffectForPreparation());
+            }
             ExpandedBattleInstalledEntry.WaitForEntry(world, world.Battle!);
             return world;
         }

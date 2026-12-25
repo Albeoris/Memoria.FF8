@@ -3,13 +3,47 @@ using System.Collections.Immutable;
 namespace Memoria.FF8.Runtime;
 
 /// <summary>The selected GF owns the charge and rewards. Each attack retains its source kernel row and presentation.</summary>
-public sealed record BattleGuardianSummon(GuardianEffectMode Mode, ImmutableArray<BattleNativeAction> Attacks);
+public sealed record BattleGuardianSummon(GuardianEffectMode Mode, ImmutableArray<BattleNativeAction> Attacks)
+{
+    public int SelectAttackIndex(int next, Func<int> nextRandomByte)
+    {
+        if ((uint)next >= Attacks.Length || Mode == GuardianEffectMode.Random && next != 0)
+        {
+            throw new InvalidDataException("A GF attack cursor must belong to its summon list.");
+        }
+        return Mode == GuardianEffectMode.Random && Attacks.Length > 1 ? nextRandomByte() * Attacks.Length / 256 : next;
+    }
+
+    public bool CanContinue(int next)
+    {
+        return Mode == GuardianEffectMode.Sequential && (uint)next < Attacks.Length;
+    }
+}
 
 public static class GuardianEffectRules
 {
     public static bool UsesBoost(BattleNativeAction attack)
     {
         return attack.SummonEffect is null or { Kind: GuardianEffectKind.Native } || attack.AttackType is 11 or 15 && attack.Power != 0;
+    }
+
+    public static (byte Delay, byte Duration) BoostTiming(BattleNativeAction attack)
+    {
+        if (attack is { KernelSection: 2, RawRecord.Length: 132 })
+        {
+            return (attack.RawRecord[128], attack.RawRecord[129]);
+        }
+        // Independent actions have no kernel timing bytes. Open one second at animation entry.
+        if (attack.SummonEffect is { Kind: not GuardianEffectKind.Native })
+        {
+            return (0, 1);
+        }
+        throw new InvalidDataException("The selected GF attack lacks its Boost timing.");
+    }
+
+    public static bool ChoosesRandomTarget(BattleNativeAction attack)
+    {
+        return attack.SummonEffect is { Kind: GuardianEffectKind.Angelo } && (attack.TargetFlags & 0x30) == 0x10;
     }
 
     public static bool IsValid(GuardianEffect effect)
@@ -73,7 +107,7 @@ public static class GuardianEffectRules
         };
     }
 
-    public static BattleNativeAction ApplyZantetsukenDamage(BattleNativeAction action, int? power)
+    private static BattleNativeAction ApplyZantetsukenDamage(BattleNativeAction action, int? power)
     {
         if (power is not int damage || action is not { Command: 245, ActionId: 0 or 10 })
         {

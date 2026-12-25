@@ -119,7 +119,7 @@ public sealed partial class MenuController
             case "damage":
                 foreach (int power in Enumerable.Range(0, 256))
                 {
-                    choices.Add(new(NumberKey(power), power == 0 ? R("native", "Original") : NumberKey(power), "", R("damage.help", "Use the original effect or choose a damage power."), () => SelectDraft(draft with { DamagePower = power == 0 ? null : power })));
+                    choices.Add(new(NumberKey(power), power == 0 ? R("native", "Original") : NumberKey(power), "", R("damage.help", "Choose the original effect or set damage power for the GF command. Automatic summons keep the original effect."), () => SelectDraft(draft with { DamagePower = power == 0 ? null : power })));
                 }
                 break;
             case "abilities":

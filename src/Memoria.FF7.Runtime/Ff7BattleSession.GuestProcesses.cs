@@ -24,7 +24,7 @@ public interface IFf7BattleGuestProcess
     bool ProcessCancelling { get; }
     void RequestProcessCancellation();
     void AdvanceProcess(long hostTick);
-    Ff7BattleGuestProcessAction? PollProcess(long hostTick);
+    Ff7BattleGuestProcessAction? PollProcess(long hostTick, Func<byte> nextRandomByte);
     void ProcessActionCompleted(ushort ability);
     void ApplyProcessOperation(ushort ability, int targetSlot, Ff7BattleGuestProcessOperation operation);
     void CancelProcess();
@@ -125,7 +125,7 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            Ff7BattleGuestProcessAction? next = process.PollProcess(Tick);
+            Ff7BattleGuestProcessAction? next = process.PollProcess(Tick, random.NextByte);
             if (next is null)
             {
                 if (held && !process.ProcessActive)

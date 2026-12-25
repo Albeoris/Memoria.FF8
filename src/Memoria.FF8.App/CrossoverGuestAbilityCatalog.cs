@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
@@ -6,6 +7,7 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverGuestAbility(ushort Key, byte Command, string Category, string Name, BattleNativeAction? NativeAction, int Stock, string? RuleUnsupportedReason)
 {
+    public BattleGuardianSummon? GuardianSummon { get; init; }
     public int? AbilityLevel { get; init; }
     public int DamagePercent { get; init; }
     public int? GuardianForceDamageLimit { get; init; }
@@ -49,32 +51,29 @@ internal static class CrossoverGuestAbilityCatalog
             IReadOnlyList<BattleActionDefinition> definitions = assigned.Any(id => vitals.GetGuardianDefinition(id) is not null)
                 ? BattlePartyProjection.CreateActions(vitals, actionDefinitions, nativeActions: nativeActions, pocket: pocket)
                 : actionDefinitions;
+            BattleNativeAction BindGuardianPresentation(BattleNativeAction attack)
+            {
+                // A summon retains the GF slot for settlement, while each effect has its own graphics command.
+                GuardianEffect effect = attack.SummonEffect ?? throw new InvalidDataException("A configured GF attack has no effect.");
+                (int command, int argument) = GuardianEffectRules.Source(effect, pocket);
+                BattleNativeAction source = nativeActions.Single(candidate => candidate.Command == command && candidate.ActionId == argument && candidate.CrisisLevel is null);
+                return attack with { PresentationInvocation = effect.Kind == GuardianEffectKind.MiniMog ? new(38, source.ActionId) : source.ReadPresentationInvocation() };
+            }
+
             foreach (int id in assigned)
             {
                 NativeGuardianForceVital gf = vitals.GuardianForces[id];
                 BattleActionDefinition definition = BattlePartyProjection.ProjectGuardianForceAction(vitals, definitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == id), guardianDamageLimits?.Default, guardianDamageLimits?.Learned);
                 BattleNativeAction action = definition.NativeAction ?? throw new InvalidDataException("The assigned GF has no original action record.");
-                string? refusal = definition.GuardianSummon switch
+                BattleGuardianSummon? summon = definition.GuardianSummon;
+                if (summon is not null)
                 {
-                    { Attacks.Length: > 1, Mode: GuardianEffectMode.Random } => "This mixed battle cannot select a random Guardian Force attack.",
-                    { Attacks.Length: > 1 } => "This mixed battle cannot dispatch multiple attacks from one Guardian Force charge.",
-                    _ => null
-                };
-                if (refusal is null && action.SummonEffect is { } effect)
-                {
-                    // The charged GF owns the command, affinity and rewards. The original attack owns the graphics packet.
-                    (int command, int argument) = GuardianEffectRules.Source(effect, pocket);
-                    BattleNativeAction source = nativeActions.Single(candidate => candidate.Command == command && candidate.ActionId == argument && candidate.CrisisLevel is null);
-                    action = action with { PresentationInvocation = source.ReadPresentationInvocation() };
-                    refusal = effect.Kind switch
-                    {
-                        GuardianEffectKind.MiniMog => "This mixed battle requires MiniMog's own command to pay Gil and restore Guardian Force HP.",
-                        GuardianEffectKind.Angelo => "This mixed battle requires the Combine command to perform an Angelo attack.",
-                        _ => null
-                    };
+                    summon = summon with { Attacks = summon.Attacks.Select(BindGuardianPresentation).ToImmutableArray() };
+                    action = summon.Attacks[0];
                 }
-                choices.Add(new(Key(action.Command, action.ActionId), action.Command, "GF", definition.DisplayName ?? definition.Name, action, gf.HitPoints, gf.HitPoints == 0 ? "This Guardian Force is knocked out." : refusal)
+                choices.Add(new(Key(action.Command, action.ActionId), action.Command, "GF", definition.DisplayName ?? definition.Name, action, gf.HitPoints, gf.HitPoints == 0 ? "This Guardian Force is knocked out." : null)
                 {
+                    GuardianSummon = summon,
                     AbilityLevel = definition.Level,
                     DamagePercent = definition.DamagePercent,
                     GuardianForceDamageLimit = definition.GuardianForceSummonDamageLimit,

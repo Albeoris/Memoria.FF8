@@ -123,7 +123,7 @@ public sealed partial class BattleSession
         BattleActionDefinition? guardianAttack = null;
         if (command.Ability == BattleAbility.GuardianForce && FindAction(command.Ability, command.ActionId) is { GuardianSummon: { } summon } guardian)
         {
-            int index = summon.Mode == GuardianEffectMode.Random && summon.Attacks.Length > 1 ? NextRandomByte() * summon.Attacks.Length / 256 : guardianAttackIndex;
+            int index = summon.SelectAttackIndex(guardianAttackIndex, NextRandomByte);
             guardianAttack = GuardianEffectRules.Project(guardian, summon.Attacks[index]);
             if (SelectGuardianAttackTargets(actor, command, guardianAttack) is not { } selected)
             {
@@ -210,10 +210,6 @@ public sealed partial class BattleSession
             : new(BattleAbility.EnemyAbility, graphicAction.ActionId, graphicAction.Name!, BattleActionEffect.Native, 0, false) { NativeAction = graphicAction };
         if (command.IndependentGuardian is { Action: { } child } independent)
         {
-            if (child is { Command: 245, ActionId: 0 or 10 })
-            {
-                child = GuardianEffectRules.ApplyZantetsukenDamage(child, AutomaticSummonDamage(child.ActionId == 0 ? GuardianAutoSummon.Odin : GuardianAutoSummon.Gilgamesh));
-            }
             action = action with { Name = child.Name ?? action.Name, Level = independent.Level, NativeAction = child };
         }
         BattleNativeAction originalNative = action.NativeAction!;

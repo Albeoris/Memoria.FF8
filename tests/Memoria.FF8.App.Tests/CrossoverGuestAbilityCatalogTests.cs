@@ -99,9 +99,9 @@ public sealed class CrossoverGuestAbilityCatalogTests
     }
 
     [Theory]
-    [InlineData(GuardianEffectKind.Angelo, 19, 0, "Combine")]
-    [InlineData(GuardianEffectKind.MiniMog, 240, 6, "MiniMog")]
-    public void A_guardian_cannot_bypass_an_independent_guest_command(GuardianEffectKind kind, byte command, ushort argument, string reason)
+    [InlineData(GuardianEffectKind.Angelo, 19, 0, 19)]
+    [InlineData(GuardianEffectKind.MiniMog, 240, 6, 38)]
+    public void A_guardian_binds_the_original_effect_without_requiring_its_other_command(GuardianEffectKind kind, byte command, ushort argument, byte presentationCommand)
     {
         GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", Effects = [new(kind)] };
         NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([extra]).AcquireGuardianForce(16);
@@ -109,13 +109,16 @@ public sealed class CrossoverGuestAbilityCatalogTests
         vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << 16 } };
         BattleNativeAction source = Action(command, argument, 0) with { CrisisLevel = null };
         CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read([source], [], Binding, vitals, Kit(0, 5) with { Commands = [3] }, null, 0));
-        Assert.Contains(reason, choice.RuleUnsupportedReason);
+        Assert.Null(choice.RuleUnsupportedReason);
+        BattleNativeAction attack = Assert.Single(choice.GuardianSummon!.Attacks);
+        Assert.Equal(254, attack.Command);
+        Assert.Equal(presentationCommand, attack.ReadPresentationInvocation().Command);
     }
 
     [Theory]
-    [InlineData(GuardianEffectMode.Random, "random")]
-    [InlineData(GuardianEffectMode.Sequential, "multiple")]
-    public void Guest_guardians_with_multiple_attack_records_do_not_silently_dispatch_the_first(GuardianEffectMode mode, string reason)
+    [InlineData(GuardianEffectMode.Random)]
+    [InlineData(GuardianEffectMode.Sequential)]
+    public void Guest_guardians_keep_the_complete_attack_list_under_one_command(GuardianEffectMode mode)
     {
         GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", Mode = mode, Effects = [new(GuardianEffectKind.Native), new(GuardianEffectKind.Native, 1)] };
         NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([extra]).AcquireGuardianForce(16);
@@ -124,7 +127,29 @@ public sealed class CrossoverGuestAbilityCatalogTests
         CrossoverFf8BattleKit kit = Kit(0, 5) with { Commands = [3] };
         BattleNativeAction source = Action(254, 64, 0) with { CrisisLevel = null, KernelSection = 2, TargetFlags = 0x40 };
         CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read([source, source with { ActionId = 65 }], [], Binding, vitals, kit, null, 0));
-        Assert.Contains(reason, choice.RuleUnsupportedReason);
+        Assert.Null(choice.RuleUnsupportedReason);
+        Assert.Equal(mode, choice.GuardianSummon!.Mode);
+        Assert.Equal(extra.Effects.ToArray(), choice.GuardianSummon.Attacks.Select(attack => attack.SummonEffect).ToArray());
+        Assert.All(choice.GuardianSummon.Attacks, attack => Assert.Equal(choice.Key, CrossoverGuestAbilityCatalog.Key(attack.Command, attack.ActionId)));
+    }
+
+    [Fact]
+    public void A_guardian_draws_only_for_a_random_list_and_never_rerolls_a_saved_choice()
+    {
+        BattleNativeAction attack = Action(254, 64, 0);
+        BattleGuardianSummon random = new(GuardianEffectMode.Random, [attack, attack, attack, attack]);
+        Assert.Equal(0, random.SelectAttackIndex(0, () => 0));
+        Assert.Equal(1, random.SelectAttackIndex(0, () => 64));
+        Assert.Equal(3, random.SelectAttackIndex(0, () => 255));
+        Assert.False(random.CanContinue(1));
+        Assert.Throws<InvalidDataException>(() => random.SelectAttackIndex(1, () => 0));
+        BattleGuardianSummon single = random with { Attacks = [attack] };
+        Assert.Equal(0, single.SelectAttackIndex(0, () => throw new InvalidOperationException()));
+        BattleGuardianSummon sequence = random with { Mode = GuardianEffectMode.Sequential };
+        Assert.Equal(2, sequence.SelectAttackIndex(2, () => throw new InvalidOperationException()));
+        Assert.True(sequence.CanContinue(3));
+        Assert.False(sequence.CanContinue(4));
+        Assert.Throws<InvalidDataException>(() => sequence.SelectAttackIndex(4, () => 0));
     }
 
     [Fact]

@@ -24,13 +24,19 @@ internal static class CrossoverBattleAbilityRules
 
     internal static bool IsGuardianEjection(BattleNativeAction action) => action is { Command: 245 or 254, Statuses1: 0x10000 };
 
+    private static bool IsMoogleDance(BattleNativeAction action)
+    {
+        return action is { KernelSection: 9, KernelIndex: 6, AttackType: 24, HitCount: 1 } &&
+            action is { Command: 38, ActionId: 255 } or { Command: 254, SummonEffect.Kind: GuardianEffectKind.MiniMog };
+    }
+
     public static string? UnsupportedReason(BattleNativeAction action)
     {
         if (action.PresentationOnly)
         {
             return "This command requires its native invocation process.";
         }
-        if (action.Command == 28 || action is { Command: 38, ActionId: 255, KernelSection: 9, KernelIndex: 6, AttackType: 24, HitCount: 1 })
+        if (action.Command == 28 || IsMoogleDance(action))
         {
             return null;
         }
@@ -38,7 +44,7 @@ internal static class CrossoverBattleAbilityRules
         {
             return $"Native attack type {action.AttackType} requires a combat operation that the bridge cannot represent.";
         }
-        bool healing = IsHealing(action.AttackType) || action.Command == 38;
+        bool healing = IsHealing(action.AttackType);
         ushort unmappedSaved = (ushort)(action.Statuses0 & ~(Ff7GuestBattleStatuses.SupportedOrigin | Ff7OriginSavedStatusRules.Supported));
         uint unmappedBattle = IsGuardianEjection(action) ? 0 : action.Statuses1 & ~(Ff7GuestBattleStatuses.SupportedOriginBattle | Ff7GuestBattleStatuses.SupportedOwnedOriginBattle | NativeBattleParameterRules.DefenseReductionStatus | 0x8000u);
         if (!healing && !IgnoresStatuses(action.AttackType) && (unmappedSaved != 0 || unmappedBattle != 0))
@@ -64,7 +70,8 @@ internal static class CrossoverBattleAbilityRules
             action = action with { Statuses1 = 0 };
         }
         bool physical = action.AttackType is 1 or 7 or 9 or 18 or 36;
-        bool healing = IsHealing(action.AttackType) || action.Command == 38;
+        bool dance = IsMoogleDance(action);
+        bool healing = IsHealing(action.AttackType) || dance;
         bool revive = action.AttackType is 5 or 6;
         bool fraction = action.AttackType is 5 or 6 or 8 or 20 or 21 or 32;
         bool fixedDamage = action.AttackType is 4 or 18 or 25 or 27 or 29 or 35;
@@ -83,7 +90,7 @@ internal static class CrossoverBattleAbilityRules
             statuses |= Ff7NativeBattleStatuses.BeneficialDispelMask;
         }
         bool levelChange = action.AttackType is 13 or 16;
-        byte formula = levelChange || action.Command == 38 ? (byte)0 : fixedDamage ? (byte)0x26 : physical ? (byte)0x11 : action.AttackType == 28 ? (byte)0x6A : fraction ? (byte)(action.AttackType == 8 ? 0x23 : 0x24) : healing ? (byte)0x25 : (byte)0x22;
+        byte formula = levelChange || dance ? (byte)0 : fixedDamage ? (byte)0x26 : physical ? (byte)0x11 : action.AttackType == 28 ? (byte)0x6A : fraction ? (byte)(action.AttackType == 8 ? 0x23 : 0x24) : healing ? (byte)0x25 : (byte)0x22;
         // The shared profile preserves the original opening magic/healing calibration across all source powers.
         // The remaining-HP formula uses nonzero power to mark a damaging action and reads its amount from the target.
         int power = action.AttackType == 28 ? 1 : fraction ? action.Power * 2 : physical ? CrossoverGunbladeHostAttack.ProjectPhysicalPower(action.Power, 2) : action.Power * (healing ? 5 : 8) / 18;

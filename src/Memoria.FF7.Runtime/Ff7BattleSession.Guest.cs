@@ -51,6 +51,7 @@ public sealed record Ff7BattleGuestAttackUpdate(Ff7BattleGuestPhysicalHit? Hit, 
     public int? LimitPresentedContact { get; init; }
     public byte? LimitTargetCue { get; init; }
     public byte? GuardianBoostPercent { get; init; }
+    public Action<ImmutableArray<Ff7BattleGuestCompositeContact>>? ReplaceGuardianContacts { get; init; }
     public Ff7BattleGuestContinuation? Continuation { get; init; }
 }
 
@@ -482,8 +483,8 @@ public sealed partial class Ff7BattleSession
                 AdmitGuestKnockout(invocation);
             }
             PublishGuestSourceInteraction(active.Command, invocation.TargetSlot);
-            CompleteGuestMagic(active.Command);
             QueueGuestPhoenixRevival(active.Command);
+            CompleteGuestMagic(active.Command);
             state = state with { Action = null };
             CompleteEconomyStatusPhase();
             FlushFormationAi();

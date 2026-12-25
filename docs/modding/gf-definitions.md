@@ -51,7 +51,7 @@ A roster supports the original 16 slots and up to 16 new definitions across all 
 | `unlock` | New GFs default to `Always`. The selectors below read saved events and rewards on activation and during play. |
 | `autoSummon` | `None` by default. Choose `Odin`, `Gilgamesh`, `Phoenix` or `Angelo` to give the GF an independent learned party toggle. The existing trigger conditions still apply. |
 | `mode`, `effects` | `Sequential` by default or `Random`. Include 1–16 actions for new GFs. Omit the list to retain a native attack. |
-| `damagePower` | Optional 1–255 for Zantetsuken. The attack deals damage and splits only enemies defeated by that hit. Omission retains its original behavior. |
+| `damagePower` | Optional 1–255 for a manual Zantetsuken through GF. The hit deals damage and splits only the enemies it defeats. Omit this field to keep the original attack. Automatic Odin and Gilgamesh always use the original instant-death rules. |
 
 ## Summons and acquisition
 
@@ -73,7 +73,13 @@ Use a **Memoria save** to keep the additional GFs, compatibility, progress and s
 
 Disabling the package restores the original automatic summon behavior. Additional GF progress remains dormant. Re-enabling the package restores progress by key and resets its automatic toggles to enabled. Use the GF learning page to turn individual automatic summons off. A manual GF command is separate from those toggles.
 
-Export to the original format retains the original 16 rows. Review the export warning before confirming. Keep the Memoria save to retain the additional progress. In FFVII guest battles, the GF command supports a single attack when the destination battle can present it. A random choice or a sequence of several attacks is unavailable in that host. Use the original separate commands for Angelo and MiniMog there. The command menu explains these limits before charging. The roster, EXP, AP and compatibility travel with the party.
+Export to the original format retains the original 16 rows. Review the export warning before confirming. Keep the Memoria save to retain the additional progress.
+
+## Mixed FFVII battles
+
+Starting with engine compatibility version 0.9.45, the GF command uses the same effect list in either game. One charge selects one random effect or plays the sequence in order. Each step uses its own targets, animation and Boost timing. The summoning GF earns compatibility once. The roster, EXP, AP and compatibility travel with the party.
+
+Rinoa can summon Angelo through GF without a Limit turn. MiniMog summoned through GF heals junctioned GFs without spending gil or requiring PocketStation. Their separate commands retain their usual requirements.
 
 ## Extended Guardian Forces
 

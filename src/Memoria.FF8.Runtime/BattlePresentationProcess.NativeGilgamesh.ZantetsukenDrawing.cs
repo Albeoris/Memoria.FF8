@@ -96,8 +96,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleActionMatrix local = NativeBattleCuragaMatrices.Identity8DD770() with { Z = unchecked((short)task.ReadWord(0x20)) };
         if (presentationArena is { } hostArena)
         {
-            NativeBattleForeignModelGeometry arena = new(NativeBattleForeignModelGeometry.Identity, new(default, default, 0, new(default, default)),
-                [.. hostArena.Geometry.Faces.Select(face => new NativeBattleForeignModelFace(Point(face.A), Point(face.B), Point(face.C), face.Surface))]);
+            NativeBattleForeignModelGeometry arena = new(NativeBattleForeignModelGeometry.Identity, new(default, default, 0, new(default, default)), NativeBattleArenaDrawing.NativeTriangles(hostArena.Geometry));
             NativeBattleGfGeometryBatch slices = NativeBattleForeignModelDrawing.DrawSlicedBody(arena, NativeBattleForeignModelGeometry.Identity, local, temporary, 0xA8, projection,
                 frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken requires its current stage depth controls."), stage.Groups[0].ColorFlags,
                 worldIdentity ?? NativeBattlePilotVisualLifetimes.Identity(327, task));
@@ -142,11 +141,6 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleFileStaging finalStaging = RequireNativeZantetsukenStaging(frame);
         return PublishNativeZantetsukenTemporary(frame, finalStaging, allocation.Address, NativeBattleTemporaryMemory.ReadView(finalStaging, allocation.Address, 472), 472, true);
-
-        static NativeBattleVector Point(System.Numerics.Vector3 point)
-        {
-            return new(checked((short)NativePrecision53.RoundInteger(point.X)), checked((short)NativePrecision53.RoundInteger(point.Y)), checked((short)NativePrecision53.RoundInteger(point.Z)));
-        }
     }
 
     private static NativeBattleEffectArena WriteNativeZantetsukenMatrix(NativeBattleEffectArena arena, int offset, NativeBattlePackedMatrix32 matrix)

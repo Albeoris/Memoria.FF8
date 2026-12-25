@@ -126,6 +126,77 @@ public static class NativeBattleArenaDrawing
         return new(attempts.ToImmutable(), allocated);
     }
 
+    private readonly record struct ArenaVertex(Vector3 Position, Vector2 Uv, Vector4 Color);
+
+    // Stage vertices arrive in the host's world coordinates. Clip triangles with their
+    // material attributes before converting the visible portion to signed native vertices.
+    internal static ImmutableArray<NativeBattleForeignModelFace> NativeTriangles(NativeBattleArenaGeometry geometry)
+    {
+        ImmutableArray<NativeBattleForeignModelFace>.Builder result = ImmutableArray.CreateBuilder<NativeBattleForeignModelFace>();
+        foreach (NativeBattleArenaFace face in geometry.Faces)
+        {
+            if (Inside(face.A) && Inside(face.B) && Inside(face.C))
+            {
+                result.Add(new(NativePoint(face.A), NativePoint(face.B), NativePoint(face.C), face.Surface));
+                continue;
+            }
+
+            List<ArenaVertex> polygon = [Vertex(face.A, 0), Vertex(face.B, 1), Vertex(face.C, 2)];
+            for (int axis = 0; axis < 3 && polygon.Count >= 3; axis++)
+            {
+                polygon = Clip(polygon, axis, short.MinValue, true);
+                polygon = Clip(polygon, axis, short.MaxValue, false);
+            }
+            for (int index = 2; index < polygon.Count; index++)
+            {
+                ArenaVertex a = polygon[0];
+                ArenaVertex b = polygon[index - 1];
+                ArenaVertex c = polygon[index];
+                NativeBattleForeignSurface surface = new(face.Surface.Material, [a.Uv, b.Uv, c.Uv], [a.Color, b.Color, c.Color]);
+                result.Add(new(NativePoint(a.Position), NativePoint(b.Position), NativePoint(c.Position), surface));
+            }
+
+            ArenaVertex Vertex(Vector3 position, int index)
+            {
+                if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !float.IsFinite(position.Z))
+                {
+                    throw new InvalidDataException("A host arena triangle requires finite coordinates.");
+                }
+                return new(position, face.Surface.Uv[index], face.Surface.Colors[index]);
+            }
+        }
+        return result.ToImmutable();
+
+        static bool Inside(Vector3 point)
+        {
+            return point.X is >= short.MinValue and <= short.MaxValue && point.Y is >= short.MinValue and <= short.MaxValue && point.Z is >= short.MinValue and <= short.MaxValue;
+        }
+
+        static List<ArenaVertex> Clip(List<ArenaVertex> input, int axis, float boundary, bool lower)
+        {
+            List<ArenaVertex> output = [];
+            for (int index = 0; index < input.Count; index++)
+            {
+                ArenaVertex from = input[index];
+                ArenaVertex to = input[(index + 1) % input.Count];
+                float a = from.Position[axis] - boundary;
+                float b = to.Position[axis] - boundary;
+                if (lower ? a >= 0 : a <= 0)
+                {
+                    output.Add(from);
+                }
+                if (a < 0 && b > 0 || a > 0 && b < 0)
+                {
+                    float t = a / (a - b);
+                    Vector3 point = Vector3.Lerp(from.Position, to.Position, t);
+                    point[axis] = boundary;
+                    output.Add(new(point, Vector2.Lerp(from.Uv, to.Uv, t), Vector4.Lerp(from.Color, to.Color, t)));
+                }
+            }
+            return output;
+        }
+    }
+
     private static NativeBattleVector NativePoint(Vector3 point)
     {
         if (!float.IsFinite(point.X) || !float.IsFinite(point.Y) || !float.IsFinite(point.Z) || point.X < short.MinValue || point.X > short.MaxValue || point.Y < short.MinValue || point.Y > short.MaxValue || point.Z < short.MinValue || point.Z > short.MaxValue)

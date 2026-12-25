@@ -7,11 +7,9 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ExtendedGuardianBattleTests
 {
     [Theory]
-    [InlineData(GuardianEffectKind.Odin, 0)]
     [InlineData(GuardianEffectKind.Gilgamesh, 7)]
     [InlineData(GuardianEffectKind.Gilgamesh, 8)]
     [InlineData(GuardianEffectKind.Gilgamesh, 9)]
-    [InlineData(GuardianEffectKind.Gilgamesh, 10)]
     [InlineData(GuardianEffectKind.Phoenix, 0)]
     [InlineData(GuardianEffectKind.Boko, 0)]
     [InlineData(GuardianEffectKind.MiniMog, 0)]
@@ -23,6 +21,14 @@ public sealed class ExtendedGuardianBattleTests
     public void InstalledAdditionalGuardianCompletesItsChargedAttack(GuardianEffectKind kind, int variant)
     {
         Run(new GuardianDefinition { Id = "tests/extra", Name = "Extra", Effects = [new(kind, variant)], DamagePower = 90, Character = kind == GuardianEffectKind.Angelo ? 4 : null });
+    }
+
+    [Theory]
+    [InlineData(GuardianEffectKind.Odin, 0)]
+    [InlineData(GuardianEffectKind.Gilgamesh, 10)]
+    public void ManualZantetsukenAppliesCappedDamageAndSplitsOnlyDefeatedTargets(GuardianEffectKind kind, int variant)
+    {
+        Run(new GuardianDefinition { Id = "tests/manual", Name = "Manual", Effects = [new(kind, variant)], DamagePower = 90 }, maximumDamage: 8);
     }
 
     [Theory]
@@ -45,11 +51,16 @@ public sealed class ExtendedGuardianBattleTests
         Run(new GuardianDefinition { Id = "tests/last", Name = "Last", Effects = [new(GuardianEffectKind.Boko)], Learned = [20, 21, 22, 23], Abilities = [91], SummonAffinity = 250 }, 31, learnedBoost: false);
     }
 
-    private static void Run(GuardianDefinition definition, int guardianId = 16, bool learnedBoost = true)
+    private static void Run(GuardianDefinition definition, int guardianId = 16, bool learnedBoost = true, int? maximumDamage = null)
     {
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
-        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()) with { GlobalRandom = new(917) });
+        GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory());
+        if (maximumDamage is int cap)
+        {
+            field = field with { GameplayPreferences = field.GameplayPreferences with { Tuning = field.GameplayPreferences.Tuning with { MaximumDamage = cap } } };
+        }
+        GameSession session = new(field with { GlobalRandom = new(917) });
         session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
         using GameWorld world = new(session, directory, sharedAssets: assets);
         GuardianEffectKind kind = definition.Effects[0].Kind;
@@ -87,9 +98,14 @@ public sealed class ExtendedGuardianBattleTests
         BattleGuardianSummon plan = Assert.IsType<BattleGuardianSummon>(action.GuardianSummon);
         Assert.True(battle.CanSelectExpandedGuardianForce(caster.Id, guardianId));
         Assert.Equal(learnedBoost, action.NativeGuardianBoostAvailable);
-        if (action.NativeAction!.SplitOnDefeat)
+        int survivorHp = 0;
+        if (maximumDamage.HasValue)
         {
+            Assert.True(action.NativeAction!.SplitOnDefeat);
+            Assert.Equal(definition.DamagePower, action.NativeAction.Power);
             enemies[0].CurrentHp = 1;
+            survivorHp = enemies[1].CurrentHp;
+            Assert.True(survivorHp > maximumDamage.Value);
         }
         int enemyIndex = kind == GuardianEffectKind.Moomba ? 1 : 0;
         int targetHp = enemies[enemyIndex].CurrentHp;
@@ -108,7 +124,7 @@ public sealed class ExtendedGuardianBattleTests
         List<NativeBattleActionHeaderSlot> attacks = [];
         HashSet<BattleActionHeaderReference> seen = [];
         bool pressed = false;
-        bool split = false;
+        NativeBattleContactHalf[] contacts = [];
         BattleSession? resumed = null;
         for (int tick = 0; tick < 6000 && !battle.Events.Skip(start).Any(entry => entry.ActorId == casterId && entry.Kind == "ActionComplete"); tick++)
         {
@@ -137,9 +153,9 @@ public sealed class ExtendedGuardianBattleTests
             {
                 if (header.Slot.Command == 254 && header.Slot.Source == owner)
                 {
-                    if (header.Slot.PresentationData is { SplitOnDefeat: true } presentation)
+                    if (header.Slot.PresentationData is { SplitOnDefeat: true })
                     {
-                        split |= process.ActionPackets.ReadHeaderContacts(header.Reference).Any(packet => presentation.ShouldSplit(packet.Primary));
+                        contacts = process.ActionPackets.ReadHeaderContacts(header.Reference).Select(packet => packet.Primary).ToArray();
                     }
                     if (!seen.Add(header.Reference))
                     {
@@ -168,10 +184,16 @@ public sealed class ExtendedGuardianBattleTests
         {
             Assert.True(battle.GuardianForces.Single(guardian => guardian.Id == 0).HitPoints > 1);
         }
-        if (action.NativeAction!.SplitOnDefeat)
+        if (maximumDamage is int maximum)
         {
+            NativeBattleActionPresentationData presentation = Assert.Single(attacks).PresentationData!;
+            Assert.True(presentation.SplitOnDefeat);
             Assert.False(enemies[0].IsAlive);
-            Assert.True(split);
+            Assert.Equal(survivorHp - maximum, enemies[1].CurrentHp);
+            Assert.Equal(enemies.Length, contacts.Length);
+            Assert.All(contacts, contact => Assert.InRange(contact.PresentedAmount, 1, maximum));
+            NativeBattleContactHalf split = Assert.Single(contacts, presentation.ShouldSplit);
+            Assert.Equal(battle.ReadPresentationModelOwner(enemies[0].Id), split.Recipient);
             Assert.Contains(battle.EnemyDefeats, defeat => defeat.GuardianForceId == guardianId);
         }
         if (resumed is not null)

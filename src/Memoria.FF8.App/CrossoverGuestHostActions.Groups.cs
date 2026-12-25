@@ -64,10 +64,7 @@ internal sealed partial class CrossoverGuestHostActions
         return BindPresentationTargets(slots, (slot, index) =>
         {
             Ff7BattleGuestPreparedContact receipt = values.Single(value => value.PreparedContact!.Invocation.TargetSlot == slot).PreparedContact!;
-            byte flags = PreparedContactFlags(original, receipt);
-            NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, flags, receipt.Receipt.Damage.Damage < 0 ? (byte)1 : (byte)0, original.AttackType, false);
-            NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(index, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(receipt.Receipt.Target.Statuses & 1), Math.Abs(receipt.Receipt.Damage.Damage), 0);
-            return contact;
+            return PreparedPresentationContact(original, receipt, index);
         });
     }
 }

@@ -1,4 +1,5 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
@@ -31,7 +32,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
         switch (stage)
         {
             case Ff7BattleGuestSupportStage.Entry:
-                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin) && NativeBattleSupportPolicy.RollOdin(flags, hasGuardian, summonOccupied, () => AutomaticSummonDamage(GuardianAutoSummon.Odin).HasValue || enemies.All(actor => battle.CanForceRemoveGuestMonster(actor.Actor.Slot)), () => nextRandomByte()) && legalEnemies != 0)
+                if (encounter.GuardianProgress.AllowsAutomaticSummon(vitals, GuardianAutoSummon.Odin) && NativeBattleSupportPolicy.RollOdin(flags, hasGuardian, summonOccupied, () => enemies.All(actor => battle.CanForceRemoveGuestMonster(actor.Actor.Slot)), () => nextRandomByte()) && legalEnemies != 0)
                 {
                     return Guardian(0);
                 }
@@ -63,12 +64,6 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
         {
             return new(checked((ushort)(0xF500 | id)), legalEnemies, Ff7BattleGuestReaction.AutomaticGuardian);
         }
-    }
-
-    private int? AutomaticSummonDamage(GuardianAutoSummon kind)
-    {
-        NativeCharacterVitals vitals = encounter.Working;
-        return vitals.GetAutomaticGuardianId(kind) is int id ? vitals.GetGuardianDefinition(id)!.DamagePower : null;
     }
 
     private bool HasAcquiredSupportGuardian => Enumerable.Range(0, encounter.Working.GuardianForces.Length).Any(id => encounter.GuardianProgress.GuardianAcquired(encounter.Working, id));
@@ -133,6 +128,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
 
     private CrossoverGuestAbility? ReadAngeloSupportAbility(ushort ability)
     {
+        return ProjectSupportAbility(assets, encounter.Working, encounter.GuardianProgress, ability);
+    }
+
+    internal static CrossoverGuestAbility? ProjectSupportAbility(BattleAssets assets, NativeCharacterVitals vitals, CrossoverGuestGuardianProgress progress, ushort ability)
+    {
         if (ability == 0xF5FF)
         {
             BattleNativeAction phoenix = assets.NativeActions.Single(action => action.Command == 245 && action.ActionId == 1);
@@ -144,18 +144,13 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
         }
         byte command = (ability & 0x100) == 0 ? (byte)240 : (byte)245;
         BattleNativeAction action = assets.NativeActions.Single(action => action.Command == command && action.ActionId == (ability & 255));
-        if (command == 245)
-        {
-            action = GuardianEffectRules.ApplyZantetsukenDamage(action, AutomaticSummonDamage(action.ActionId == 0 ? GuardianAutoSummon.Odin : GuardianAutoSummon.Gilgamesh));
-        }
         if (action is not { KernelSection: 9, HitCount: 1 } ||
             !(action is { Command: 245, AttackType: 11 or 35 } or { ActionId: 11, AttackType: 1, TargetFlags: 0x59 } or { ActionId: 12, AttackType: 32, TargetFlags: 0x19 } or
                 { ActionId: 13, AttackType: 5, TargetFlags: 0x19 } or { ActionId: 14, AttackType: 23, TargetFlags: 0x19 }))
         {
             throw new InvalidDataException("The selected Angelo reaction has no original support action.");
         }
-        NativeCharacterVitals vitals = encounter.Working;
-        int[] guardians = Enumerable.Range(0, vitals.GuardianForces.Length).Where(id => encounter.GuardianProgress.GuardianAcquired(vitals, id)).ToArray();
+        int[] guardians = Enumerable.Range(0, vitals.GuardianForces.Length).Where(id => progress.GuardianAcquired(vitals, id)).ToArray();
         int level = guardians.Select(id => (int)NativeStatDefinitions.Level(vitals.GuardianForces[id].Experience, vitals.Definitions.GuardianForces[id])).DefaultIfEmpty(1).Sum();
         return new(ability, command, "Support", action.Name ?? throw new InvalidDataException("The source action has no battle name."), action, 1, null) { AbilityLevel = level / Math.Max(1, guardians.Length) };
     }

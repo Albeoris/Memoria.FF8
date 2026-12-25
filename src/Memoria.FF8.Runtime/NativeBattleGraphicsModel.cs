@@ -110,7 +110,7 @@ public static class NativeBattleGraphicsModels
         return model with { CurrentBodyBoneMatrices = null, ScaleVectorAddress48 = 0, Flags0 = 3, Flags2 = 4, ModelId4 = modelId, Kind5 = 0, Phase6 = null, Alpha7 = null, MinimumY146 = 0, CameraSequence130 = (byte)(frame % 6), CameraAccumulator131 = (byte)appearance, HasLinkedModelRing140 = false, LinkedModel = null, BlinkCountdown144 = (byte)(blink % 45 + 15), SequenceByte145 = sequenceByte145, Flags8 = projectedStatusFlags, Flags8KnownMask = 0, Flags8KnownBits = 0, StatusTimers = timers, Rotation12 = 0, Rotation14 = isParty ? (short)0 : (short)2048, Rotation16 = 0, ResourceFlags44 = 1, ResourceMagicId = null, ResourceRenzokukenTargetBank = null, Sequence = 8, SequenceFrame = 0 };
     }
 
-    private static byte InitializeSequenceByte145(byte information246)
+    internal static byte InitializeSequenceByte145(byte information246)
     {
         if ((information246 & 8) != 0)
         {

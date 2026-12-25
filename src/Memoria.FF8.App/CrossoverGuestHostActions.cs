@@ -8,7 +8,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed record CrossoverGuestFireHostState(Ff7BattleGuestInvocation Invocation, long HostTick, long Subticks, bool HalfSubtick, CrossoverGunbladeHostPlacement Placement, int TargetRadius, Ff7BattleGuestPhysicalHit Prepared, CrossoverBattleAction? StockAction, CrossoverNativeMagicPresentationState Presentation, bool ContactPublished)
+internal sealed record CrossoverGuestFireHostState(Ff7BattleGuestInvocation Invocation, long HostTick, long Subticks, bool HalfSubtick, CrossoverGunbladeHostPlacement Placement, int TargetRadius, Ff7BattleGuestPhysicalHit Prepared, CrossoverBattleAction? StockAction, [property: System.Text.Json.Serialization.JsonConverter(typeof(CrossoverNativeMagicSnapshotConverter))] CrossoverNativeMagicPresentationState Presentation, bool ContactPublished)
 {
     public ImmutableArray<Ff7BattleGuestPhysicalHit> GroupPrepared { get; init; } = [];
     public ImmutableArray<Ff7BattleGuestCompositeContact> CompositePrepared { get; init; } = [];
@@ -150,7 +150,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             {
                 throw new InvalidDataException("A mixed monster action has an invalid retained invocation result.");
             }
-            fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation) };
+            fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation, ReadPresentationOwner) };
             if (IsDrawStock(fire.Invocation.GuestAbility))
             {
                 completedDrawStock = fire.Invocation.GuestAbility;
@@ -597,7 +597,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         }
         else
         {
-            if (original is { Command: 254, KernelSection: 2 })
+            if (original.Command == 254 && GuardianEffectRules.UsesBoost(original))
             {
                 program = program with { GuardianBoost = ReadGuardianBoost(original) };
             }
@@ -673,6 +673,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         ImmutableArray<Ff7BattleGuestPhysicalHit> groupHits = [];
         ImmutableArray<int> compositeContacts = [];
         Func<Func<byte>, string>? operationContact = null;
+        bool replaceGuardianContacts = false;
         if (clock.Callbacks != 0)
         {
             if (clock.Callbacks != 1)
@@ -735,6 +736,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
                 CrossoverGuestFireHostState pending = current;
                 operationContact = random => ExecuteMonsterOperation(pending.Invocation.GuestAbility, pending.Invocation.TargetSlot, random, pending.PreparedMonsterCard);
             }
+            replaceGuardianContacts = next.State.Action?.SplitOnDefeat == true && current.Presentation.GuardianBoost?.CommittedPercent is null &&
+                next.State.GuardianBoost?.CommittedPercent is byte and not 100 && !current.ContactPublished && !next.Contact;
             current = current with { Presentation = next.State, ContactPublished = current.ContactPublished || next.Contact || operationContact is not null, RenderCameraBanks = renderCameraBanks, RenderCameraTrack = renderCameraTrack };
             if (next.Contact && current.Search is { } search)
             {
@@ -808,7 +811,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             activeScan = null;
             selectedContinuation = null;
         }
-        return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts, CompletionMessage = fire is null ? current.CompletionMessage : null, GuardianBoostPercent = current.Presentation.GuardianBoost?.CommittedPercent, OperationContact = operationContact };
+        return new(hit, fire is null) { GroupHits = groupHits, CompositeContacts = compositeContacts, CompletionMessage = fire is null ? current.CompletionMessage : null, GuardianBoostPercent = current.Presentation.GuardianBoost?.CommittedPercent, ReplaceGuardianContacts = replaceGuardianContacts ? ReplaceBoostedGuardianContacts : null, OperationContact = operationContact };
     }
 
     public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick)

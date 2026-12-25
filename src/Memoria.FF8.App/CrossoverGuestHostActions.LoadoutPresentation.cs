@@ -74,14 +74,26 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return choices;
         }
-        // The two Rinoa selections are expanded separately when their original story conditions allow them.
-        return choices.Select(choice => choice.Command != 19 && ReadActionFamily(choice.Command, choice.NativeAction?.ActionId ?? 0) is { } family && familyResourceFailures.TryGetValue(family, out string? reason)
-            ? choice with { RuleUnsupportedReason = reason }
-            : choice).ToArray();
+        return choices.Select(choice =>
+        {
+            // The two Rinoa selections are expanded separately when their original story conditions allow them.
+            if (choice.Command == 19 || choice.RuleUnsupportedReason is not null)
+            {
+                return choice;
+            }
+            BattleLimitFamily? family = choice.GuardianSummon?.Attacks.Any(attack => attack.SummonEffect is { Kind: GuardianEffectKind.Angelo }) == true
+                ? BattleLimitFamily.Combine
+                : ReadActionFamily(choice.Command, choice.NativeAction?.ActionId ?? 0);
+            return family.HasValue && familyResourceFailures.TryGetValue(family.Value, out string? reason) ? choice with { RuleUnsupportedReason = reason } : choice;
+        }).ToArray();
     }
 
     private BattleLimitFamily? RetainedCastFamily(BattleNativeAction action)
     {
+        if (action.SummonEffect is { Kind: GuardianEffectKind.Angelo })
+        {
+            return BattleLimitFamily.Combine;
+        }
         return angelWingCast && action.Command == 2 ? BattleLimitFamily.AngelWing : null;
     }
 

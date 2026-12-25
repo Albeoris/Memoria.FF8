@@ -44,10 +44,7 @@ public sealed partial class BattlePresentationProcess
         BattleNativeAction attack = header.PresentationData?.SummonEffect is { } effect && profile.GuardianSummon is { } summon
             ? summon.Attacks.First(candidate => candidate.SummonEffect == effect)
             : profile.NativeAction!;
-        // A non-GF source has no Boost timing bytes. Open one second at animation entry, before the first hit.
-        (byte delay, byte duration) = attack is { KernelSection: 2, RawRecord.Length: 132 }
-            ? (attack.RawRecord[128], attack.RawRecord[129])
-            : ((byte)0, (byte)1);
+        (byte delay, byte duration) = GuardianEffectRules.BoostTiming(attack);
         return NativeBattleGuardianBoost.Register(delay, duration, profile.NativeGuardianBoostAvailable!.Value, resources.GuardianBoostProfile) with { ActionId = actionId };
     }
 
