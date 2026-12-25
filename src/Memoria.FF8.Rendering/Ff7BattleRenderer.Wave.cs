@@ -34,7 +34,7 @@ public sealed partial class Ff7BattleRenderer
             7 => waveCenterTextures ??= [ReadMagicTexture(MagicArchive(), WavePath + "domu1.tex")],
             _ => []
         };
-        DrawModel(renderer, model, textures, transform, view, new() { Cull = true }, colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha));
+        DrawModel(renderer, model, textures, transform, view, BeginEffectMaterial(), colorBlend: new ModelColorBlend(0, 0, 0, draw.Alpha), effectBlendMode: 1);
     }
 
     private void DrawWaveSprite(ITriangleRenderer renderer, Ff7BattlePrimaryWaveSpriteDraw draw, CameraView view)

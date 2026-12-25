@@ -42,7 +42,7 @@ public static partial class Ff7BattlePrimaryEffects
         }
         PrimaryPass pass = new(state, null) { CurrentOwner = owner };
         ushort targets = TargetMask(previous.Targets.Select(target => target.Slot));
-        int step = previous.Targets.Count >= 5 ? 10 : 0;
+        int step = Ff7BattleCureEffect.TargetInterval(previous.Kind, previous.Targets.Count);
         bool pending = false;
         for (int index = 0; index < previous.Targets.Count; index++)
         {

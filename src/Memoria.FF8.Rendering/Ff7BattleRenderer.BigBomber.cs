@@ -24,7 +24,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleEffectModel model = bigBomberModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), BigBomberPath, descriptor, vertexScale: 25);
         Matrix4x4 scale = Matrix4x4.CreateScale(draw.Width / 4096f, draw.Height / 4096f, draw.Width / 4096f);
         Matrix4x4 transform = scale * BattleRigidPose.Rotation(new(0, draw.Yaw, 0)) * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new(0, 0, 0, draw.Weight));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);
     }
 
     private void DrawBigBomberSprite(ITriangleRenderer renderer, Ff7BattlePrimaryBigBomberSpriteDraw draw, CameraView view)

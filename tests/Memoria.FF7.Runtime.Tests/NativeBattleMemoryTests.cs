@@ -24,7 +24,7 @@ internal static class NativeBattleMemoryTests
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
         Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
-        Ff7Progress progress = original.Progress with { Party = [0, 1, 2] };
+        Ff7Progress progress = original.Progress with { Party = [0, 1, 2], Inventory = [new(0x0E, 2)] };
         Ff7BattleSession Open(int id, Ff7BattleSnapshot? snapshot = null) => new(formations[id], progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, installation: installation);
 
         WeakReference[] references = new WeakReference[16];
@@ -33,10 +33,16 @@ internal static class NativeBattleMemoryTests
         {
             references[index] = RunEncounter(Open, scenes[index % scenes.Length]);
         }
+        WeakReference[] particles = new WeakReference[4];
+        for (int index = 0; index < particles.Length; index++)
+        {
+            particles[index] = RunParticleEffect(Open);
+        }
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         Check(!references.Any(reference => reference.IsAlive), "The shared resources retained a finished encounter.");
+        Check(!particles.Any(reference => reference.IsAlive), "The shared resources retained a particle packet from a completed action.");
         GC.KeepAlive(animations);
         GC.KeepAlive(original);
 
@@ -51,7 +57,31 @@ internal static class NativeBattleMemoryTests
         {
             Check(frozen.ActorModels[index].Joints!.SequenceEqual(joints[index]), "Live pose updates mutated a captured skeleton.");
         }
-        Console.WriteLine($"Warm logic and presentation, {battle.Actors.Count} actors, {bytes} B and {micros:F2} us per logic tick. All {references.Length} old encounters were collected.");
+        Console.WriteLine($"Warm logic and presentation, {battle.Actors.Count} actors, {bytes} B and {micros:F2} us per logic tick. All {references.Length} old encounters and {particles.Length} retired particle packets were collected.");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RunParticleEffect(Func<int, Ff7BattleSnapshot?, Ff7BattleSession> open)
+    {
+        Ff7BattleSnapshot snapshot = open(300, null).Capture();
+        snapshot.Actors[0] = snapshot.Actors[0] with { Gauge = ushort.MaxValue, AwaitingTurn = true };
+        Ff7BattleSession battle = open(300, snapshot with { Intro = null });
+        Check(battle.Submit(0, Ff7BattleCommand.Item, 0x0E, 1), "Could not dispatch the particle lifetime check.");
+        WeakReference? packet = null;
+        for (int tick = 0; tick < 600; tick++)
+        {
+            battle.Advance(waitForCommand: true);
+            battle.DrainSoundRequests();
+            if (packet is null && battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryTranquilizerDraw>().FirstOrDefault() is { } drop)
+            {
+                packet = new(drop);
+            }
+            if (packet is not null && battle.Action is null && battle.PrimaryEffects?.HasCallbacks != true)
+            {
+                return packet;
+            }
+        }
+        throw new InvalidOperationException("The monitored effect did not emit and retire its particle callbacks.");
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

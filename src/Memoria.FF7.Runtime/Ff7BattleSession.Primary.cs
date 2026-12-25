@@ -30,6 +30,8 @@ public sealed partial class Ff7BattleSession
             TargetMaskCenter = TargetMaskCenter,
             BaseCollisionRadius = slot => animations!.CollisionRadius(ActorModel(slot)),
             ActorScale = slot => GetActorScale(slot),
+            ShadowScale = slot => animations!.ShadowScale(ActorModel(slot)),
+            ActorRoot = slot => VisualPlacement(slot).Position,
             CurrentCamera = () => RenderCameraOutput,
             ScriptCamera = () => CameraOutput
         };
@@ -219,25 +221,25 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartPrimaryCure(Ff7BattleActionState action, Ff7BattleCureKind kind)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleCure(EnsurePrimaryEffects(), action.Command.TargetMask, kind) };
-        return action with { Cure = Ff7BattleCureEffect.Start(action.Command.TargetMask, kind) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Cure = Ff7BattleCureEffect.CreateState(action.Command.TargetMask, kind), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryFire(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleFire(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Fire = Ff7BattleFireEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Fire = Ff7BattleFireEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryIce(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleIce(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Ice = Ff7BattleIceEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Ice = new(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryBolt(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBolt(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Bolt = Ff7BattleBoltEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Bolt = new(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryCrossSlash(Ff7BattleActionState action)
@@ -249,13 +251,13 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartPrimaryBraver(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBraver(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { Braver = Ff7BattleBraverEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Braver = Ff7BattleBraverEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryBeatRush(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBeatRush(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { BeatRushEffect = Ff7BattleBeatRushEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { BeatRushEffect = Ff7BattleBeatRushEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryMindblow(Ff7BattleActionState action)
@@ -267,31 +269,31 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActionState StartPrimaryBigShot(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleBigShot(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask, state.BigShotChargeRotation, state.BigShotCounterRotation) };
-        return action with { BigShot = Ff7BattleBigShotEffect.Start(action.Command.TargetMask, state.BigShotChargeRotation, state.BigShotCounterRotation) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { BigShot = Ff7BattleBigShotEffect.CreateState(action.Command.TargetMask, state.BigShotChargeRotation, state.BigShotCounterRotation), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimarySmokeShot(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleSmokeShot(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { SmokeShot = Ff7BattleSmokeShotEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { SmokeShot = Ff7BattleSmokeShotEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimarySmog(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleSmog(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { Smog = Ff7BattleSmogEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Smog = Ff7BattleSmogEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryRocket(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleRocket(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask) };
-        return action with { Rockets = Ff7BattleRocketEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Rockets = Ff7BattleRocketEffect.CreateState(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimaryDestroyed(Ff7BattleActionState action)
     {
         state = state with { PrimaryEffects = Ff7BattlePrimaryEffects.ScheduleDestroyed(EnsurePrimaryEffects(), action.Command.TargetMask) };
-        return action with { Destroyed = Ff7BattleDestroyedEffect.Start(action.Command.TargetMask) with { Primary = null }, PrimaryCallbacksRunning = true };
+        return action with { Destroyed = new(action.Command.TargetMask), PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartPrimarySilk(Ff7BattleActionState action)
@@ -355,6 +357,7 @@ public sealed partial class Ff7BattleSession
                 throw new InvalidDataException("An indexed impact requires an active attack on its targets.");
             }
         }
+        ValidateSecondaryReceipts(primary);
         ValidateTailLaserPrimary(primary, snapshot);
     }
 }

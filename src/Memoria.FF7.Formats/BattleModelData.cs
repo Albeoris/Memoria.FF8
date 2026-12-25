@@ -66,8 +66,23 @@ public sealed record BattleModelData(uint Type, IReadOnlyList<BattleBone> Bones,
     }
 }
 
+public readonly record struct BattleShadowParameters(ushort X, ushort Z, short Offset)
+{
+    public static BattleShadowParameters Read(ReadOnlySpan<byte> action)
+    {
+        if (action.Length < 12)
+        {
+            throw new InvalidDataException("FFVII actor shadow requires its original action header.");
+        }
+        BinaryCursor cursor = new(action);
+        cursor.Seek(6);
+        return new(cursor.U16(), cursor.U16(), cursor.I16());
+    }
+}
+
 public sealed record BattleActionBank(ushort CollisionRadius, ReadOnlyMemory<byte> JointSelectors, IReadOnlyList<ReadOnlyMemory<byte>> Scripts)
 {
+    public BattleShadowParameters Shadow { get; init; }
     private const int TableStart = 104;
     private ReadOnlyMemory<byte> Allocation { get; init; }
 
@@ -140,6 +155,6 @@ public sealed record BattleActionBank(ushort CollisionRadius, ReadOnlyMemory<byt
                 scripts[index] = source[offset..ordered[boundaryIndex + 1]];
             }
         }
-        return new(radius, joints, Array.AsReadOnly(scripts)) { Allocation = source };
+        return new(radius, joints, Array.AsReadOnly(scripts)) { Allocation = source, Shadow = BattleShadowParameters.Read(source.Span) };
     }
 }

@@ -29,7 +29,7 @@ public static class Ff7BattleRocketEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleRocket(new(), 0, targetMask) };
     }
 
-    internal static Ff7BattleRocketState CreateState(ushort targetMask)
+    public static Ff7BattleRocketState CreateState(ushort targetMask)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0)
         {

@@ -186,7 +186,7 @@ public static partial class Ff7BattlePrimaryEffects
     private sealed class WavePass(Ff7BattleWaveGlobals globals)
     {
         public Ff7BattleWaveGlobals Globals = globals;
-        public readonly List<Ff7BattleBraverPoint> Sparks = [];
+        public Ff7BattleOutputBuffer<Ff7BattleBraverPoint> Sparks;
         public Ff7BattleSearchScopeBasis Basis => Globals.Basis ?? throw new InvalidDataException("FFVII Wave has no original shared aiming matrix.");
     }
 }

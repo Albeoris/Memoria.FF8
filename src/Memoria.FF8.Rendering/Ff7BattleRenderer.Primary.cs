@@ -4,10 +4,20 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
+    // P state carries across groups of one mesh. A new effect starts from clean defaults.
+    private readonly Ff7ModelMaterialState effectMaterial = new();
+
+    private Ff7ModelMaterialState BeginEffectMaterial(bool cull = true)
+    {
+        effectMaterial.Reset(cull);
+        return effectMaterial;
+    }
+
     private void DrawPrimaryEffects(ITriangleRenderer renderer, Ff7BattlePrimaryState state, CameraView view)
     {
-        foreach (Ff7BattlePrimaryDraw draw in state.Draws)
+        for (int index = 0; index < state.Draws.Count; index++)
         {
+            Ff7BattlePrimaryDraw draw = state.Draws[index];
             switch (draw)
             {
                 case Ff7BattlePrimaryAqualungDraw aqualung:
@@ -39,6 +49,36 @@ public sealed partial class Ff7BattleRenderer
                     break;
                 case Ff7BattlePrimaryTimeMagicDraw timeMagic:
                     DrawTimeMagic(renderer, timeMagic, view);
+                    break;
+                case Ff7BattlePrimaryDispelDraw dispel:
+                    DrawDispel(renderer, dispel, view);
+                    break;
+                case Ff7BattlePrimaryRecoveryDraw recovery:
+                    DrawRecoveryMagic(renderer, recovery, view);
+                    break;
+                case Ff7BattlePrimaryStatusMeshDraw statusMesh:
+                    DrawStatusMesh(renderer, statusMesh, view);
+                    break;
+                case Ff7BattlePrimarySleepelParticleDraw sleepelParticle:
+                    DrawSleepelParticle(renderer, sleepelParticle, view);
+                    break;
+                case Ff7BattlePrimaryBerserkSpriteDraw berserkSprite:
+                    DrawBerserkSprite(renderer, berserkSprite, view);
+                    break;
+                case Ff7BattlePrimaryTranquilizerDraw tranquilizer:
+                    DrawTranquilizer(renderer, tranquilizer, view);
+                    break;
+                case Ff7BattlePrimaryDemiDraw demi:
+                    DrawDemi(renderer, demi, view);
+                    break;
+                case Ff7BattlePrimaryDeathForceDraw deathForce:
+                    DrawDeathForce(renderer, deathForce, view);
+                    break;
+                case Ff7BattlePrimaryReviveModelDraw reviveModel:
+                    DrawReviveModel(renderer, reviveModel, view);
+                    break;
+                case Ff7BattlePrimaryReviveParticleDraw reviveParticle:
+                    DrawReviveParticle(renderer, reviveParticle, view);
                     break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);

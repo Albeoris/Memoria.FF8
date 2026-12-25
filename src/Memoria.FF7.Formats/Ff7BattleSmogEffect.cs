@@ -20,7 +20,7 @@ public static class Ff7BattleSmogEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleSmog(new(), 0, targetMask) };
     }
 
-    internal static Ff7BattleSmogState CreateState(ushort targetMask)
+    public static Ff7BattleSmogState CreateState(ushort targetMask)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0)
         {

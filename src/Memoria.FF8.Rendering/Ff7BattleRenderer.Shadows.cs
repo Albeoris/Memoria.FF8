@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF7.Formats;
@@ -10,7 +9,7 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff7BattleRenderer
 {
     private readonly Ff7BattleShadowResources? shadow;
-    private readonly Dictionary<string, (ushort X, ushort Z, short Offset)> shadowParameters = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, BattleShadowParameters> shadowParameters = new(StringComparer.OrdinalIgnoreCase);
 
     public ImmutableArray<Vector3> CaptureActorShadow(Ff7BattleActorVisual actor)
     {
@@ -26,12 +25,7 @@ public sealed partial class Ff7BattleRenderer
         }
         if (!shadowParameters.TryGetValue(actor.ModelPrefix, out var parameters))
         {
-            byte[] data = Read(archive, actor.ModelPrefix + "ab");
-            if (data.Length < 12)
-            {
-                throw new InvalidDataException("FFVII actor shadow requires its original action header.");
-            }
-            parameters = (BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(6)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(8)), BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(10)));
+            parameters = BattleShadowParameters.Read(Read(archive, actor.ModelPrefix + "ab"));
             shadowParameters.Add(actor.ModelPrefix, parameters);
         }
         Matrix4x4 placement = Matrix4x4.CreateRotationY(actor.FacingRadians) * Matrix4x4.CreateTranslation(actor.Position);

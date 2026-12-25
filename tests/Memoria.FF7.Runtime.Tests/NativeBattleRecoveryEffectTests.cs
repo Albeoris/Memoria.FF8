@@ -13,6 +13,7 @@ internal static class NativeBattleRecoveryEffectTests
         ParticleSequence(Ff7BattleCureKind.TurboEther, 0x20, 0x7907);
         ParticleSequence(Ff7BattleCureKind.Elixir, 0x40, 0x78C7);
         ParticleSequence(Ff7BattleCureKind.Regen, 0x60, 0x7887);
+        ParticleSequence(Ff7BattleCureKind.Howling, 0, 0x7A07);
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
         {

@@ -28,7 +28,18 @@ public enum Ff7BattlePrimaryFamily
     MBarrier,
     Reflect,
     Wall,
-    Stop
+    Stop,
+    Sleepel,
+    Silence,
+    Berserk,
+    DeBarrier,
+    DeSpell,
+    Esuna,
+    Resist,
+    Remedy,
+    Tranquilizer,
+    Demi,
+    WhiteWind
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0) : Ff7BattlePrimaryCallback;
@@ -53,7 +64,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             throw new ArgumentOutOfRangeException(nameof(kind));
         }
-        int step = BitOperations.PopCount(targets) >= 5 ? 10 : 0;
+        int step = Ff7BattleCureEffect.TargetInterval(kind, BitOperations.PopCount(targets));
         return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.Cure, targets, step, kind) { Owner = owner });
     }
 
@@ -82,17 +93,18 @@ public static partial class Ff7BattlePrimaryEffects
         switch (callback)
         {
             case Ff7BattlePrimaryTargetGroup group:
+                if ((group.Targets & ~0x03F7) != 0 || (uint)group.NextTarget >= 10 || (group.Targets >> group.NextTarget) == 0 || group.Step < 0 || (uint)group.Age >= Math.Max(1, group.Step))
+                {
+                    throw new InvalidDataException("FFVII primary target group has an invalid mask, cursor or dispatch interval.");
+                }
                 if (group.Age != 0)
                 {
                     return group with { Age = group.Age + 1 >= group.Step ? 0 : group.Age + 1 };
                 }
-                int next = group.NextTarget;
+                uint pending = (uint)group.Targets & (uint.MaxValue << group.NextTarget);
                 while (true)
                 {
-                    while ((group.Targets & (1 << next)) == 0)
-                    {
-                        next++;
-                    }
+                    int next = BitOperations.TrailingZeroCount(pending);
                     switch (group.Family)
                     {
                         case Ff7BattlePrimaryFamily.Cure:
@@ -122,6 +134,26 @@ public static partial class Ff7BattlePrimaryEffects
                         case Ff7BattlePrimaryFamily.Ice2:
                         case Ff7BattlePrimaryFamily.Bolt2:
                             InitializeElementalMagicTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Sleepel:
+                        case Ff7BattlePrimaryFamily.Silence:
+                        case Ff7BattlePrimaryFamily.Berserk:
+                            InitializeStatusMagicTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Demi:
+                            InitializeDemiTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Tranquilizer:
+                            InitializeTranquilizerTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.DeBarrier:
+                        case Ff7BattlePrimaryFamily.DeSpell:
+                            InitializeDispelTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Esuna:
+                        case Ff7BattlePrimaryFamily.Resist:
+                        case Ff7BattlePrimaryFamily.Remedy:
+                            InitializeRecoveryTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Barrier:
                         case Ff7BattlePrimaryFamily.MBarrier:
@@ -173,14 +205,14 @@ public static partial class Ff7BattlePrimaryEffects
                         default:
                             throw new NotSupportedException("FFVII primary target driver has an unsupported initializer.");
                     }
-                    next++;
-                    if (group.Targets < (1 << next))
+                    pending &= pending - 1;
+                    if (pending == 0)
                     {
                         return null;
                     }
                     if (group.Step != 0)
                     {
-                        return group with { NextTarget = next, Age = group.Step == 1 ? 0 : 1 };
+                        return group with { NextTarget = next + 1, Age = group.Step == 1 ? 0 : 1 };
                     }
                 }
             case Ff7BattlePrimaryCureController cure:

@@ -36,7 +36,7 @@ public sealed partial class Ff7BattleRenderer
             PcPolygonModel.Read(Read(MagicArchive(), "sarchi33.p"), vertexScale: 25)
         ];
         Matrix4x4 transform = Matrix4x4.CreateScale(mesh.TransverseScale / 4096f, mesh.LongitudinalScale / 4096f, mesh.TransverseScale / 4096f) * BattleRigidPose.Rotation(mesh.Rotation) * basis.Matrix * Matrix4x4.CreateTranslation(source.Position);
-        DrawModel(renderer, searchScopeMeshes[mesh.Model], [], transform, view, new() { Cull = true }, alpha / 255f);
+        DrawModel(renderer, searchScopeMeshes[mesh.Model], [], transform, view, BeginEffectMaterial(), alpha / 255f, effectBlendMode: 1);
     }
 
     private void DrawSearchScopeSprite(ITriangleRenderer renderer, Ff7BattleBraverPoint position, int stage, int frame, CameraView view)

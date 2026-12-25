@@ -29,7 +29,7 @@ public sealed partial class Ff7BattleRenderer
             textures = fire2Overrides[page] ??= [ReadMagicTexture(MagicArchive(), $"faira0{page}.tex")];
         }
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, textures, transform, view, new() { Cull = true }, colorBlend: new ModelColorBlend(0, 0, 0, draw.Weight));
+        DrawModel(renderer, model.Mesh, textures, transform, view, BeginEffectMaterial(), colorBlend: new ModelColorBlend(0, 0, 0, draw.Weight), effectBlendMode: 1);
     }
 
     private void DrawBolt2Sprite(ITriangleRenderer renderer, Ff7BattlePrimaryBolt2SpriteDraw draw, CameraView view)

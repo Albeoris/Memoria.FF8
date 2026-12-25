@@ -23,8 +23,8 @@ public sealed partial class Ff7BattleRenderer
             float scale = (512 + effect.Frame * 3584 / 22) / 4096f;
             Matrix4x4 first = BattleRigidPose.Rotation(new(0, 0, effect.ChargeRotation)) * Matrix4x4.CreateScale(scale) * weapon;
             Matrix4x4 second = BattleRigidPose.Rotation(new(0, 0, effect.CounterRotation)) * Matrix4x4.CreateScale(scale * 1.125f) * weapon;
-            DrawModel(renderer, bigShotCharge, bigShotChargeTextures, first, view, new() { Cull = true });
-            DrawModel(renderer, bigShotCharge, bigShotChargeTextures, second, view, new() { Cull = true });
+            DrawModel(renderer, bigShotCharge, bigShotChargeTextures, first, view, BeginEffectMaterial(), effectBlendMode: 4);
+            DrawModel(renderer, bigShotCharge, bigShotChargeTextures, second, view, BeginEffectMaterial(), effectBlendMode: 1);
         }
 
         foreach (Ff7BattleBigShotParticle particle in effect.Particles ?? [])

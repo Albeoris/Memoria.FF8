@@ -26,7 +26,7 @@ public sealed partial class Ff7BattleRenderer
             basis *= new Matrix4x4(view.Right.X, view.Right.Y, view.Right.Z, 0, view.Up.X, view.Up.Y, view.Up.Z, 0, view.Forward.X, view.Forward.Y, view.Forward.Z, 0, 0, 0, 0, 1);
         }
         Matrix4x4 transform = basis * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new(0, 0, 0, draw.ColorWeight));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.ColorWeight), effectBlendMode: 1);
     }
 
     private void DrawTailLaserSprite(ITriangleRenderer renderer, Ff7BattleTailLaserSprite draw, CameraView view)

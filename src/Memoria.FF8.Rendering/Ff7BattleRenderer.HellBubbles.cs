@@ -33,7 +33,7 @@ public sealed partial class Ff7BattleRenderer
         Matrix4x4 rotation = BattleRigidPose.Rotation(new(draw.Pitch, draw.Yaw, 1024));
         Matrix4x4 scale = Matrix4x4.CreateScale(draw.Width / 4096f, draw.Length / 4096f, draw.Width / 4096f);
         Matrix4x4 transform = scale * rotation * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, bubbleCloud, bubbleCloudTextures, transform, view, new() { Cull = true }, Math.Min(255, draw.Brightness * 2) / 255f);
+        DrawModel(renderer, bubbleCloud, bubbleCloudTextures, transform, view, BeginEffectMaterial(), Math.Min(255, draw.Brightness * 2) / 255f, effectBlendMode: 1);
     }
 
     private void DrawBubbleRibbon(ITriangleRenderer renderer, Ff7BattlePrimaryBubbleRibbonDraw draw, CameraView view)

@@ -90,7 +90,7 @@ public static partial class Ff7BattlePrimaryEffects
             pass.Allocate(new Ff7BattleTailLaserFragment(next, velocity, 4 + random() % 16) { Owner = sweep.Owner });
         }
         Ff7BattleBraverPoint smoke = new((short)(next.X + random() % 200 - 100), 0, (short)(next.Z + random() % 200 - 100));
-        pass.TailLaserSecondaries.Add(new Ff7BattleTailLaserSecondarySprite(10, smoke));
+        pass.SecondaryCallbacks.Add(new Ff7BattleTailLaserSecondarySprite(10, smoke));
         ushort remaining = sweep.Targets;
         for (int target = 0; target < 10; target++)
         {
@@ -123,7 +123,7 @@ public static partial class Ff7BattlePrimaryEffects
                 short yaw = (short)(index << 8);
                 Ff7BattleBraverPoint local = new((short)(SilkCosine(pitch) * 160 >> 12), (short)(SilkSine(pitch) * 160 >> 12), 0);
                 Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(local, Ff7BattleEffectMatrix.RotateXyz(new(0, yaw, 0)));
-                pass.TailLaserSecondaries.Add(new Ff7BattleTailLaserSecondarySpark(target with { Y = 0 }, velocity, yaw, pitch));
+                pass.SecondaryCallbacks.Add(new Ff7BattleTailLaserSecondarySpark(target with { Y = 0 }, velocity, yaw, pitch));
             }
         }
         if (impact.Age < 12 && (impact.Age & 3) == 0)
@@ -143,8 +143,8 @@ public static partial class Ff7BattlePrimaryEffects
         }
         if (impact.Age >= 19)
         {
-            pass.TailLaserSecondaries.Add(TailLaserFlash(target, 7, random));
-            pass.TailLaserSecondaries.Add(TailLaserFlash(target, 5, random));
+            pass.SecondaryCallbacks.Add(TailLaserFlash(target, 7, random));
+            pass.SecondaryCallbacks.Add(TailLaserFlash(target, 5, random));
         }
         if (impact.Age == 20)
         {

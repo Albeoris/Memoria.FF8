@@ -12,10 +12,14 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawSecondaryEffects(ITriangleRenderer renderer, Ff7BattleSecondaryState state, CameraView view)
     {
-        foreach (Ff7BattleSecondaryDraw draw in state.DrawOrder)
+        for (int index = 0; index < state.DrawOrder.Count; index++)
         {
+            Ff7BattleSecondaryDraw draw = state.DrawOrder[index];
             switch (draw.Kind)
             {
+                case Ff7BattleSecondaryDrawKind.Revive:
+                    DrawReviveModel(renderer, state.ReviveModels[draw.Index], view);
+                    break;
                 case Ff7BattleSecondaryDrawKind.Trail:
                     Ff7BattleTrailDraw trail = state.Trails[draw.Index];
                     Vector4 start = TrailColor(trail.StartColor);
@@ -67,13 +71,13 @@ public sealed partial class Ff7BattleRenderer
         {
             gunMuzzle ??= PcPolygonModel.Read(Read(MagicArchive(), "ff7/data/battle/magic/mgun/jo_fir.p"), vertexScale: 25);
             Matrix4x4 transform = new(muzzle.XAxis.X / 4096f, muzzle.XAxis.Y / 4096f, muzzle.XAxis.Z / 4096f, 0, muzzle.YAxis.X / 4096f, muzzle.YAxis.Y / 4096f, muzzle.YAxis.Z / 4096f, 0, muzzle.ZAxis.X / 4096f, muzzle.ZAxis.Y / 4096f, muzzle.ZAxis.Z / 4096f, 0, muzzle.Origin.X, muzzle.Origin.Y, muzzle.Origin.Z, 1);
-            DrawModel(renderer, gunMuzzle, [], transform, view, new() { Cull = true });
+            DrawModel(renderer, gunMuzzle, [], transform, view, BeginEffectMaterial(), effectBlendMode: 1);
         }
         void DrawCasing(Ff7BattleGunCasing casing)
         {
             gunCasing ??= PcPolygonModel.Read(Read(MagicArchive(), "jo_tam.p"), vertexScale: 25);
             Matrix4x4 transform = BattleRigidPose.Rotation(new(0, casing.Yaw, 0)) * Matrix4x4.CreateTranslation(casing.Position.Position);
-            DrawModel(renderer, gunCasing, [], transform, view, new() { Cull = true });
+            DrawModel(renderer, gunCasing, [], transform, view, BeginEffectMaterial(), effectBlendMode: 1);
         }
         void DrawSpark(Ff7BattleGunSpark spark)
         {

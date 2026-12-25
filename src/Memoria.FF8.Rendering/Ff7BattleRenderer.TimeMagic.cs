@@ -10,15 +10,7 @@ public sealed partial class Ff7BattleRenderer
     private readonly Ff7BattleEffectModel?[] timeModels = new Ff7BattleEffectModel?[7];
     private TimeMagicMesh? hasteClock;
     private TimeMagicMesh? slowClock;
-    private Lazy<Ff7BattleTimeMagicResources>? timeResources;
-
-    public void SetTimeMagicResources(Func<Ff7BattleTimeMagicResources> load)
-    {
-        ArgumentNullException.ThrowIfNull(load);
-        timeResources = new(load);
-        hasteClock = null;
-        slowClock = null;
-    }
+    private Ff7BattleTimeMagicResources? timeResources;
 
     private void DrawTimeMagic(ITriangleRenderer renderer, Ff7BattlePrimaryTimeMagicDraw draw, CameraView view)
     {
@@ -26,7 +18,7 @@ public sealed partial class Ff7BattleRenderer
         PcPolygonModel mesh = resource.Mesh;
         if (draw.Model is Ff7BattleTimeMagicModel.HasteClock or Ff7BattleTimeMagicModel.SlowClock)
         {
-            Ff7BattleTimeMagicResources shapes = timeResources?.Value ?? throw new InvalidOperationException("FFVII time magic requires the installed clock deformation tables.");
+            Ff7BattleTimeMagicResources shapes = timeResources ??= Ff7PcExecutableData.LoadBattleTimeMagic(EffectInstallation());
             if (draw.Model == Ff7BattleTimeMagicModel.HasteClock)
             {
                 hasteClock ??= new(mesh, shapes.HasteFirst.Count);
@@ -39,14 +31,7 @@ public sealed partial class Ff7BattleRenderer
             }
         }
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position + draw.DepthOffset * view.Forward);
-        Ff7ModelMaterialState material = new() { Cull = true };
-        if (draw.Additive)
-        {
-            material.Blend = TriangleBlend.Add;
-            material.BlendMode = 1;
-            material.DepthWrite = false;
-        }
-        DrawModel(renderer, mesh, resource.Textures, transform, view, material, colorBlend: new(0, 0, 0, draw.Weight));
+        DrawModel(renderer, mesh, resource.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: draw.Additive ? 1 : 4);
     }
 
     private Ff7BattleEffectModel LoadTimeMagicModel(Ff7BattleTimeMagicModel model)

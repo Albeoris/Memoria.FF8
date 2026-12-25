@@ -160,6 +160,7 @@ public sealed partial class Ff7BattleSession
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Ether or Ff7BattleCureKind.TurboEther }) => 31,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Elixir }) => 69,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Regen }) => 91,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Howling }) => 358,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.PhoenixDown }) => 382,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Antidote }) => 92,
             _ => null

@@ -89,7 +89,7 @@ public sealed class Ff7BattleTailLaserTests
         {
             secondary = Ff7BattleSecondaryEffects.Advance(secondary, context.ActorPoint, context.ActorRotation, () => throw new InvalidOperationException());
             primary = Ff7BattlePrimaryEffects.Advance(primary, context);
-            foreach (Ff7BattleTailLaserSecondary callback in primary.TailLaserSecondaries.Cast<Ff7BattleTailLaserSecondary>())
+            foreach (Ff7BattleTailLaserSecondary callback in primary.SecondaryCallbacks.Cast<Ff7BattleTailLaserSecondary>())
             {
                 secondary = Ff7BattleSecondaryEffects.ScheduleTailLaser(secondary, callback);
             }

@@ -33,7 +33,7 @@ public static class Ff7BattleSearchScopeEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleSearchScope(new() { SearchScopeCounter = initialScaleCounter }, targets, source, targetCenter) };
     }
 
-    internal static Ff7BattleSearchScopeState CreateState(ushort targets, Vector3 source, Vector3 targetCenter, short initialScaleCounter = 0)
+    public static Ff7BattleSearchScopeState CreateState(ushort targets, Vector3 source, Vector3 targetCenter, short initialScaleCounter = 0)
     {
         if (targets == 0 || (targets & ~0x03F7) != 0)
         {

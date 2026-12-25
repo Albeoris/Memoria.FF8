@@ -18,6 +18,11 @@ public static class Ff7BattleFireEffect
 
     public static Ff7BattleFireState Start(ushort targetMask)
     {
+        return CreateState(targetMask) with { Primary = Ff7BattlePrimaryEffects.ScheduleFire(new(), targetMask) };
+    }
+
+    public static Ff7BattleFireState CreateState(ushort targetMask)
+    {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0)
         {
             throw new ArgumentOutOfRangeException(nameof(targetMask));
@@ -31,7 +36,7 @@ public static class Ff7BattleFireEffect
                 targets.Add(new(slot));
             }
         }
-        return new(0, targets.AsReadOnly(), []) { Primary = Ff7BattlePrimaryEffects.ScheduleFire(new(), targetMask) };
+        return new(0, targets.AsReadOnly(), []);
     }
 
     public static Ff7BattleFireUpdate Advance(Ff7BattleFireState state, Func<int, int> boneCount, Func<int, int, Vector3> bonePosition, Func<int, int> collisionRadius, Func<int> nextVisualRandom)

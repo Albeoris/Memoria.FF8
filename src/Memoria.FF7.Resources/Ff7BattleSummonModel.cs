@@ -23,7 +23,11 @@ public readonly record struct Ff7BattleSummonPosition(int X, int Y, int Z)
     public System.Numerics.Vector3 ToVector() => new(X, Y, Z);
 }
 
-public sealed record Ff7BattleSummonClipSequence(IReadOnlyList<int> Clips, int? LoopFrom);
+public sealed record Ff7BattleSummonClipSequence(IReadOnlyList<int> Clips, int? LoopFrom)
+{
+    public int HiddenFrames { get; init; }
+    public bool FadeIn { get; init; }
+}
 
 public sealed record Ff7BattleSummonModel(Ff7BattleSummonAnimation Animation, IReadOnlyList<PcPolygonModel?> Parts, IReadOnlyList<PcTexture> Textures)
 {
@@ -127,10 +131,39 @@ public sealed class Ff7BattleSummonAnimation
         }
         List<int> clips = [];
         int? label = null;
+        bool visible = true;
+        bool fadeIn = false;
+        int hiddenFrames = 0;
+        byte wait = 0;
         for (int position = headerSize; position < allocation.Length; position++)
         {
             byte opcode = allocation[position];
-            if (opcode < clipCount)
+            if (clips.Count == 0 && label is null && opcode is 0xE7 or 0xE1 or 0xF4 or 0xF3)
+            {
+                switch (opcode)
+                {
+                    case 0xE7 when position + 1 < allocation.Length:
+                        visible = allocation[++position] != 0;
+                        break;
+                    case 0xE1:
+                        fadeIn = true;
+                        break;
+                    case 0xF4 when position + 1 < allocation.Length:
+                        wait = allocation[++position];
+                        break;
+                    case 0xF3 when !visible:
+                        hiddenFrames += wait;
+                        wait = 0;
+                        break;
+                    default:
+                        throw new InvalidDataException("The FFVII model has an unsupported visibility or wait instruction.");
+                }
+            }
+            else if (!visible)
+            {
+                throw new InvalidDataException("The FFVII model starts its clip sequence while hidden.");
+            }
+            else if (opcode < clipCount)
             {
                 clips.Add(opcode);
             }
@@ -140,11 +173,11 @@ public sealed class Ff7BattleSummonAnimation
             }
             else if (clips.Count != 0 && (opcode == 0xF1 || opcode == 0xFE && position + 1 < allocation.Length && allocation[position + 1] == 0xC0))
             {
-                return new(clips.AsReadOnly(), null);
+                return new(clips.AsReadOnly(), null) { HiddenFrames = hiddenFrames, FadeIn = fadeIn };
             }
             else if (opcode == 0xC1 && label is int start && start < clips.Count)
             {
-                return new(clips.AsReadOnly(), start);
+                return new(clips.AsReadOnly(), start) { HiddenFrames = hiddenFrames, FadeIn = fadeIn };
             }
             else
             {

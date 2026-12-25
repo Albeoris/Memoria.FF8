@@ -30,25 +30,25 @@ public static partial class Ff7BattlePrimaryEffects
 
     private sealed partial class PrimaryPass
     {
-        public readonly List<Ff7BattleActorModelWrite> ActorWrites = [];
-        public readonly List<Ff7BattleActorModelSound> ActorSounds = [];
-        public readonly List<Ff7BattleBossDeathShakeRequest> BossDeathShakes = [];
-        private readonly Dictionary<int, Ff7BattleActorModelModifiers> actorModels = [];
-        private readonly Dictionary<int, short> actorRootZ = [];
+        public Ff7BattleOutputBuffer<Ff7BattleActorModelWrite> ActorWrites;
+        public Ff7BattleOutputBuffer<Ff7BattleActorModelSound> ActorSounds;
+        public Ff7BattleOutputBuffer<Ff7BattleBossDeathShakeRequest> BossDeathShakes;
+        private Dictionary<int, Ff7BattleActorModelModifiers>? actorModels;
+        private Dictionary<int, short>? actorRootZ;
 
         public Ff7BattleActorModelModifiers ReadActorModel(int target)
         {
-            if (!actorModels.TryGetValue(target, out Ff7BattleActorModelModifiers? model))
+            if (actorModels is null || !actorModels.TryGetValue(target, out Ff7BattleActorModelModifiers? model))
             {
                 model = Context?.ActorModel?.Invoke(target) ?? throw new InvalidDataException("FFVII actor death requires its native actor model fields.");
-                actorModels.Add(target, model);
+                (actorModels ??= []).Add(target, model);
             }
             return model;
         }
 
         public short ReadActorRootZ(int target)
         {
-            return actorRootZ.TryGetValue(target, out short z) ? z : Context?.ActorRootZ?.Invoke(target) ?? throw new InvalidDataException("FFVII boss death requires the actor's native root Z.");
+            return actorRootZ is not null && actorRootZ.TryGetValue(target, out short z) ? z : Context?.ActorRootZ?.Invoke(target) ?? throw new InvalidDataException("FFVII boss death requires the actor's native root Z.");
         }
 
         public void WriteActorModel(Ff7BattleActorModelWrite write)
@@ -56,15 +56,15 @@ public static partial class Ff7BattlePrimaryEffects
             ActorWrites.Add(write);
             if (write.Modifiers is { } model)
             {
-                actorModels[write.Target] = model;
+                (actorModels ??= [])[write.Target] = model;
             }
             if (write.WorldZ is short z)
             {
-                actorRootZ[write.Target] = z;
+                (actorRootZ ??= [])[write.Target] = z;
             }
             if (write.RestoreHome)
             {
-                actorRootZ[write.Target] = Context?.ActorHomeZ?.Invoke(write.Target) ?? throw new InvalidDataException("FFVII actor death completion requires its native home root Z.");
+                (actorRootZ ??= [])[write.Target] = Context?.ActorHomeZ?.Invoke(write.Target) ?? throw new InvalidDataException("FFVII actor death completion requires its native home root Z.");
             }
         }
     }

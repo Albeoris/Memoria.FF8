@@ -4,14 +4,46 @@ namespace Memoria.FF8.Rendering;
 
 public sealed class Ff7ModelMaterialState
 {
-    public TriangleBlend Blend = TriangleBlend.Replace;
-    public int BlendMode = 4;
-    public bool DepthTest = true;
-    public bool DepthWrite = true;
+    public TriangleBlend Blend;
+    public int BlendMode;
+    public bool DepthTest;
+    public bool DepthWrite;
     public bool Cull;
-    public bool Gouraud = true;
-    public float AlphaReference = 1f / 255;
-    public TriangleSampler Sampler = TriangleSampler.PointWrap;
+    public bool Gouraud;
+    public float AlphaReference;
+    public TriangleSampler Sampler;
+
+    public Ff7ModelMaterialState()
+    {
+        Reset(false);
+    }
+
+    internal void Reset(bool cull)
+    {
+        Blend = TriangleBlend.Replace;
+        BlendMode = 4;
+        DepthTest = true;
+        DepthWrite = true;
+        Cull = cull;
+        Gouraud = true;
+        AlphaReference = 1f / 255;
+        Sampler = TriangleSampler.PointWrap;
+    }
+
+    // Magic archive descriptors override the source P material for each draw, including shared meshes.
+    public byte ApplyEffectBlend(int mode)
+    {
+        BlendMode = mode;
+        (Blend, byte alpha) = mode switch
+        {
+            0 => (TriangleBlend.Alpha, (byte)128),
+            1 => (TriangleBlend.AlphaAdd, (byte)128),
+            3 => (TriangleBlend.AlphaAdd, (byte)64),
+            4 => (TriangleBlend.Replace, (byte)255),
+            _ => throw new NotSupportedException($"Unsupported FFVII effect blend mode {mode}.")
+        };
+        return alpha;
+    }
 
     public void Apply(PcRenderState state, bool forceAlphaBlend = false)
     {

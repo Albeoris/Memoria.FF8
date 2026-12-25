@@ -6,6 +6,67 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class Ff7BattlePrimaryPoolTests
 {
+    [Theory]
+    [InlineData(0, 0, 1, 0)]
+    [InlineData(8, 0, 1, 0)]
+    [InlineData(1, 1, 1, 0)]
+    [InlineData(1, 32, 1, 0)]
+    [InlineData(1, 0, -1, 0)]
+    [InlineData(1, 0, 0, 1)]
+    [InlineData(1, 0, 2, 2)]
+    public void RestoredGroupRejectsInvalidTargetOrTiming(int targets, int cursor, int step, int age)
+    {
+        Ff7BattlePrimaryCallback?[] slots = new Ff7BattlePrimaryCallback?[Ff7BattlePrimaryEffects.Capacity];
+        slots[0] = new Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily.Cure, (ushort)targets, step, NextTarget: cursor) { Age = age };
+        Ff7BattlePrimaryContext context = new((_, _, _) => default, _ => default, _ => 1, () => throw new InvalidOperationException());
+        Assert.Throws<InvalidDataException>(() => Ff7BattlePrimaryEffects.Advance(new() { Slots = slots }, context));
+    }
+
+    [Fact]
+    public void SchedulingAnotherEffectPreservesOnlyTheCurrentPassReceipts()
+    {
+        Ff7BattlePrimaryContext context = new((_, _, _) => default, _ => default, _ => 126, () => 1, JointPoint: (_, _) => default);
+        Ff7BattlePrimaryState first = Ff7BattlePrimaryEffects.Advance(Ff7BattlePrimaryEffects.ScheduleBolt(new(), 1), context);
+        Ff7BattlePrimaryState scheduled = Ff7BattlePrimaryEffects.ScheduleBolt(first, 0x10);
+        Ff7BattlePrimaryState second = Ff7BattlePrimaryEffects.Advance(scheduled, context);
+        Assert.Equal(0, Assert.Single(first.TargetReactions).Target);
+        Assert.Equal(0, Assert.Single(scheduled.TargetReactions).Target);
+        Assert.Equal(4, Assert.Single(second.TargetReactions).Target);
+        Assert.Equal(1, scheduled.ImpactTargets);
+        Assert.Equal(16, second.ImpactTargets);
+    }
+
+    [Fact]
+    public void SecondaryBatchFillsHolesInOrderWithoutMutatingTheCapturedPool()
+    {
+        Ff7BattleSecondaryCallback?[] slots = new Ff7BattleSecondaryCallback?[Ff7BattleSecondaryEffects.Capacity];
+        slots[1] = new Ff7BattleDelayedSoundCallback(2, 1);
+        Ff7BattleSecondaryState original = new() { Slots = slots };
+        Ff7BattleSecondaryCallback[] callbacks = [new Ff7BattleDelayedSoundCallback(1, 1), new Ff7BattleDelayedSoundCallback(3, 1)];
+        Ff7BattleSecondaryState scheduled = Ff7BattleSecondaryEffects.ScheduleCallbacks(original, callbacks);
+        Assert.Same(original, Ff7BattleSecondaryEffects.ScheduleCallbacks(original, []));
+        Assert.Null(original.Slots[0]);
+        Assert.Null(original.Slots[2]);
+        Assert.Same(callbacks[0], scheduled.Slots[0]);
+        Assert.Same(original.Slots[1], scheduled.Slots[1]);
+        Assert.Same(callbacks[1], scheduled.Slots[2]);
+        Ff7BattleSecondaryCallback?[] full = Enumerable.Repeat(callbacks[0], Ff7BattleSecondaryEffects.Capacity).ToArray();
+        full[0] = null;
+        Assert.Throws<InvalidOperationException>(() => Ff7BattleSecondaryEffects.ScheduleCallbacks(new() { Slots = full }, callbacks));
+        Assert.Null(full[0]);
+    }
+
+    [Fact]
+    public void SecondaryCallbacksKeepTheExistingSnapshotKey()
+    {
+        Ff7BattlePrimaryState state = new() { SecondaryCallbacks = [new Ff7BattleReviveFade(new(1, 2, 3), 1024)] };
+        string json = JsonSerializer.Serialize(state);
+        Assert.Contains("\"TailLaserSecondaries\"", json);
+        Ff7BattlePrimaryState restored = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(json)!;
+        Assert.Equal(state.SecondaryCallbacks[0], Assert.Single(restored.SecondaryCallbacks));
+        Assert.Empty(Ff7BattlePrimaryEffects.Advance(restored).SecondaryCallbacks);
+    }
+
     [Fact]
     public void RocketPreservesNativePhysicalCallbacksAndRandomOrderAcrossRestore()
     {

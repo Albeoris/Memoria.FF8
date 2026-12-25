@@ -37,6 +37,18 @@ public sealed class Ff7BattleSummonTests
 
         Ff7BattleSummonModelResources models = Ff7PcExecutableData.LoadSummonModels(installation);
         Color[] chocoMog = Render(new(false, 0, 2, new(0, 0, 0), 0));
+        Ff7BattleSummonModelDraw start = new(false, 0, 2, new(0, 0, 0), 0);
+        Ff7BattleSummonModelDraw end = start with { Frame = 3, Position = new(900, -100, 0), Yaw = 256 };
+        Color[] arrived = Render(end);
+        renderer.Render(gpu, 320, 240, frame with { SummonModel = end, SummonBlend = new(start, 0) });
+        Assert.True(chocoMog.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        renderer.Render(gpu, 320, 240, frame with { SummonModel = end, SummonBlend = new(start, 1) });
+        Assert.True(arrived.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        renderer.Render(gpu, 320, 240, frame with { SummonModel = end, SummonBlend = new(start, 0.5f) });
+        Color[] middle = GpuTestDevice.Read(gpu.Target);
+        Assert.False(middle.SequenceEqual(chocoMog));
+        Assert.False(middle.SequenceEqual(arrived));
+        Assert.False(middle.SequenceEqual(baseline));
         foreach ((byte attack, int clip, int clipFrame) in new (byte, int, int)[] { (0x39, 0, 40), (0x42, 2, 10) })
         {
             string bank = models.Banks(attack).Single();

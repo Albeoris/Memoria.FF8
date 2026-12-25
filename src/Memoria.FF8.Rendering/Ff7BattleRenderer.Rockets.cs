@@ -22,7 +22,7 @@ public sealed partial class Ff7BattleRenderer
         foreach (Ff7BattleRocketProjectile missile in state.Missiles)
         {
             Matrix4x4 transform = Matrix4x4.CreateScale(0.5f) * baseRotation * Ff7BattleRocketEffect.YawMatrix(missile.Yaw) * Matrix4x4.CreateTranslation(missile.Position.Position);
-            DrawModel(renderer, rocketMesh, [], transform, view, new() { Cull = true }, 247 / 255f);
+            DrawModel(renderer, rocketMesh, [], transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, 247), effectBlendMode: 4);
         }
         foreach (Ff7BattleRocketSprite sprite in state.Sprites)
         {

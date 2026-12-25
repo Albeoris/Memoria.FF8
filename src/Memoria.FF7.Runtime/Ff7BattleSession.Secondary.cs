@@ -27,6 +27,22 @@ public sealed partial class Ff7BattleSession
     public Ff7BattleStageFadeState? StageFade => state.StageFade;
     public Ff7BattleStageFadeState? RenderStageFade => state.RenderStageFade ?? state.StageFade;
 
+    private void ApplyPrimarySecondaryReceipts(Ff7BattlePrimaryState primary)
+    {
+        if (primary.SecondaryCallbacks.Count != 0)
+        {
+            state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleCallbacks(EnsureSecondaryEffects(), primary.SecondaryCallbacks) };
+        }
+    }
+
+    private static void ValidateSecondaryReceipts(Ff7BattlePrimaryState primary)
+    {
+        if (primary.SecondaryCallbacks is null || primary.SecondaryCallbacks.Count > Ff7BattleSecondaryEffects.Capacity || primary.SecondaryCallbacks.Any(callback => callback is not { Age: 0 } || !(IsValidTailLaserSecondary(callback) || IsValidElectromagSecondary(callback) || callback is Ff7BattleReviveFade { Position: not null })))
+        {
+            throw new InvalidDataException("FFVII primary effect produced invalid secondary callbacks.");
+        }
+    }
+
     private void ScheduleActionScreenPulse(byte delay)
     {
         state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleCallback(EnsureSecondaryEffects(), new Ff7BattleDelayedScreenPulseCallback(delay)) };
@@ -84,7 +100,7 @@ public sealed partial class Ff7BattleSession
 
     private static Ff7BattleSecondaryState CopySecondaryEffects(Ff7BattleSecondaryState source)
     {
-        return source with { Slots = source.Slots.ToArray(), Muzzles = source.Muzzles.ToArray(), Casings = source.Casings.ToArray(), Sparks = source.Sparks.ToArray(), Dust = source.Dust.ToArray(), Hitmarks = source.Hitmarks.ToArray(), SoundIds = source.SoundIds.ToArray(), ActorWrites = source.ActorWrites.ToArray(), ScreenPulses = source.ScreenPulses.ToArray(), LimitPreparations = source.LimitPreparations.ToArray(), SummonSparks = source.SummonSparks.ToArray(), WaveSparks = source.WaveSparks.ToArray(), TailLaserDraws = source.TailLaserDraws.ToArray(), ElectromagSprites = source.ElectromagSprites.ToArray(), Trails = source.Trails.ToArray(), DrawOrder = source.DrawOrder.ToArray() };
+        return source with { Slots = source.Slots.ToArray(), Muzzles = source.Muzzles.ToArray(), Casings = source.Casings.ToArray(), Sparks = source.Sparks.ToArray(), Dust = source.Dust.ToArray(), Hitmarks = source.Hitmarks.ToArray(), SoundIds = source.SoundIds.ToArray(), ActorWrites = source.ActorWrites.ToArray(), ScreenPulses = source.ScreenPulses.ToArray(), LimitPreparations = source.LimitPreparations.ToArray(), SummonSparks = source.SummonSparks.ToArray(), WaveSparks = source.WaveSparks.ToArray(), TailLaserDraws = source.TailLaserDraws.ToArray(), ElectromagSprites = source.ElectromagSprites.ToArray(), Trails = source.Trails.ToArray(), ReviveModels = source.ReviveModels.ToArray(), DrawOrder = source.DrawOrder.ToArray() };
     }
 
     private static bool IsValidElectromagSecondary(Ff7BattleSecondaryCallback? callback) => callback switch
@@ -100,9 +116,13 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (secondary.Slots is not { Count: Ff7BattleSecondaryEffects.Capacity } || secondary.Muzzles is null || secondary.Casings is null || secondary.Sparks is null || secondary.Dust is null || secondary.Hitmarks is null || secondary.SoundIds is null || secondary.DrawOrder is null || secondary.ActorWrites is null || secondary.ScreenPulses is null || secondary.SummonSparks is null || secondary.LimitPreparations is null || secondary.WaveSparks is null || secondary.TailLaserDraws is null || secondary.Trails is null || secondary.ElectromagSprites is null || secondary.ElectromagSprites.Any(draw => draw is null || draw.Position is null || draw.Resource is < 0 or >= 20 || draw.Frame < 0) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.Electromag && (uint)draw.Index >= secondary.ElectromagSprites.Count) || secondary.TailLaserDraws.Any(draw => !IsValidTailLaserDraw(draw)) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.TailLaser && (uint)draw.Index >= secondary.TailLaserDraws.Count) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.WaveSpark && (uint)draw.Index >= secondary.WaveSparks.Count) || secondary.DrawOrder.Count > Ff7BattleSecondaryEffects.Capacity || secondary.Muzzles.Count + secondary.Casings.Count + secondary.Sparks.Count + secondary.Dust.Count + secondary.Hitmarks.Count + secondary.SoundIds.Count + secondary.ScreenPulses.Count + secondary.SummonSparks.Count + secondary.LimitPreparations.Count + secondary.WaveSparks.Count + secondary.TailLaserDraws.Count + secondary.ElectromagSprites.Count + secondary.Trails.Count > Ff7BattleSecondaryEffects.Capacity)
+        if (secondary.Slots is not { Count: Ff7BattleSecondaryEffects.Capacity } || secondary.Muzzles is null || secondary.Casings is null || secondary.Sparks is null || secondary.Dust is null || secondary.Hitmarks is null || secondary.SoundIds is null || secondary.DrawOrder is null || secondary.ActorWrites is null || secondary.ScreenPulses is null || secondary.SummonSparks is null || secondary.LimitPreparations is null || secondary.WaveSparks is null || secondary.TailLaserDraws is null || secondary.ReviveModels is null || secondary.Trails is null || secondary.ElectromagSprites is null || secondary.ElectromagSprites.Any(draw => draw is null || draw.Position is null || draw.Resource is < 0 or >= 20 || draw.Frame < 0) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.Electromag && (uint)draw.Index >= secondary.ElectromagSprites.Count) || secondary.TailLaserDraws.Any(draw => !IsValidTailLaserDraw(draw)) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.TailLaser && (uint)draw.Index >= secondary.TailLaserDraws.Count) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.WaveSpark && (uint)draw.Index >= secondary.WaveSparks.Count) || secondary.DrawOrder.Count > Ff7BattleSecondaryEffects.Capacity || secondary.Muzzles.Count + secondary.Casings.Count + secondary.Sparks.Count + secondary.Dust.Count + secondary.Hitmarks.Count + secondary.SoundIds.Count + secondary.ScreenPulses.Count + secondary.SummonSparks.Count + secondary.LimitPreparations.Count + secondary.WaveSparks.Count + secondary.TailLaserDraws.Count + secondary.ElectromagSprites.Count + secondary.Trails.Count + secondary.ReviveModels.Count > Ff7BattleSecondaryEffects.Capacity)
         {
             throw new InvalidDataException("FFVII secondary effects require their original callback slots and draw receipts.");
+        }
+        if (secondary.ReviveModels.Any(draw => draw is not { Position: not null, FadeOut: >= 0 and < 15 } || draw.ScriptAge != 32 + draw.FadeOut) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.Revive && (uint)draw.Index >= secondary.ReviveModels.Count))
+        {
+            throw new InvalidDataException("FFVII revival fade lost its original pose or draw index.");
         }
         if (secondary.Trails.Any(draw => draw is null || !ValidEdge(draw.Start) || !ValidEdge(draw.End) || (uint)draw.StartColor > 0xFFFFFF || (uint)draw.EndColor > 0xFFFFFF) || secondary.DrawOrder.Any(draw => draw.Kind == Ff7BattleSecondaryDrawKind.Trail && (uint)draw.Index >= secondary.Trails.Count))
         {
@@ -144,6 +164,7 @@ public sealed partial class Ff7BattleSession
                 Ff7BattleLimitPreparationEmitter wrapper => !Enum.IsDefined(wrapper.Kind) || wrapper.Position is null || wrapper.Age > 12,
                 Ff7BattleLimitPreparationMesh mesh => !Enum.IsDefined(mesh.Kind) || mesh.Position is null || mesh.Age > 15,
                 Ff7BattleSummonSparkEmitter sparks => sparks.Position is null || sparks.Age > 22,
+                Ff7BattleReviveFade revive => revive.Position is null || revive.Age > 15,
                 Ff7BattleSummonSpark spark => !ValidSpark(spark),
                 _ => false
             };

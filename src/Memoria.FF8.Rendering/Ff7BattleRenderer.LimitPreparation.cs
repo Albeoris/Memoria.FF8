@@ -32,13 +32,13 @@ public sealed partial class Ff7BattleRenderer
         ushort? uvOffset = draw.Kind == Ff7BattleCastingKind.EnemySkill ? (ushort)0x80 : null;
         Matrix4x4 translation = Matrix4x4.CreateTranslation(draw.Position.X, 0, draw.Position.Z);
         ReadOnlySpan<int> flags = [0, 1, 5, 4];
-        Ff7ModelMaterialState material = new() { Cull = true };
+        Ff7ModelMaterialState material = BeginEffectMaterial();
         foreach (int flag in flags)
         {
             float x = (flag & 1) != 0 ? -transverse : transverse;
             float z = (flag & 4) != 0 ? -transverse : transverse;
             Matrix4x4 transform = Matrix4x4.CreateScale(x, vertical, z) * translation;
-            DrawModel(renderer, model.Mesh, model.Textures, transform, view, material, colorBlend: new ModelColorBlend(0, 0, 0, weight), nativeUvOffset: uvOffset);
+            DrawModel(renderer, model.Mesh, model.Textures, transform, view, material, colorBlend: new ModelColorBlend(0, 0, 0, weight), nativeUvOffset: uvOffset, effectBlendMode: 1);
         }
     }
 

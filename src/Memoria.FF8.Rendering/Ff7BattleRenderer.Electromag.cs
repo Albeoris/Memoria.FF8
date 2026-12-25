@@ -19,7 +19,7 @@ public sealed partial class Ff7BattleRenderer
         }
         Ff7BattleEffectModel model = electromagModels[draw.Resource] ??= Ff7BattleEffectModel.Read(MagicArchive(), ElectromagPath, ElectromagMeshes[draw.Resource], vertexScale: draw.Resource == 0 ? 50 : 25);
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new ModelColorBlend(0, 0, 0, draw.Weight));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new ModelColorBlend(0, 0, 0, draw.Weight), effectBlendMode: 1);
     }
 
     private void DrawElectromagSprite(ITriangleRenderer renderer, Ff7BattleElectromagSpriteDraw draw, CameraView view)

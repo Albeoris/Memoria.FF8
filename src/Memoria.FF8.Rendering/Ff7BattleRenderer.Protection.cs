@@ -34,6 +34,6 @@ public sealed partial class Ff7BattleRenderer
         float scale = draw.Scale / 4096f;
         Matrix4x4 size = Matrix4x4.CreateScale((draw.Reflection & 1) == 0 ? scale : -scale, (draw.Reflection & 2) == 0 ? scale : -scale, scale);
         Matrix4x4 transform = size * draw.Anchor.Basis.Matrix * Matrix4x4.CreateTranslation(position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new(0, 0, 0, draw.Weight));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: draw.Anchor.Family == Ff7BattlePrimaryFamily.Barrier && draw.Start + draw.Age < 17 ? 4 : 1);
     }
 }

@@ -19,7 +19,7 @@ public sealed partial class Ff7BattleRenderer
 
         const float radiansPerWord = MathF.Tau / 4096;
         Matrix4x4 transform = Matrix4x4.CreateScale(projectile.WeaponSelector is null ? 2 : 1) * Matrix4x4.CreateRotationX(projectile.Pitch * radiansPerWord) * Matrix4x4.CreateRotationY(projectile.Yaw * radiansPerWord) * Matrix4x4.CreateTranslation(projectile.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = false });
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(cull: false));
     }
 
     private static (string Directory, string Descriptor) ResourceProjectileModel(byte? selector)

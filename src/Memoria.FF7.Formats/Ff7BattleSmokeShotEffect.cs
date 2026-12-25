@@ -22,7 +22,7 @@ public static class Ff7BattleSmokeShotEffect
         return state with { Primary = Ff7BattlePrimaryEffects.ScheduleSmokeShot(new(), 0, targetMask) };
     }
 
-    internal static Ff7BattleSmokeShotState CreateState(ushort targetMask)
+    public static Ff7BattleSmokeShotState CreateState(ushort targetMask)
     {
         if (targetMask == 0 || (targetMask & ~0x03F7) != 0)
         {

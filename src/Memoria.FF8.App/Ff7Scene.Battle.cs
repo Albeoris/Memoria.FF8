@@ -994,9 +994,7 @@ internal sealed partial class Ff7Scene
             battleMagicArchive ??= Session!.ForkBattleMagicArchive();
             battleCureTexture ??= Ff7BattleCureResources.Load(installation);
             battleGrenadeTexture ??= Ff7BattleGrenadeResources.Load(installation);
-            battleRenderer = Ff7BattleRenderer.ForArena(battleArenaResources, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId));
-            Ff7Installation magicSource = installation;
-            battleRenderer.SetTimeMagicResources(() => Ff7PcExecutableData.LoadBattleTimeMagic(magicSource));
+            battleRenderer = Ff7BattleRenderer.ForArena(battleArenaResources, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId), effectInstallation: installation);
             arenaSurfaceCapture?.Dispose();
             arenaSurfaceCapture = new(() => new GpuTriangleRenderer(device));
             battleActorMotion.Reset();
@@ -1125,7 +1123,9 @@ internal sealed partial class Ff7Scene
             suppressed.UnionWith(mixed.Guests.SelectMany(guest => guest.SuppressedArenaPrimitives));
             replacedArena = suppressed;
         }
-        return new(camera, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SummonAnimation = battle.RenderSummonAnimation, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena };
+        Ff7BattleSummonModelDraw? summonModel = battle.Action?.Summon?.Model;
+        Ff7BattleSummonAnimation? summonAnimation = battle.RenderSummonAnimation;
+        return new(camera, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = summonModel, SummonAnimation = summonAnimation, SummonBlend = battleActorMotion.SampleSummon(summonModel, summonAnimation), SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena };
     }
 
     private void PrepareBattleEffectMaterials(Ff7BattleRenderFrame frame)

@@ -10,6 +10,19 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7BattleSharedEffectTests
 {
     [Fact]
+    public void EffectDescriptorsSetBlendAndAlphaOnEveryDraw()
+    {
+        Ff7ModelMaterialState material = new();
+        (int Mode, TriangleBlend Blend, byte Alpha)[] cases = [(1, TriangleBlend.AlphaAdd, 128), (3, TriangleBlend.AlphaAdd, 64), (4, TriangleBlend.Replace, 255), (0, TriangleBlend.Alpha, 128), (1, TriangleBlend.AlphaAdd, 128)];
+        foreach (var descriptor in cases)
+        {
+            Assert.Equal(descriptor.Alpha, material.ApplyEffectBlend(descriptor.Mode));
+            Assert.Equal(descriptor.Blend, material.Blend);
+            Assert.Equal(descriptor.Mode, material.BlendMode);
+        }
+    }
+
+    [Fact]
     public void OriginalSharedEffectsDrawAndReleaseEveryLayer()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -20,8 +33,7 @@ public sealed class Ff7BattleSharedEffectTests
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
         SceneFormation formation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(311)!;
-        Ff7BattleRenderer renderer = new(archive, formation.LocationId, magic, Ff7BattleCureResources.Load(installation));
-        renderer.SetTimeMagicResources(() => Ff7PcExecutableData.LoadBattleTimeMagic(installation));
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId, magic, Ff7BattleCureResources.Load(installation), effectInstallation: installation);
         SceneCameraPlacement camera = new(new(150, -1100, -6500), new(0, -620, 0));
         Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
         Vector3 target = new(0, -450, 0);
@@ -30,11 +42,28 @@ public sealed class Ff7BattleSharedEffectTests
             TargetMaskCenter = _ => default,
             BaseCollisionRadius = _ => 350,
             ActorScale = _ => 4096,
+            ShadowScale = _ => (4096, 4096),
+            ActorRoot = _ => Vector3.Zero,
             CurrentCamera = () => camera,
             ScriptCamera = () => camera
         };
         renderer.Render(gpu, 320, 240, new(camera, []));
         var baseline = GpuTestDevice.Read(gpu.Target);
+        Verify(Ff7BattlePrimaryEffects.ScheduleWhiteWind(new(), 0, 0x10, _ => target), "White Wind", draw => draw is Ff7BattlePrimaryRecoveryDraw { Family: Ff7BattlePrimaryFamily.WhiteWind });
+        foreach (Ff7BattleDeathForcePart part in Enum.GetValues<Ff7BattleDeathForcePart>())
+        {
+            Verify(Ff7BattlePrimaryEffects.ScheduleDeathForce(new(), 0x10), $"Death Force {part}", draw => draw is Ff7BattlePrimaryDeathForceDraw packet && packet.Part == part);
+        }
+        foreach (Ff7BattleDemiLayer layer in Enum.GetValues<Ff7BattleDemiLayer>())
+        {
+            Verify(Ff7BattlePrimaryEffects.ScheduleDemi(new(), 0, 0x10), $"Demi {layer}", draw => draw is Ff7BattlePrimaryDemiDraw packet && packet.Layer == layer);
+        }
+        Verify(Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false), "Life model", draw => draw is Ff7BattlePrimaryReviveModelDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false), "Life sprite", draw => draw is Ff7BattlePrimaryReviveParticleDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 4, 7, true), "Heartless Angel", draw => draw is Ff7BattlePrimaryReviveParticleDraw);
+        VerifyReviveFade();
+        Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleCure(new(), 0x10, Ff7BattleCureKind.Howling), "Howling", draw => draw is Ff7BattlePrimaryCureDraw);
 
         Verify(Ff7BattlePrimaryEffects.ScheduleBigGuard(new(), 0x10), "Big Guard spark", draw => draw is Ff7BattlePrimaryBigGuardSparkDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleBigGuard(new(), 0x10), "Big Guard light", draw => draw is Ff7BattlePrimaryBigGuardMeshDraw { Shield: false, Scale: > 0 });
@@ -54,6 +83,22 @@ public sealed class Ff7BattleSharedEffectTests
             Verify(Ff7BattlePrimaryEffects.ScheduleProtection(new(), 0x10, family), family.ToString(), draw => draw is Ff7BattlePrimaryProtectionDraw);
         }
 
+        foreach (Ff7BattlePrimaryFamily family in new[] { Ff7BattlePrimaryFamily.Esuna, Ff7BattlePrimaryFamily.Resist, Ff7BattlePrimaryFamily.Remedy })
+        {
+            Verify(Ff7BattlePrimaryEffects.ScheduleRecoveryMagic(new(), 0x10, family), family.ToString(), draw => draw is Ff7BattlePrimaryRecoveryDraw);
+        }
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeBarrier), "DeBarrier light", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.BarrierLight });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeSpell), "DeSpell light", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.CrystalLight });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeSpell), "DeSpell satellite", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.Satellite });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeSpell), "DeSpell flash", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.Flash });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeBarrier), "DeBarrier", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.BarrierShards });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeSpell), "DeSpell crystal", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.Crystal });
+        Verify(Ff7BattlePrimaryEffects.ScheduleDispel(new(), 0x10, Ff7BattlePrimaryFamily.DeSpell), "DeSpell shards", draw => draw is Ff7BattlePrimaryDispelDraw { Part: Ff7BattleDispelPart.CrystalShards });
+        Verify(Ff7BattlePrimaryEffects.ScheduleSleepel(new(), 0x10), "Sleepel mesh", draw => draw is Ff7BattlePrimaryStatusMeshDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleSleepel(new(), 0x10), "Sleepel particles", draw => draw is Ff7BattlePrimarySleepelParticleDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleSilence(new(), 0x10), "Silence", draw => draw is Ff7BattlePrimaryStatusMeshDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleBerserk(new(), 0x10), "Berserk mesh", draw => draw is Ff7BattlePrimaryStatusMeshDraw);
+        Verify(Ff7BattlePrimaryEffects.ScheduleBerserk(new(), 0x10), "Berserk sprites", draw => draw is Ff7BattlePrimaryBerserkSpriteDraw);
         foreach (Ff7BattleTimeMagicModel model in Enum.GetValues<Ff7BattleTimeMagicModel>())
         {
             Ff7BattlePrimaryState time = model switch
@@ -63,6 +108,29 @@ public sealed class Ff7BattleSharedEffectTests
                 _ => Ff7BattlePrimaryEffects.ScheduleStop(new(), 0x10)
             };
             Verify(time, model.ToString(), draw => draw is Ff7BattlePrimaryTimeMagicDraw clock && clock.Model == model);
+        }
+
+        void VerifyReviveFade()
+        {
+            Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.ScheduleReviveMagic(new(), 0, 0x10, false);
+            for (int tick = 0; tick <= 33; tick++)
+            {
+                primary = Ff7BattlePrimaryEffects.Advance(primary, context);
+            }
+            Assert.IsType<Ff7BattleReviveFade>(Assert.Single(primary.SecondaryCallbacks));
+            Ff7BattleSecondaryState secondary = Ff7BattleSecondaryEffects.ScheduleCallbacks(new(), primary.SecondaryCallbacks);
+            for (int age = 0; age <= 15; age++)
+            {
+                secondary = Ff7BattleSecondaryEffects.Advance(secondary, (_, _, _) => target, _ => default, random.NextCrt);
+                renderer.Render(gpu, 320, 240, new(camera, []) { SecondaryEffects = secondary });
+                if (age == 0)
+                {
+                    Assert.False(baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+                }
+            }
+            Assert.True(secondary.IsIdle);
+            Assert.Empty(secondary.ReviveModels);
+            Assert.True(baseline.SequenceEqual(GpuTestDevice.Read(gpu.Target)));
         }
 
         void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches)

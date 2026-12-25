@@ -6,6 +6,30 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryReviveInitializer), "ReviveInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryReviveController), "ReviveController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryReviveEmitter), "ReviveEmitter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryReviveParticle), "ReviveParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWhiteWindController), "WhiteWindController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDeathForceStart), "DeathForceStart")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDeathForceController), "DeathForceController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDeathForceLight), "DeathForceLight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDeathForceSpark), "DeathForceSpark")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDemiController), "DemiController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDemiParticle), "DemiParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTranquilizerController), "TranquilizerController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTranquilizerDrop), "TranquilizerDrop")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySleepelMesh), "SleepelMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySleepelEmitter), "SleepelEmitter")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySleepelParticle), "SleepelParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySilenceMesh), "SilenceMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBerserkController), "BerserkController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBerserkMesh), "BerserkMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBerserkSprite), "BerserkSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRecoveryController), "RecoveryController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRecoveryParticle), "RecoveryParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDispelController), "DispelController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDispelLayer), "DispelLayer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHasteGroup), "HasteGroup")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHasteController), "HasteController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHasteClock), "HasteClock")]
@@ -146,6 +170,16 @@ public sealed record Ff7BattlePrimaryScopeEmitter(Ff7BattleBraverPoint Source, F
 public sealed record Ff7BattlePrimaryScopeSprite(Ff7BattleBraverPoint Position, int Stage = 0) : Ff7BattlePrimaryCallback;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryReviveModelDraw), "ReviveModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryReviveParticleDraw), "ReviveParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDeathForceDraw), "DeathForce")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDemiDraw), "Demi")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTranquilizerDraw), "Tranquilizer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStatusMeshDraw), "StatusMesh")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySleepelParticleDraw), "SleepelParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBerserkSpriteDraw), "BerserkSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRecoveryDraw), "Recovery")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDispelDraw), "Dispel")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTimeMagicDraw), "TimeMagic")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryProtectionDraw), "Protection")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryElementalMeshDraw), "ElementalMesh")]
@@ -198,10 +232,26 @@ public sealed record Ff7BattlePrimaryScopeSprite(Ff7BattleBraverPoint Position, 
 [JsonDerivedType(typeof(Ff7BattleElectromagSpriteDraw), "ElectromagSprite")]
 public abstract record Ff7BattlePrimaryDraw
 {
-    [JsonInclude]
-    public int Slot { get; internal set; }
-    [JsonInclude]
-    public int Owner { get; internal set; }
+    private int slot;
+    private int owner;
+
+    public int Slot
+    {
+        get => slot;
+        init => slot = value;
+    }
+
+    public int Owner
+    {
+        get => owner;
+        init => owner = value;
+    }
+
+    internal void Bind(int slot, int owner)
+    {
+        this.slot = slot;
+        this.owner = owner;
+    }
 }
 
 public sealed record Ff7BattlePrimaryScopeMeshDraw(Ff7BattleBraverPoint Source, Ff7BattleSearchScopeBasis Basis, Ff7BattleSearchScopeMesh Mesh) : Ff7BattlePrimaryDraw;
@@ -213,6 +263,8 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public Func<ushort, Vector3>? TargetMaskCenter { get; init; }
     public Func<int, int>? BaseCollisionRadius { get; init; }
     public Func<int, int>? ActorScale { get; init; }
+    public Func<int, (ushort X, ushort Z)>? ShadowScale { get; init; }
+    public Func<int, Vector3>? ActorRoot { get; init; }
     public Func<SceneCameraPlacement>? CurrentCamera { get; init; }
     public Func<SceneCameraPlacement>? ScriptCamera { get; init; }
 
@@ -240,7 +292,8 @@ public sealed record Ff7BattlePrimaryState
     public Ff7BattleEnergyBallGlobals EnergyBallGlobals { get; init; } = new();
     public IReadOnlyList<Ff7BattlePrimaryPositionedSound> PositionedSounds { get; init; } = [];
     public IReadOnlyList<Ff7BattleBraverPoint> WaveSparks { get; init; } = [];
-    public IReadOnlyList<Ff7BattleSecondaryCallback> TailLaserSecondaries { get; init; } = [];
+    [JsonPropertyName("TailLaserSecondaries")]
+    public IReadOnlyList<Ff7BattleSecondaryCallback> SecondaryCallbacks { get; init; } = [];
     public short CameraFocusYDelta { get; init; }
     public IReadOnlyList<Ff7BattleActorModelWrite> ActorWrites { get; init; } = [];
     public IReadOnlyList<Ff7BattleActorModelSound> ActorSounds { get; init; } = [];
@@ -374,7 +427,7 @@ public static partial class Ff7BattlePrimaryEffects
                 TargetReactions = [],
                 PositionedSounds = [],
                 WaveSparks = [],
-                TailLaserSecondaries = [],
+                SecondaryCallbacks = [],
                 CameraFocusYDelta = 0,
                 ActorWrites = [],
                 ActorSounds = [],
@@ -445,6 +498,37 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimarySlowController:
             case Ff7BattlePrimaryStopPart:
                 return ExecuteTimeMagic(callback, pass);
+            case Ff7BattlePrimaryDispelController:
+            case Ff7BattlePrimaryDispelLayer:
+                return ExecuteDispel(callback, pass);
+            case Ff7BattlePrimaryRecoveryController:
+            case Ff7BattlePrimaryRecoveryParticle:
+                return ExecuteRecoveryMagic(callback, pass);
+            case Ff7BattlePrimarySleepelMesh:
+            case Ff7BattlePrimarySleepelEmitter:
+            case Ff7BattlePrimarySleepelParticle:
+            case Ff7BattlePrimarySilenceMesh:
+            case Ff7BattlePrimaryBerserkController:
+            case Ff7BattlePrimaryBerserkMesh:
+            case Ff7BattlePrimaryBerserkSprite:
+                return ExecuteStatusMagic(callback, pass);
+            case Ff7BattlePrimaryTranquilizerController:
+            case Ff7BattlePrimaryTranquilizerDrop:
+                return ExecuteTranquilizer(callback, pass);
+            case Ff7BattlePrimaryDemiController:
+            case Ff7BattlePrimaryDemiParticle:
+                return ExecuteDemi(callback, pass);
+            case Ff7BattlePrimaryWhiteWindController:
+            case Ff7BattlePrimaryDeathForceStart:
+            case Ff7BattlePrimaryDeathForceController:
+            case Ff7BattlePrimaryDeathForceLight:
+            case Ff7BattlePrimaryDeathForceSpark:
+                return ExecuteSupportSkill(callback, pass);
+            case Ff7BattlePrimaryReviveInitializer:
+            case Ff7BattlePrimaryReviveController:
+            case Ff7BattlePrimaryReviveEmitter:
+            case Ff7BattlePrimaryReviveParticle:
+                return ExecuteReviveMagic(callback, pass);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:
@@ -632,10 +716,9 @@ public static partial class Ff7BattlePrimaryEffects
     {
         private readonly Ff7BattlePrimaryState previous;
         public readonly Ff7BattlePrimaryCallback?[] Slots;
-        public readonly List<Ff7BattlePrimaryDraw> Draws = [];
-        public readonly List<ushort> SoundIds = [];
-        public readonly List<Ff7BattlePrimaryHitmark> Hitmarks = [];
-        public readonly List<Ff7BattlePrimaryReactionReceipt> TargetReactions = [];
+        public Ff7BattleOutputBuffer<Ff7BattlePrimaryDraw> Draws;
+        public Ff7BattleOutputBuffer<Ff7BattlePrimaryHitmark> Hitmarks;
+        public Ff7BattleOutputBuffer<Ff7BattlePrimaryReactionReceipt> TargetReactions;
         public readonly Ff7BattlePrimaryContext? Context;
         public int Cursor;
         public int CurrentOwner;
@@ -644,9 +727,9 @@ public static partial class Ff7BattlePrimaryEffects
         public Ff7BattleSearchScopeBasis? BeamGunBasis;
         public readonly WavePass Wave;
         public Ff7BattleEnergyBallGlobals EnergyBallGlobals;
-        public readonly List<Ff7BattlePrimaryPositionedSound> PositionedSounds = [];
-        public readonly List<Ff7BattleSecondaryCallback> TailLaserSecondaries = [];
-        public readonly List<Ff7BattlePrimarySoundRelease> SoundReleases = [];
+        public Ff7BattleOutputBuffer<Ff7BattlePrimaryPositionedSound> PositionedSounds;
+        public Ff7BattleOutputBuffer<Ff7BattleSecondaryCallback> SecondaryCallbacks;
+        public Ff7BattleOutputBuffer<Ff7BattlePrimarySoundRelease> SoundReleases;
         public short CameraFocusYDelta;
         public ushort ImpactTargets;
         public short SearchScopeCounter;
@@ -695,8 +778,7 @@ public static partial class Ff7BattlePrimaryEffects
         public void Emit(Ff7BattlePrimaryDraw draw)
         {
             // Producers transfer a fresh packet to this pass. Never mutate a published snapshot.
-            draw.Slot = Cursor;
-            draw.Owner = CurrentOwner;
+            draw.Bind(Cursor, CurrentOwner);
             Draws.Add(draw);
         }
 
@@ -741,16 +823,16 @@ public static partial class Ff7BattlePrimaryEffects
                 Bubbles = Bubbles,
                 WaveGlobals = Wave.Globals,
                 EnergyBallGlobals = EnergyBallGlobals,
-                PositionedSounds = preserveReceipts ? [.. previous.PositionedSounds, .. PositionedSounds] : PositionedSounds,
-                WaveSparks = preserveReceipts ? [.. previous.WaveSparks, .. Wave.Sparks] : Wave.Sparks,
-                TailLaserSecondaries = preserveReceipts ? [.. previous.TailLaserSecondaries, .. TailLaserSecondaries] : TailLaserSecondaries,
+                PositionedSounds = PositionedSounds.Finish(previous.PositionedSounds, preserveReceipts),
+                WaveSparks = Wave.Sparks.Finish(previous.WaveSparks, preserveReceipts),
+                SecondaryCallbacks = SecondaryCallbacks.Finish(previous.SecondaryCallbacks, preserveReceipts),
                 CameraFocusYDelta = preserveReceipts ? previous.CameraFocusYDelta : CameraFocusYDelta,
                 Tick = tick,
-                Draws = preserveReceipts ? [.. previous.Draws, .. Draws] : Draws,
-                SoundIds = preserveReceipts ? [.. previous.SoundIds, .. SoundIds] : SoundIds,
-                SoundReleases = preserveReceipts ? [.. previous.SoundReleases, .. SoundReleases] : SoundReleases,
-                Hitmarks = preserveReceipts ? [.. previous.Hitmarks, .. Hitmarks] : Hitmarks,
-                TargetReactions = preserveReceipts ? [.. previous.TargetReactions, .. TargetReactions] : TargetReactions,
+                Draws = Draws.Finish(previous.Draws, preserveReceipts),
+                SoundIds = preserveReceipts ? previous.SoundIds : [],
+                SoundReleases = SoundReleases.Finish(previous.SoundReleases, preserveReceipts),
+                Hitmarks = Hitmarks.Finish(previous.Hitmarks, preserveReceipts),
+                TargetReactions = TargetReactions.Finish(previous.TargetReactions, preserveReceipts),
                 ActionTitle = ActionTitle ?? (preserveReceipts ? previous.ActionTitle : null),
                 ImpactTargets = preserveReceipts ? previous.ImpactTargets : ImpactTargets,
                 SearchScopeCounter = SearchScopeCounter,
@@ -759,9 +841,9 @@ public static partial class Ff7BattlePrimaryEffects
                 StageBlue = StageBlue,
                 StageTransparency = StageTransparency,
                 SilkLines = SilkLines,
-                ActorWrites = preserveReceipts ? [.. previous.ActorWrites, .. ActorWrites] : ActorWrites,
-                ActorSounds = preserveReceipts ? [.. previous.ActorSounds, .. ActorSounds] : ActorSounds,
-                BossDeathShakes = preserveReceipts ? [.. previous.BossDeathShakes, .. BossDeathShakes] : BossDeathShakes
+                ActorWrites = ActorWrites.Finish(previous.ActorWrites, preserveReceipts),
+                ActorSounds = ActorSounds.Finish(previous.ActorSounds, preserveReceipts),
+                BossDeathShakes = BossDeathShakes.Finish(previous.BossDeathShakes, preserveReceipts)
             };
         }
     }

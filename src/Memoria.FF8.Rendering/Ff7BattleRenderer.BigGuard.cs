@@ -16,7 +16,7 @@ public sealed partial class Ff7BattleRenderer
             ? bigGuardShield ??= Ff7BattleEffectModel.Read(MagicArchive(), BigGuardFolder, "mytyg_1.rsd", vertexScale: 75)
             : bigGuardLight ??= Ff7BattleEffectModel.Read(MagicArchive(), BigGuardFolder, "light_1.rsd", vertexScale: 100);
         Matrix4x4 transform = Matrix4x4.CreateScale(draw.Scale / 4096f) * BattleRigidPose.Rotation(draw.Rotation) * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new(0, 0, 0, draw.Weight));
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);
     }
 
     private void DrawBigGuardSpark(ITriangleRenderer renderer, Ff7BattlePrimaryBigGuardSparkDraw draw, CameraView view)
