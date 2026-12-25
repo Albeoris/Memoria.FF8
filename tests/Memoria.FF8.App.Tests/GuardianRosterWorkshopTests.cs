@@ -12,11 +12,13 @@ public sealed class GuardianRosterWorkshopTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "memoria-gf-" + Guid.NewGuid().ToString("N"));
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait("Category", "GameplayRegression")]
-    public void Workshop_persists_a_reordered_effect_chain_and_leaves_other_payloads_and_external_edits_intact()
+    public void Workshop_persists_a_reordered_effect_chain_and_leaves_other_payloads_and_external_edits_intact(bool classic)
     {
-        MenuController menu = Create(MenuPresentation.Classic);
+        MenuController menu = Create(MenuPresentation.Classic, classic: classic);
         Enter(menu, "add");
         Enter(menu, "name");
         menu.Execute(new("name-clear"));
@@ -228,13 +230,15 @@ public sealed class GuardianRosterWorkshopTests : IDisposable
         return data;
     }
 
-    private MenuController Create(MenuPresentation presentation, LiveMenuCatalog? catalog = null, BattleAssets? battle = null)
+    private MenuController Create(MenuPresentation presentation, LiveMenuCatalog? catalog = null, BattleAssets? battle = null, bool classic = true)
     {
         var source = GuardianForceAbilityEditorTests.Source();
         MenuController menu = new(() => new MenuData()) { Presentation = presentation };
         menu.ConnectGuardianForceEditor(() => new(source, null, [], [], []), id => GameNames.DefaultName(id + 16), id => "Ability " + id, id => "Description " + id, action => action.ToString(), (_, _, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException());
         menu.ConnectGuardianRoster(new(root, () => [], () => { }, id => GameNames.DefaultName(GameNames.CharacterSubject(id)), id => catalog?.CardName(id) ?? "Card " + id, effect => battle is null ? effect.Kind.ToString() : GuardianRosterServices.AttackName(effect, battle.NativeActions)));
+        menu.GuardianEditorEditionSupported = classic;
         menu.Open("mods-create");
+        Assert.True(menu.Entries.Single(entry => entry.Id == "mods-create-roster").Enabled);
         Enter(menu, "mods-create-roster");
         return menu;
     }

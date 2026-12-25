@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / Modding
 
-With Classic resources, open **Mods → Workshop → Guardian Forces → Create a Guardian Force mod**. Choose **Create Guardian Force** or select an original GF. Pick a name, portrait, growth curve, character restriction, acquisition rule and abilities. Open **Battle effects**, add attacks and choose **In order** or **Random**. Confirm the changes with **Apply to roster**, save the package and enable it under **Mods**. Open an existing project from **My projects**.
+With Classic or Remastered resources, open **Mods → Workshop → Guardian Forces → Create a Guardian Force mod**. Choose **Create Guardian Force** or select an original GF. Pick a name, portrait, growth curve, character restriction, acquisition rule and abilities. Open **Battle effects**, add attacks and choose **In order** or **Random**. Confirm the changes with **Apply to roster**, save the package and enable it under **Mods**. Open an existing project from **My projects**.
 
 Each summon has one charge, one HP pool and one owner for experience. Random mode picks one entry per summon. Sequential mode processes the entries in order while the caster and opposing side can still fight. The attacks use the effects installed with the selected game. The original items and commands remain available independently.
 

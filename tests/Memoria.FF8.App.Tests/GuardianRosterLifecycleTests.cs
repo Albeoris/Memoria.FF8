@@ -12,7 +12,7 @@ public sealed class GuardianRosterLifecycleTests
     [Fact]
     public void RealPackageReconcilesStoryAndRewardStateAndPreservesManagedProgress()
     {
-        using IsolatedFieldGame game = new();
+        string game = TestResources.GameDirectory;
         using TempDirectory folder = new();
         string mods = Path.Combine(folder.Path, "Mods");
         string package = Path.Combine(mods, "Memoria", "Guardians");
@@ -40,8 +40,8 @@ public sealed class GuardianRosterLifecycleTests
             }).ToImmutableArray()).ToJson());
         }
 
-        using GameResourceHost host = new(game.GameDirectory, Path.Combine(folder.Path, "Application"), watch: false, modLocations: new(mods, [mods], mods, mods));
-        using GameAssets assets = new(game.GameDirectory, resources: host.Resources, modelOverrides: host);
+        using GameResourceHost host = new(game, Path.Combine(folder.Path, "Application"), watch: false, modLocations: new(mods, [mods], mods, mods));
+        using GameAssets assets = new(game, resources: host.Resources, modelOverrides: host);
         NativeCharacterVitals original = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(0);
         original.Records[4] = original.Records[4] with { MemberFlags = 1 };
         GameSession session = new(GameSession.CreateColdProcess().State with
@@ -58,7 +58,7 @@ public sealed class GuardianRosterLifecycleTests
         Assert.Equal(16, session.State.CharacterVitals!.GuardianForces.Length);
         Assert.Equal(23, preview.Vitals.GuardianForces.Length);
         session.CommitPreparedGuardianForceAbilities(session.PrepareGuardianForceAbilities(preview));
-        using GameWorld world = new(session, game.GameDirectory, resources: host.Resources, sharedAssets: assets, modelOverrides: host, validateWorldPresentation: false);
+        using GameWorld world = new(session, game, resources: host.Resources, sharedAssets: assets, modelOverrides: host, validateWorldPresentation: false);
         string packageId = Assert.Single(host.Mods.Catalog.Packages).Id;
         NativeCharacterVitals active = session.State.CharacterVitals!;
         Assert.Equal(23, active.GuardianForces.Length);

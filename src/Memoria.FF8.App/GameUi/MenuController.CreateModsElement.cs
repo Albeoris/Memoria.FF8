@@ -1,4 +1,4 @@
-﻿using Memoria.FF8.Mods;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -197,11 +197,21 @@ public sealed partial class MenuController
         {
             "lighting" => package.HasLighting,
             "scene" => package.HasFieldScene3D,
-            "gf" => package.Format == ModFormat.Memoria && (File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)) || rosterServices is not null && File.Exists(Path.Combine(package.RootDirectory, GuardianRosterDocument.PayloadPath))),
+            "gf" => package.Format == ModFormat.Memoria && (File.Exists(Path.Combine(package.RootDirectory, GuardianForceAbilityMods.PayloadPath)) || IsGuardianRosterProject(package)),
             "localization" => package.HasLocalization || package.HasFf7Localization,
             _ => false
         }))
         .OrderBy(package => package.Name, StringComparer.CurrentCultureIgnoreCase) ?? Enumerable.Empty<ModPackage>();
+
+    private bool IsGuardianRosterProject(ModPackage package)
+    {
+        return rosterServices is not null && File.Exists(Path.Combine(package.RootDirectory, GuardianRosterDocument.PayloadPath));
+    }
+
+    private bool CanEditGuardianProject(ModPackage package)
+    {
+        return readGuardianEditor is not null && package.Status != ModEffectiveStatus.IncompatibleEdition && (GuardianEditorEditionSupported || IsGuardianRosterProject(package));
+    }
 
     private void OpenWorkshopProject(string family, ModPackage package)
     {
@@ -215,8 +225,8 @@ public sealed partial class MenuController
                 Push("field-scene-3d");
                 Scene3DAction("package:" + package.Id);
                 break;
-            case "gf" when GuardianEditorEditionSupported && readGuardianEditor is not null && package.Status != ModEffectiveStatus.IncompatibleEdition:
-                if (rosterServices is not null && File.Exists(Path.Combine(package.RootDirectory, GuardianRosterDocument.PayloadPath)))
+            case "gf" when CanEditGuardianProject(package):
+                if (IsGuardianRosterProject(package))
                 {
                     OpenRoster(package);
                 }
@@ -339,7 +349,7 @@ public sealed partial class MenuController
                 {
                     bool enabled = menus.workshopFamily switch
                     {
-                        "gf" => menus.readGuardianEditor is not null && menus.GuardianEditorEditionSupported && package.Status != ModEffectiveStatus.IncompatibleEdition,
+                        "gf" => menus.CanEditGuardianProject(package),
                         "lighting" => menus.lightingAuthoringAction is not null,
                         "scene" => menus.Scene3DAction is not null,
                         "localization" => menus.OpenWorkshopLocalization is not null,
