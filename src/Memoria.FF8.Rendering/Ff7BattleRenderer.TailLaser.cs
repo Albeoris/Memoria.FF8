@@ -19,7 +19,7 @@ public sealed partial class Ff7BattleRenderer
             2 => "reza.rsd",
             _ => throw new InvalidDataException("FFVII Tail Laser has an invalid original model descriptor.")
         };
-        Ff7BattleEffectModel model = tailLaserModels[draw.Resource] ??= Ff7BattleEffectModel.Read(MagicArchive(), TailLaserPath, name);
+        Ff7BattleEffectModel model = tailLaserModels[draw.Resource] ??= Ff7BattleEffectModel.Read(MagicArchive(), TailLaserPath, name, vertexScale: 25);
         Matrix4x4 basis = draw.Basis.Matrix;
         if (draw.Resource == 1)
         {

@@ -51,7 +51,7 @@ public sealed partial class Ff7BattleSession
     {
         return command.CommandId switch
         {
-            0x20 => Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data,
+            0x20 => ReadSceneAttack(command),
             (byte)Ff7BattleCommand.Magic => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.Summon when selection != AttackRecordSelection.Damage => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
@@ -64,6 +64,21 @@ public sealed partial class Ff7BattleSession
             _ when selection != AttackRecordSelection.Damage => null,
             _ => throw new NotSupportedException($"FFVII battle command {command.CommandId:X2} has no action consumer.")
         };
+    }
+
+    private Ff7BattleAttack ReadSceneAttack(Ff7BattleQueuedCommand command)
+    {
+        // Empty slots are omitted from the decoded table. Slot numbers remain unique.
+        IReadOnlyList<SceneBattleAttack> attacks = Data.Attacks;
+        for (int index = 0; index < attacks.Count; index++)
+        {
+            SceneBattleAttack attack = attacks[index];
+            if (attack.Slot == command.Argument && attack.Id == command.AttackId)
+            {
+                return attack.Data;
+            }
+        }
+        throw new InvalidDataException($"FFVII scene attack {command.AttackId:X} does not match slot {command.Argument}.");
     }
 
     private static ushort SelectedAttackId(Ff7BattleQueuedCommand command, AttackRecordSelection selection)

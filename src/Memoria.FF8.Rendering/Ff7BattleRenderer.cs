@@ -61,7 +61,7 @@ public sealed partial class Ff7BattleRenderer
     private readonly LgpArchive? magicArchive;
     private readonly PcTexture? cureTexture;
     private readonly PcTexture? grenadeTexture;
-    private readonly Dictionary<(ushort Clut, byte AtlasY), Ff7BattleBillboardRenderer> cure = [];
+    private readonly Dictionary<(ushort Clut, byte AtlasY), Ff7BattleBillboardRenderer> particleStrips = [];
     private Ff7BattleBillboardRenderer? braverShine;
     private Ff7BattleBillboardRenderer? braverImpact;
     private PixelImage? braverTrail;
@@ -588,7 +588,7 @@ public sealed partial class Ff7BattleRenderer
     private void DrawBoltStrike(ITriangleRenderer renderer, Ff7BattleBoltStrike strike, int frame, CameraView view)
     {
         const string archivePath = "ff7/data/battle/magic/thunder/";
-        shockwave ??= PcPolygonModel.Read(Read(MagicArchive(), archivePath + "thund_3.p"));
+        shockwave ??= PcPolygonModel.Read(Read(MagicArchive(), archivePath + "thund_3.p"), vertexScale: 25);
         shockwaveTextures ??= [ReadMagicTexture(MagicArchive(), archivePath + "sonic_1.tex")];
         if (frame < 9)
         {
@@ -610,12 +610,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawCureParticle(ITriangleRenderer renderer, Ff7BattleCureKind kind, Ff7BattleCureParticle particle, CameraView view)
     {
-        ushort clut = particle.Clut(kind);
-        if (!cure.TryGetValue((clut, particle.AtlasY), out Ff7BattleBillboardRenderer? particles))
-        {
-            particles = LoadCure(clut, particle.AtlasY);
-            cure.Add((clut, particle.AtlasY), particles);
-        }
+        Ff7BattleBillboardRenderer particles = SharedParticleStrip(particle.Clut(kind), particle.AtlasY);
         particles.Draw(renderer, particle.Frame, SpriteAnchor(particle.X, particle.Y, particle.Z, 500, view), view.Width, view.Height, view.Focal, particle.Scale / 4096f);
     }
 
@@ -674,20 +669,26 @@ public sealed partial class Ff7BattleRenderer
         return magicArchive ?? throw new InvalidOperationException("FFVII battle effect presentation requires its original magic archive.");
     }
 
-    private Ff7BattleBillboardRenderer LoadCure(ushort clut, byte atlasY)
+    private Ff7BattleBillboardRenderer SharedParticleStrip(ushort clut, byte atlasY)
     {
-        PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII Cure presentation requires its original battle effect texture.");
+        if (particleStrips.TryGetValue((clut, atlasY), out Ff7BattleBillboardRenderer? particles))
+        {
+            return particles;
+        }
+        PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII particles require the original shared battle effect texture.");
         IReadOnlyList<BattleBillboardQuad>[] frames = new IReadOnlyList<BattleBillboardQuad>[atlasY == 0x80 ? 8 : 9];
         for (int frame = 0; frame < frames.Length; frame++)
         {
             frames[frame] = [new(0, 0, -16, -16, (short)(frame % 8 * 32), atlasY, 0x3A, clut, 31, 31)];
         }
-        return new(frames, [texture], _ => 0, TriangleBlend.Add);
+        particles = new(frames, [texture], _ => 0, TriangleBlend.Add);
+        particleStrips.Add((clut, atlasY), particles);
+        return particles;
     }
 
     private PcPolygonModel LoadIce()
     {
-        return PcPolygonModel.Read(Read(MagicArchive(), "brizad.p"));
+        return PcPolygonModel.Read(Read(MagicArchive(), "brizad.p"), vertexScale: 25);
     }
 
     private ActorModel LoadActor(string prefix)

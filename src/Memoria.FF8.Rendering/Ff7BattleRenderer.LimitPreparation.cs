@@ -25,7 +25,7 @@ public sealed partial class Ff7BattleRenderer
             Ff7BattleCastingKind.EnemySkill => 2,
             _ => throw new InvalidDataException("Unknown FFVII casting mesh.")
         };
-        Ff7BattleEffectModel model = castingMeshes[resource] ??= Ff7BattleEffectModel.Read(MagicArchive(), CastingFolder, $"jo_p0{resource + 1}.rsd");
+        Ff7BattleEffectModel model = castingMeshes[resource] ??= Ff7BattleEffectModel.Read(MagicArchive(), CastingFolder, $"jo_p0{resource + 1}.rsd", vertexScale: 25);
         float transverse = draw.TransverseScale / 4096f;
         float vertical = draw.VerticalScale / 4096f;
         byte weight = Ff7BattleSearchScopeEffect.Alpha((short)draw.Transparency);

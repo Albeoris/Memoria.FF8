@@ -10,6 +10,36 @@ public sealed partial class Ff7BattleRenderer
         {
             switch (draw)
             {
+                case Ff7BattlePrimaryAqualungDraw aqualung:
+                    DrawAqualung(renderer, aqualung, view);
+                    break;
+                case Ff7BattlePrimaryBadBreathDraw badBreath:
+                    DrawBadBreath(renderer, badBreath, view);
+                    break;
+                case Ff7BattlePrimaryFlameThrowerDraw flameThrower:
+                    DrawFlameThrower(renderer, flameThrower, view);
+                    break;
+                case Ff7BattlePrimaryBigGuardMeshDraw bigGuardMesh:
+                    DrawBigGuardMesh(renderer, bigGuardMesh, view);
+                    break;
+                case Ff7BattlePrimaryBigGuardSparkDraw bigGuardSpark:
+                    DrawBigGuardSpark(renderer, bigGuardSpark, view);
+                    break;
+                case Ff7BattlePrimaryTransformationDraw transformation:
+                    DrawTransformation(renderer, transformation, view);
+                    break;
+                case Ff7BattlePrimaryElementalMeshDraw elementalMesh:
+                    DrawElementalMesh(renderer, elementalMesh, view);
+                    break;
+                case Ff7BattlePrimaryBolt2SpriteDraw bolt2Sprite:
+                    DrawBolt2Sprite(renderer, bolt2Sprite, view);
+                    break;
+                case Ff7BattlePrimaryProtectionDraw protection:
+                    DrawProtection(renderer, protection, view);
+                    break;
+                case Ff7BattlePrimaryTimeMagicDraw timeMagic:
+                    DrawTimeMagic(renderer, timeMagic, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

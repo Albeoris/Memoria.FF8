@@ -180,15 +180,37 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleCameraPoint CameraGroupCenter() => TargetRootCenter(state.Camera!.TargetMask);
 
-    private Ff7BattleCameraPoint TargetRootCenter(ushort targets)
+    private Ff7BattleCameraPoint TargetRootCenter(ushort targets, bool requireTarget = false)
     {
-        Ff7BattleCameraPoint[] points = state.Actors.Where(actor => (targets & 1 << actor.Actor.Slot) != 0).Select(actor => CameraPoint(VisualPlacement(actor.Actor.Slot).Position)).ToArray();
-        if (points.Length == 0)
+        int minX = short.MaxValue;
+        int maxX = short.MinValue;
+        int minZ = short.MaxValue;
+        int maxZ = short.MinValue;
+        foreach (Ff7BattleActorState actor in state.Actors)
         {
+            int slot = actor.Actor.Slot;
+            if ((targets & (1 << slot)) == 0)
+            {
+                continue;
+            }
+            Ff7BattleCameraPoint root = CameraPoint(VisualPlacement(slot).Position);
+            minX = Math.Min(minX, root.X);
+            maxX = Math.Max(maxX, root.X);
+            minZ = Math.Min(minZ, root.Z);
+            maxZ = Math.Max(maxZ, root.Z);
+        }
+        if (minX > maxX)
+        {
+            if (requireTarget)
+            {
+                throw new InvalidDataException("FFVII effect requires a physical target in the selected mask.");
+            }
             return default;
         }
-        return new(unchecked((short)(((int)points.Min(point => point.X) + (int)points.Max(point => point.X)) / 2)), 0, unchecked((short)(((int)points.Min(point => point.Z) + (int)points.Max(point => point.Z)) / 2)));
+        return new((short)((minX + maxX) / 2), 0, (short)((minZ + maxZ) / 2));
     }
+
+    private Vector3 TargetMaskCenter(ushort targets) => TargetRootCenter(targets, requireTarget: true).ToVector();
 
     private void SetCameraActiveAction()
     {

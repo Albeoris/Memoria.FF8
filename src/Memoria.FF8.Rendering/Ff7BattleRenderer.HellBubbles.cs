@@ -28,7 +28,7 @@ public sealed partial class Ff7BattleRenderer
         {
             return;
         }
-        bubbleCloud ??= PcPolygonModel.Read(Read(MagicArchive(), BubblePath + "suna2.p"));
+        bubbleCloud ??= PcPolygonModel.Read(Read(MagicArchive(), BubblePath + "suna2.p"), vertexScale: 25);
         bubbleCloudTextures ??= [ReadMagicTexture(MagicArchive(), BubblePath + "enmaku.tex")];
         Matrix4x4 rotation = BattleRigidPose.Rotation(new(draw.Pitch, draw.Yaw, 1024));
         Matrix4x4 scale = Matrix4x4.CreateScale(draw.Width / 4096f, draw.Length / 4096f, draw.Width / 4096f);

@@ -102,6 +102,8 @@ public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long S
     public bool HellBubblesStarted { get; init; }
     public bool TailLaserStarted { get; init; }
     public bool BeamGunStarted { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PrimaryEffectStarted { get; init; }
     public bool BigBomberStarted { get; init; }
     public bool LaserCannonStarted { get; init; }
     public bool CrossSlashStarted { get; init; }

@@ -65,13 +65,13 @@ public sealed partial class Ff7BattleRenderer
 
         void DrawMuzzle(Ff7BattleGunMuzzle muzzle)
         {
-            gunMuzzle ??= PcPolygonModel.Read(Read(MagicArchive(), "ff7/data/battle/magic/mgun/jo_fir.p"));
+            gunMuzzle ??= PcPolygonModel.Read(Read(MagicArchive(), "ff7/data/battle/magic/mgun/jo_fir.p"), vertexScale: 25);
             Matrix4x4 transform = new(muzzle.XAxis.X / 4096f, muzzle.XAxis.Y / 4096f, muzzle.XAxis.Z / 4096f, 0, muzzle.YAxis.X / 4096f, muzzle.YAxis.Y / 4096f, muzzle.YAxis.Z / 4096f, 0, muzzle.ZAxis.X / 4096f, muzzle.ZAxis.Y / 4096f, muzzle.ZAxis.Z / 4096f, 0, muzzle.Origin.X, muzzle.Origin.Y, muzzle.Origin.Z, 1);
             DrawModel(renderer, gunMuzzle, [], transform, view, new() { Cull = true });
         }
         void DrawCasing(Ff7BattleGunCasing casing)
         {
-            gunCasing ??= PcPolygonModel.Read(Read(MagicArchive(), "jo_tam.p"));
+            gunCasing ??= PcPolygonModel.Read(Read(MagicArchive(), "jo_tam.p"), vertexScale: 25);
             Matrix4x4 transform = BattleRigidPose.Rotation(new(0, casing.Yaw, 0)) * Matrix4x4.CreateTranslation(casing.Position.Position);
             DrawModel(renderer, gunCasing, [], transform, view, new() { Cull = true });
         }

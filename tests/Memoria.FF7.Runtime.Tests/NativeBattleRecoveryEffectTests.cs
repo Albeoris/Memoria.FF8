@@ -12,6 +12,7 @@ internal static class NativeBattleRecoveryEffectTests
         ParticleSequence(Ff7BattleCureKind.XPotion, 0x40, 0x7947);
         ParticleSequence(Ff7BattleCureKind.TurboEther, 0x20, 0x7907);
         ParticleSequence(Ff7BattleCureKind.Elixir, 0x40, 0x78C7);
+        ParticleSequence(Ff7BattleCureKind.Regen, 0x60, 0x7887);
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -104,6 +105,7 @@ internal static class NativeBattleRecoveryEffectTests
         {
             (1, 8, Ff7BattleCureKind.XPotion),
             (2, 69, Ff7BattleCureKind.Elixir),
+            (3, 91, Ff7BattleCureKind.Regen),
             (4, 92, Ff7BattleCureKind.Antidote)
         })
         {
@@ -112,7 +114,13 @@ internal static class NativeBattleRecoveryEffectTests
             snapshot.Actors[0] = actor with { AwaitingTurn = true, Gauge = ushort.MaxValue, Actor = actor.Actor with { HitPoints = 10, MagicPoints = 999, MaxMagicPoints = 999, Statuses = spell == 4 ? Ff7NativeBattleActionResolver.Poison : 0 } };
             Ff7BattleSession battle = RunAction(saved => open(party, saved), snapshot, Ff7BattleCommand.Magic, spell, kind, sound, 0);
             Ff7BattleAiActor target = battle.Actors[0].Actor;
-            Check(spell == 4 ? (target.Statuses & Ff7NativeBattleActionResolver.Poison) == 0 : target.HitPoints > 10, $"Recovery magic {spell} must restore its target.");
+            bool recovered = spell switch
+            {
+                3 => (target.Statuses & Ff7NativeBattleStatuses.Regen) != 0,
+                4 => (target.Statuses & Ff7NativeBattleActionResolver.Poison) == 0,
+                _ => target.HitPoints > 10
+            };
+            Check(recovered, $"Recovery magic {spell} must restore its target.");
         }
     }
 

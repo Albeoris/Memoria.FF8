@@ -11,7 +11,8 @@ public enum Ff7BattleCureKind
     HiPotion,
     XPotion,
     TurboEther,
-    Elixir
+    Elixir,
+    Regen
 }
 
 public sealed record Ff7BattleCureTarget(int Slot, int PreviousBone = 0);
@@ -29,7 +30,7 @@ public sealed record Ff7BattleCureParticle(short X, short Y, short Z, int Scale,
         Ff7BattleCureKind.XPotion => 0x7947,
         Ff7BattleCureKind.Ether => 0x7A47,
         Ff7BattleCureKind.TurboEther => 0x7907,
-        Ff7BattleCureKind.Antidote => 0x7887,
+        Ff7BattleCureKind.Antidote or Ff7BattleCureKind.Regen => 0x7887,
         Ff7BattleCureKind.PhoenixDown => 0x78C7,
         Ff7BattleCureKind.Elixir => Ff7BattleCureEffect.ElixirPalettes[PaletteIndex],
         _ => throw new ArgumentOutOfRangeException(nameof(kind))

@@ -24,7 +24,15 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattlePrimaryContext PrimaryContext()
     {
-        return primaryContext ??= new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z) { ActorDeathResources = animations?.ActorResources?.Death };
+        return primaryContext ??= new(SecondaryActorPoint, slot => new(0, (short)VisualPlacement(slot).Yaw, 0), CollisionRadius, random.NextCrt, slot => animations!.BoneCount(ActorModel(slot)), JointPoint, (slot, selector) => animations!.JointSelector(ActorModel(slot), selector), PrimaryWeaponPoint, LiveActorModelOutput, slot => (short)VisualPlacement(slot).Position.Z, slot => (short)HomePlacement(slot).Position.Z)
+        {
+            ActorDeathResources = animations?.ActorResources?.Death,
+            TargetMaskCenter = TargetMaskCenter,
+            BaseCollisionRadius = slot => animations!.CollisionRadius(ActorModel(slot)),
+            ActorScale = slot => GetActorScale(slot),
+            CurrentCamera = () => RenderCameraOutput,
+            ScriptCamera = () => CameraOutput
+        };
     }
 
     private System.Numerics.Vector3 PrimaryWeaponPoint(int slot, System.Numerics.Vector3 point)

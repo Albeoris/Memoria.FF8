@@ -21,7 +21,7 @@ public sealed partial class Ff7BattleRenderer
             4 => "impact.rsd",
             _ => throw new InvalidDataException("FFVII Big Bomber has an invalid original model descriptor.")
         };
-        Ff7BattleEffectModel model = bigBomberModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), BigBomberPath, descriptor);
+        Ff7BattleEffectModel model = bigBomberModels[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), BigBomberPath, descriptor, vertexScale: 25);
         Matrix4x4 scale = Matrix4x4.CreateScale(draw.Width / 4096f, draw.Height / 4096f, draw.Width / 4096f);
         Matrix4x4 transform = scale * BattleRigidPose.Rotation(new(0, draw.Yaw, 0)) * Matrix4x4.CreateTranslation(draw.Position.Position);
         DrawModel(renderer, model.Mesh, model.Textures, transform, view, new() { Cull = true }, colorBlend: new(0, 0, 0, draw.Weight));

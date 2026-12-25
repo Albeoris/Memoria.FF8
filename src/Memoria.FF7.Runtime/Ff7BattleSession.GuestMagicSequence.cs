@@ -168,7 +168,7 @@ public sealed partial class Ff7BattleSession
         {
             return true;
         }
-        return command.CommandId == 0x20 && Ff7BattleDamageAction.FromAttack(Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data).NativePhysicalCategory == false;
+        return command.CommandId == 0x20 && Ff7BattleDamageAction.FromAttack(ReadSceneAttack(command)).NativePhysicalCategory == false;
     }
 
     private bool DeferMagicSequenceCommand(Ff7BattleQueuedCommand command)
@@ -294,7 +294,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleCommandQueueState queue;
         if (sequence.NativeCommand is { } native)
         {
-            Ff7BattleAttack record = native.CommandId == 0x20 ? Data.Attacks.Single(attack => attack.Slot == native.Argument && attack.Id == native.AttackId).Data : command.ActorSlot < 3 ? NativeBattleSpells(command.ActorSlot).Single(spell => spell.AttackId == command.Argument).Attack : ReadKernelAttack(command.Argument);
+            Ff7BattleAttack record = native.CommandId == 0x20 ? ReadSceneAttack(native) : command.ActorSlot < 3 ? NativeBattleSpells(command.ActorSlot).Single(spell => spell.AttackId == command.Argument).Attack : ReadKernelAttack(command.Argument);
             if ((Actor(command.ActorSlot).Actor.Conditions & 0x400) == 0 && record.CastingCost > Actor(command.ActorSlot).Actor.MagicPoints || group && command.ActorSlot < 3 && (Actor(command.ActorSlot).AllUses?.GetValueOrDefault(checked((byte)command.Argument)) ?? 0) == 0)
             {
                 FinishTurn(command.ActorSlot);

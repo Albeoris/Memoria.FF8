@@ -69,7 +69,7 @@ public static class Ff7BattleSearchScopeEffect
 
     private static Ff7BattleBraverPoint Difference(Ff7BattleBraverPoint source, Ff7BattleBraverPoint target) => new((short)(target.X - source.X), (short)(target.Y - source.Y), (short)(target.Z - source.Z));
 
-    private static Ff7BattleBraverPoint Normalize(Vector3 point)
+    internal static Ff7BattleBraverPoint Normalize(Vector3 point)
     {
         float length = (float)Math.Sqrt((float)((double)point.X * point.X + (double)point.Y * point.Y + (double)point.Z * point.Z));
         if (length <= 0)

@@ -17,7 +17,7 @@ public sealed partial class Ff7BattleRenderer
     {
         if (effect.Charge is { } charge)
         {
-            bigShotCharge ??= PcPolygonModel.Read(Read(MagicArchive(), "hs.p"));
+            bigShotCharge ??= PcPolygonModel.Read(Read(MagicArchive(), "hs.p"), vertexScale: 25);
             bigShotChargeTextures ??= [ReadMagicTexture(MagicArchive(), "hvst.tex")];
             Matrix4x4 weapon = new(charge.XAxis.X / 4096f, charge.XAxis.Y / 4096f, charge.XAxis.Z / 4096f, 0, charge.YAxis.X / 4096f, charge.YAxis.Y / 4096f, charge.YAxis.Z / 4096f, 0, charge.ZAxis.X / 4096f, charge.ZAxis.Y / 4096f, charge.ZAxis.Z / 4096f, 0, charge.Origin.X, charge.Origin.Y, charge.Origin.Z, 1);
             float scale = (512 + effect.Frame * 3584 / 22) / 4096f;

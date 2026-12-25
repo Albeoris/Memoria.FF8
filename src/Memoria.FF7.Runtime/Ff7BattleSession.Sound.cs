@@ -159,6 +159,7 @@ public sealed partial class Ff7BattleSession
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.XPotion }) => 8,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Ether or Ff7BattleCureKind.TurboEther }) => 31,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Elixir }) => 69,
+            ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Regen }) => 91,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.PhoenixDown }) => 382,
             ({ Cure: null }, { Cure.Kind: Ff7BattleCureKind.Antidote }) => 92,
             _ => null
@@ -231,17 +232,7 @@ public sealed partial class Ff7BattleSession
         return Ff7NativeBattleSound.ProjectPointPan(RenderCameraOutput, point);
     }
 
-    private byte SoundMaskPan(ushort mask)
-    {
-        Vector3[] positions = state.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => VisualPlacement(actor.Actor.Slot).Position).ToArray();
-        if (positions.Length == 0)
-        {
-            throw new InvalidDataException("FFVII effect sound requires an original target mask.");
-        }
-        int x = ((short)positions.Min(point => point.X) + (short)positions.Max(point => point.X)) / 2;
-        int z = ((short)positions.Min(point => point.Z) + (short)positions.Max(point => point.Z)) / 2;
-        return SoundPointPan(new(x, 0, z));
-    }
+    private byte SoundMaskPan(ushort mask) => SoundPointPan(TargetMaskCenter(mask));
 
     private short SoundScreenX(int slot)
     {

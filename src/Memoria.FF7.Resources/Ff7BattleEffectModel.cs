@@ -4,10 +4,10 @@ namespace Memoria.FF7.Resources;
 
 public sealed record Ff7BattleEffectModel(PcPolygonModel Mesh, IReadOnlyList<PcTexture> Textures)
 {
-    public static Ff7BattleEffectModel Read(LgpArchive archive, string directory, string descriptorName)
+    public static Ff7BattleEffectModel Read(LgpArchive archive, string directory, string descriptorName, int vertexScale = 1)
     {
         RsdDescriptor descriptor = RsdDescriptor.Read(ReadMember(archive, directory, descriptorName));
-        PcPolygonModel mesh = PcPolygonModel.Read(ReadMember(archive, directory, Path.ChangeExtension(descriptor.Polygon, ".p")));
+        PcPolygonModel mesh = PcPolygonModel.Read(ReadMember(archive, directory, Path.ChangeExtension(descriptor.Polygon, ".p")), vertexScale: vertexScale);
         PcTexture[] textures = descriptor.Textures.Select(texture => archive.ReadTexture(FindMember(archive, directory, Path.ChangeExtension(texture, ".tex")))).ToArray();
         if (mesh.Groups.Any(group => group.TexturesUsed != 0 && (uint)group.TextureNumber >= textures.Length))
         {

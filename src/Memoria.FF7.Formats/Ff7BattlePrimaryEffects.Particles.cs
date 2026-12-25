@@ -16,7 +16,19 @@ public enum Ff7BattlePrimaryFamily
     EnergyBall,
     BeamGun,
     BigBomber,
-    LaserCannon
+    LaserCannon,
+    FlameThrower,
+    BigGuard,
+    Toad,
+    Mini,
+    Fire2,
+    Ice2,
+    Bolt2,
+    Barrier,
+    MBarrier,
+    Reflect,
+    Wall,
+    Stop
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0) : Ff7BattlePrimaryCallback;
@@ -106,6 +118,30 @@ public static partial class Ff7BattlePrimaryEffects
                         case Ff7BattlePrimaryFamily.BigBomber:
                             InitializeBigBomberTarget(group, next, pass, context);
                             break;
+                        case Ff7BattlePrimaryFamily.Fire2:
+                        case Ff7BattlePrimaryFamily.Ice2:
+                        case Ff7BattlePrimaryFamily.Bolt2:
+                            InitializeElementalMagicTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Barrier:
+                        case Ff7BattlePrimaryFamily.MBarrier:
+                        case Ff7BattlePrimaryFamily.Reflect:
+                        case Ff7BattlePrimaryFamily.Wall:
+                            InitializeProtectionTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Stop:
+                            InitializeStopTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Toad:
+                        case Ff7BattlePrimaryFamily.Mini:
+                            InitializeTransformationTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BigGuard:
+                            InitializeBigGuardTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.FlameThrower:
+                            InitializeFlameThrowerTarget(group, next, pass, context);
+                            break;
                         case Ff7BattlePrimaryFamily.BeamGun:
                             InitializeBeamGunTarget(group, next, pass, context);
                             break;
@@ -144,7 +180,7 @@ public static partial class Ff7BattlePrimaryEffects
                     }
                     if (group.Step != 0)
                     {
-                        return group with { NextTarget = next, Age = 1 };
+                        return group with { NextTarget = next, Age = group.Step == 1 ? 0 : 1 };
                     }
                 }
             case Ff7BattlePrimaryCureController cure:
@@ -162,6 +198,7 @@ public static partial class Ff7BattlePrimaryEffects
                         Ff7BattleCureKind.Antidote => (byte)(0x20 + (context.NextCrt() & 1) * 0x60),
                         Ff7BattleCureKind.PhoenixDown or Ff7BattleCureKind.HiPotion or Ff7BattleCureKind.TurboEther => 0x20,
                         Ff7BattleCureKind.XPotion => 0x40,
+                        Ff7BattleCureKind.Regen => 0x60,
                         Ff7BattleCureKind.Elixir => (byte)(context.NextCrt() % 3 * 0x20),
                         _ => 0
                     };

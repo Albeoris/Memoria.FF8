@@ -11,7 +11,7 @@ public sealed partial class Ff7BattleRenderer
     private void DrawRockets(ITriangleRenderer renderer, Ff7BattleRocketState state, CameraView view)
     {
         const string path = "ff7/data/battle/special/misairu/";
-        rocketMesh ??= PcPolygonModel.Read(Read(MagicArchive(), path + "misairu.p"));
+        rocketMesh ??= PcPolygonModel.Read(Read(MagicArchive(), path + "misairu.p"), vertexScale: 25);
         rocketSprites ??=
         [
             LoadBillboard(path + "hunsya.s", ["missil00.tex"], Ff7BattleRocketEffect.ExhaustFrameCount, _ => 0),

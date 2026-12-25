@@ -13,9 +13,13 @@ public sealed partial class Ff7BattleSession
         {
             return StartSummonPresentation(action);
         }
+        if (command.CommandId == (byte)Ff7BattleCommand.EnemySkill)
+        {
+            return StartSharedEffect(action, Ff7BattleCommand.EnemySkill, ReadKernelAttack(0x48 + command.Argument).AttackEffect);
+        }
         if (command.CommandId == 0x20)
         {
-            byte effect = Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data.AttackEffect;
+            byte effect = ReadSceneAttack(command).AttackEffect;
             return effect switch
             {
                 0x02 when !action.SilkStarted => StartPrimarySilk(action),
@@ -33,36 +37,81 @@ public sealed partial class Ff7BattleSession
                 0x58 when !action.BigBomberStarted => StartBigBomber(action),
                 0x5A when action.Destroyed is null => StartPrimaryDestroyed(action),
                 0x94 when action.Cure is null => StartPrimaryCure(action, Ff7BattleCureKind.Elixir),
-                _ => action
+                _ => StartSharedEffect(action, Ff7BattleCommand.ControlledEnemy, effect)
             };
         }
-        if (command.CommandId == (byte)Ff7BattleCommand.Magic && action.Cure is null)
+        if (command.CommandId == (byte)Ff7BattleCommand.Magic)
         {
-            Ff7BattleCureKind? kind = ReadKernelAttack(command.Argument).AttackEffect switch
+            byte selector = ReadKernelAttack(command.Argument).AttackEffect;
+            Ff7BattleCureKind? kind = selector switch
             {
                 0x00 => Ff7BattleCureKind.Cure,
                 0x01 => Ff7BattleCureKind.XPotion,
                 0x02 => Ff7BattleCureKind.Elixir,
+                0x03 => Ff7BattleCureKind.Regen,
                 0x04 => Ff7BattleCureKind.Antidote,
                 _ => null
             };
-            if (kind is Ff7BattleCureKind recovery)
+            if (kind is Ff7BattleCureKind recovery && action.Cure is null)
             {
                 return StartPrimaryCure(action, recovery);
             }
+            return selector switch
+            {
+                0x1B when action.Fire is null => StartPrimaryFire(action),
+                0x1E when action.Ice is null => StartPrimaryIce(action),
+                0x21 when action.Bolt is null => StartPrimaryBolt(action),
+                _ => StartSharedEffect(action, Ff7BattleCommand.Magic, selector)
+            };
         }
-        ushort? spell = command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Limit ? command.Argument : null;
-        return spell switch
+        if (command.CommandId != (byte)Ff7BattleCommand.Limit)
         {
-            0x1B when action.Fire is null => StartPrimaryFire(action),
-            0x1E when action.Ice is null => StartPrimaryIce(action),
-            0x21 when action.Bolt is null => StartPrimaryBolt(action),
+            return action;
+        }
+        return command.Argument switch
+        {
             0x80 when action.Braver is null => StartPrimaryBraver(action),
             0x81 when !action.CrossSlashStarted => StartPrimaryCrossSlash(action),
             0x87 when action.BigShot is null => StartPrimaryBigShot(action),
             0x89 when !action.MindblowStarted => StartPrimaryMindblow(action),
             _ => action
         };
+    }
+
+    private Ff7BattleActionState StartSharedEffect(Ff7BattleActionState action, Ff7BattleCommand bank, byte selector)
+    {
+        if (action.PrimaryEffectStarted)
+        {
+            return action;
+        }
+        ushort targets = action.Command.TargetMask;
+        return (bank, selector) switch
+        {
+            (Ff7BattleCommand.Magic, 0x09) or (Ff7BattleCommand.Item, 0x0B or 0x33) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleTransformation(EnsurePrimaryEffects(), targets, Ff7BattlePrimaryFamily.Mini), 308),
+            (Ff7BattleCommand.Magic, 0x0A) or (Ff7BattleCommand.Item, 0x0A or 0x32) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleTransformation(EnsurePrimaryEffects(), targets, Ff7BattlePrimaryFamily.Toad), 308),
+            (Ff7BattleCommand.Magic, 0x0F) or (Ff7BattleCommand.Item, 0x2C) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleProtection(EnsurePrimaryEffects(), targets, Ff7BattlePrimaryFamily.Barrier), 94),
+            (Ff7BattleCommand.Magic, 0x10) or (Ff7BattleCommand.Item, 0x2D) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleProtection(EnsurePrimaryEffects(), targets, Ff7BattlePrimaryFamily.MBarrier), 67, fixedPan: 64),
+            (Ff7BattleCommand.Magic, 0x11) or (Ff7BattleCommand.Item, 0x2E) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleProtection(EnsurePrimaryEffects(), targets, Ff7BattlePrimaryFamily.Reflect), 72, fixedPan: 64),
+            (Ff7BattleCommand.Magic, 0x12) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleProtection(EnsurePrimaryEffects(), targets, Ff7BattlePrimaryFamily.Wall), 68, fixedPan: 64),
+            (Ff7BattleCommand.Magic, 0x13) or (Ff7BattleCommand.Item, 0x11) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleHaste(EnsurePrimaryEffects(), targets), 83),
+            (Ff7BattleCommand.Magic, 0x14) or (Ff7BattleCommand.Item, 0x19) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleSlow(EnsurePrimaryEffects(), targets, TargetMaskCenter(targets), RenderCameraOutput), 65),
+            (Ff7BattleCommand.Magic, 0x15) or (Ff7BattleCommand.Item, 0x17) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleStop(EnsurePrimaryEffects(), targets), 87),
+            (Ff7BattleCommand.Magic, 0x1C) or (Ff7BattleCommand.Item, 0x1E) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleFire2(EnsurePrimaryEffects(), targets), 10),
+            (Ff7BattleCommand.Magic, 0x1F) or (Ff7BattleCommand.Item, 0x20) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleIce2(EnsurePrimaryEffects(), targets), 29),
+            (Ff7BattleCommand.Magic, 0x22) or (Ff7BattleCommand.Item, 0x22) or (Ff7BattleCommand.ControlledEnemy, 0x88) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBolt2(EnsurePrimaryEffects(), targets), 12),
+            (Ff7BattleCommand.EnemySkill, 0x04) or (Ff7BattleCommand.Item, 0x12) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBigGuard(EnsurePrimaryEffects(), targets), 368),
+            (Ff7BattleCommand.EnemySkill, 0x08) or (Ff7BattleCommand.ControlledEnemy, 0x8A) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleFlameThrower(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 478),
+            (Ff7BattleCommand.EnemySkill, 0x0B) or (Ff7BattleCommand.Item, 0x3D) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBadBreath(EnsurePrimaryEffects(), targets), 162),
+            (Ff7BattleCommand.EnemySkill, 0x0D) or (Ff7BattleCommand.Item, 0x31) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleAqualung(EnsurePrimaryEffects(), targets), 157),
+            _ => action
+        };
+    }
+
+    private Ff7BattleActionState StartTargetEffect(Ff7BattleActionState action, Ff7BattlePrimaryState primary, ushort sound, byte? fixedPan = null)
+    {
+        state = state with { PrimaryEffects = primary };
+        AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, sound, fixedPan ?? SoundMaskPan(action.Command.TargetMask)));
+        return action with { PrimaryEffectStarted = true, PrimaryCallbacksRunning = true };
     }
 
     private Ff7BattleActionState StartBigBomber(Ff7BattleActionState action)
@@ -124,7 +173,11 @@ public sealed partial class Ff7BattleSession
             8 => Ff7BattleCureKind.Antidote,
             _ => null
         };
-        return kind is Ff7BattleCureKind item && action.Cure is null ? StartPrimaryCure(action, item) : action;
+        if (kind is Ff7BattleCureKind item && action.Cure is null)
+        {
+            return StartPrimaryCure(action, item);
+        }
+        return effect is byte selector ? StartSharedEffect(action, Ff7BattleCommand.Item, selector) : action;
     }
 
     private void RestoreGrenadePresentation()
@@ -169,8 +222,12 @@ public sealed partial class Ff7BattleSession
         int y = 0;
         int z = 0;
         int count = 0;
-        foreach (Ff7BattleActorState actor in state.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0))
+        foreach (Ff7BattleActorState actor in state.Actors)
         {
+            if ((mask & (1 << actor.Actor.Slot)) == 0)
+            {
+                continue;
+            }
             Vector3 point = ImpactAnchor(actor.Actor.Slot);
             x += (short)point.X;
             y += (short)point.Y;

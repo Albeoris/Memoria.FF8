@@ -1,6 +1,6 @@
 namespace Memoria.FF7.Formats;
 
-internal static class Ff7BattleEffectMatrix
+internal static partial class Ff7BattleEffectMatrix
 {
     public static Ff7BattleSearchScopeBasis RotateXyz(BattleRotationWords rotation)
     {

@@ -13,7 +13,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawBeamGunMesh(ITriangleRenderer renderer, Ff7BattlePrimaryBeamGunMeshDraw shot, CameraView view)
     {
-        beamGunMesh ??= PcPolygonModel.Read(Read(MagicArchive(), BeamGunPath + "gan1.p"));
+        beamGunMesh ??= PcPolygonModel.Read(Read(MagicArchive(), BeamGunPath + "gan1.p"), vertexScale: 25);
         Matrix4x4 transform = shot.Basis.Matrix * Matrix4x4.CreateTranslation(shot.Position.Position);
         DrawModel(renderer, beamGunMesh, [], transform, view, new() { Cull = true });
     }

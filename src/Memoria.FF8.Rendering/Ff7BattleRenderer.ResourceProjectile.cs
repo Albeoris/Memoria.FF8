@@ -14,7 +14,7 @@ public sealed partial class Ff7BattleRenderer
         (string directory, string descriptor) = ResourceProjectileModel(projectile.WeaponSelector);
         if (!resourceProjectileModels.TryGetValue(descriptor, out Ff7BattleEffectModel? model))
         {
-            resourceProjectileModels.Add(descriptor, model = Ff7BattleEffectModel.Read(MagicArchive(), directory, descriptor));
+            resourceProjectileModels.Add(descriptor, model = Ff7BattleEffectModel.Read(MagicArchive(), directory, descriptor, vertexScale: 25));
         }
 
         const float radiansPerWord = MathF.Tau / 4096;

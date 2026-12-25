@@ -26,7 +26,7 @@ public sealed partial class Ff7BattleRenderer
             8 => "hikari.p",
             _ => throw new InvalidDataException("FFVII Wave has an unsupported model descriptor.")
         };
-        PcPolygonModel model = waveModels[draw.Model - 1] ??= PcPolygonModel.Read(Read(MagicArchive(), WavePath + name));
+        PcPolygonModel model = waveModels[draw.Model - 1] ??= PcPolygonModel.Read(Read(MagicArchive(), WavePath + name), vertexScale: 25);
         Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
         IReadOnlyList<PcTexture> textures = draw.Model switch
         {

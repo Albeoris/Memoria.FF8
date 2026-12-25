@@ -30,7 +30,11 @@ public sealed partial class Ff7BattleRenderer
         {
             return;
         }
-        searchScopeMeshes ??= [PcPolygonModel.Read(Read(MagicArchive(), "ff7/data/battle/special/scorp/sarchi2.p")), PcPolygonModel.Read(Read(MagicArchive(), "sarchi33.p"))];
+        searchScopeMeshes ??=
+        [
+            PcPolygonModel.Read(Read(MagicArchive(), "ff7/data/battle/special/scorp/sarchi2.p"), vertexScale: 25),
+            PcPolygonModel.Read(Read(MagicArchive(), "sarchi33.p"), vertexScale: 25)
+        ];
         Matrix4x4 transform = Matrix4x4.CreateScale(mesh.TransverseScale / 4096f, mesh.LongitudinalScale / 4096f, mesh.TransverseScale / 4096f) * BattleRigidPose.Rotation(mesh.Rotation) * basis.Matrix * Matrix4x4.CreateTranslation(source.Position);
         DrawModel(renderer, searchScopeMeshes[mesh.Model], [], transform, view, new() { Cull = true }, alpha / 255f);
     }

@@ -995,6 +995,8 @@ internal sealed partial class Ff7Scene
             battleCureTexture ??= Ff7BattleCureResources.Load(installation);
             battleGrenadeTexture ??= Ff7BattleGrenadeResources.Load(installation);
             battleRenderer = Ff7BattleRenderer.ForArena(battleArenaResources, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId));
+            Ff7Installation magicSource = installation;
+            battleRenderer.SetTimeMagicResources(() => Ff7PcExecutableData.LoadBattleTimeMagic(magicSource));
             arenaSurfaceCapture?.Dispose();
             arenaSurfaceCapture = new(() => new GpuTriangleRenderer(device));
             battleActorMotion.Reset();
