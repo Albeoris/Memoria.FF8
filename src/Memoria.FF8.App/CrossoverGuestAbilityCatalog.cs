@@ -60,6 +60,19 @@ internal static class CrossoverGuestAbilityCatalog
                     { Attacks.Length: > 1 } => "This mixed battle cannot dispatch multiple attacks from one Guardian Force charge.",
                     _ => null
                 };
+                if (refusal is null && action.SummonEffect is { } effect)
+                {
+                    // The charged GF owns the command, affinity and rewards. The original attack owns the graphics packet.
+                    (int command, int argument) = GuardianEffectRules.Source(effect, pocket);
+                    BattleNativeAction source = nativeActions.Single(candidate => candidate.Command == command && candidate.ActionId == argument && candidate.CrisisLevel is null);
+                    action = action with { PresentationInvocation = source.ReadPresentationInvocation() };
+                    refusal = effect.Kind switch
+                    {
+                        GuardianEffectKind.MiniMog => "This mixed battle requires MiniMog's own command to pay Gil and restore Guardian Force HP.",
+                        GuardianEffectKind.Angelo => "This mixed battle requires the Combine command to perform an Angelo attack.",
+                        _ => null
+                    };
+                }
                 choices.Add(new(Key(action.Command, action.ActionId), action.Command, "GF", definition.DisplayName ?? definition.Name, action, gf.HitPoints, gf.HitPoints == 0 ? "This Guardian Force is knocked out." : refusal)
                 {
                     AbilityLevel = definition.Level,

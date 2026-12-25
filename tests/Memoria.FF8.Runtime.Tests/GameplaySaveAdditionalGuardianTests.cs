@@ -58,6 +58,49 @@ public sealed partial class GameplaySaveGuardianForceTests
     }
 
     [Fact]
+    public void RosterChangesKeepUnrelatedJunctionsAndCommandsProvidedOnlyByAdditionalGuardians()
+    {
+        NativeCharacterVitals stock = AdditionalGuardianSource();
+        stock.Records[1] = stock.Records[1] with { Junction = stock.Records[1].Junction with { GuardianForces = 0, Commands = 23 } };
+        NativeCharacterVitals active = stock.WithGuardianRoster([ExtraGuardian]).AcquireGuardianForce(16);
+        Assert.Equal(23u, active.Records[1].Junction.Commands);
+        active.Records[0] = active.Records[0] with { Junction = active.Records[0].Junction with { GuardianForces = 1u << 16, Commands = 21 } };
+        NativeCharacterVitals updated = active.ApplyGuardianForceTemplates(stock.ResolveGuardianForceTemplates());
+        Assert.Equal(21u, updated.Records[0].Junction.Commands);
+        NativeCharacterVitals restored = RoundTrip(Document(updated)).Characters.Restore(stock);
+        Assert.Equal(21u, restored.Records[0].Junction.Commands);
+        NativeCharacterVitals disabled = restored.WithGuardianRoster([]);
+        Assert.Equal(0u, disabled.Records[0].Junction.Commands);
+        Assert.Equal(23u, disabled.Records[1].Junction.Commands);
+    }
+
+    [Fact]
+    public void HighestManagedSlotAndHiddenOriginalRetainIndependentOwnershipAcrossSaveAndDisable()
+    {
+        NativeCharacterVitals stock = AdditionalGuardianSource();
+        GuardianDefinition hidden = new() { Id = "tests/hidden", NativeId = 1, Removed = true };
+        ImmutableArray<GuardianDefinition> additions = Enumerable.Range(0, 16).Select(index => ExtraGuardian with { Id = $"tests/echo{index}", AutoSummon = GuardianAutoSummon.None }).ToImmutableArray();
+        NativeCharacterVitals active = stock.WithGuardianRoster([hidden, .. additions]).AcquireGuardianForce(31);
+        active.Records[0] = active.Records[0] with { Junction = active.Records[0].Junction with { GuardianForces = 0x80000001u } };
+        active.Records[0].GuardianForceCompatibility![31] = 1800;
+
+        GameplaySaveCharacters saved = RoundTrip(Document(active)).Characters;
+        Assert.Equal(1u, saved.Records[0].Junction.GuardianForces);
+        Assert.Equal(1, saved.GuardianForces[1].Flags & 1);
+        NativeCharacterVitals restored = saved.Restore(stock);
+        Assert.True(restored.IsGuardianRemoved(1));
+        Assert.False(restored.IsGuardianAvailable(1));
+        Assert.True(restored.IsGuardianAvailable(31));
+        Assert.Equal(0x80000001u, restored.Records[0].Junction.GuardianForces);
+        Assert.Equal(1800, restored.Records[0].GuardianForceCompatibility![31]);
+        Assert.Equal(additions[^1].Id, restored.GetGuardianDefinition(31)!.Id);
+
+        NativeCharacterVitals disabled = restored.WithGuardianRoster([]);
+        Assert.True(disabled.IsGuardianAvailable(1));
+        Assert.Equal(1u, disabled.Records[0].Junction.GuardianForces);
+    }
+
+    [Fact]
     public void PackageLearningPricesPreserveLearnedAndPartialProgressWithoutHidingBehaviorChanges()
     {
         NativeCharacterVitals stock = AdditionalGuardianSource();

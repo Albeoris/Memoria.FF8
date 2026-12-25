@@ -451,13 +451,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         CrossoverGuestAbility choice = ReadAngeloSupportAbility(ability) ?? ReadOriginAbilities().Single(choice => choice.Key == ability && choice.NativeAction is not null);
         BattleNativeAction sourceAction = NativeAbility(ability);
         BattleNativeAction mechanics = ProcessActive ? sourceAction with { Statuses1 = sourceAction.Statuses1 & ~0x2000000u } : sourceAction;
-        bool lethalGuardian = mechanics is { Command: 245 or 254, Statuses1: 0x10000 };
         bool search = mechanics is { Command: 240, ActionId: 14, AttackType: 23 };
-        BattleNativeAction projected = lethalGuardian ? mechanics with { Statuses1 = 0 } : search ? mechanics with { AttackType = 35, Power = 0 } : mechanics;
+        BattleNativeAction projected = search ? mechanics with { AttackType = 35, Power = 0 } : mechanics;
         Ff7BattleGuestPhysicalHit description = DescribeOriginAction(projected, choice.AbilityLevel, choice.DamagePercent, choice.GuardianForceDamageLimit);
-        if (lethalGuardian || search)
+        if (search)
         {
-            description = description with { Attack = description.Attack with { GuestSupportEject = lethalGuardian, GuestSupportSearch = search } };
+            description = description with { Attack = description.Attack with { GuestSupportSearch = true } };
         }
         if (IsDrawCast(ability))
         {

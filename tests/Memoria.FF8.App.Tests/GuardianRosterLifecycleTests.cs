@@ -40,7 +40,7 @@ public sealed class GuardianRosterLifecycleTests
             }).ToImmutableArray()).ToJson());
         }
 
-        using GameResourceHost host = new(game.GameDirectory, Path.Combine(folder.Path, "Application"), watch: false, modsDirectory: mods);
+        using GameResourceHost host = new(game.GameDirectory, Path.Combine(folder.Path, "Application"), watch: false, modLocations: new(mods, [mods], mods, mods));
         using GameAssets assets = new(game.GameDirectory, resources: host.Resources, modelOverrides: host);
         NativeCharacterVitals original = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(0);
         original.Records[4] = original.Records[4] with { MemberFlags = 1 };
@@ -54,6 +54,10 @@ public sealed class GuardianRosterLifecycleTests
             PocketStation = new(NativeInputConfiguration.OriginalInitHash, ImmutableArray.Create(new byte[64]).SetItem(0, 1)),
             ChocoboRewards = new() { AcquiredUniqueRewardIds = ImmutableHashSet.Create("friendship", "mogs_amulet") }
         });
+        GuardianForceAbilityApplyPreview preview = session.PreviewGuardianForceAbilities(original.ResolveGuardianForceTemplates(), roster: host.GuardianRules.Roster);
+        Assert.Equal(16, session.State.CharacterVitals!.GuardianForces.Length);
+        Assert.Equal(23, preview.Vitals.GuardianForces.Length);
+        session.CommitPreparedGuardianForceAbilities(session.PrepareGuardianForceAbilities(preview));
         using GameWorld world = new(session, game.GameDirectory, resources: host.Resources, sharedAssets: assets, modelOverrides: host, validateWorldPresentation: false);
         string packageId = Assert.Single(host.Mods.Catalog.Packages).Id;
         NativeCharacterVitals active = session.State.CharacterVitals!;
@@ -89,13 +93,20 @@ public sealed class GuardianRosterLifecycleTests
         string json = JsonSerializer.Serialize(GameplaySaveCharacters.Capture(active));
         NativeCharacterVitals restored = JsonSerializer.Deserialize<GameplaySaveCharacters>(json)!.Restore(original);
         Assert.False(restored.AllowsAutomaticSummon(GuardianAutoSummon.Phoenix));
+        NativeCharacterVitals equipped = active.DeepCopy();
+        equipped.Records[0] = equipped.Records[0] with { Junction = equipped.Records[0].Junction with { Commands = 21 } };
+        session.SetCharacterVitals(equipped);
+        GuardianForceAbilityApplyPreview removal = session.PreviewGuardianForceAbilities(original.ResolveGuardianForceTemplates(), roster: []);
+        Assert.NotEmpty(removal.Consequences);
+        Assert.Equal(0u, removal.Vitals.Records[0].Junction.Commands);
+        Assert.Equal(21u, session.State.CharacterVitals!.Records[0].Junction.Commands);
         Assert.True(host.Mods.SetEnabled(packageId, false).Success);
-        Assert.True(host.Pump(force: true));
+        Assert.True(host.Pump(force: true), string.Join(Environment.NewLine, host.Mods.Diagnostics.Select(entry => entry.Message)));
         world.SynchronizeGameplayTuning();
         Assert.Equal(16, session.State.CharacterVitals!.GuardianForces.Length);
         Assert.True(session.State.CharacterVitals.AllowsAutomaticSummon(GuardianAutoSummon.Phoenix));
         Assert.True(host.Mods.SetEnabled(packageId, true).Success);
-        Assert.True(host.Pump(force: true));
+        Assert.True(host.Pump(force: true), string.Join(Environment.NewLine, host.Mods.Diagnostics.Select(entry => entry.Message)));
         world.SynchronizeGameplayTuning();
         NativeCharacterVitals enabled = session.State.CharacterVitals!;
         Assert.True(enabled.AllowsAutomaticSummon(GuardianAutoSummon.Phoenix));

@@ -137,7 +137,7 @@ public sealed partial record NativeCharacterVitals
         {
             throw new InvalidDataException("A retained legacy GF bank must belong to a row awaiting recovery.");
         }
-        if (Definitions is null || MenuDefinitions is null && !awaitingGuardianForceDefinitions || GuardianForces is not { Length: >= 16 and <= MaximumGuardianForceCount } || GuardianForces.Length != Definitions.GuardianForces.Length || GuardianForces.Length != 16 + GuardianDefinitions.Count(entry => !entry.NativeId.HasValue) || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
+        if (Definitions is null || MenuDefinitions is null && !awaitingGuardianForceDefinitions || GuardianForces is not { Length: >= 16 and <= MaximumGuardianForceCount } || GuardianForces.Length != Definitions.GuardianForces.Length || !HasValidGuardianRosterShape() || GuardianForces.Any(row => row is null || row.LearnedBank is null || row.AbilityProgress.IsDefault || row.AbilityProgress.Length != 21 || row.ForgottenAbilities > 0xFFFFFF) || DreamWeapons is not { Length: 3 } || JunctionPartyBackup is not { Length: 6 })
         {
             throw new InvalidDataException("Native saved-stat owner lacks current GF records, dream weapons or immutable kernel inputs.");
         }

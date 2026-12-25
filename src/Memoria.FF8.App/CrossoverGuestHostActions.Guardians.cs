@@ -151,6 +151,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         return ability >= 0xFE40 && ability - 0xFE40 < encounter.Working.GuardianForces.Length;
     }
 
+    public bool TriggersPhoenixRevival(ushort ability)
+    {
+        return IsGuardianForceAbility(ability) && encounter.Working.GetGuardianDefinition(GuardianId(ability))?.Effects is [{ Kind: GuardianEffectKind.Phoenix }];
+    }
+
     private static int GuardianId(ushort ability) => (ability & 255) - 64;
 
     private string? GuardianUnavailableReason(ushort ability)

@@ -17,6 +17,48 @@ public sealed partial record NativeCharacterVitals
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> OriginalGuardianTemplates { get; init; }
 
+    private bool HasValidGuardianRosterShape()
+    {
+        if (GuardianDefinitions.IsDefault || InactiveGuardians.IsDefault)
+        {
+            return false;
+        }
+        int additional = GuardianForces.Length - OriginalGuardianCount;
+        if (GuardianDefinitions.IsEmpty)
+        {
+            return additional == 0 && RemovedGuardianOwnership == 0;
+        }
+        if (GuardianDefinitions.Length < additional || GuardianDefinitions.Length > MaximumGuardianForceCount ||
+            OriginalGuardianCurves.IsDefault || OriginalGuardianCurves.Length != OriginalGuardianCount ||
+            OriginalGuardianTemplates.IsDefault || OriginalGuardianTemplates.Length != OriginalGuardianCount)
+        {
+            return false;
+        }
+        uint native = 0;
+        uint removed = 0;
+        for (int index = 0; index < GuardianDefinitions.Length; index++)
+        {
+            GuardianDefinition definition = GuardianDefinitions[index];
+            if (definition is null || definition.NativeId.HasValue != (index >= additional))
+            {
+                return false;
+            }
+            if (definition.NativeId is int target)
+            {
+                if ((uint)target >= OriginalGuardianCount || (native & (1u << target)) != 0)
+                {
+                    return false;
+                }
+                native |= 1u << target;
+                if (definition.Removed)
+                {
+                    removed |= 1u << target;
+                }
+            }
+        }
+        return (RemovedGuardianOwnership & ~removed) == 0;
+    }
+
     public GuardianDefinition? GetGuardianDefinition(int id)
     {
         if (GuardianDefinitions.IsDefaultOrEmpty || (uint)id >= GuardianForces.Length)
@@ -144,7 +186,7 @@ public sealed partial record NativeCharacterVitals
                 result.ApplyGuardianForceTemplate(native, MenuDefinitions.Templates[native], OriginalGuardianTemplates[native]);
             }
         }
-        return forExport ? result.ReconcileGuardianForceJunctions() : result;
+        return forExport ? result.ReconcileGuardianForceJunctions(this) : result;
     }
 
     public NativeCharacterVitals RestoreAdditionalGuardianForces(NativeCharacterVitals installed, AdditionalGuardianForceProgress[] saved)
@@ -157,10 +199,10 @@ public sealed partial record NativeCharacterVitals
 
     public NativeCharacterVitals WithGuardianRoster(ImmutableArray<GuardianDefinition> definitions)
     {
-        return WithoutAdditionalGuardianForces().WithGuardianRoster(definitions, CaptureAdditionalGuardianForces());
+        return WithoutAdditionalGuardianForces().WithGuardianRoster(definitions, CaptureAdditionalGuardianForces(), this);
     }
 
-    private NativeCharacterVitals WithGuardianRoster(ImmutableArray<GuardianDefinition> definitions, AdditionalGuardianForceProgress[] saved)
+    private NativeCharacterVitals WithGuardianRoster(ImmutableArray<GuardianDefinition> definitions, AdditionalGuardianForceProgress[] saved, NativeCharacterVitals? prior = null)
     {
         GuardianDefinition.ValidateRoster(definitions);
         if (definitions.IsEmpty && saved.Length == 0)
@@ -278,6 +320,9 @@ public sealed partial record NativeCharacterVitals
             ushort maximum = result.Definitions.GuardianForceMaximum(id, gf);
             result.GuardianForces[id] = gf with { MaximumHitPoints = maximum, HitPoints = Math.Min(gf.HitPoints, maximum) };
         }
-        return result.ReconcileGuardianForceJunctions();
+        HashSet<int>? restoredRows = prior is null
+            ? saved.Where(entry => entry.Definition is not null && entry.AssignedRow.HasValue).Select(entry => entry.AssignedRow!.Value).ToHashSet()
+            : null;
+        return result.ReconcileGuardianForceJunctions(prior ?? this, restoredRows);
     }
 }

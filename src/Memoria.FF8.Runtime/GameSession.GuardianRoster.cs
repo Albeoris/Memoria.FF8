@@ -134,7 +134,7 @@ public sealed partial record NativeCharacterVitals
                     current.Records[row] = character with { Junction = character.Junction with { GuardianForces = mask } };
                 }
             }
-            current = current.ReconcileGuardianForceJunctions();
+            current = current.ReconcileGuardianForceJunctions(this);
         }
         return current;
     }

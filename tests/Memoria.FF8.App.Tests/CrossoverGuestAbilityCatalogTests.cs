@@ -58,6 +58,61 @@ public sealed class CrossoverGuestAbilityCatalogTests
     }
 
     [Theory]
+    [InlineData(16, GuardianEffectKind.Native, 6, 254, 70, 11, 0x50A9A0)]
+    [InlineData(6, GuardianEffectKind.Native, 0, 254, 64, 14, 0x50B2A0)]
+    [InlineData(0, GuardianEffectKind.Odin, 0, 245, 0, 0, 0x50B830)]
+    [InlineData(16, GuardianEffectKind.Gilgamesh, 7, 245, 7, 0, 0x50B830)]
+    [InlineData(16, GuardianEffectKind.Gilgamesh, 8, 245, 8, 0, 0x50B830)]
+    [InlineData(16, GuardianEffectKind.Gilgamesh, 9, 245, 9, 0, 0x50B830)]
+    [InlineData(16, GuardianEffectKind.Gilgamesh, 10, 245, 10, 0, 0x50B830)]
+    [InlineData(16, GuardianEffectKind.Phoenix, 0, 245, 1, 0, 0x50B830)]
+    [InlineData(6, GuardianEffectKind.Boko, 0, 244, 2, 14, 0x50B2A0)]
+    [InlineData(16, GuardianEffectKind.Moomba, 0, 244, 15, 11, 0x50A9A0)]
+    public void A_guest_guardian_owns_its_charge_while_the_installed_attack_owns_the_cast(int slot, GuardianEffectKind kind, int variant, byte command, ushort argument, byte sequence, uint callback)
+    {
+        using BattleAssets assets = new(TestResources.GameDirectory);
+        GuardianDefinition configured = new() { Id = "tests/echo", Name = "Echo", NativeId = slot < 16 ? slot : null, Effects = [new(kind, variant)] };
+        NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([configured]);
+        if (slot >= 16)
+        {
+            vitals = vitals.AcquireGuardianForce(slot);
+        }
+        vitals.GuardianForces[slot] = vitals.GuardianForces[slot] with { HitPoints = 9 };
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << slot } };
+        CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, vitals, Kit(0, 5) with { Commands = [3] }, null, 0));
+        Assert.Null(choice.RuleUnsupportedReason);
+        Assert.Equal(0xFE40 + slot, choice.Key);
+        BattleNativeAction attack = choice.NativeAction!;
+        Assert.Equal(254, attack.Command);
+        Assert.Equal(64 + slot, attack.ActionId);
+        Assert.Equal(configured.Effects[0], attack.SummonEffect);
+        Assert.Null(CrossoverBattleAbilityRules.UnsupportedReason(attack));
+        Assert.Equal(kind == GuardianEffectKind.Odin || kind == GuardianEffectKind.Gilgamesh && variant == 10, CrossoverBattleAbilityRules.IsGuardianEjection(attack));
+        BattleNativeAction source = Assert.Single(assets.NativeActions, item => item.Command == command && item.ActionId == argument);
+        Assert.Equal(source.ReadPresentationInvocation(), attack.ReadPresentationInvocation());
+        NativeBattleActionHeaderSlot header = CrossoverNativeMagicPresentation.CastHeader(attack, new BattlePartyActorModel(new("guest")), 1, []);
+        Assert.Equal(command, header.Command);
+        Assert.Equal(argument, header.Action);
+        Assert.Equal(sequence, header.Sequence);
+        Assert.Equal(source.MagicId, header.Effect);
+        Assert.Equal(callback, NativeBattleActionGraphics.SelectService(header).Callback);
+    }
+
+    [Theory]
+    [InlineData(GuardianEffectKind.Angelo, 19, 0, "Combine")]
+    [InlineData(GuardianEffectKind.MiniMog, 240, 6, "MiniMog")]
+    public void A_guardian_cannot_bypass_an_independent_guest_command(GuardianEffectKind kind, byte command, ushort argument, string reason)
+    {
+        GuardianDefinition extra = new() { Id = "tests/echo", Name = "Echo", Effects = [new(kind)] };
+        NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([extra]).AcquireGuardianForce(16);
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { HitPoints = 9 };
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << 16 } };
+        BattleNativeAction source = Action(command, argument, 0) with { CrisisLevel = null };
+        CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read([source], [], Binding, vitals, Kit(0, 5) with { Commands = [3] }, null, 0));
+        Assert.Contains(reason, choice.RuleUnsupportedReason);
+    }
+
+    [Theory]
     [InlineData(GuardianEffectMode.Random, "random")]
     [InlineData(GuardianEffectMode.Sequential, "multiple")]
     public void Guest_guardians_with_multiple_attack_records_do_not_silently_dispatch_the_first(GuardianEffectMode mode, string reason)

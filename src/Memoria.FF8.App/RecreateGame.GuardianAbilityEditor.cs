@@ -74,6 +74,7 @@ internal sealed partial class RecreateGame
         EnsureGuardianSource();
         NativeCharacterVitals? current = session.State.Scene == SceneKind.Title ? null : session.State.CharacterVitals;
         GuardianForceAbilityProfile? profile = current?.GuardianForceProfile;
+        NativeCharacterVitals? original = current?.WithoutAdditionalGuardianForces();
         NativeCharacterVitals source = guardianSourceVitals!;
         if (profile is not null && (profile.SourceFingerprint == guardianSourceRevision || profile.SourceFingerprint == NewGamePlusGuardianForceDefinitions.EmbeddedSourceFingerprint))
         {
@@ -85,14 +86,14 @@ internal sealed partial class RecreateGame
                 }
             };
         }
-        else if (profile is null && current is not null && (current.GuardianForceOpaqueBaseline || !current.MenuDefinitions.Templates.IsDefault && current.MenuDefinitions.Templates.Length == 16 && !TemplateEquals(current.ResolveGuardianForceTemplates(), source.ResolveGuardianForceTemplates())))
+        else if (profile is null && original is not null && (original.GuardianForceOpaqueBaseline || !original.MenuDefinitions.Templates.IsDefault && original.MenuDefinitions.Templates.Length == 16 && !TemplateEquals(original.ResolveGuardianForceTemplates(), source.ResolveGuardianForceTemplates())))
         {
             // An observable imported custom definition has no recoverable package attribution.
             source = source with
             {
                 MenuDefinitions = source.MenuDefinitions with
                 {
-                    Templates = current.ResolveGuardianForceTemplates()
+                    Templates = original.ResolveGuardianForceTemplates()
                 }
             };
         }
@@ -319,31 +320,36 @@ internal sealed partial class RecreateGame
         GuardianForceEditorContext context = ReadGuardianEditorContext();
         GuardianForceAbilityProfile profile = GuardianProfile(context, layers: EffectiveGuardianLayers(mods, catalog, context.Current?.GuardianForceProfile));
         GuardianForceAbilityComposition composed = ComposeGuardianProfile(profile);
-        GuardianForceAbilityApplyPreview preview = session.PreviewGuardianForceAbilities(composed.Templates, profile, sourceRevision: guardianSourceRevision, modGeneration: catalog.Generation);
-        string reviewKey = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(profile)));
-        string stateKey = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(preview.Source)));
-        if (preview.Consequences.Length > 0 && (guardianAcceptedModReview != reviewKey || guardianAcceptedModState != stateKey))
-        {
-            guardianPendingModReview = preview;
-            return new(false, Diagnostics: [new("Memoria.GuardianForceReview", "GF progression or junction changes await review in Mods / GF changes review. The previous runtime generation remains active.")]);
-        }
         try
         {
             if (!GuardianForceRules.TryPrepare(catalog, out GuardianForceRules rules, out IReadOnlyList<ModDiagnostic> ruleErrors))
             {
                 return new(false, Diagnostics: ruleErrors);
             }
-            GuardianForceAbilityPreparedApply prepared = session.PrepareGuardianForceAbilities(preview, guardianSourceRevision, catalog.Generation, rules.Roster);
+            GuardianForceAbilityApplyPreview preview = session.PreviewGuardianForceAbilities(composed.Templates, profile, sourceRevision: guardianSourceRevision, modGeneration: catalog.Generation, roster: rules.Roster);
+            string reviewKey = GuardianReviewKey(preview.Vitals);
+            string stateKey = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(preview.Source)));
+            if (preview.Consequences.Length > 0 && (guardianAcceptedModReview != reviewKey || guardianAcceptedModState != stateKey))
+            {
+                guardianPendingModReview = preview;
+                return new(false, Diagnostics: [new("Memoria.GuardianForceReview", "GF progression or junction changes await review in Mods / GF changes review. The previous runtime generation remains active.")]);
+            }
+            GuardianForceAbilityPreparedApply prepared = session.PrepareGuardianForceAbilities(preview, guardianSourceRevision, catalog.Generation);
             return new(true, Diagnostics: GuardianForceAbilityProfileCoordinator.MissingLayerDiagnostics(catalog, context.Current?.GuardianForceProfile).AddRange(composed.Outcomes.Where(outcome => outcome.Status is not ("Applied" or "AlreadySatisfied")).Select(outcome => new ModDiagnostic("Memoria.GuardianForceConflict", outcome.Message, outcome.PackageId, GuardianForceAbilityMods.PayloadPath))), Commit: () =>
             {
                 session.CommitPreparedGuardianForceAbilities(prepared);
                 gameMenus?.InvalidateLiveData();
             });
         }
-        catch (InvalidOperationException exception)
+        catch (Exception exception) when (exception is InvalidOperationException or InvalidDataException)
         {
             return new(false, Diagnostics: [new("Memoria.GuardianForceBoundary", exception.Message)]);
         }
+    }
+
+    private static string GuardianReviewKey(NativeCharacterVitals vitals)
+    {
+        return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { vitals.GuardianForceProfile, vitals.GuardianDefinitions })));
     }
 
     private string AcceptGuardianModReview()
@@ -354,7 +360,7 @@ internal sealed partial class RecreateGame
             resourceHost!.Mods.Refresh();
             throw new InvalidOperationException("The playthrough changed. Refresh mods and review the updated consequences before accepting.");
         }
-        guardianAcceptedModReview = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(review.Vitals.GuardianForceProfile)));
+        guardianAcceptedModReview = GuardianReviewKey(review.Vitals);
         guardianAcceptedModState = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(review.Source)));
         resourceHost!.Mods.Refresh();
         bool published = resourceHost.Pump(true);

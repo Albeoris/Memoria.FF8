@@ -47,6 +47,7 @@ public interface IFf7BattleGuestGuardian
 {
     bool ChargingGuardianForce { get; }
     bool IsGuardianForceAbility(ushort ability);
+    bool TriggersPhoenixRevival(ushort ability) => false;
     bool StartGuardianForceCharge(ushort ability, ushort targets, bool group);
     bool AbsorbGuardianForceDamage(int damage);
     void CreditGuardianForceKill(ushort ability);

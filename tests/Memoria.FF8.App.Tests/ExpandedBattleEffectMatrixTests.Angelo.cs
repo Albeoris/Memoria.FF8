@@ -39,6 +39,17 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         {
             using GameWorld world = StartBattle(directory, field, formation, nativeSeed: seed, prepareParty: records =>
             {
+                if (action.ActionId is 11 or 12)
+                {
+                    // Rush and Recover on Rinoa require a surviving enemy hit. Keep all eleven party slots but make her the only living target.
+                    for (int row = 0; row < records.Length; row++)
+                    {
+                        if (row != rinoaId)
+                        {
+                            records[row] = records[row] with { HitPoints = new(0, 0), Status = 1 };
+                        }
+                    }
+                }
                 if (action.ActionId is 12 or 13)
                 {
                     ushort hp = action.ActionId == 12 ? (ushort)450 : (ushort)1;
@@ -53,7 +64,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             for (int frame = 0; frame < 4500 && battle.Outcome == BattleOutcome.Active; frame++)
             {
                 world.ApplyBattleInput(new(BattleInputKind.Tick));
-                if (cast is null && battle.ActiveAction is { NativeQueuedCommand: 240 } active && active.NativeAction?.ActionId == action.ActionId)
+                if (cast is null && ReadAngeloAction(battle, action.ActionId) is { NativeQueuedCommand: 240 } active && active.NativeAction?.ActionId == action.ActionId)
                 {
                     cast = active;
                     Assert.IsNotType<NativeBattleTargetRequestAdapter.DeferredOperands>(cast.TargetRequest.Selection);
@@ -73,12 +84,18 @@ public sealed partial class ExpandedBattleEffectMatrixTests
                 Assert.Equal(cast.TargetId, contact.TargetId);
                 if (action.ActionId == 11)
                 {
+                    Assert.Equal(BattleNativePlayerReaction.AngeloRush, cast.NativePlayerReaction);
                     Assert.Equal(rinoa.Id, cast.ActorId);
                     Assert.Contains(battle.Events.Take(firstEvent), entry => entry.ActorId == cast.TargetId && entry.TargetId == rinoa.Id && entry.Kind == "Damage" && entry.Amount > 0);
                 }
                 else
                 {
                     Assert.Equal(rinoa.Id, contact.TargetId);
+                }
+                if (action.ActionId == 12)
+                {
+                    Assert.Equal(BattleNativePlayerReaction.AngeloRecover, cast.NativePlayerReaction);
+                    Assert.Contains(battle.Events.Take(firstEvent), entry => entry.TargetId == rinoa.Id && entry.Kind == "Damage" && entry.Amount > 0);
                 }
                 if (action.ActionId == 13)
                 {
@@ -88,5 +105,23 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             }
         }
         return ("blocked", $"The original {action.Name} trigger was not observed in the bounded entries.");
+    }
+
+    private static BattleActionPresentation? ReadAngeloAction(BattleSession battle, ushort id)
+    {
+        if (id is not (11 or 12))
+        {
+            return battle.ActiveAction;
+        }
+        // A stage-2 participant callback owns ActiveAction. Its Rush or Recover command is the hosted invocation.
+        NativeBattleActionPacketsState packets = battle.Presentation!.ActionPackets;
+        if (packets.ActiveHeader is not { } reference || packets.ReadHeader(reference) is not { Command: 240 } header || header.Action != id)
+        {
+            return null;
+        }
+        BattleSession.ExpandedOperationCursor cursor = battle.CaptureForContinuation().LogicalContinuation!.Operations;
+        BattleSession.ExpandedHostedInvocation invocation = Assert.IsType<BattleSession.ExpandedHostedInvocation>(cursor.Operations[cursor.Current!.Value]);
+        Assert.Equal(reference, invocation.HeaderReference);
+        return invocation.Command;
     }
 }

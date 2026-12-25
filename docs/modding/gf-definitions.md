@@ -8,7 +8,7 @@ Each summon has one charge, one HP pool and one owner for experience. Random mod
 
 ## Authoring a package
 
-A [native package](behaviors.md) can provide `gameplay/gf-definitions.json` starting with engine compatibility version 0.9.43. This example creates a GF that uses one of two original attacks, changes the attack of native GF 3 and hides native GF 4.
+A [native package](behaviors.md) can provide `gameplay/gf-definitions.json` starting with engine compatibility version 0.9.44. This example creates a GF that uses one of two original attacks, changes the attack of native GF 3 and hides native GF 4.
 
 ```json
 {
@@ -73,4 +73,10 @@ Use a **Memoria save** to keep the additional GFs, compatibility, progress and s
 
 Disabling the package restores the original automatic summon behavior. Additional GF progress remains dormant. Re-enabling the package restores progress by key and resets its automatic toggles to enabled. Use the GF learning page to turn individual automatic summons off. A manual GF command is separate from those toggles.
 
-Export to the original format retains the original 16 rows. Review the export warning before confirming. Keep the Memoria save to retain the additional progress. Guest battles in FFVII use the capabilities of the destination battle host and explain unavailable operations in the command menu.
+Export to the original format retains the original 16 rows. Review the export warning before confirming. Keep the Memoria save to retain the additional progress. In FFVII guest battles, the GF command supports a single attack when the destination battle can present it. A random choice or a sequence of several attacks is unavailable in that host. Use the original separate commands for Angelo and MiniMog there. The command menu explains these limits before charging. The roster, EXP, AP and compatibility travel with the party.
+
+## Extended Guardian Forces
+
+For a working example, install **Extended Guardian Forces** in the Mod Catalog. The [package definitions](https://github.com/Albeoris/Memoria.Mods/blob/main/mods/extended-guardians/gameplay/gf-definitions.json) give each GF Item, Magic, GF, Draw and Boost from the start, plus a small set of learnable abilities. Boost follows the selected attack’s damage formula. Support actions and attacks with fixed damage do not gain damage from Boost.
+
+The vanilla random events are still available. To stop one, open its owner's **GF → Learn** page and turn off the learned automatic ability. Odin and Gilgamesh have separate settings. Rinoa can junction Angelo and choose GF to invoke one of the four Combine attacks at random.

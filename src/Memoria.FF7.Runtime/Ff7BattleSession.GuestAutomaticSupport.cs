@@ -98,7 +98,9 @@ public sealed partial class Ff7BattleSession
 
     private void QueueGuestPhoenixRevival(Ff7BattleQueuedCommand command)
     {
-        if (command is not { GuestReaction: Ff7BattleGuestReaction.AutomaticGuardian, GuestAbility: 0xF501 } && !IsGuestPhoenixPinion(command))
+        bool chargedPhoenix = command is { GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Magic, GuestReaction: null } &&
+            GetGuestAttack(command.ActorSlot) is IFf7BattleGuestGuardian guardian && guardian.TriggersPhoenixRevival(command.GuestAbility);
+        if (!chargedPhoenix && command is not { GuestReaction: Ff7BattleGuestReaction.AutomaticGuardian, GuestAbility: 0xF501 } && !IsGuestPhoenixPinion(command))
         {
             return;
         }

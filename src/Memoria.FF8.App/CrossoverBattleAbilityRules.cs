@@ -22,6 +22,8 @@ internal static class CrossoverBattleAbilityRules
         return (byte)(group | ((nativeFlags & 0x40) != 0 ? 2 : 0) | (NativeBattleLimitRules.CanSelectEitherSide(nativeFlags) ? 0 : 0x10));
     }
 
+    internal static bool IsGuardianEjection(BattleNativeAction action) => action is { Command: 245 or 254, Statuses1: 0x10000 };
+
     public static string? UnsupportedReason(BattleNativeAction action)
     {
         if (action.PresentationOnly)
@@ -38,7 +40,7 @@ internal static class CrossoverBattleAbilityRules
         }
         bool healing = IsHealing(action.AttackType) || action.Command == 38;
         ushort unmappedSaved = (ushort)(action.Statuses0 & ~(Ff7GuestBattleStatuses.SupportedOrigin | Ff7OriginSavedStatusRules.Supported));
-        uint unmappedBattle = action.Statuses1 & ~(Ff7GuestBattleStatuses.SupportedOriginBattle | Ff7GuestBattleStatuses.SupportedOwnedOriginBattle | NativeBattleParameterRules.DefenseReductionStatus | 0x8000u);
+        uint unmappedBattle = IsGuardianEjection(action) ? 0 : action.Statuses1 & ~(Ff7GuestBattleStatuses.SupportedOriginBattle | Ff7GuestBattleStatuses.SupportedOwnedOriginBattle | NativeBattleParameterRules.DefenseReductionStatus | 0x8000u);
         if (!healing && !IgnoresStatuses(action.AttackType) && (unmappedSaved != 0 || unmappedBattle != 0))
         {
             return $"This command changes FFVIII statuses or execution flags with no direct FFVII counterpart (saved 0x{unmappedSaved:X4}, battle 0x{unmappedBattle:X8}).";
@@ -55,6 +57,11 @@ internal static class CrossoverBattleAbilityRules
         if (action.Command == 28)
         {
             return CrossoverGunbladeHostAttack.ProjectDarkside(CrossoverGunbladeHostAttack.ProjectContact(kit, 0));
+        }
+        bool ejection = IsGuardianEjection(action);
+        if (ejection)
+        {
+            action = action with { Statuses1 = 0 };
         }
         bool physical = action.AttackType is 1 or 7 or 9 or 18 or 36;
         bool healing = IsHealing(action.AttackType) || action.Command == 38;
@@ -97,6 +104,7 @@ internal static class CrossoverBattleAbilityRules
         Ff7BattleDamageAction mechanics = new(formula, checked((byte)Math.Min(255, power)), accuracy, LongRange: !physical, Healing: healing, UsePhysicalStats: physical, IgnoreDefense: action.AttackType is 15 or 22 or 36, HasStatusOperation: record is not null || parameter is not null || originSavedStatuses != 0, AddsStatuses: (record is not null || parameter is not null || originSavedStatuses != 0) && !healing)
         {
             AlwaysHits = revive || IgnoresStatuses(action.AttackType) || action.Hit == 255,
+            GuestSupportEject = ejection,
             GuestTargetLevelPower = levelChange ? action.Power : (byte)0,
             SourceMaximumHitPointMultiplier = action.AttackType == 18 ? NativeBattleOrdinaryCommandRules.KamikazeMultiplier : 0,
             Reflectable = NativeBattleReflectionRules.CanReflect(action.Command, action.AttackFlags, action.AttackType),

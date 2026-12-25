@@ -528,6 +528,19 @@ public sealed class CrossoverBattleAbilityRulesTests
         return Ff7NativeBattleActionResolver.ResolveGuestContact(hit.Source, source, targetStats, target, hit.Attack, hit.StatusRecord, random);
     }
 
+    [Theory]
+    [InlineData(245, 0)]
+    [InlineData(254, 80)]
+    public void Automatic_and_charged_Zantetsuken_use_the_same_ejection_operation(byte command, ushort id)
+    {
+        BattleNativeAction attack = Action(11) with { Command = command, ActionId = id, Statuses1 = 0x10000 };
+        Assert.Null(CrossoverBattleAbilityRules.UnsupportedReason(attack));
+        Ff7BattleGuestPhysicalHit projected = CrossoverBattleAbilityRules.Describe(Kit(), attack);
+        Assert.True(projected.Attack.GuestSupportEject);
+        Assert.Null(projected.StatusRecord);
+        Assert.False(CrossoverBattleAbilityRules.Describe(Kit(), attack with { Statuses1 = 0 }).Attack.GuestSupportEject);
+    }
+
     private static CrossoverFf8BattleKit Kit()
     {
         BattlePlayerStats stats = new(17, 8, 6, 8, 20, 16, 100, 0, new int[8], 0, 0);

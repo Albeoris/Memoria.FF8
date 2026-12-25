@@ -119,10 +119,6 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
 
     internal void ValidateTemplates(ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates)
     {
-        if (templates.Length == 16 && Learning.Length > 16)
-        {
-            templates = templates.AddRange(Templates.Skip(16));
-        }
         if (templates == Templates)
         {
             Validate();
@@ -138,6 +134,11 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
         ConditionalWeakTable<object, object> sources = validatedTemplateSources.GetValue(this, static _ => new());
         if (!sources.TryGetValue(source, out _))
         {
+            // Cache by the profile's immutable source, before constructing the expanded view.
+            if (templates.Length == 16 && Learning.Length > 16)
+            {
+                templates = templates.AddRange(Templates.AsSpan(16, Templates.Length - 16));
+            }
             (this with { Templates = templates }).Validate();
             sources.GetValue(source, static _ => validationCompleted);
         }
