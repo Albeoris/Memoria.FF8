@@ -1,0 +1,118 @@
+using Memoria.FF8.Runtime;
+using Memoria.FF9.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class Ff9TitleTests
+{
+    [Fact]
+    public void InteractiveLaunchShowsTheTitleAndExistingDirectRunsKeepTheirEntryPoint()
+    {
+        Assert.True(ShowTitle());
+        Assert.True(ShowTitle("--language", "JP", "--output", "quick.ffsave"));
+        Assert.False(ShowTitle("--new-game"));
+        Assert.False(ShowTitle("--resume", "save"));
+        Assert.False(ShowTitle("--auto-play"));
+        Assert.False(Ff9Command.Parse(["--game-dir", ".", "--max-steps", "2"], headless: true).ShowTitle);
+        Assert.False(ShowTitle("--frames", "2"));
+        Assert.False(ShowTitle("--exit-after", "1"));
+        Assert.False(ShowTitle("--capture-frame", "frame.png"));
+        Assert.True(ShowTitle("--title", "--capture-frame", "frame.png", "--frames", "5"));
+        Assert.Throws<ArgumentException>(() => ShowTitle("--title", "--resume", "save"));
+        Assert.Throws<ArgumentException>(() => ShowTitle("--title", "--new-game"));
+        Assert.Throws<ArgumentException>(() => ShowTitle("--title", "--auto-play"));
+        Assert.Throws<ArgumentException>(() => ShowTitle("--new-game", "--resume", "save"));
+
+        static bool ShowTitle(params string[] args)
+        {
+            return Ff9Command.Parse(["--game-dir", ".", .. args], headless: false).ShowTitle;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingOrUnreadableContinueStaysOnTitleAndCanBeDismissed(bool gamepad)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        string path = Path.Combine(directory.FullName, "quick.ffsave");
+        try
+        {
+            using Ff9GameStart start = new(directory.FullName, "US", path);
+            KeyboardInput input = new() { RecoveryNavigationEnabled = true };
+            Assert.False(start.ContinueSelected);
+            Press(Keys.Down, Buttons.DPadDown);
+            Assert.True(start.ContinueSelected);
+            Press(Keys.Enter, Buttons.A);
+            Assert.NotNull(start.Notice);
+            Assert.False(File.Exists(path));
+            Press(Keys.Escape, Buttons.B);
+            Assert.Null(start.Notice);
+            File.WriteAllText(path, "{");
+            Press(Keys.Enter, Buttons.A);
+            Assert.NotNull(start.Notice);
+            Assert.Equal("{", File.ReadAllText(path));
+            Press(Keys.Up, Buttons.DPadUp);
+            Assert.False(start.ContinueSelected);
+            Assert.Null(start.Notice);
+
+            void Press(Keys key, Buttons button)
+            {
+                Assert.Null(start.UpdateTitle(input.Read(default, gamepad ? Pad(Buttons.None) : default, true)));
+                Assert.Null(start.UpdateTitle(input.Read(gamepad ? default : new KeyboardState(key), gamepad ? Pad(button) : default, true)));
+            }
+
+            static GamePadState Pad(Buttons button)
+            {
+                return new GamePadState(Vector2.Zero, Vector2.Zero, 0, 0, button);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+            directory.Delete();
+        }
+    }
+
+    [Theory]
+    [InlineData("FR")]
+    [InlineData("US")]
+    public void NewGameStartsAtTheOpeningAndContinueResumesTheQuickSaveInItsOwnLanguage(string newGameLanguage)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        string save = Path.Combine(directory.FullName, "quick.ffsave");
+        try
+        {
+            using Ff9GameStart first = new(path, "FR", save);
+            InputFrame confirm = new() { Confirm = true };
+            Ff9Session game = Assert.IsType<Ff9Session>(first.UpdateTitle(confirm));
+            Assert.Equal(0, game.Progress.Ticks);
+            Assert.False(game.State.OpeningSkipRequested);
+            for (int tick = 0; tick < 12; tick++)
+            {
+                game.Tick();
+            }
+            game.Save(save);
+            byte[] original = File.ReadAllBytes(save);
+            using Ff9GameStart next = new(path, newGameLanguage, save);
+            Assert.Equal(newGameLanguage, next.Resources.Language);
+            Assert.Null(next.UpdateTitle(new InputFrame { MenuVertical = -1 }));
+            Ff9Session resumed = Assert.IsType<Ff9Session>(next.UpdateTitle(confirm));
+            Assert.Equal("FR", next.Resources.Language);
+            Assert.Equal(game.Progress.Ticks, resumed.Progress.Ticks);
+            game.Tick();
+            resumed.Tick();
+            Assert.Equal(game.Capture(), resumed.Capture());
+            Assert.Equal(original, File.ReadAllBytes(save));
+        }
+        finally
+        {
+            File.Delete(save);
+            directory.Delete();
+        }
+    }
+}

@@ -85,6 +85,22 @@
       "defines": "",
       "output": "src/Memoria.FF8.TitleScene/Shaders/MeteorScene.vulkan.mgfxo",
       "outputSha256": "155a1feeb72755bb7a923e052a79cc1f1c2b8f357bd6ae228c1ff5a016b86afb"
+    },
+    {
+      "source": "src/Memoria.FF8.TitleScene/Shaders/MistScene.fx",
+      "sourceSha256": "2c4b3d29f6b131248ce7a7e59d4987308c5f8ba01c926a7da4cb69018a1e87fc",
+      "profile": "DirectX_12",
+      "defines": "",
+      "output": "src/Memoria.FF8.TitleScene/Shaders/MistScene.dx12.mgfxo",
+      "outputSha256": "e56559589e5d4b47d7859e2c51410613983fc558c0f5055667b68874175618d6"
+    },
+    {
+      "source": "src/Memoria.FF8.TitleScene/Shaders/MistScene.fx",
+      "sourceSha256": "2c4b3d29f6b131248ce7a7e59d4987308c5f8ba01c926a7da4cb69018a1e87fc",
+      "profile": "Vulkan",
+      "defines": "",
+      "output": "src/Memoria.FF8.TitleScene/Shaders/MistScene.vulkan.mgfxo",
+      "outputSha256": "35708a1a4f86e5165d2d550fcd0f4234ceaa1a034919adf640778eac44a5d876"
     }
   ]
 }

@@ -177,7 +177,7 @@ internal sealed partial class LauncherWindow
     private void RefreshFf9QuickSave()
     {
         continueFf9.IsVisible = File.Exists(ApplicationPaths.Current.Ff9QuickSave);
-        continueFf9.IsChecked = continueFf9.IsVisible;
+        continueFf9.IsChecked = false;
         UpdateFf9Controls();
     }
 

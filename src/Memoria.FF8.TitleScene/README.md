@@ -1,6 +1,20 @@
 # Title scene
 
-For FFVII, construct both `TitleSceneRenderer` and `TitleArtworkRenderer` with `TitleSceneStyle.FinalFantasyVII`. The default remains the FFVIII scene described below. Both styles share the existing host-owned menus and presentation clock.
+Construct `TitleSceneRenderer` and `TitleArtworkRenderer` with the same `TitleSceneStyle`. FFVIII is the default. Each host draws its interactive menu and supplies presentation time in seconds.
+
+## FFIX over Alexandria
+
+`TitleSceneStyle.FinalFantasyIX` uses [MistScene.fx](Shaders/MistScene.fx) for the sky, distant cloud streams and foreground mist. The sky and ship share an HDR surface capped at 1920 × 1080. The shader receives the two wave phases from [PrimaVistaMotion](PrimaVistaMotion.cs). The hull samples the wave at its bow and stern to derive lift and pitch. The masts turn with the hull and each rotor projects four blades from its own rotating disc. The near mist is drawn over the keel.
+
+The crystal has a triangulated relief with rotating facet normals. The shader-independent geometry, moving light, sparks along the gold vein and two streams of dust use absolute presentation time. The wordmark is a separate layer of font outlines. The [artwork notes](Artwork/README.md) describe the source sprites.
+
+To preview the animation without an installation or menu choices, run this from the product root.
+
+```powershell
+dotnet run --project tools/Memoria.FF8.TitleScene.Preview -c Release -- --ff9 --resolution 1920x1080 --time 2 --output mist.png
+```
+
+For the interactive menu and direct start options see [FFIX](../../docs/developers/ff9.md).
 
 ## FFVII meteor
 

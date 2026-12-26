@@ -1,19 +1,21 @@
 using System.Globalization;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
-using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8;
 
-internal static class Ff9Command
+internal sealed record Ff9Command(string Root, string? Language, string? Resume, string? Output, bool AutoPlay, bool ShowTitle, long Steps, LaunchOptions Options)
 {
-    internal static int Play(string[] args, bool headless)
+    internal static Ff9Command Parse(string[] args, bool headless)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         string? language = null;
         string? resume = null;
         string? output = null;
         bool autoPlay = headless;
+        bool title = false;
+        bool newGame = false;
         long steps = long.MaxValue;
         LaunchOptions options = new();
         for (int i = 0; i < args.Length; i++)
@@ -22,6 +24,16 @@ internal static class Ff9Command
             if (!headless && key == "--auto-play")
             {
                 autoPlay = true;
+                continue;
+            }
+            if (!headless && key == "--title")
+            {
+                title = true;
+                continue;
+            }
+            if (!headless && key == "--new-game")
+            {
+                newGame = true;
                 continue;
             }
             string Value()
@@ -70,24 +82,33 @@ internal static class Ff9Command
             throw new ArgumentException("Choose a separate output file to preserve the input save.");
         }
 
-        GraphicsHostReadiness.RequireBackend(options.RequestedGraphicsBackend);
-        byte[]? saved = resume == null ? null : File.ReadAllBytes(resume);
-        if (saved != null && language == null)
+        if (title && (newGame || resume != null || autoPlay) || newGame && resume != null)
         {
-            using MemoryStream stream = new(saved, writable: false);
-            language = Ff9Session.ReadSaveLanguage(stream);
+            throw new ArgumentException("Choose one FFIX start mode. --title cannot be combined with --auto-play.");
         }
-        using Ff9Resources resources = new(root, language ?? "US");
-        Ff9Session session = saved == null
-            ? Ff9Session.NewGame(resources, retainEffectGraphics: !headless)
-            : Ff9Session.Restore(resources, saved, retainEffectGraphics: !headless);
-        if (!headless)
+        bool interactive = !autoPlay && options.CaptureFramePath == null && options.ExitAfterFrames == null && options.ExitAfterSeconds == null;
+        bool showTitle = title || interactive && !newGame && resume == null;
+        return new Ff9Command(root, language, resume, output, autoPlay, showTitle, steps, options);
+    }
+
+    internal static int Play(string[] args, bool headless)
+    {
+        Ff9Command command = Parse(args, headless);
+        GraphicsHostReadiness.RequireBackend(command.Options.RequestedGraphicsBackend);
+        using Ff9GameStart start = new(command.Root, command.Language, command.Output ?? ApplicationPaths.Current.Ff9QuickSave);
+        if (headless)
         {
-            using Ff9Game game = new(resources, session, MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory), output, autoPlay, options);
-            game.Run();
-            return 0;
+            return PlayHeadless(start.Open(command.Resume, headless: true), command.Output, command.Steps);
         }
 
+        Ff9Session? initial = command.ShowTitle ? null : start.Open(command.Resume, headless: false);
+        using Ff9Game game = new(start, initial, MediaToolsInstallation.ResolveDirectory(command.Options.MediaToolsDirectory), command.AutoPlay, command.Options);
+        game.Run();
+        return 0;
+    }
+
+    private static int PlayHeadless(Ff9Session session, string? output, long steps)
+    {
         Ff9AutoPlayController controller = new(session);
         long start = session.Progress.Ticks;
         int previous = -1;

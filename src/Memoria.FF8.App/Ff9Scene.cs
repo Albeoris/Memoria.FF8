@@ -318,6 +318,7 @@ internal sealed partial class Ff9Scene : IDisposable
 
     public void Dispose()
     {
+        CloseTitle();
         CloseMovie();
         DisposeBattleAudio();
         DisposeNaming();

@@ -250,7 +250,8 @@ static class GraphicsPayload
             ("Memoria.FF8.dll", "Memoria.FF8.Shaders.FrameDifference.mgfxo", "src/Memoria.FF8.App/Shaders/FrameDifference.fx"),
             ("Memoria.FF8.dll", "Memoria.FF8.Shaders.SceneFeedback.mgfxo", "src/Memoria.FF8.App/Shaders/SceneFeedback.fx"),
             ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.TitleScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx"),
-            ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.MeteorScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx")
+            ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.MeteorScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx"),
+            ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.MistScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/MistScene.fx")
         ];
         (string Name, string Suffix, byte Id)[] profiles =
         [
@@ -296,7 +297,7 @@ static class GraphicsPayload
                 }
             }
         }
-        Console.WriteLine($"Graphics payload verified: {backend}, isolated MonoGame native runtime, {rid} native ABI, four embedded effects and complete two-profile manifest hashes.");
+        Console.WriteLine($"Graphics payload verified: {backend}, isolated MonoGame native runtime, {rid} native ABI, {shaders.Length} embedded effects and complete two-profile manifest hashes.");
     }
 
     private static void ValidateDesktopWindowImports(string assemblyPath)

@@ -4,9 +4,11 @@ The experimental FFIX runtime reads a Windows x64 Steam installation in place. S
 
 ## Play and save
 
-Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New game language** and start the game. The launcher can detect installed copies. The media tools used for movie playback can be set up from the launcher.
+Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New game language** and start the game. The launcher can detect installed copies and set up the media tools used for movie playback.
 
-Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes a standalone engine save. The default destination is `ff9/quick.ffsave` under the application's saves directory. Select **Continue from the FFIX quick save** on the next launch to use its game language. Keep backups before trying different routes. FFIX has a separate save format and no world travel to other titles.
+On the title screen, use up or down and **Confirm** to choose **New Game** or **Continue**. **New Game** starts the opening in the selected language. **Continue** restores the quick save in its own language. If the save is missing or unreadable, the title stays open. Use **Cancel** or move the cursor to dismiss the message. The launcher's **Continue from the FFIX quick save** checkbox skips the title and opens the save directly.
+
+Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes a standalone engine save. The default destination is `ff9/quick.ffsave` under the application's saves directory. Keep backups before trying different routes. FFIX has a separate save format and no world travel to other titles.
 
 ### Battle controls
 
@@ -27,10 +29,14 @@ These PowerShell commands run from the distribution root. Set `MEMORIA_FF9_GAME_
 
 ```powershell
 .\Data\Memoria.FF8.exe --ff9 --language US
+.\Data\Memoria.FF8.exe --ff9 --new-game --language FR
 .\Data\Memoria.FF8.exe --ff9 --resume "$HOME/field.ffsave" --output "$HOME/next.ffsave"
+.\Data\Memoria.FF8.exe --ff9 --title --capture-frame "$HOME/title.png" --capture-after 2 --exit-after 3
 ```
 
-With a new game, `--language` selects US English (`US`, the default), British English (`UK`), French (`FR`), German (`GR`), Italian (`IT`), Spanish (`ES`) or Japanese (`JP`). On resume the engine reads this value from the save. An explicitly specified language must match.
+An interactive launch opens the title. Use `--new-game` to skip straight to the opening or `--resume` to load a specific save. For interactive play, `--output` sets the quick save path used by both **Continue** and **Save**. Timed runs, frame captures and automatic play start directly. Add `--title` to capture the title instead.
+
+With a new game, `--language` selects US English (`US`, the default), British English (`UK`), French (`FR`), German (`GR`), Italian (`IT`), Spanish (`ES`) or Japanese (`JP`). With `--resume`, an explicitly specified language must match the save.
 
 ## Automatic play
 

@@ -1,5 +1,4 @@
 using Memoria.FF8.GameUi;
-using Memoria.FF8.Platform;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
@@ -12,10 +11,9 @@ namespace Memoria.FF8;
 
 internal sealed class Ff9Game : GamePresentationHost
 {
-    private readonly Ff9Resources resources;
-    private readonly Ff9Session session;
+    private readonly Ff9GameStart start;
+    private Ff9Session? session;
     private readonly string mediaToolsDirectory;
-    private readonly string savePath;
     private readonly Ff9AutoPlayController? automatic;
     private readonly HostPhysicalInput physicalInput;
     private readonly KeyboardInput keyboard = new();
@@ -32,16 +30,16 @@ internal sealed class Ff9Game : GamePresentationHost
     private readonly bool captureRun;
     private bool captured;
     private int frames;
+    private double titleSeconds;
 
-    public Ff9Game(Ff9Resources resources, Ff9Session session, string mediaToolsDirectory, string? savePath, bool autoPlay, LaunchOptions options)
+    public Ff9Game(Ff9GameStart start, Ff9Session? session, string mediaToolsDirectory, bool autoPlay, LaunchOptions options)
     {
         this.options = options;
         captureRun = options.CaptureFramePath != null && (options.ExitAfterFrames.HasValue || options.ExitAfterSeconds.HasValue);
-        this.resources = resources;
+        this.start = start;
         this.session = session;
         this.mediaToolsDirectory = mediaToolsDirectory;
-        this.savePath = savePath ?? ApplicationPaths.Current.Ff9QuickSave;
-        automatic = autoPlay ? new Ff9AutoPlayController(session) : null;
+        automatic = autoPlay ? new Ff9AutoPlayController(session ?? throw new ArgumentNullException(nameof(session))) : null;
         GlobalSettingsPaths paths = new(isolatedDirectory: options.SettingsDirectory);
         preferences = UiPreferences.Load(paths.UiPreferencesPath);
         keyboard.Profile = ControlsProfile.Load(paths.ControlsPreferencesPath);
@@ -58,7 +56,21 @@ internal sealed class Ff9Game : GamePresentationHost
         {
             feedback = new ControllerFeedback(controller.SetVibration);
         }
-        scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
+        scene = CreateScene(start.Resources);
+        if (session != null)
+        {
+            AttachSession(session);
+        }
+    }
+
+    private Ff9Scene CreateScene(Ff9Resources resources)
+    {
+        return GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
+    }
+
+    private void AttachSession(Ff9Session session)
+    {
+        this.session = session;
         session.SaveRequested += QuickSave;
         Window.TextInput += (_, input) =>
         {
@@ -74,7 +86,7 @@ internal sealed class Ff9Game : GamePresentationHost
         audioOutput.Music.Gain = preferences.MusicVolume / 100d;
         audioOutput.Effects.Gain = preferences.SoundVolume / 100d;
         audioOutput.Movie.Gain = preferences.SoundVolume / 100d;
-        fieldAudio = new Ff9FieldAudio(audioOutput, resources, mediaToolsDirectory, error => scene.Notice($"Sound unavailable. {error.Message}"));
+        fieldAudio = new Ff9FieldAudio(audioOutput, start.Resources, mediaToolsDirectory, error => scene.Notice($"Sound unavailable. {error.Message}"));
         fieldAudio.RestoreMusic(session.Progress.Music);
         session.Sound += fieldAudio.Dispatch;
     }
@@ -107,8 +119,34 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.ControllerGeneration = controller!.Generation;
         keyboard.ControllerPresentation = controller.Presentation;
         keyboard.TextEntryEnabled = scene.IsTypingName;
-        keyboard.NamingNavigationEnabled = session.State.Naming.HasValue && automatic == null;
+        keyboard.NamingNavigationEnabled = session?.State.Naming.HasValue == true && automatic == null;
         InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
+        if (session == null)
+        {
+            ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
+            if (captureRun || IsActive || !preferences.PauseOnFocusLoss)
+            {
+                titleSeconds += gameTime.ElapsedGameTime.TotalSeconds;
+                Ff9Resources previous = start.Resources;
+                if (start.UpdateTitle(input) is { } selected)
+                {
+                    if (previous != start.Resources)
+                    {
+                        scene.Dispose();
+                        scene = CreateScene(start.Resources);
+                    }
+                    else
+                    {
+                        scene.CloseTitle();
+                    }
+                    AttachSession(selected);
+                    keyboard.SuppressHeldUiInput();
+                    ResetElapsedTime();
+                }
+            }
+            base.Update(gameTime);
+            return;
+        }
         bool movie = !scene.ShowingResult && session.CanSkipMovie;
         if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
         {
@@ -165,7 +203,7 @@ internal sealed class Ff9Game : GamePresentationHost
             {
                 controls.Sample(input, keyboard.HeldControlButtons);
             }
-            Advance(gameTime.ElapsedGameTime, pad.IsConnected);
+            Advance(session, gameTime.ElapsedGameTime, pad.IsConnected);
         }
 
         if (feedback != null)
@@ -183,7 +221,7 @@ internal sealed class Ff9Game : GamePresentationHost
         base.Update(gameTime);
     }
 
-    private void Advance(TimeSpan elapsed, bool controllerConnected)
+    private void Advance(Ff9Session session, TimeSpan elapsed, bool controllerConnected)
     {
         if (!scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false } movie)
         {
@@ -258,15 +296,15 @@ internal sealed class Ff9Game : GamePresentationHost
 
     private void QuickSave()
     {
-        if (session.GameOver)
+        if (session == null || session.GameOver)
         {
             return;
         }
 
         try
         {
-            session.Save(savePath);
-            scene.Notice($"Saved  ·  {Path.GetFileName(savePath)}");
+            session.Save(start.SavePath);
+            scene.Notice($"Saved  ·  {Path.GetFileName(start.SavePath)}");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -276,12 +314,20 @@ internal sealed class Ff9Game : GamePresentationHost
 
     protected override void Draw(GameTime gameTime)
     {
-        scene.Draw(session, keyboard, BackBufferBounds, paused, automatic != null, gameTime.ElapsedGameTime);
+        if (session == null)
+        {
+            scene.DrawTitle(BackBufferBounds, titleSeconds, start);
+        }
+        else
+        {
+            scene.Draw(session, keyboard, BackBufferBounds, paused, automatic != null, gameTime.ElapsedGameTime);
+        }
         if (!captured && options.CaptureFramePath is string path && gameTime.TotalGameTime.TotalSeconds >= options.CaptureAfterSeconds)
         {
             WriteBackBufferPng(path);
             captured = true;
-            Console.WriteLine($"FFIX frame={frames} tick={session.Progress.Ticks} map={session.State.Map} battle={session.Battle?.Resources.Id} capture={path}");
+            string state = session == null ? "title" : $"tick={session.Progress.Ticks} map={session.State.Map} battle={session.Battle?.Resources.Id}";
+            Console.WriteLine($"FFIX frame={frames} {state} capture={path}");
         }
         frames++;
         if (frames >= options.ExitAfterFrames || gameTime.TotalGameTime.TotalSeconds >= options.ExitAfterSeconds)
@@ -293,12 +339,15 @@ internal sealed class Ff9Game : GamePresentationHost
 
     protected override void UnloadContent()
     {
-        session.SaveRequested -= QuickSave;
-        if (fieldAudio != null)
+        if (session != null)
         {
-            session.Sound -= fieldAudio.Dispatch;
-            fieldAudio.Dispose();
-            fieldAudio = null;
+            session.SaveRequested -= QuickSave;
+            if (fieldAudio != null)
+            {
+                session.Sound -= fieldAudio.Dispatch;
+                fieldAudio.Dispose();
+                fieldAudio = null;
+            }
         }
         feedback?.Stop();
         controller?.Dispose();

@@ -11,7 +11,8 @@ $sources = @(
     'src/Memoria.FF8.App/Shaders/FrameDifference.fx',
     'src/Memoria.FF8.App/Shaders/SceneFeedback.fx',
     'src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx',
-    'src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx'
+    'src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx',
+    'src/Memoria.FF8.TitleScene/Shaders/MistScene.fx'
 )
 $profiles = @(
     @{ Name = 'DirectX_12'; Suffix = '.dx12.mgfxo'; Id = 2; Defines = '' },
