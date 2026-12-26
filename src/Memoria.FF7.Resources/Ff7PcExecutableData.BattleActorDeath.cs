@@ -11,6 +11,9 @@ public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources D
     public Lazy<Ff7BattleQuakeEmissionTables>? QuakeEmissions { get; init; }
     public Lazy<Ff7BattleIce3Tables>? Ice3Tables { get; init; }
     public Lazy<IReadOnlyList<short>>? StigmaCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? WhirlsandCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? TentacleCamera { get; init; }
+    public Lazy<Ff7BattleTentacleGround>? TentacleGround { get; init; }
     public Lazy<Ff7BattleBetaField>? BetaField { get; init; }
     public Lazy<Ff7BattleShadowFlareTables>? ShadowFlareTables { get; init; }
 }
@@ -34,6 +37,9 @@ public sealed partial class Ff7PcExecutableData
             LimitAnimations = LoadBattleLimitAnimations(installation),
             QuakeEmissions = new(() => LoadBattleQuakeEmissions(installation)),
             StigmaCamera = new(() => ReadSummonCamera(image, 0x7E3320, 110)),
+            WhirlsandCamera = new(() => ReadSummonCamera(image, 0x7E2BA8, 82)),
+            TentacleCamera = new(() => ReadSummonCamera(image, 0x7E2938, 84)),
+            TentacleGround = new(() => LoadBattleTentacleGround(installation)),
             ShadowFlareTables = new(() => LoadBattleShadowFlareTables(installation)),
             BetaField = new(() => LoadBattleBeta(installation)),
             Ice3Tables = new(() => LoadBattleIce3Tables(installation))

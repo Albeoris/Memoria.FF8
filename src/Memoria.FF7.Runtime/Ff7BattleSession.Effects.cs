@@ -191,32 +191,44 @@ public sealed partial class Ff7BattleSession
             (Ff7BattleCommand.ControlledEnemy, 0x0C) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleSandstorm(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 8), TargetMaskCenter(targets)), 105),
             (Ff7BattleCommand.ControlledEnemy, 0x0D) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleThunder(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 281),
             (Ff7BattleCommand.ControlledEnemy, 0x0E) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleShot(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, Ff7BattleShotKind.Wheel), 103),
+            (Ff7BattleCommand.ControlledEnemy, 0x0F) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleOil(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 213),
             (Ff7BattleCommand.ControlledEnemy, 0x10) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleEyeFlash(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, Ff7BattlePrimaryFamily.EyeFlash), 107),
+            (Ff7BattleCommand.ControlledEnemy, 0x11) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleSearch(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 98),
             (Ff7BattleCommand.ControlledEnemy, 0x14) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleRefuse(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 9), TargetMaskCenter(targets)), 186),
             (Ff7BattleCommand.ControlledEnemy, 0x18) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGrandSpark(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, swamp: true), 371, fixedPan: 64),
             (Ff7BattleCommand.ControlledEnemy, 0x1A) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleBigWave(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 9), TargetMaskCenter(targets)), 306),
             (Ff7BattleCommand.ControlledEnemy, 0x1B) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleVacuum(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 97),
             (Ff7BattleCommand.ControlledEnemy, 0x1C) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleSelfDestruct(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 124),
-            (Ff7BattleCommand.ControlledEnemy, 0x1D) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleSouthernCross(EnsurePrimaryEffects(), targets, TargetMaskCenter(targets)), 291),
+            (Ff7BattleCommand.ControlledEnemy, 0x1D or 0x44) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleSouthernCross(EnsurePrimaryEffects(), targets, TargetMaskCenter(targets), northern: selector == 0x44), 291),
+            (Ff7BattleCommand.ControlledEnemy, 0x20) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleStardustMarch(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 9), TargetMaskCenter(targets)), 305),
             (Ff7BattleCommand.ControlledEnemy, 0x21) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleAvalanche(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 9), TargetMaskCenter(targets)), 395),
             (Ff7BattleCommand.ControlledEnemy, 0x22) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleFlyingSickle(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 131),
             (Ff7BattleCommand.ControlledEnemy, 0x23) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleAutumnLeaves(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 0), TargetMaskCenter(targets)), 104),
             (Ff7BattleCommand.ControlledEnemy, 0x24) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleFallingRocks(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 214),
             (Ff7BattleCommand.ControlledEnemy, 0x25) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleFascination(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 125),
+            (Ff7BattleCommand.ControlledEnemy, 0x26) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleBlaster(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 120),
             (Ff7BattleCommand.ControlledEnemy, 0x27) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleTriangleAttack(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 255),
+            (Ff7BattleCommand.ControlledEnemy, 0x28) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleAtomicRay(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 207),
             (Ff7BattleCommand.ControlledEnemy, 0x2C) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleHarrier(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 101),
             (Ff7BattleCommand.ControlledEnemy, >= 0x2E and <= 0x37) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleCard(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, selector, action.EffectHitMask)),
+            (Ff7BattleCommand.ControlledEnemy, 0x38) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleFlyingSickle(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, shamSeal: true), 131),
+            (Ff7BattleCommand.ControlledEnemy, 0x39) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleLightShell(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, fourLaser: true), 392),
             (Ff7BattleCommand.ControlledEnemy, 0x3A) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleFireShell(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x3B) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleColdBreath(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x3C) => StartTargetEffect(action, Ff7BattlePrimaryEffects.SchedulePoisonBreath(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, selector), 178, fixedPan: 64),
+            (Ff7BattleCommand.ControlledEnemy, 0x3D) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleUltrasound(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, warCry: true), 96),
             (Ff7BattleCommand.ControlledEnemy, 0x3E) => StartSourceEffect(action, Ff7BattlePrimaryEffects.SchedulePollen(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 105),
+            (Ff7BattleCommand.ControlledEnemy, 0x3F) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleNapalm(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, hellBomber: true), 130),
             (Ff7BattleCommand.ControlledEnemy, 0x42) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGrandSpark(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x43) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleBombBlast(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 318),
+            (Ff7BattleCommand.ControlledEnemy, 0x45 or 0x6D) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWaveArtillery(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, PrimaryContext(), selector)),
+            (Ff7BattleCommand.ControlledEnemy, 0x46) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleRollingFire(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x47 or 0x61 or 0x8B) => StartTwinFlame(action, selector),
             (Ff7BattleCommand.ControlledEnemy, 0x48 or 0x49) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleBigWave(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 9), TargetMaskCenter(targets), sewer: true, reverse: selector == 0x49), 306),
             (Ff7BattleCommand.ControlledEnemy, 0x4A) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWaterball(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x4D) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleShadyBreath(EnsurePrimaryEffects(), targets), 162),
             (Ff7BattleCommand.ControlledEnemy, 0x4E) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleIcicleDrop(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 366),
+            (Ff7BattleCommand.ControlledEnemy, 0x50) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleShower(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, >= 0x51 and <= 0x54) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleGeyser(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, selector), selector switch { 0x53 => 357, 0x54 => 286, _ => 267 }),
             (Ff7BattleCommand.ControlledEnemy, 0x55) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWind(EnsurePrimaryEffects(), targets, moving: true), 362),
             (Ff7BattleCommand.ControlledEnemy, 0x57) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleStoneStare(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, PrimaryContext()), 98),
@@ -229,12 +241,19 @@ public sealed partial class Ff7BattleSession
             (Ff7BattleCommand.ControlledEnemy, 0x65) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleWaterWave(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x66) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleTropicWind(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 357),
             (Ff7BattleCommand.ControlledEnemy, 0x67) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleTornadeWave(EnsurePrimaryEffects(), targets)),
+            (Ff7BattleCommand.ControlledEnemy, 0x68) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleConfuMissile(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 130),
             (Ff7BattleCommand.ControlledEnemy, 0x6C) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGas(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x6E) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBigBreath(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, PrimaryContext())),
+            (Ff7BattleCommand.ControlledEnemy, 0x6F) => StartSourceEffect(action, Ff7BattlePrimaryEffects.SchedulePeacock(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 286),
+            (Ff7BattleCommand.ControlledEnemy, 0x70) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleAbnormalBreath(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 8), TargetMaskCenter(targets)), 287),
+            (Ff7BattleCommand.ControlledEnemy, 0x71) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleMagicExtinguish(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x73) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBoltBall(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
+            (Ff7BattleCommand.ControlledEnemy, 0x75) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDarkDragonBreath(EnsurePrimaryEffects(), targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x76) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleEruption(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 8)), 357),
+            (Ff7BattleCommand.ControlledEnemy, 0x77) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleTimeDamage(EnsurePrimaryEffects(), targets, JointPoint(BitOperations.TrailingZeroCount(targets), 0))),
             (Ff7BattleCommand.ControlledEnemy, 0x78) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGrudge(EnsurePrimaryEffects(), targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x7C) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleSmokeBullet(EnsurePrimaryEffects(), action.Command.ActorSlot, targets), 138),
+            (Ff7BattleCommand.ControlledEnemy, 0x7D) => StartGlassShatter(action),
             (Ff7BattleCommand.ControlledEnemy, 0x7E) => StartTargetEffect(action, Ff7BattlePrimaryEffects.SchedulePetrifiedFrog(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, >= 0x7F and <= 0x82) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleShieldThrow(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, selector), selector <= 0x80 ? (ushort)322 : (ushort)355),
             (Ff7BattleCommand.ControlledEnemy, 0x84) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleJammer(EnsurePrimaryEffects(), targets, JointPoint(action.Command.ActorSlot, 8), TargetMaskCenter(targets), bigSound: true), 280),
@@ -243,8 +262,13 @@ public sealed partial class Ff7BattleSession
             (Ff7BattleCommand.ControlledEnemy, 0x8D) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleUltimaBeam(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, PrimaryContext())),
             (Ff7BattleCommand.ControlledEnemy, 0x8E) => StartStigma(action),
             (Ff7BattleCommand.ControlledEnemy, 0x92) => StartSourceEffect(action, Ff7BattlePrimaryEffects.ScheduleRockToss(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, PrimaryContext().NextCrt), 355),
+            (Ff7BattleCommand.ControlledEnemy, 0x95) => StartWhirlsand(action),
+            (Ff7BattleCommand.ControlledEnemy, 0x96) => StartRisingTentacles(action),
+            (Ff7BattleCommand.ControlledEnemy, 0x97) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleTentacles(EnsurePrimaryEffects())),
             (Ff7BattleCommand.ControlledEnemy, 0x98) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleEmeraldBeam(EnsurePrimaryEffects(), action.Command.ActorSlot, targets)),
             (Ff7BattleCommand.ControlledEnemy, 0x99 or 0x9C) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleEmeraldLaser(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, gold: selector == 0x9C)),
+            (Ff7BattleCommand.ControlledEnemy, 0x9A) => StartAireTamStorm(action),
+            (Ff7BattleCommand.ControlledEnemy, 0x9B) => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDiamondFlash(EnsurePrimaryEffects(), action.Command.ActorSlot, targets, PrimaryContext())),
             _ => action
         };
     }
@@ -303,6 +327,13 @@ public sealed partial class Ff7BattleSession
             AppendSounds(Ff7NativeBattleSound.Emit(state.Sounds ?? Ff7BattleSoundState.Empty, id, fixedPan ?? SoundMaskPan(action.Command.TargetMask)));
         }
         return action with { PrimaryEffectStarted = true, PrimaryCallbacksRunning = true };
+    }
+
+    private Ff7BattleActionState StartGlassShatter(Ff7BattleActionState action)
+    {
+        Ff7BattleSecondaryState secondary = Ff7BattleSecondaryEffects.ScheduleGun(EnsureSecondaryEffects(), 4, 19, 1500, 0, 45);
+        state = state with { SecondaryEffects = Ff7BattleSecondaryEffects.ScheduleGun(secondary, 4, 35, 1500, 0, 45) };
+        return StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGlassShatter(EnsurePrimaryEffects()));
     }
 
     private Ff7BattleActionState StartBigBomber(Ff7BattleActionState action)

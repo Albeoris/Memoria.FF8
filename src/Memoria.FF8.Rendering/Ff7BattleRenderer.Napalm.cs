@@ -6,51 +6,83 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private const string NapalmDirectory = "ff7/data/battle/special/naparm/";
-    private Ff7BattleEffectModel? napalmMissile;
-    private Ff7BattleEffectModel? napalmDome;
-    private Ff7BattleEffectModel? napalmBlast;
-    private Ff7BattleEffectModel? napalmFlash;
-    private Ff7BattleEffectModel? napalmRing;
-    private Ff7BattleBillboardRenderer? napalmExhaust;
-    private Ff7BattleBillboardRenderer? napalmSmoke;
-    private Ff7BattleBillboardRenderer? napalmTrail;
-    private Ff7BattleBillboardRenderer? napalmSpark;
-    private Ff7BattleBillboardRenderer? napalmCloud;
-    private Ff7BattleBillboardRenderer? napalmFragments;
+    private sealed class NapalmAssets(bool hellBomber)
+    {
+        public readonly string Directory = hellBomber ? "ff7/data/battle/special/roket/" : "ff7/data/battle/special/naparm/";
+        public readonly Ff7BattleEffectModel?[] Models = new Ff7BattleEffectModel?[7];
+        public readonly Ff7BattleBillboardRenderer?[] Sprites = new Ff7BattleBillboardRenderer?[13];
+        public readonly PcTexture[]?[] Pages = new PcTexture[3][];
+    }
+
+    private NapalmAssets? napalmAssets;
+    private NapalmAssets? hellBomberAssets;
+
+    private NapalmAssets GetNapalmAssets(bool hellBomber)
+    {
+        return hellBomber ? hellBomberAssets ??= new(true) : napalmAssets ??= new(false);
+    }
 
     private void DrawNapalmMesh(ITriangleRenderer renderer, Ff7BattlePrimaryNapalmMeshDraw draw, CameraView view)
     {
-        Ff7BattleEffectModel model = draw.Model switch
+        NapalmAssets assets = GetNapalmAssets(draw.HellBomber);
+        string name = draw.Model switch
         {
-            0 => napalmMissile ??= Ff7BattleEffectModel.Read(MagicArchive(), NapalmDirectory, "misa.rsd", vertexScale: 25),
-            2 => napalmDome ??= Ff7BattleEffectModel.Read(MagicArchive(), NapalmDirectory, "sindom1.rsd", vertexScale: 25),
-            3 => napalmBlast ??= Ff7BattleEffectModel.Read(MagicArchive(), NapalmDirectory, "baku11.rsd", vertexScale: 25),
-            4 => napalmFlash ??= Ff7BattleEffectModel.Read(MagicArchive(), NapalmDirectory, "hikari.rsd", vertexScale: 25),
-            6 => napalmRing ??= Ff7BattleEffectModel.Read(MagicArchive(), NapalmDirectory, "wa.rsd", vertexScale: 25),
+            0 => "misa.rsd",
+            2 => "sindom1.rsd",
+            3 => "baku11.rsd",
+            4 => "hikari.rsd",
+            5 or 6 => "wa.rsd",
             _ => throw new InvalidDataException("FFVII Napalm has an unknown model.")
         };
-        Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Alpha), effectBlendMode: 1);
+        int scale = draw.HellBomber && draw.Model == 3 ? 40 : 25;
+        Ff7BattleEffectModel model = assets.Models[draw.Model] ??= Ff7BattleEffectModel.Read(MagicArchive(), assets.Directory, name, vertexScale: scale);
+        Matrix4x4 transform = draw.Basis.Matrix;
+        transform.Translation = draw.Position.Position;
+        DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Alpha), effectBlendMode: draw.HellBomber && draw.Model == 0 ? 4 : 1);
+    }
+
+    private Ff7BattleBillboardRenderer NapalmSprite(bool hellBomber, int resource)
+    {
+        NapalmAssets assets = GetNapalmAssets(hellBomber);
+        if (assets.Sprites[resource] is { } sprite)
+        {
+            return sprite;
+        }
+        int index = hellBomber && resource <= 10 ? resource + 1 : resource;
+        bool opaque = hellBomber && resource == 11;
+        (string name, int page, int count) = (opaque ? 12 : index) switch
+        {
+            7 => ("hunsya.s", 1, 3),
+            8 => ("kemu11.s", 2, 16),
+            9 => ("kemu2.s", 1, 16),
+            10 => ("kemu3.s", 1, 8),
+            11 => ("enmaku.s", 0, 6),
+            12 => ("hahen1.s", 1, 7),
+            _ => throw new InvalidDataException("FFVII Napalm has an unknown sprite.")
+        };
+        LgpArchive archive = MagicArchive();
+        PcTexture[] pages = assets.Pages[page] ??= [ReadMagicTexture(archive, (hellBomber ? "rocket0" : "napalm0") + (page + 1) + ".tex")];
+        sprite = new(BattleBillboard.Read(Read(archive, assets.Directory + name)), pages, _ => 0, opaque ? TriangleBlend.Replace : TriangleBlend.AlphaAdd);
+        if (sprite.FrameCount != count)
+        {
+            throw new InvalidDataException("FFVII Napalm has an invalid sprite frame count.");
+        }
+        return assets.Sprites[resource] = sprite;
     }
 
     private void DrawNapalmSprite(ITriangleRenderer renderer, Ff7BattlePrimaryNapalmSpriteDraw draw, CameraView view)
     {
-        Ff7BattleBillboardRenderer sprite = draw.Resource switch
-        {
-            7 => napalmExhaust ??= LoadBillboard(NapalmDirectory + "hunsya.s", ["napalm02.tex"], 3, _ => 0, TriangleBlend.AlphaAdd),
-            8 => napalmSmoke ??= LoadBillboard(NapalmDirectory + "kemu11.s", ["napalm03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            9 => napalmTrail ??= LoadBillboard(NapalmDirectory + "kemu2.s", ["napalm02.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            11 => napalmCloud ??= LoadBillboard(NapalmDirectory + "enmaku.s", ["napalm01.tex"], 6, _ => 0, TriangleBlend.AlphaAdd),
-            12 => napalmFragments ??= LoadBillboard(NapalmDirectory + "hahen1.s", ["napalm02.tex"], 7, _ => 0, TriangleBlend.AlphaAdd),
-            _ => throw new InvalidDataException("FFVII Napalm has an unknown sprite.")
-        };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll, 128f / 255);
+        Ff7BattleBillboardRenderer sprite = NapalmSprite(draw.HellBomber, draw.Resource);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll, draw.HellBomber && draw.Resource == 11 ? 1 : 128f / 255);
     }
 
     private void DrawNapalmSpark(ITriangleRenderer renderer, Ff7BattleWaveSparkDraw draw, CameraView view)
     {
-        napalmSpark ??= LoadBillboard(NapalmDirectory + "kemu3.s", ["napalm02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
-        DrawBlastSprite(renderer, view, napalmSpark, draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0, 128f / 255);
+        DrawBlastSprite(renderer, view, NapalmSprite(false, 10), draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0, 128f / 255);
+    }
+
+    private void DrawHellBomberSpark(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
+    {
+        DrawBlastSprite(renderer, view, NapalmSprite(true, draw.Resource), draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0, 128f / 255);
     }
 }

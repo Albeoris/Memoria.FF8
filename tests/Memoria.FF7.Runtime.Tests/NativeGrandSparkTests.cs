@@ -17,11 +17,23 @@ internal static class NativeGrandSparkTests
             return;
         }
         Ff7Installation installation = Ff7Installation.Discover(root);
-        NativeSceneEffectTests.CheckInstalled(installation, 0x18, 371, 12, Age, [(472, 0x1BC)], checkResult: battle => battle.LastHit is { AttackId: 0x1BC, Damage.Missed: true } && battle.Actors[0].Actor.HitPoints == 9999, fixedPan: 64, restoreWhen: AtExplosion);
-        NativeSceneEffectTests.CheckInstalled(installation, 0x18, 371, 12, Age, [(473, 0x1BC)], checkResult: battle => battle.Actors[0].Actor is { HitPoints: 9988, Statuses: 0x4000000 }, fixedPan: 64, restoreWhen: AtExplosion);
+        CheckSwampShardPalette(installation);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x18, 371, 12, Age, [(472, 0x1BC)], checkResult: battle => battle.Actors[0].Actor is { HitPoints: 9988, Statuses: 0x4000000 }, fixedPan: 64, restoreWhen: AtExplosion);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x18, 371, 12, Age, [(473, 0x1BC)], checkResult: battle => battle.LastHit is { AttackId: 0x1BC, Damage.Missed: true } && battle.Actors[0].Actor.HitPoints == 9999, fixedPan: 64, restoreWhen: AtExplosion);
         NativeSceneEffectTests.CheckInstalled(installation, 0x42, null, 12, Age, [(75, 0x1CD), (76, 0x1CD), (81, 0x1CD), (299, 0x1CD)], restoreWhen: AtExplosion);
         NativeSceneEffectTests.CheckInstalled(installation, 0x42, null, 12, Age, [(539, 0x1CD), (807, 0x1CD)], sourceSlot: 5, restoreWhen: AtExplosion);
         NativeSceneEffectTests.CheckInstalled(installation, 0x42, null, 12, Age, [(818, 0x1CD), (840, 0x1CD)], sourceSlot: 6, restoreWhen: AtExplosion);
+    }
+
+    private static void CheckSwampShardPalette(Ff7Installation installation)
+    {
+        const string directory = "ff7/data/battle/special/geki1/";
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        PcTexture texture = archive.ReadTexture(archive.Find(directory + "geki00.tex").Single());
+        IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(archive.ReadEntry(archive.Find(directory + "hahen1.s").Single()));
+        int first = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE0..]);
+        Check(first == 480 && frames.Count == 20 && frames.All(frame => (frame.Single().Clut >> 6) - first == 1), "Swamp Shoot changed the fragment palette mapping.");
+        Check(texture.Palettes.Count == 3 && texture.Palettes[1].All(color => color == 0) && texture.Palettes[0].Any(color => color != 0), "Swamp Shoot no longer selects a fully transparent palette for its shards.");
     }
 
     private static int? Age(Ff7BattlePrimaryState state) => state.Slots.OfType<Ff7BattlePrimaryGrandSparkController>().SingleOrDefault()?.Age - 1;

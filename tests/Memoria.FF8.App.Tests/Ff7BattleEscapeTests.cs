@@ -78,6 +78,66 @@ public sealed class Ff7BattleEscapeTests
         static int Changed(Color[] a, Color[] b) => a.Zip(b).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
     }
 
+    [Fact]
+    public void TimeDamageReusesOneFrameUntilContactAndReleasesIt()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select the original FFVII installation.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        SceneFormation formation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(311)!;
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId, magic);
+        CaptureCounter counter = new(gpu);
+        SceneCameraPlacement camera = new(new(150, -1100, -6500), new(0, -620, 0));
+        Ff7BattleRenderFrame frame = new(camera, [new(Ff7BattleRenderer.PartyModelPrefix(0), Vector3.Zero, 0, 0, 0) { ShadowSuppressed = true }]);
+        renderer.Render(counter, 320, 240, frame);
+        Color[] original = GpuTestDevice.Read(gpu.Target);
+        Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.ScheduleTimeDamage(new(), 1, new(0, -500, 0));
+        Ff7BattlePrimaryState? resumed = null;
+        Color[]? lens = null;
+        for (int age = 0; age <= 53; age++)
+        {
+            primary = Ff7BattlePrimaryEffects.Advance(primary);
+            if (age is 4 or 14 or 25 or 38 or 39 or 48 or 53)
+            {
+                renderer.Render(counter, 320, 240, frame with { PrimaryEffects = primary });
+                Assert.Equal(1, counter.Reads);
+                Color[] pixels = GpuTestDevice.Read(gpu.Target);
+                if (age == 14)
+                {
+                    lens = pixels;
+                    resumed = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(primary))!;
+                    Ff7BattleRenderer cold = new(archive, formation.LocationId, magic);
+                    CaptureCounter copy = new(gpu);
+                    cold.Render(copy, 320, 240, frame with { PrimaryEffects = resumed });
+                    Assert.Equal(pixels, GpuTestDevice.Read(gpu.Target));
+                    cold.Render(copy, 320, 240, frame with { PrimaryEffects = Ff7BattlePrimaryEffects.Advance(resumed) });
+                    Assert.Equal(1, copy.Reads);
+                }
+                if (age == 25)
+                {
+                    Assert.True(lens!.Zip(pixels).Count(pair => pair.First != pair.Second) > 100);
+                }
+                if (age == 39)
+                {
+                    Ff7BattleRenderer late = new(archive, formation.LocationId, magic);
+                    late.Render(counter, 320, 240, frame with { PrimaryEffects = primary });
+                    Assert.Equal(1, counter.Reads);
+                    Assert.Equal(pixels, GpuTestDevice.Read(gpu.Target));
+                }
+                if (age == 53)
+                {
+                    Assert.Equal(original, pixels);
+                }
+            }
+        }
+        renderer.Render(counter, 320, 240, frame with { PrimaryEffects = resumed });
+        Assert.Equal(2, counter.Reads);
+    }
+
     private sealed class CaptureCounter(GpuTriangleRenderer gpu) : ITriangleRenderer, IFramebufferCaptureRenderer
     {
         public int Reads { get; private set; }

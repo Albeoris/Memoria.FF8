@@ -18,6 +18,10 @@ public sealed record Ff7BattleCameraPresentation(Ff7BattleCameraScriptState Scri
     public int ScreenFlashes { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleSummonCameraState? StigmaCamera { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleSummonCameraState? WhirlsandCamera { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleSummonCameraState? TentacleCamera { get; init; }
 }
 
 public sealed partial class Ff7BattleSession

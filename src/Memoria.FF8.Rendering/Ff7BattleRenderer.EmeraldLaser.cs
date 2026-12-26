@@ -39,7 +39,7 @@ public sealed partial class Ff7BattleRenderer
     {
         Ff7BattleBillboardRenderer sprite = draw.Resource == 0
             ? emeraldLaserBubble ??= LoadBillboard(EmeraldLaserDirectory + "awa_1.s", [EmeraldLaserDirectory + "awa_1.tex"], 1, _ => 0, TriangleBlend.AlphaAdd)
-            : emeraldLaserHit ??= LoadBillboard(EmeraldLaserDirectory + "hit_1.s", [EmeraldLaserDirectory + "hit_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd, paletteOverride: 0);
+            : emeraldLaserHit ??= LoadBillboard(EmeraldLaserDirectory + "hit_1.s", [EmeraldLaserDirectory + "hit_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
         Vector3 anchor = OffsetTowardCamera(view.Transform(draw.Position.Position), draw.Scale >> 3);
         Vector3? tint = draw.Gold ? new Vector3(255, 224, 64) / 255 : null;
         sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255, tint: tint);

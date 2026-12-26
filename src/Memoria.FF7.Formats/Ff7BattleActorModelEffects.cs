@@ -13,10 +13,16 @@ public sealed record Ff7BattleActorModelModifiers(bool ScaleOverride = false, by
 
     public short NativeScale { get; init; } = 4096;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleRotationWords? WorldRotation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShadowSuppressed { get; init; }
+
     [JsonIgnore]
     public BattleActorPoseTransform? PoseTransform => ExtraEnabled
-        ? new(ExtraAngleX, ExtraAngleY, ExtraAngleZ, ExtraX, ExtraY, ExtraZ, NativeScale / 4096f)
-        : NativeScale != 4096 ? new(Scale: NativeScale / 4096f) : null;
+        ? new(ExtraAngleX, ExtraAngleY, ExtraAngleZ, ExtraX, ExtraY, ExtraZ, NativeScale / 4096f, WorldRotation)
+        : NativeScale != 4096 || WorldRotation.HasValue ? new(Scale: NativeScale / 4096f, WorldRotation: WorldRotation) : null;
 
     [JsonIgnore]
     public byte Alpha => Transparency >> 4 >= 256 ? (byte)0 : (byte)(255 - (Transparency >> 4));

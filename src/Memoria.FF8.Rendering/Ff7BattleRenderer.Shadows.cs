@@ -18,7 +18,7 @@ public sealed partial class Ff7BattleRenderer
 
     private bool TryGetActorShadowShape(Ff7BattleActorVisual actor, out Matrix4x4 shape)
     {
-        if (shadow is null || actor.ShadowSuppressed || actor.ModelModifiers is { Visible: false } || actor.ModelModifiers is { Alpha: 0 })
+        if (shadow is null || actor.ShadowSuppressed || actor.ModelModifiers is { ShadowSuppressed: true } or { Visible: false } or { Alpha: 0 })
         {
             shape = default;
             return false;

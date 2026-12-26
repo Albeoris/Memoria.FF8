@@ -41,6 +41,11 @@ internal sealed class Ff7BattleBillboardRenderer
                     source = source with { U = checked((short)(source.U - u)), V = checked((short)(source.V - v)) };
                 }
                 int palette = paletteOverride ?? ((source.Clut >> 6) - BinaryPrimitives.ReadInt32LittleEndian(texture.Header.Span[0xE0..]));
+                if (!paletteOverride.HasValue && (uint)palette >= texture.Palettes.Count)
+                {
+                    // Out-of-range CLUT rows select the first palette on the bound page.
+                    palette = 0;
+                }
                 if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || (source.Width == 0) != (source.Height == 0) || source.U + source.Width > texture.Width || source.V + source.Height > texture.Height)
                 {
                     throw new InvalidDataException("FFVII battle billboard quad references data outside its original page.");

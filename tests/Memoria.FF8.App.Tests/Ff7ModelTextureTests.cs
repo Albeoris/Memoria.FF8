@@ -90,6 +90,26 @@ public sealed class Ff7ModelTextureTests
     }
 
     [Fact]
+    public void BillboardClutOutsideTheBoundPageSelectsTheFirstPalette()
+    {
+        byte[] header = Header();
+        BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xE0), 480);
+        uint[] first = [0xFFFF0000, .. new uint[15]];
+        uint[] second = [0xFF00FF00, .. new uint[15]];
+        PcTexture texture = new(1, 1, 1, [first, second], new byte[] { 0 }, header);
+        BattleBillboardQuad quad = new(0, 0, 0, 0, 0, 0, 0, 480 << 6, 1, 1);
+        Ff7BattleBillboardRenderer billboard = new([[quad, quad with { Clut = 479 << 6 }, quad with { Clut = 481 << 6 }, quad with { Clut = 482 << 6 }, quad with { Clut = 0x7A07 }]], [texture], _ => 0);
+        Capture capture = new();
+        billboard.Draw(capture, 0, new(0, 0, 500), 320, 240, 256);
+        Assert.Equal(10, capture.Images.Count);
+        Assert.Same(capture.Images[0], capture.Images[2]);
+        Assert.NotSame(capture.Images[0], capture.Images[4]);
+        Assert.Same(capture.Images[0], capture.Images[6]);
+        Assert.Same(capture.Images[0], capture.Images[8]);
+        Assert.Throws<InvalidDataException>(() => new Ff7BattleBillboardRenderer([[quad]], [texture], _ => 0, paletteOverride: 2));
+    }
+
+    [Fact]
     public void BillboardEmptyFramesPreserveVisibleQuads()
     {
         BattleBillboardQuad empty = new(0, 0, 0, 0, 1, 0, 0, 0, 0, 0);

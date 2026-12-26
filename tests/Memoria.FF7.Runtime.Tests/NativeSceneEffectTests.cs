@@ -5,10 +5,11 @@ using Memoria.FF7.Runtime;
 
 internal static class NativeSceneEffectTests
 {
-    public static void CheckInstalled(Ff7Installation installation, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, (int FormationId, ushort AttackId)[] attacks, ushort[]? released = null, Func<Ff7BattleSession, bool>? checkResult = null, int maxTicks = 1200, bool sourcePan = false, ushort? sourceContactSound = null, int sourceSlot = 4, Action<Ff7BattleSession>? observe = null, byte? fixedPan = null, Func<Ff7BattleSession, bool>? restoreWhen = null, ushort expectedTargets = 1, Action<Ff7BattleSnapshot>? prepare = null, Action<Ff7Progress>? configureParty = null, Ff7BattleSystemMessages? messages = null)
+    public static void CheckInstalled(Ff7Installation installation, byte selector, ushort? sound, int impactAge, Func<Ff7BattlePrimaryState, int?> getAge, (int FormationId, ushort AttackId)[] attacks, ushort[]? released = null, Func<Ff7BattleSession, bool>? checkResult = null, int maxTicks = 1200, bool sourcePan = false, ushort? sourceContactSound = null, int sourceSlot = 4, Action<Ff7BattleSession>? observe = null, byte? fixedPan = null, Func<Ff7BattleSession, bool>? restoreWhen = null, ushort expectedTargets = 1, Action<Ff7BattleSnapshot>? prepare = null, Action<Ff7Progress>? configureParty = null, Ff7BattleSystemMessages? messages = null, uint? elapsedSeconds = null)
     {
         using Ff7Session original = Ff7Session.NewGame(installation);
         configureParty?.Invoke(original.Progress);
+        Ff7Progress progress = elapsedSeconds.HasValue ? original.Progress with { Clock = new(elapsedSeconds.Value) } : original.Progress;
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         SceneArchive scenes = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path);
         Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
@@ -19,7 +20,7 @@ internal static class NativeSceneEffectTests
         {
             SceneFormation formation = scenes.FindFormation(formationId)!;
             Ff7BattleCameraScriptResources cameras = Ff7BattleCameraResources.LoadScripts(installation, Ff7NativeAtb.ResolveLayout(formation.Layout, formation.BattleFlags, false));
-            Ff7BattleSession Open(Ff7BattleSnapshot? snapshot) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, cameraScripts: cameras, installation: installation, systemMessages: messages);
+            Ff7BattleSession Open(Ff7BattleSnapshot? snapshot) => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, cameraScripts: cameras, installation: installation, systemMessages: messages);
             CheckSceneAttack(attackId, Open, selector, sound, impactAge, getAge, released ?? [], checkResult, maxTicks, sourcePan, sourceContactSound, sourceSlot, observe, fixedPan, restoreWhen, expectedTargets, prepare);
         }
     }

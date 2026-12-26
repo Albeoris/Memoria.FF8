@@ -56,9 +56,11 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
 
     public (ushort X, ushort Z) ShadowScale(string prefix)
     {
-        BattleShadowParameters shadow = GetModel(prefix).Bank.Shadow;
+        BattleShadowParameters shadow = ShadowParameters(prefix);
         return (shadow.X, shadow.Z);
     }
+
+    public BattleShadowParameters ShadowParameters(string prefix) => GetModel(prefix).Bank.Shadow;
     public int BoneCount(string prefix) => GetModel(prefix).Model.Bones.Count + 1;
     public byte JointSelector(string prefix, int selector) => GetModel(prefix).Bank.JointSelectors.Span[selector];
     public int ClipFrameCount(string prefix, int clip) => checked((int)GetModel(prefix).Model.BodyClips[clip].FrameCount);

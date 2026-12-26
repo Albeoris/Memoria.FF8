@@ -95,7 +95,15 @@ public enum Ff7BattlePrimaryFamily
     IcicleDrop,
     Shot,
     FallingRocks,
-    CrawlerBreath
+    CrawlerBreath,
+    Oil,
+    Search,
+    Shower,
+    MagicExtinguish,
+    ConfuMissile,
+    Peacock,
+    Blaster,
+    AtomicRay
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
@@ -348,6 +356,30 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.CrawlerBreath:
                             InitializeCrawlerBreathTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Oil:
+                            InitializeWaterGunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Search:
+                            InitializeSearchTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Shower:
+                            InitializeShowerTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.MagicExtinguish:
+                            InitializeMagicExtinguishTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ConfuMissile:
+                            InitializeConfuMissileTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Peacock:
+                            InitializePeacockTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Blaster:
+                            InitializeBlasterTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.AtomicRay:
+                            InitializeAtomicRayTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

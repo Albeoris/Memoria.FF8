@@ -4,7 +4,8 @@ namespace Memoria.FF7.Formats;
 
 public sealed record Ff7BattlePrimaryFlameThrowerController(int Target, Ff7BattleBraverPoint Source, Ff7BattleBraverPoint Delta, bool Blue = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryTwinFlameController(int Source, ushort Targets, Ff7BattleBraverPoint Delta, bool Burner, bool DoubleBreath) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryFlameThrowerStream(IReadOnlyList<Ff7BattleFlameThrowerParticle> Particles) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryRollingFireController(int Source, ushort Targets) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryFlameThrowerStream(IReadOnlyList<Ff7BattleFlameThrowerParticle> Particles, bool RollingFire = false) : Ff7BattlePrimaryCallback;
 public readonly record struct Ff7BattleFlameThrowerParticle(short X, short Y, short Z, short DeltaX, short DeltaY, short DeltaZ, short Offset, short Velocity, short Acceleration, short Arc, short Lifetime, short Age, bool Blue = false);
 public sealed record Ff7BattlePrimaryFlameThrowerDraw(short X, short Y, short Z, int Frame, bool Blue = false) : Ff7BattlePrimaryDraw;
 
@@ -37,6 +38,12 @@ public static partial class Ff7BattlePrimaryEffects
         return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.FlameThrower, targets, 0, Source: source, Variant: variant) { Owner = owner });
     }
 
+    public static Ff7BattlePrimaryState ScheduleRollingFire(Ff7BattlePrimaryState state, int source, ushort targets, int owner = 0)
+    {
+        ValidateTargets(targets);
+        return Schedule(state, new Ff7BattlePrimaryRollingFireController(source, targets) { Owner = owner });
+    }
+
     public static Ff7BattlePrimaryState ScheduleTwinFlame(Ff7BattlePrimaryState state, int source, ushort targets, byte selector, Vector3 origin, Vector3 center, int owner = 0)
     {
         ValidateTargets(targets);
@@ -66,13 +73,17 @@ public static partial class Ff7BattlePrimaryEffects
             if (callback.Age == 0)
             {
                 pass.FlameParticles = [];
-                pass.Allocate(new Ff7BattlePrimaryFlameThrowerStream([]) { Owner = callback.Owner });
+                pass.Allocate(new Ff7BattlePrimaryFlameThrowerStream([], callback is Ff7BattlePrimaryRollingFireController) { Owner = callback.Owner });
             }
-            if (callback.Age < 18)
+            if (callback.Age < (callback is Ff7BattlePrimaryRollingFireController ? 58 : 18))
             {
                 pass.FlameParticles ??= [.. pass.Slots.OfType<Ff7BattlePrimaryFlameThrowerStream>().First().Particles];
                 Ff7BattlePrimaryContext context = pass.Context ?? throw new InvalidOperationException("FFVII Flame Thrower requires the battle random source.");
-                if (callback is Ff7BattlePrimaryTwinFlameController twin)
+                if (callback is Ff7BattlePrimaryRollingFireController rolling)
+                {
+                    EmitRollingFire(rolling, pass.FlameParticles, context);
+                }
+                else if (callback is Ff7BattlePrimaryTwinFlameController twin)
                 {
                     EmitTwinFlames(twin, pass.FlameParticles, context);
                 }
@@ -81,6 +92,23 @@ public static partial class Ff7BattlePrimaryEffects
                     Ff7BattlePrimaryFlameThrowerController controller = (Ff7BattlePrimaryFlameThrowerController)callback;
                     EmitFlames(controller.Source, controller.Delta, controller.Age, controller.Blue, pass.FlameParticles, context.NextCrt);
                 }
+            }
+            if (callback is Ff7BattlePrimaryRollingFireController fire)
+            {
+                if (fire.Age == 0)
+                {
+                    pass.PositionedSounds.Add(new(136, -1, 64));
+                }
+                if (fire.Age == 50)
+                {
+                    pass.ContactMask(fire.Targets);
+                }
+                if (fire.Age == 78)
+                {
+                    pass.PositionedSounds.Add(new(0, -1, 64));
+                    return null;
+                }
+                return fire with { Age = fire.Age + 1 };
             }
             if (callback.Age == 30)
             {
@@ -111,6 +139,10 @@ public static partial class Ff7BattlePrimaryEffects
             int travel = Ff7BattleSearchScopeEffect.Sine(particle.Arc * particle.Age / 20);
             short x = (short)(particle.X + ((particle.DeltaX * travel) >> 12));
             short y = (short)(particle.Y + ((particle.DeltaY * travel) >> 12) + particle.Offset);
+            if (stream.RollingFire && y > 0)
+            {
+                y = (short)(-pass.Context!.NextCrt() % 100);
+            }
             short z = (short)(particle.Z + ((particle.DeltaZ * travel) >> 12));
             pass.Emit(new Ff7BattlePrimaryFlameThrowerDraw(x, y, z, particle.Age * 10 / particle.Lifetime, particle.Blue));
             drew = true;
@@ -147,11 +179,25 @@ public static partial class Ff7BattlePrimaryEffects
         }
     }
 
-    private static void EmitFlames(Ff7BattleBraverPoint source, Ff7BattleBraverPoint delta, int age, bool blue, List<Ff7BattleFlameThrowerParticle> particles, Func<int> random)
+    private static void EmitRollingFire(Ff7BattlePrimaryRollingFireController controller, List<Ff7BattleFlameThrowerParticle> particles, Ff7BattlePrimaryContext context)
+    {
+        ReadOnlySpan<short> offsets = [-300, -50, 50, 300];
+        Vector3 origin = context.ActorPoint(controller.Source, 2, Vector3.Zero);
+        foreach (short x in offsets)
+        {
+            int y = Math.Abs(x) == 300 ? 150 : 300;
+            Vector3 position = context.ActorPoint(controller.Source, 2, new(x, y, 0));
+            Vector3 direction = context.ActorPoint(controller.Source, 2, new(x * 8, y * 8, 2400)) - origin;
+            EmitFlames(Ff7BattleBraverPoint.At(position), Ff7BattleBraverPoint.At(direction), controller.Age, false, particles, context.NextCrt, rolling: true);
+        }
+    }
+
+    private static void EmitFlames(Ff7BattleBraverPoint source, Ff7BattleBraverPoint delta, int age, bool blue, List<Ff7BattleFlameThrowerParticle> particles, Func<int> random, bool rolling = false)
     {
         int wave = Ff7BattleSearchScopeEffect.Sine((age << 12) / 6) >> 2;
         int index = 0;
-        for (int count = 0; count < 4; count++)
+        int spread = rolling ? 100 : 200;
+        for (int count = 0; count < (rolling ? 2 : 4); count++)
         {
             while (index < particles.Count && particles[index].Lifetime != 0)
             {
@@ -166,15 +212,15 @@ public static partial class Ff7BattlePrimaryEffects
                 particles.Add(default);
             }
             short lifetime = (short)(10 + random() % 15);
-            short x = (short)(source.X + random() % 200 - 100);
-            short y = (short)(source.Y + random() % 200 - 100);
-            short z = (short)(source.Z + random() % 200 - 100);
+            short x = (short)(source.X + random() % spread - spread / 2);
+            short y = (short)(source.Y + random() % spread - spread / 2);
+            short z = (short)(source.Z + random() % spread - spread / 2);
             int scale = 3584 + wave + random() % 1024;
             short dx = (short)((delta.X * scale) >> 12);
             short dy = (short)((delta.Y * scale) >> 12);
             short dz = (short)((delta.Z * scale) >> 12);
-            short acceleration = (short)(-5 - random() % 15);
-            short arc = (short)(1088 + random() % 384);
+            short acceleration = (short)(-5 - random() % (rolling ? 5 : 15));
+            short arc = (short)(rolling ? 1024 + random() % 128 : 1088 + random() % 384);
             particles[index] = new(x, y, z, dx, dy, dz, 0, 75, acceleration, arc, lifetime, 0, blue);
             index++;
         }

@@ -54,8 +54,7 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("FFVII Stigma has an unknown sprite.")
         };
         stigmaSprites ??= new Ff7BattleBillboardRenderer?[6];
-        // The first smoke strip addresses the second strip's palette. The loaded page contains the same used colors.
-        Ff7BattleBillboardRenderer resource = stigmaSprites[draw.Part - Ff7BattleStigmaPart.Spark] ??= LoadBillboard(sprite, [texture], frames, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: pageOrigin, paletteOverride: draw.Part == Ff7BattleStigmaPart.Smoke ? 0 : null);
+        Ff7BattleBillboardRenderer resource = stigmaSprites[draw.Part - Ff7BattleStigmaPart.Spark] ??= LoadBillboard(sprite, [texture], frames, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: pageOrigin);
         DrawBlastSprite(renderer, view, resource, draw.Position, draw.Frame, draw.Scale, 255, draw.Angle, 128f / 255);
     }
 }

@@ -10,6 +10,7 @@ internal static class NativeFlyingSickleTests
     {
         CheckSequence(false);
         CheckSequence(true);
+        CheckShamSeal();
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -19,6 +20,8 @@ internal static class NativeFlyingSickleTests
         Ff7Installation installation = Ff7Installation.Discover(root);
         CheckLaunchPage(installation);
         NativeSceneEffectTests.CheckInstalled(installation, 0x22, 131, 17, Age, [(97, 0x1FC), (437, 0x1FC), (673, 0x1FC)], sourcePan: true);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x38, 131, 17, Age, [(729, 0x2CF), (730, 0x2CF), (734, 0x2CF), (735, 0x2CF)], sourcePan: true);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x38, 131, 17, Age, [(732, 0x2CF)], sourcePan: true, sourceSlot: 5);
     }
 
     private static void CheckLaunchPage(Ff7Installation installation)
@@ -90,6 +93,53 @@ internal static class NativeFlyingSickleTests
             }
         }
         Check(!state.HasCallbacks && draws == (group ? 158 : 79) && (group || random.Capture().CrtSeed == 0x491C86CD), "Flying Sickle changed the native packet or random count.");
+    }
+
+    private static void CheckShamSeal()
+    {
+        int samples = 0;
+        Vector3 Point(int slot, int bone, Vector3 offset)
+        {
+            Check(slot == 0 && bone == 17 && offset == Vector3.Zero, "Sham Seal changed the primary target selector.");
+            return new(425, -825, -721);
+        }
+        Ff7BattlePrimaryContext context = new(Point, _ => default, _ => 999, () => ++samples * 97 & 32767)
+        {
+            JointPoint = (actor, selector) => (actor, selector) switch
+            {
+                (4, 6) => new(-1100, -680, 1100),
+                (0, 0) => new(425, -825, -721),
+                _ => throw new InvalidOperationException()
+            },
+            JointSelector = (actor, selector) => actor == 0 && selector == 0 ? 17 : 18
+        };
+        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleFlyingSickle(new(), 4, 1, owner: 8, shamSeal: true);
+        int[] counts = new int[7];
+        for (int tick = 0; tick < 40; tick++)
+        {
+            state = Ff7BattlePrimaryEffects.Advance(state, context);
+            Check(state.HasOwner(8) == (tick < 39) && state.ImpactTargets == (tick == 17 ? 1 : 0), $"Sham Seal changed contact or lifetime at {tick}.");
+            foreach (Ff7BattlePrimaryDraw draw in state.Draws)
+            {
+                counts[draw switch
+                {
+                    Ff7BattlePrimaryFlyingSickleModelDraw { ShamSeal: true } => 0,
+                    Ff7BattlePrimaryFlyingSickleSpriteDraw { ShamSeal: true } sprite => sprite.Sprite,
+                    _ => throw new InvalidOperationException("Sham Seal selected the Flying Sickle resource bank.")
+                }]++;
+            }
+            if (tick == 1)
+            {
+                Check(state.Draws[1] is Ff7BattlePrimaryFlyingSickleModelDraw { Position: { X: -953, Y: -871, Z: 1198 } } && state.Draws[3] is Ff7BattlePrimaryFlyingSickleModelDraw { Position: { X: -1149, Y: -556, Z: 1034 } }, "Sham Seal changed the opposite orbit pair.");
+                state = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
+            }
+            if (tick == 17)
+            {
+                Ff7BattlePrimaryFlyingSickleModelDraw[] models = state.Draws.OfType<Ff7BattlePrimaryFlyingSickleModelDraw>().ToArray();
+                Check(state.Hitmarks.Single() is { Target: 0, Style: 9 } && models.Length == 6 && models[1] is { Position: { X: 393, Y: -653, Z: -743 }, Basis.Up: { X: 2913, Y: 1520, Z: 2444 } }, "Sham Seal changed contact orientation or hitmark.");
+            }
+        }
+        Check(samples == 48 && counts.SequenceEqual([210, 48, 6, 12, 6, 6, 6]), "Sham Seal changed random use or packet counts.");
     }
 
     private static void Check(bool success, string message)

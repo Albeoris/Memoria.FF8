@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattleUltimaBeamState(Ff7BattleSearchScopeBasis Aim, short Wave = 8, short Core = 8, short Blue = 0);
+public sealed record Ff7BattleUltimaBeamState(Ff7BattleSearchScopeBasis Aim, short Wave = 8, short Core = 8, short Blue = 0, Ff7BattleBillboardBank Bank = Ff7BattleBillboardBank.BigBreath);
 public sealed record Ff7BattlePrimaryUltimaBeamController(int Source, ushort Targets, Ff7BattleBraverPoint Origin, Ff7BattleBraverPoint Step, bool BigBreath = false) : Ff7BattlePrimaryCallback;
 public enum Ff7BattleUltimaBeamLayer
 {
@@ -18,8 +18,16 @@ public enum Ff7BattleUltimaBeamLayer
 }
 public sealed record Ff7BattlePrimaryUltimaBeamLayer(Ff7BattleUltimaBeamLayer Layer, Ff7BattleBraverPoint Position, Ff7BattleBraverPoint? Step = null, int Model = 0, bool BigBreath = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryUltimaBeamParticle(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0, bool BigBreath = false) : Ff7BattlePrimaryBlastFragment(Position, Velocity, Frame, Roll);
-public sealed record Ff7BattlePrimaryUltimaBeamModelDraw(int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Weight, bool BigBreath = false) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattlePrimaryUltimaBeamSpriteDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness = 255, short Roll = 0, bool BigBreath = false, bool Core = false) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryUltimaBeamModelDraw(int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Weight, bool BigBreath = false) : Ff7BattlePrimaryDraw
+{
+    public Ff7BattleBillboardBank Bank { get; init; } = BigBreath ? Ff7BattleBillboardBank.BigBreath : Ff7BattleBillboardBank.UltimaBeam;
+}
+
+public sealed record Ff7BattlePrimaryUltimaBeamSpriteDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness = 255, short Roll = 0, bool BigBreath = false, bool Core = false) : Ff7BattlePrimaryDraw
+{
+    public Ff7BattleBillboardBank Bank { get; init; } = BigBreath ? Ff7BattleBillboardBank.BigBreath : Ff7BattleBillboardBank.UltimaBeam;
+}
+
 public sealed record Ff7BattlePrimaryUltimaBeamFlashDraw(byte Blue) : Ff7BattlePrimaryDraw;
 
 public static partial class Ff7BattlePrimaryEffects
@@ -34,7 +42,7 @@ public static partial class Ff7BattlePrimaryEffects
         Ff7BattleBraverPoint end = BeamTargetCenter(targets, joint);
         Ff7BattleSearchScopeBasis aim = BeamAim(origin, end);
         PrimaryPass pass = new(state, context) { StageRed = 0, StageGreen = 0, StageBlue = 0 };
-        pass.UltimaBeam = state.UltimaBeam is { } previous ? previous with { Aim = aim } : new(aim);
+        pass.UltimaBeam = state.UltimaBeam is { } previous ? previous with { Aim = aim, Bank = Ff7BattleBillboardBank.UltimaBeam } : new(aim, Bank: Ff7BattleBillboardBank.UltimaBeam);
         pass.Allocate(new Ff7BattlePrimaryUltimaBeamController(source, targets, origin, BeamStep(aim)) { Owner = owner });
         pass.FadeTo(4096, 16);
         return pass.Finish(state.Tick, preserveReceipts: true);
@@ -49,6 +57,29 @@ public static partial class Ff7BattlePrimaryEffects
         pass.Allocate(new Ff7BattlePrimaryUltimaBeamController(source, targets, end, new(0, 0, 0), BigBreath: true) { Owner = owner });
         pass.FadeTo(4096, 16);
         return pass.Finish(state.Tick, preserveReceipts: true);
+    }
+
+    public static Ff7BattlePrimaryState ScheduleWaveArtillery(Ff7BattlePrimaryState state, int source, ushort targets, Ff7BattlePrimaryContext context, byte selector, int owner = 0)
+    {
+        ValidateTargets(targets);
+        Ff7BattleBillboardBank bank = selector switch
+        {
+            0x45 => Ff7BattleBillboardBank.DragonCannon,
+            0x6D => Ff7BattleBillboardBank.WaveArtillery,
+            _ => throw new ArgumentOutOfRangeException(nameof(selector))
+        };
+        Func<int, int, Vector3> joint = context.JointPoint ?? throw new InvalidOperationException("FFVII Wave Artillery requires the source and target joints.");
+        Ff7BattleBraverPoint origin = Ff7BattleBraverPoint.At(joint(source, 8));
+        Ff7BattleSearchScopeBasis aim = BeamAim(origin, BeamTargetCenter(targets, joint));
+        PrimaryPass pass = new(state, context) { StageRed = 0, StageGreen = 0, StageBlue = 0, BigBreath = new(aim, Bank: bank) };
+        pass.Allocate(new Ff7BattlePrimaryUltimaBeamController(source, targets, origin, BeamStep(aim), BigBreath: true) { Owner = owner });
+        pass.FadeTo(4096, 16);
+        return pass.Finish(state.Tick, preserveReceipts: true);
+    }
+
+    private static Ff7BattleBillboardBank BeamBank(PrimaryPass pass, bool breath)
+    {
+        return breath ? pass.BigBreath?.Bank ?? Ff7BattleBillboardBank.BigBreath : Ff7BattleBillboardBank.UltimaBeam;
     }
 
     private static Ff7BattleBraverPoint BeamTargetCenter(ushort targets, Func<int, int, Vector3> joint)
@@ -80,18 +111,19 @@ public static partial class Ff7BattlePrimaryEffects
         switch (callback)
         {
             case Ff7BattlePrimaryUltimaBeamController controller:
-                if (controller.BigBreath && age == 4)
+                Ff7BattleBillboardBank bank = BeamBank(pass, controller.BigBreath);
+                if (bank == Ff7BattleBillboardBank.BigBreath && age == 4)
                 {
                     Ff7BattleBraverPoint origin = Ff7BattleBraverPoint.At(context.JointPoint!(controller.Source, 8));
                     Ff7BattleSearchScopeBasis aim = BeamAim(origin, controller.Origin);
                     pass.BigBreath = new(aim);
                     controller = controller with { Origin = origin, Step = BeamStep(aim) };
                 }
-                AdvanceUltimaBeamController(controller, pass, context);
-                return age == 69 ? null : controller with { Age = age + 1 };
+                AdvanceUltimaBeamController(controller, pass, context, bank);
+                return age == (bank == Ff7BattleBillboardBank.DragonCannon ? 74 : 69) ? null : controller with { Age = age + 1 };
             case Ff7BattlePrimaryUltimaBeamParticle shard:
                 byte brightness = ExpandEffectBrightness(Math.Min(8, 20 - age) << 4);
-                pass.Emit(new Ff7BattlePrimaryUltimaBeamSpriteDraw(shard.BigBreath ? 13 : 16, shard.Position, shard.Frame, 8192, brightness, shard.Roll, shard.BigBreath));
+                pass.Emit(new Ff7BattlePrimaryUltimaBeamSpriteDraw(shard.BigBreath ? 13 : 16, shard.Position, shard.Frame, 8192, brightness, shard.Roll, shard.BigBreath) { Bank = BeamBank(pass, shard.BigBreath) });
                 return AdvanceBlastFragment(shard, 20);
             case Ff7BattlePrimaryUltimaBeamLayer layer:
                 return AdvanceUltimaBeamLayer(layer, pass, context);
@@ -100,13 +132,13 @@ public static partial class Ff7BattlePrimaryEffects
         }
     }
 
-    private static void AdvanceUltimaBeamController(Ff7BattlePrimaryUltimaBeamController controller, PrimaryPass pass, Ff7BattlePrimaryContext context)
+    private static void AdvanceUltimaBeamController(Ff7BattlePrimaryUltimaBeamController controller, PrimaryPass pass, Ff7BattlePrimaryContext context, Ff7BattleBillboardBank bank)
     {
         int age = controller.Age;
         int owner = controller.Owner;
         Ff7BattleBraverPoint origin = controller.Origin;
         bool breath = controller.BigBreath;
-        if (age == (breath ? 4 : 0))
+        if (age == (bank == Ff7BattleBillboardBank.BigBreath ? 4 : 0))
         {
             pass.Allocate(new Ff7BattlePrimaryUltimaBeamLayer(Ff7BattleUltimaBeamLayer.Rays, origin, BigBreath: breath) { Owner = owner });
             pass.Allocate(new Ff7BattlePrimaryUltimaBeamLayer(Ff7BattleUltimaBeamLayer.Charge, origin, BigBreath: breath) { Owner = owner });
@@ -129,7 +161,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             pass.Allocate(new Ff7BattlePrimaryUltimaBeamLayer(Ff7BattleUltimaBeamLayer.Wave, origin, BigBreath: breath) { Owner = owner });
             pass.Allocate(new Ff7BattlePrimaryUltimaBeamLayer(Ff7BattleUltimaBeamLayer.Core, origin, controller.Step, BigBreath: breath) { Owner = owner });
-            pass.PositionedSounds.Add(new(breath ? (ushort)356 : (ushort)374, controller.Source, 64));
+            pass.PositionedSounds.Add(new(bank == Ff7BattleBillboardBank.BigBreath ? (ushort)356 : (ushort)374, controller.Source, 64));
             pass.Allocate(new Ff7BattlePrimaryUltimaBeamLayer(Ff7BattleUltimaBeamLayer.Flash, origin, BigBreath: breath) { Owner = owner });
         }
         if (age == 54)
@@ -147,13 +179,13 @@ public static partial class Ff7BattlePrimaryEffects
                 Ff7BattleBraverPoint point = Ff7BattleBraverPoint.At(context.JointPoint!(target, 0));
                 BattleRotationWords rotation = new((short)(context.NextCrt() & 4095), 0, (short)(context.NextCrt() & 4095));
                 Ff7BattleBraverPoint velocity = Ff7BattleEffectMatrix.Transform(new(0, breath ? (short)80 : (short)100, 0), Ff7BattleEffectMatrix.RotateYxz(rotation));
-                pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(breath ? Ff7BattleBillboardBank.BigBreath : Ff7BattleBillboardBank.UltimaBeam, point, breath ? 14 : 17) { Velocity = velocity });
+                pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(bank, point, breath ? 14 : 17) { Velocity = velocity });
             }
         }
         if (age == 40)
         {
             pass.ContactMask(controller.Targets);
-            if (!breath)
+            if (bank != Ff7BattleBillboardBank.BigBreath)
             {
                 pass.PositionedSounds.Add(new(250, -1, 64));
             }
@@ -168,6 +200,7 @@ public static partial class Ff7BattlePrimaryEffects
     {
         int age = layer.Age;
         bool breath = layer.BigBreath;
+        Ff7BattleBillboardBank bank = BeamBank(pass, breath);
         ref Ff7BattleUltimaBeamState? state = ref (breath ? ref pass.BigBreath : ref pass.UltimaBeam);
         Ff7BattleUltimaBeamState shared = state ?? throw new InvalidDataException("FFVII Ultima Beam lost its shared basis.");
         Ff7BattleBraverPoint position = layer.Position;
@@ -179,9 +212,9 @@ public static partial class Ff7BattlePrimaryEffects
                 DrawBeamShell(pass, breath, 6, position, shared.Aim, age * 1500, age * 1500, Ff7BattleStageFade.Alpha((short)(age << 8)));
                 break;
             case Ff7BattleUltimaBeamLayer.Charge:
-                duration = 40;
+                duration = bank == Ff7BattleBillboardBank.DragonCannon ? 2 : 40;
                 int scale = 4096 + ((Ff7BattleSearchScopeEffect.Sine(age * 51) * 128 >> 12) << 7);
-                pass.Emit(new Ff7BattlePrimaryUltimaBeamSpriteDraw(breath ? 11 : 14, position, age & 1, scale, BigBreath: breath));
+                pass.Emit(new Ff7BattlePrimaryUltimaBeamSpriteDraw(breath ? 11 : 14, position, age & 1, scale, BigBreath: breath) { Bank = bank });
                 if (breath)
                 {
                     break;
@@ -208,7 +241,7 @@ public static partial class Ff7BattlePrimaryEffects
                 break;
             case Ff7BattleUltimaBeamLayer.Core:
                 DrawBeamShell(pass, breath, 2, position, shared.Aim, 12288, 12288, ExpandEffectBrightness(shared.Core << 4), 3);
-                pass.Emit(new Ff7BattlePrimaryUltimaBeamSpriteDraw(breath ? 11 : 14, position, age & 1, 16384, ExpandEffectBrightness((byte)(shared.Core * 20)), BigBreath: breath, Core: true));
+                pass.Emit(new Ff7BattlePrimaryUltimaBeamSpriteDraw(breath ? 11 : 14, position, age & 1, 16384, ExpandEffectBrightness((byte)(shared.Core * 20)), BigBreath: breath, Core: true) { Bank = bank });
                 position = Ff7BattleEffectMatrix.Add(position, step!);
                 SpawnBeamDebris(pass, context, position, shared.Aim, age, layer.Owner, breath);
                 if (age > 12)
@@ -218,7 +251,13 @@ public static partial class Ff7BattlePrimaryEffects
                 break;
             case Ff7BattleUltimaBeamLayer.Flash:
                 duration = 50;
-                pass.Emit(new Ff7BattlePrimaryUltimaBeamFlashDraw((byte)shared.Blue));
+                byte pulse = (byte)shared.Blue;
+                pass.Emit(bank switch
+                {
+                    Ff7BattleBillboardBank.DragonCannon => new Ff7BattlePrimaryGeyserFlashDraw(pulse, (byte)(pulse >> 1), 0),
+                    Ff7BattleBillboardBank.WaveArtillery => new Ff7BattlePrimaryGeyserFlashDraw(pulse, 0, 0),
+                    _ => new Ff7BattlePrimaryUltimaBeamFlashDraw(pulse)
+                });
                 state = shared with { Blue = (short)(shared.Blue + (age < 16 ? 15 : age > 34 ? -15 : 0)) };
                 break;
             case Ff7BattleUltimaBeamLayer.Trail:
@@ -230,8 +269,8 @@ public static partial class Ff7BattlePrimaryEffects
                 break;
             case Ff7BattleUltimaBeamLayer.Stone:
                 Ff7BattleSearchScopeBasis spin = Ff7BattleEffectMatrix.RotateXyz(new(0, 0, (short)(age << 8)));
-                int stoneScale = breath ? 12288 : 2048;
-                pass.Emit(new Ff7BattlePrimaryUltimaBeamModelDraw(layer.Model, position, Ff7BattleEffectMatrix.Scale(spin, stoneScale, stoneScale, stoneScale), ExpandEffectBrightness(128 - age * 6), breath));
+                int stoneScale = bank == Ff7BattleBillboardBank.DragonCannon ? 5120 : breath ? 12288 : 2048;
+                pass.Emit(new Ff7BattlePrimaryUltimaBeamModelDraw(layer.Model, position, Ff7BattleEffectMatrix.Scale(spin, stoneScale, stoneScale, stoneScale), ExpandEffectBrightness(128 - age * 6), breath) { Bank = bank });
                 position = position with { Y = (short)(position.Y - 200) };
                 break;
             case Ff7BattleUltimaBeamLayer.Mote:
@@ -251,7 +290,9 @@ public static partial class Ff7BattlePrimaryEffects
         Ff7BattleSearchScopeBasis basis = Ff7BattleEffectMatrix.Scale(Ff7BattleEffectMatrix.Compose(UltimaBeamTilt, aim), width, length, width);
         for (int model = first; model < first + count; model++)
         {
-            pass.Emit(new Ff7BattlePrimaryUltimaBeamModelDraw(model, position, basis, weight, breath));
+            Ff7BattleBillboardBank bank = BeamBank(pass, breath);
+            int resource = bank == Ff7BattleBillboardBank.DragonCannon && model == 1 ? 5 : model;
+            pass.Emit(new Ff7BattlePrimaryUltimaBeamModelDraw(resource, position, basis, weight, breath) { Bank = bank });
         }
     }
 

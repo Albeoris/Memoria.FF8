@@ -9,7 +9,15 @@ public sealed record Ff7BattleSearchScopeBasis(Ff7BattleBraverPoint Right, Ff7Ba
     public Matrix4x4 Matrix => new(Right.X / 4096f, Right.Y / 4096f, Right.Z / 4096f, 0, Up.X / 4096f, Up.Y / 4096f, Up.Z / 4096f, 0, Forward.X / 4096f, Forward.Y / 4096f, Forward.Z / 4096f, 0, 0, 0, 0, 1);
 }
 
-public sealed record Ff7BattleSearchScopeMesh(int Model, BattleRotationWords Rotation, int LongitudinalScale, int TransverseScale, short Transparency);
+public sealed record Ff7BattleSearchScopeMesh(int Model, BattleRotationWords Rotation, int LongitudinalScale, int TransverseScale, short Transparency)
+{
+    public Matrix4x4 Transform(Ff7BattleSearchScopeBasis basis, Ff7BattleBraverPoint source)
+    {
+        Matrix4x4 transform = Ff7BattleEffectMatrix.ScaledYxzMatrix(Rotation, TransverseScale, LongitudinalScale, basis);
+        transform.Translation = source.Position;
+        return transform;
+    }
+}
 public sealed record Ff7BattleSearchScopeSprite(int StartedAt, Ff7BattleBraverPoint Position);
 public sealed record Ff7BattleSearchScopeState(ushort Targets, Ff7BattleBraverPoint Source, Ff7BattleBraverPoint TargetCenter, Ff7BattleSearchScopeBasis Basis, short InitialScaleCounter = 0, int Frame = -1)
 {

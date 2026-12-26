@@ -8,16 +8,57 @@ internal static class NativeUltrasoundTests
     public static void Run()
     {
         VerifyTimeline();
+        VerifyWarCry();
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (!string.IsNullOrWhiteSpace(root))
         {
             Ff7Installation installation = Ff7Installation.Discover(root);
+            NativeSceneEffectTests.CheckInstalled(installation, 0x3D, 96, 39, WarCryAge, [(592, 0x24D), (593, 0x24D), (594, 0x24D), (626, 0x24D), (627, 0x24D)], sourcePan: true, checkResult: battle => battle.Actors[0].Actor is { HitPoints: 9999, Statuses: Ff7NativeBattleStatuses.Sadness }, restoreWhen: battle => battle.PrimaryEffects is { } primary && WarCryAge(primary) == 23);
             NativeSceneEffectTests.CheckInstalled(installation, 0x0B, 280, 23, Age, [(161, 0x254)], sourcePan: true, checkResult: battle => (battle.Actors[0].Actor.Statuses & Ff7NativeBattleStatuses.Fury) != 0);
             NativeSceneEffectTests.CheckInstalled(installation, 0x0B, 280, 23, Age, [(708, 0x2B7)], sourcePan: true, checkResult: battle => battle.Actors[0].Actor.HitPoints < 9999 && (battle.Actors[0].Actor.Statuses & Ff7NativeBattleStatuses.Silence) != 0);
         }
     }
 
     private static int? Age(Ff7BattlePrimaryState state) => state.Slots.OfType<Ff7BattlePrimaryUltrasoundController>().FirstOrDefault()?.Age - 1 ?? (state.ImpactTargets == 1 ? 23 : null);
+
+    private static int? WarCryAge(Ff7BattlePrimaryState state) => state.Slots.OfType<Ff7BattlePrimaryUltrasoundController>().FirstOrDefault()?.Age - 1 ?? (state.ImpactTargets == 1 ? 39 : null);
+
+    private static void VerifyWarCry()
+    {
+        int samples = 0;
+        Ff7BattlePrimaryContext context = new((_, _, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), () => ++samples * 97 & 32767)
+        {
+            JointPoint = (actor, joint) => (actor, joint) switch
+            {
+                (4, 8) => new(-1100, -680, 1100),
+                (0, 0) => new(425, -825, -721),
+                _ => throw new InvalidOperationException()
+            }
+        };
+        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleUltrasound(new(), 4, 1, owner: 7, warCry: true);
+        int[] counts = new int[3];
+        for (int tick = 0; tick < 40; tick++)
+        {
+            state = Ff7BattlePrimaryEffects.Advance(state, context);
+            Check(state.HasOwner(7) == (tick < 39) && state.ImpactTargets == (tick == 39 ? 1 : 0), $"War Cry changed contact or lifetime at {tick}.");
+            foreach (Ff7BattlePrimaryUltrasoundDraw draw in state.Draws)
+            {
+                Check(draw.WarCry && draw.Owner == 7, "War Cry changed bank or owner.");
+                counts[draw.Resource]++;
+            }
+            if (tick == 21)
+            {
+                Ff7BattlePrimaryUltrasoundDraw first = state.Draws.OfType<Ff7BattlePrimaryUltrasoundDraw>().First(draw => draw is { Resource: 2, Weight: 236 });
+                Check(first is { Scale: 7168, Position: { X: 471, Y: -848, Z: -570 } }, $"War Cry changed the first spark. {first}");
+                state = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
+            }
+            if (tick == 34)
+            {
+                Check(state.Draws.OfType<Ff7BattlePrimaryUltrasoundDraw>().Single(draw => draw.Resource == 1) is { Weight: 31, Basis.Up.Z: -10448 }, "War Cry changed the last flash.");
+            }
+        }
+        Check(samples == 48 && counts.SequenceEqual([200, 15, 192]) && state.TargetReactions.Single() is { Target: 0, RespectDeathMask: false }, "War Cry changed the packet counts or reaction type.");
+    }
 
     private static void VerifyTimeline()
     {

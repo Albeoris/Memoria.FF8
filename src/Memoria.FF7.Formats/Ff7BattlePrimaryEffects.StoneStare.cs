@@ -113,7 +113,7 @@ public static partial class Ff7BattlePrimaryEffects
             int resource = 13 + random() % 3;
             // The initializer rolls a size, but the sprite callback uses a fixed scale.
             random();
-            Ff7BattleBraverPoint direction = JammerSpread(random, 60);
+            Ff7BattleBraverPoint direction = RandomRingPoint(random, 60);
             Ff7BattleSearchScopeBasis turn = Ff7BattleEffectMatrix.RotateYxz(new(0, (short)(random() & 4095), 0));
             pass.Allocate(new Ff7BattlePrimaryStoneStareSprite(resource, position, Ff7BattleEffectMatrix.Transform(direction, turn)) { Owner = owner });
         }

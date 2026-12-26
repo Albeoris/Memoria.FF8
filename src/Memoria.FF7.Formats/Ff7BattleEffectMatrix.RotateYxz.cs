@@ -41,15 +41,27 @@ internal static partial class Ff7BattleEffectMatrix
         return new(new(right.X, right.Y, right.Z), new(up.X, up.Y, up.Z), new(forward.X, forward.Y, forward.Z));
     }
 
-    public static Matrix4x4 ScaledYxzMatrix(BattleRotationWords rotation, int scale)
+    public static Matrix4x4 ScaledYxzMatrix(BattleRotationWords rotation, int scale, int? verticalScale = null, Ff7BattleSearchScopeBasis? basis = null)
     {
         var (right, up, forward) = YxzAxes(rotation);
-        float Scaled(short word) => (short)((long)word * scale / 4096) / 4096f;
+        if (basis is not null)
+        {
+            right = TransformAxis(right, basis);
+            up = TransformAxis(up, basis);
+            forward = TransformAxis(forward, basis);
+        }
+        int height = verticalScale ?? scale;
+        static float Scaled(short word, int factor) => (short)((long)word * factor / 4096) / 4096f;
         return new(
-            Scaled(right.X), Scaled(right.Y), Scaled(right.Z), 0,
-            Scaled(up.X), Scaled(up.Y), Scaled(up.Z), 0,
-            Scaled(forward.X), Scaled(forward.Y), Scaled(forward.Z), 0,
+            Scaled(right.X, scale), Scaled(right.Y, scale), Scaled(right.Z, scale), 0,
+            Scaled(up.X, height), Scaled(up.Y, height), Scaled(up.Z, height), 0,
+            Scaled(forward.X, scale), Scaled(forward.Y, scale), Scaled(forward.Z, scale), 0,
             0, 0, 0, 1);
+    }
+
+    public static Ff7BattleParticlePoint YxzForward(BattleRotationWords rotation, Ff7BattleSearchScopeBasis basis)
+    {
+        return TransformAxis(YxzAxes(rotation).Forward, basis);
     }
 
     private static (Ff7BattleParticlePoint Right, Ff7BattleParticlePoint Up, Ff7BattleParticlePoint Forward) YxzAxes(BattleRotationWords rotation)

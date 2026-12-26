@@ -6,45 +6,57 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private const string LightShellDirectory = "ff7/data/battle/special/koudan1/";
-    private Ff7BattleBillboardRenderer?[]? lightShellSprites;
-    private Ff7BattleEffectModel? lightShellFlash;
-    private Vector3[]? lightShellVertices;
+    private sealed class LightShellBank(string directory)
+    {
+        public readonly string Directory = directory;
+        public readonly Ff7BattleBillboardRenderer?[] Sprites = new Ff7BattleBillboardRenderer?[19];
+        public readonly PcTexture[]?[] Pages = new PcTexture[]?[4];
+        public Ff7BattleEffectModel? Flash;
+    }
+
+    private LightShellBank? lightShell;
+    private LightShellBank? fourLaser;
 
     private void DrawLightShell(ITriangleRenderer renderer, Ff7BattlePrimaryLightShellDraw draw, CameraView view)
     {
+        LightShellBank bank = draw.FourLaser
+            ? fourLaser ??= new("ff7/data/battle/special/koudan2/")
+            : lightShell ??= new("ff7/data/battle/special/koudan1/");
         Vector3 anchor = view.Transform(draw.Position.Position);
         float scale = draw.Scale / 4096f;
         if (draw.Resource == 0)
         {
-            lightShellFlash ??= Ff7BattleEffectModel.Read(MagicArchive(), LightShellDirectory, "hikari.rsd", vertexScale: 25);
-            lightShellVertices ??= new Vector3[lightShellFlash.Mesh.Vertices.Count];
-            for (int i = 0; i < lightShellVertices.Length; i++)
-            {
-                Vector3 local = lightShellFlash.Mesh.Vertices[i];
-                lightShellVertices[i] = anchor + new Vector3(local.X, -local.Z, -local.Y) * scale;
-            }
+            bank.Flash ??= Ff7BattleEffectModel.Read(MagicArchive(), bank.Directory, "hikari.rsd", vertexScale: 25);
             // The camera-space Y reflection reverses this single-sided disc's winding.
-            DrawModel(renderer, lightShellFlash.Mesh, lightShellFlash.Textures, Matrix4x4.Identity, view, BeginEffectMaterial(cull: false), colorBlend: new(0, 0, 0, draw.Weight), cameraPositions: lightShellVertices, effectBlendMode: 1);
+            Matrix4x4 rotation = new(scale, 0, 0, 0, 0, 0, -scale, 0, 0, scale, 0, 0, 0, 0, 0, 1);
+            DrawCameraEffectModel(renderer, view, bank.Flash, rotation, anchor, draw.Weight, 1, cull: false);
             return;
         }
-        lightShellSprites ??= new Ff7BattleBillboardRenderer?[18];
-        Ff7BattleBillboardRenderer strip = lightShellSprites[draw.Resource] ??= LoadLightShellSprite(draw.Resource);
-        strip.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+        Ff7BattleBillboardRenderer strip = bank.Sprites[draw.Resource] ??= LoadLightShellSprite(bank, draw.Resource, draw.FourLaser);
+        strip.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 255f, opacity: 128f / 255);
     }
 
-    private Ff7BattleBillboardRenderer LoadLightShellSprite(int resource)
+    private Ff7BattleBillboardRenderer LoadLightShellSprite(LightShellBank bank, int resource, bool laser)
     {
-        (string sprite, int page) = resource switch
+        int firstSpark = laser ? 16 : 15;
+        (string sprite, int page, int frames) = resource switch
         {
-            1 => ("maru1.s", 0),
-            2 => ("hosi1.s", 3),
-            3 => ("wa1.s", 1),
-            4 => ("bokasi.s", 1),
-            >= 5 and <= 13 => ($"maru{resource - 3}.s", 0),
-            >= 15 and <= 17 => ($"hikari{resource - 14}.s", 2),
+            1 => ("maru1.s", 0, 1),
+            2 => ("hosi1.s", 3, 1),
+            3 => ("wa1.s", 1, 1),
+            4 => ("bokasi.s", 1, 1),
+            >= 5 and <= 13 => ($"maru{resource - 3}.s", 0, 1),
+            15 when laser => ("kou1.s", 2, 7),
+            >= 15 and <= 18 => ($"hikari{resource - firstSpark + 1}.s", 2, 6),
             _ => throw new InvalidDataException("Unknown FFVII Light Shell sprite.")
         };
-        return LoadBillboard(LightShellDirectory + sprite, [LightShellDirectory + $"koudan0{page}.tex"], resource >= 15 ? 6 : 1, _ => 0, TriangleBlend.AlphaAdd);
+        LgpArchive archive = MagicArchive();
+        PcTexture[] pages = bank.Pages[page] ??= [ReadMagicTexture(archive, bank.Directory + $"koudan0{page}.tex")];
+        Ff7BattleBillboardRenderer result = new(BattleBillboard.Read(Read(archive, bank.Directory + sprite)), pages, _ => 0, TriangleBlend.AlphaAdd);
+        if (result.FrameCount != frames)
+        {
+            throw new InvalidDataException("FFVII Light Shell sprite has an unexpected frame count.");
+        }
+        return result;
     }
 }

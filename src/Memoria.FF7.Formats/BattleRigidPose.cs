@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public readonly record struct BattleActorPoseTransform(float AngleX = 0, float AngleY = 0, float AngleZ = 0, float X = 0, float Y = 0, float Z = 0, float? Scale = null);
+public readonly record struct BattleActorPoseTransform(float AngleX = 0, float AngleY = 0, float AngleZ = 0, float X = 0, float Y = 0, float Z = 0, float? Scale = null, BattleRotationWords? WorldRotation = null);
 
 public static class BattleRigidPose
 {
@@ -31,7 +31,8 @@ public static class BattleRigidPose
 
     public static Matrix4x4 WorldTransform(Vector3 position, float facingRadians, BattleActorPoseTransform? extra)
     {
-        return Matrix4x4.CreateScale(extra?.Scale ?? 1) * Matrix4x4.CreateRotationY(facingRadians) * Matrix4x4.CreateTranslation(position);
+        Matrix4x4 rotation = extra?.WorldRotation is { } words ? Ff7BattleEffectMatrix.RotateYxz(words).Matrix : Matrix4x4.CreateRotationY(facingRadians);
+        return Matrix4x4.CreateScale(extra?.Scale ?? 1) * rotation * Matrix4x4.CreateTranslation(position);
     }
 
     public static void WriteTransforms(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, Span<Matrix4x4> transforms, BattleActorPoseTransform? extra = null)

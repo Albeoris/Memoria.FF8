@@ -14,10 +14,10 @@ public sealed record Ff7BattlePrimaryWaveOptionalFlash([property: JsonIgnore(Con
 public sealed record Ff7BattlePrimaryWaveBeam(Ff7BattleBraverPoint Source, short LengthScale, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveOrb(Ff7BattleBraverPoint Source, short Length, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveCenter(Ff7BattleBraverPoint Position, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryWaveRing(Ff7BattleBraverPoint Position, bool Napalm = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryWaveRing(Ff7BattleBraverPoint Position, bool Napalm = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HellBomber = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveExplosion(Ff7BattleBraverPoint Position, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;
 public abstract record Ff7BattlePrimaryBlastFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryWaveFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0, bool Napalm = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryBlastFragment(Position, Velocity, Frame, Roll);
+public sealed record Ff7BattlePrimaryWaveFragment(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0, bool Napalm = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HellBomber = false) : Ff7BattlePrimaryBlastFragment(Position, Velocity, Frame, Roll);
 public sealed record Ff7BattlePrimaryWaveMeshDraw(int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Alpha, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattlePrimaryWaveSpriteDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, int Scale, byte Brightness, short Roll = 0, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryDraw;
 
@@ -150,7 +150,7 @@ public static partial class Ff7BattlePrimaryEffects
                 int ringScale = ring.Age * 1500;
                 Ff7BattleSearchScopeBasis ringBasis = Ff7BattleEffectMatrix.Scale(WaveIdentity, ringScale, ringScale, ringScale);
                 byte alpha = Ff7BattleStageFade.Alpha((short)(ring.Age << 8));
-                pass.Emit(ring.Napalm ? new Ff7BattlePrimaryNapalmMeshDraw(6, ring.Position, ringBasis, alpha) : new Ff7BattlePrimaryWaveMeshDraw(6, ring.Position, ringBasis, alpha, ring.Water));
+                pass.Emit(ring.Napalm ? new Ff7BattlePrimaryNapalmMeshDraw(ring.HellBomber ? 5 : 6, ring.Position, ringBasis, alpha, ring.HellBomber) : new Ff7BattlePrimaryWaveMeshDraw(6, ring.Position, ringBasis, alpha, ring.Water));
                 return ring.Age == 14 ? null : ring with { Age = ring.Age + 1 };
             case Ff7BattlePrimaryWaveExplosion explosion:
                 pass.Emit(new Ff7BattlePrimaryWaveSpriteDraw(explosion.Water ? 11 : 13, explosion.Position, explosion.Age, 8192, 255, Water: explosion.Water));
@@ -159,7 +159,7 @@ public static partial class Ff7BattlePrimaryEffects
                 int brightness = fragment.Age < 22 ? 8 : 30 - fragment.Age;
                 byte weight = ExpandEffectBrightness(brightness << 4);
                 pass.Emit(fragment.Napalm
-                    ? new Ff7BattlePrimaryNapalmSpriteDraw(12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll)
+                    ? new Ff7BattlePrimaryNapalmSpriteDraw(fragment.HellBomber && brightness == 8 ? 11 : 12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll, fragment.HellBomber)
                     : new Ff7BattlePrimaryWaveSpriteDraw(fragment.Water || brightness == 8 ? 11 : 12, fragment.Position, fragment.Frame, 8192, weight, fragment.Roll, fragment.Water));
                 return AdvanceBlastFragment(fragment, 30);
             default:
@@ -167,14 +167,14 @@ public static partial class Ff7BattlePrimaryEffects
         }
     }
 
-    private static void LaunchBlastFragments(PrimaryPass pass, Ff7BattleBraverPoint center, int target, int owner, bool napalm, bool water = false)
+    private static void LaunchBlastFragments(PrimaryPass pass, Ff7BattleBraverPoint center, int target, int owner, bool napalm, bool water = false, bool hellBomber = false)
     {
-        pass.Allocate(new Ff7BattlePrimaryWaveRing(center with { Y = -300 }, napalm, water) { Owner = owner });
+        pass.Allocate(new Ff7BattlePrimaryWaveRing(center with { Y = -300 }, napalm, water, hellBomber) { Owner = owner });
         Func<int> random = WaveRandom(pass);
         for (int spawn = 0; spawn < 20; spawn++)
         {
             Ff7BattleBraverPoint velocity = BlastVelocity(random);
-            pass.Allocate(new Ff7BattlePrimaryWaveFragment(center, velocity, random() % 7, Napalm: napalm, Water: water) { Owner = owner });
+            pass.Allocate(new Ff7BattlePrimaryWaveFragment(center, velocity, random() % 7, Napalm: napalm, Water: water, HellBomber: hellBomber) { Owner = owner });
         }
         pass.PositionedSounds.Add(new(water ? (ushort)356 : (ushort)374, target, 0x40));
     }
@@ -208,7 +208,7 @@ public static partial class Ff7BattlePrimaryEffects
         return (moved, velocity with { Y = (short)(vy + 20) });
     }
 
-    private static void EmitBlastSparks(PrimaryPass pass, Ff7BattleBraverPoint center, int age, bool napalm, bool water = false)
+    private static void EmitBlastSparks(PrimaryPass pass, Ff7BattleBraverPoint center, int age, bool napalm, bool water = false, bool hellBomber = false)
     {
         if (age < 22)
         {
@@ -220,7 +220,11 @@ public static partial class Ff7BattlePrimaryEffects
                 int angle = random() & 4095;
                 short x = (short)(center.X + (WaveCosine(angle) * radius >> 12));
                 short z = (short)(center.Z + (Ff7BattleSearchScopeEffect.Sine(angle) * radius >> 12));
-                if (napalm)
+                if (hellBomber)
+                {
+                    pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.HellBomber, new(x, -150, z), 9));
+                }
+                else if (napalm)
                 {
                     pass.SecondaryCallbacks.Add(new Ff7BattleWaveSpark(new(x, -150, z), Napalm: true));
                 }

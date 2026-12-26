@@ -503,6 +503,81 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryEmeraldBeamSpriteDraw emeraldBeamSprite:
                     DrawEmeraldBeamSprite(renderer, emeraldBeamSprite, view);
                     break;
+                case Ff7BattlePrimaryAbnormalBreathDraw abnormalBreath:
+                    DrawAbnormalBreath(renderer, abnormalBreath, view);
+                    break;
+                case Ff7BattlePrimaryShowerDraw shower:
+                    DrawShower(renderer, shower, view);
+                    break;
+                case Ff7BattlePrimaryAireTamStormParticlesDraw aireTamStormParticles:
+                    DrawAireTamStormParticles(renderer, aireTamStormParticles, view);
+                    break;
+                case Ff7BattlePrimaryAireTamStormStripDraw aireTamStormStrip:
+                    DrawAireTamStormStrip(renderer, aireTamStormStrip, view);
+                    break;
+                case Ff7BattlePrimaryAireTamStormModelDraw aireTamStormModel:
+                    DrawAireTamStormModel(renderer, aireTamStormModel, view);
+                    break;
+                case Ff7BattlePrimaryConfuMissileModelDraw confuMissileModel:
+                    DrawConfuMissile(renderer, confuMissileModel, view);
+                    break;
+                case Ff7BattlePrimaryConfuMissileSpriteDraw confuMissileSprite:
+                    DrawConfuMissile(renderer, confuMissileSprite, view);
+                    break;
+                case Ff7BattlePrimaryConfuMissileSparkDraw confuMissileSpark:
+                    DrawConfuMissile(renderer, confuMissileSpark, view);
+                    break;
+                case Ff7BattlePrimaryDiamondFlashModelDraw diamondFlashModel:
+                    DrawDiamondFlashModel(renderer, diamondFlashModel, view);
+                    break;
+                case Ff7BattlePrimaryDiamondFlashSpriteDraw diamondFlashSprite:
+                    DrawDiamondFlashSprite(renderer, diamondFlashSprite, view);
+                    break;
+                case Ff7BattlePrimaryPeacockDraw peacock:
+                    DrawPeacock(renderer, peacock, view);
+                    break;
+                case Ff7BattlePrimaryBlasterDraw blaster:
+                    DrawBlaster(renderer, blaster, view);
+                    break;
+                case Ff7BattlePrimaryTimeDamageDraw timeDamage:
+                    DrawTimeDamage(renderer, timeDamage, view);
+                    break;
+                case Ff7BattlePrimaryWhirlsandSurfaceDraw whirlsandSurface:
+                    if (whirlsandSurface.Layer != 0)
+                    {
+                        DrawWhirlsandSurface(renderer, whirlsandSurface, view);
+                    }
+                    break;
+                case Ff7BattlePrimaryWhirlsandDustDraw whirlsandDust:
+                    DrawWhirlsandDust(renderer, whirlsandDust, view);
+                    break;
+                case Ff7BattlePrimaryWhirlsandShadowDraw whirlsandShadow:
+                    DrawWhirlsandShadow(renderer, whirlsandShadow, view);
+                    break;
+                case Ff7BattlePrimaryStardustMarchDraw stardustMarch:
+                    DrawStardustMarch(renderer, stardustMarch, view);
+                    break;
+                case Ff7BattlePrimaryTentaclesTerrainDraw:
+                    // The deformed ground is submitted with the arena, before the actors.
+                    break;
+                case Ff7BattlePrimaryTentaclesActorDraw tentaclesActor:
+                    DrawTentaclesActor(renderer, tentaclesActor, view);
+                    break;
+                case Ff7BattlePrimaryTentaclesSmokeDraw tentaclesSmoke:
+                    DrawTentaclesSmoke(renderer, tentaclesSmoke, view);
+                    break;
+                case Ff7BattlePrimaryGlassFlashDraw glassFlash:
+                    DrawGlassFlash(renderer, glassFlash, view);
+                    break;
+                case Ff7BattlePrimaryGlassFanDraw glassFan:
+                    DrawGlassFan(renderer, glassFan, view);
+                    break;
+                case Ff7BattlePrimaryGlassBurstDraw glassBurst:
+                    DrawGlassBurst(renderer, glassBurst, view);
+                    break;
+                case Ff7BattlePrimaryAtomicRayDraw atomicRay:
+                    DrawAtomicRay(renderer, atomicRay, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;
@@ -591,10 +666,10 @@ public sealed partial class Ff7BattleRenderer
                     DrawBraver(renderer, braver.State, view);
                     break;
                 case Ff7BattlePrimaryScopeMeshDraw mesh:
-                    DrawSearchScopeMesh(renderer, mesh.Source, mesh.Basis, mesh.Mesh, view);
+                    DrawSearchScopeMesh(renderer, mesh.Source, mesh.Basis, mesh.Mesh, view, mesh.Search);
                     break;
                 case Ff7BattlePrimaryScopeSpriteDraw sprite:
-                    DrawSearchScopeSprite(renderer, sprite.Position, sprite.Stage, sprite.Frame, view);
+                    DrawSearchScopeSprite(renderer, sprite.Position, sprite.Stage, sprite.Frame, view, sprite.Search);
                     break;
                 case Ff7BattlePrimarySilkLineDraw line:
                     DrawSilkLine(renderer, line, view);

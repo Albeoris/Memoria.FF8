@@ -38,7 +38,7 @@ public sealed partial class Ff7BattleRenderer
         {
             throw new InvalidDataException("FFVII battle smoke requires twelve frames and one texture palette.");
         }
-        return new(frames, [texture], _ => 0, blend, paletteOverride: 0);
+        return new(frames, [texture], _ => 0, blend);
     }
 
     private static void DrawScytheTrail(ITriangleRenderer renderer, CameraView view, Ff7BattlePrimaryDeathMagicDraw draw, Ff7BattleSummonAnimation animation, int first, int last, int age)

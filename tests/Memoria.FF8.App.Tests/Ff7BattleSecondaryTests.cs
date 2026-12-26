@@ -38,7 +38,16 @@ public sealed class Ff7BattleSecondaryTests
             state = Ff7BattleSecondaryEffects.ScheduleSound(state, (ushort)index, 0);
         }
         state = Ff7BattleSecondaryEffects.ScheduleGun(state, 0, -1, 0, 0, 0x81);
-        Assert.Throws<InvalidOperationException>(() => Ff7BattleSecondaryEffects.Advance(state, Point, _ => default, Next));
+        Assert.Throws<InvalidOperationException>(() => Ff7BattleSecondaryEffects.ScheduleSound(state, 123, 0));
+        state = Ff7BattleSecondaryEffects.Advance(state, Point, _ => default, Next);
+        Assert.Equal(59, state.SoundIds.Count);
+        Assert.Empty(state.Muzzles);
+        Assert.Empty(state.Sparks);
+        Assert.Equal(1, randomCalls);
+        Assert.All(state.Slots.Take(59), Assert.Null);
+        Assert.IsType<Ff7BattleGunEmitter>(state.Slots[^1]);
+        state = Ff7BattleSecondaryEffects.Advance(state, Point, _ => default, Next);
+        Assert.False(state.HasCallbacks);
 
         int Next() => ++randomCalls;
         static Vector3 Point(int actor, int bone, Vector3 point) => point + new Vector3(100, -500, 200);

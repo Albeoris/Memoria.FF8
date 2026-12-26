@@ -32,6 +32,12 @@ public sealed partial class Ff7BattleSession
         }
         ApplyPrimaryCameraFocusY(primary.CameraFocusYDelta);
         ApplyStigmaCamera(primary);
+        ApplyWhirlsandCamera(primary);
+        ApplyTentacleCamera();
+        if (primary.ClearCameraActiveAction && state.Camera is { } camera)
+        {
+            state = state with { Camera = camera with { Scripts = camera.Scripts with { ActiveAction = 0 } } };
+        }
     }
 
     private void EmitPrimaryPositionedSound(Ff7BattlePrimaryPositionedSound cue)

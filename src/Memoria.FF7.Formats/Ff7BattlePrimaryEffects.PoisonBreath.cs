@@ -36,9 +36,7 @@ public static partial class Ff7BattlePrimaryEffects
                 if (age == 0)
                 {
                     Ff7BattleBraverPoint start = controller.Source;
-                    int dx = (short)(controller.End.X - start.X);
-                    int dz = (short)(controller.End.Z - start.Z);
-                    int speed = (int)Math.Sqrt(dx * dx + dz * dz) / 24;
+                    int speed = WaterSpraySpeed(start, controller.End);
                     short yaw = Ff7BattleEffectMatrix.ProjectileYaw(start, controller.End);
                     pass.Allocate(new Ff7BattlePrimaryPoisonBreathEmitter(new(start.X, start.Y, start.Z), yaw, speed, controller.Liquid) { Owner = controller.Owner });
                 }
@@ -53,10 +51,7 @@ public static partial class Ff7BattlePrimaryEffects
                 }
                 return age == 59 ? null : controller with { Age = age + 1 };
             case Ff7BattlePrimaryPoisonBreathEmitter emitter:
-                short deflection = (short)(-Ff7BattleSearchScopeEffect.Sine(age * 136) / 16);
-                Ff7BattleBraverPoint axis = Ff7BattleEffectMatrix.RotateZyx(new(0, deflection, 512)).Forward;
-                Ff7BattleBraverPoint direction = Ff7BattleEffectMatrix.RotateProjectileAxis(axis, emitter.Yaw);
-                Ff7BattleParticlePoint step = new((short)(direction.X * emitter.Speed / 4096), (short)(direction.Y * emitter.Speed / 4096), (short)(direction.Z * emitter.Speed / 4096));
+                Ff7BattleParticlePoint step = WaterSprayStep(age, emitter.Yaw, emitter.Speed);
                 pass.Allocate(new Ff7BattlePrimaryPoisonBreathSprite(emitter.Source, step, 0, age >> 1, emitter.Liquid) { Owner = emitter.Owner });
                 return age == 31 ? null : emitter with { Age = age + 1 };
             case Ff7BattlePrimaryPoisonBreathSprite sprite:
@@ -69,7 +64,7 @@ public static partial class Ff7BattlePrimaryEffects
                 Ff7BattleParticlePoint position = sprite.Position;
                 if (sprite.Sprite == 0)
                 {
-                    position = new((short)(position.X + sprite.Step.X), (short)(position.Y + sprite.Step.Y), (short)(position.Z + sprite.Step.Z));
+                    position = WaterSprayAdvance(position, sprite.Step);
                 }
                 return sprite with { Position = position, Age = age + 1 };
             default:
@@ -80,14 +75,9 @@ public static partial class Ff7BattlePrimaryEffects
     private static void EmitPoisonBreathImpact(Ff7BattlePrimaryPoisonBreathController controller, PrimaryPass pass)
     {
         Ff7BattlePrimaryContext context = pass.Context!;
-        Func<int, int, Vector3> joint = context.JointPoint!;
-        int angle = (controller.Age - 40) * 512 - 1024;
-        Ff7BattleBraverPoint point = Ff7BattleBraverPoint.At(joint(controller.Target, 0));
-        Ff7BattleParticlePoint ring = new((short)(point.X + (WaveCosine(angle) * 800 >> 12)), (short)(point.Y + (Ff7BattleSearchScopeEffect.Sine(angle) * 800 >> 12)), point.Z);
+        Ff7BattleParticlePoint ring = WaterSprayRing(context, controller.Target, controller.Age);
         pass.Allocate(new Ff7BattlePrimaryPoisonBreathSprite(ring, default, 2, 0, controller.Liquid) { Owner = controller.Owner });
-        point = Ff7BattleBraverPoint.At(joint(controller.Target, 0));
-        Func<int> next = context.NextCrt;
-        Ff7BattleParticlePoint spray = new((short)(point.X + next() % 600 - 300), (short)(point.Y + next() % 600 - 300), (short)(point.Z + next() % 600 - 300));
+        Ff7BattleParticlePoint spray = WaterSpraySplash(context, controller.Target);
         pass.Allocate(new Ff7BattlePrimaryPoisonBreathSprite(spray, default, 1, 0, controller.Liquid) { Owner = controller.Owner });
     }
 }

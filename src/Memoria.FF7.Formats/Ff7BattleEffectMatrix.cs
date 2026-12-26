@@ -40,6 +40,12 @@ internal static partial class Ff7BattleEffectMatrix
 
     public static Ff7BattleBraverPoint Transform(Ff7BattleBraverPoint point, Ff7BattleSearchScopeBasis basis)
     {
+        Ff7BattleParticlePoint value = TransformAxis(new(point.X, point.Y, point.Z), basis);
+        return new(value.X, value.Y, value.Z);
+    }
+
+    private static Ff7BattleParticlePoint TransformAxis(Ff7BattleParticlePoint point, Ff7BattleSearchScopeBasis basis)
+    {
         return new(
             (short)(((long)point.X * basis.Right.X + (long)point.Y * basis.Up.X + (long)point.Z * basis.Forward.X) / 4096),
             (short)(((long)point.X * basis.Right.Y + (long)point.Y * basis.Up.Y + (long)point.Z * basis.Forward.Y) / 4096),

@@ -242,6 +242,9 @@ public sealed partial class Ff7BattleRenderer
         actorBounds.Clear();
         bool captureEscape = PrepareEscapeCapture(primary);
         PreparePandoraCapture(primary);
+        Ff7BattlePrimaryWhirlsandSurfaceDraw? whirlsand = PrepareWhirlsandCapture(renderer, primary);
+        PrepareTentacleCapture(renderer, primary);
+        PrepareTimeDamageCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
         ITriangleRenderer world = renderer;
         if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
@@ -256,6 +259,14 @@ public sealed partial class Ff7BattleRenderer
                 if (!guestEffects.Any(effect => effect.HideArena))
                 {
                     DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives);
+                }
+                if (whirlsand is not null)
+                {
+                    DrawWhirlsandSurface(world, whirlsand, view);
+                }
+                if (tentacleArena is not null)
+                {
+                    DrawTentacleTerrain(world, primary!, view);
                 }
                 foreach (Ff7BattleActorVisual actor in frame.Actors)
                 {

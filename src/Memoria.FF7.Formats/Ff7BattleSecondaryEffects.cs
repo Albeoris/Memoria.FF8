@@ -348,8 +348,11 @@ public static partial class Ff7BattleSecondaryEffects
                     {
                         throw new InvalidDataException("Invalid FFVII secondary billboard sequence.");
                     }
-                    drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Billboard, billboards.Count));
-                    billboards.Add(billboard);
+                    if (billboard.Visible)
+                    {
+                        drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Billboard, billboards.Count));
+                        billboards.Add(billboard);
+                    }
                     slots[cursor] = billboard.Advance();
                     break;
                 case Ff7BattleWaveSpark waveSpark:
@@ -410,15 +413,15 @@ public static partial class Ff7BattleSecondaryEffects
                     {
                         break;
                     }
-                    Allocate(new Ff7BattleGunMuzzleCallback(emitter.Actor, emitter.Bone, emitter.Offset));
+                    TryInsert(slots, cursor, new Ff7BattleGunMuzzleCallback(emitter.Actor, emitter.Bone, emitter.Offset));
                     if ((emitter.Duration & 128) == 0)
                     {
                         Ff7BattleBraverPoint origin = Ff7BattleBraverPoint.At(actorPoint(emitter.Actor, emitter.Bone, Vector3.Zero));
                         Vector3 velocity = new(-60 - (nextCrt() & 15), (nextCrt() & 31) - 150, (nextCrt() & 15) + 20);
                         BattleRotationWords rotation = actorRotation(emitter.Actor);
                         Ff7BattleBraverPoint rotated = Ff7BattleBraverPoint.At(Vector3.Transform(velocity, BattleRigidPose.Rotation(rotation)));
-                        Allocate(new Ff7BattleGunCasingCallback(origin, rotated, rotation.Y));
-                        Allocate(new Ff7BattleGunDustCallback(origin, 1024, 2048));
+                        TryInsert(slots, cursor, new Ff7BattleGunCasingCallback(origin, rotated, rotation.Y));
+                        TryInsert(slots, cursor, new Ff7BattleGunDustCallback(origin, 1024, 2048));
                     }
                     break;
                 case Ff7BattleGunMuzzleCallback muzzle:
@@ -430,7 +433,7 @@ public static partial class Ff7BattleSecondaryEffects
                     Vector3 muzzleOrigin = actorPoint(muzzle.Actor, muzzle.Bone, new(0, 0, -muzzle.Offset));
                     drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Muzzle, muzzles.Count));
                     muzzles.Add(new(Ff7BattleBraverPoint.At(muzzleOrigin), Axis(new(4096, 0, 0)), Axis(new(0, 4096, 0)), Axis(new(0, 0, 4096))));
-                    Allocate(new Ff7BattleGunSparkCallback(new((short)muzzleOrigin.X, 0, (short)muzzleOrigin.Z)));
+                    TryInsert(slots, cursor, new Ff7BattleGunSparkCallback(new((short)muzzleOrigin.X, 0, (short)muzzleOrigin.Z)));
                     slots[cursor] = muzzle with { Age = 1 };
                     break;
 
@@ -449,7 +452,7 @@ public static partial class Ff7BattleSecondaryEffects
                         movement = new(bounceX, bounceY, bounceZ);
                         position = position with { Y = (short)(-position.Y >> 2) };
                         bounces++;
-                        Allocate(new Ff7BattleGunDustCallback(position, 512, 1024));
+                        TryInsert(slots, cursor, new Ff7BattleGunDustCallback(position, 512, 1024));
                     }
                     slots[cursor] = bounces >= 2 ? null : casing with { Age = casing.Age + 1, Position = position, Velocity = movement, Bounces = bounces };
                     break;
@@ -567,6 +570,18 @@ public static partial class Ff7BattleSecondaryEffects
 
     private static int Insert(Ff7BattleSecondaryCallback?[] slots, int cursor, Ff7BattleSecondaryCallback callback)
     {
+        int index = TryInsert(slots, cursor, callback);
+        if (index < 0)
+        {
+            throw new InvalidOperationException("FFVII secondary callback pool exhausted its remaining native slots.");
+        }
+        return index;
+    }
+
+    // Detached gun particles accept the native -1 result. The producer still consumes
+    // its random samples, and a full tail never overwrites an earlier live callback.
+    private static int TryInsert(Ff7BattleSecondaryCallback?[] slots, int cursor, Ff7BattleSecondaryCallback callback)
+    {
         for (int index = cursor; index < Capacity; index++)
         {
             if (slots[index] is null)
@@ -575,7 +590,7 @@ public static partial class Ff7BattleSecondaryEffects
                 return index;
             }
         }
-        throw new InvalidOperationException("FFVII secondary callback pool exhausted its remaining native slots.");
+        return -1;
     }
 
     private static void ValidateActor(int actor)
