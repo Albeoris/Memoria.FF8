@@ -74,6 +74,10 @@ public sealed partial class Ff7BattleSession
             {
                 view = new Ff7BattleCameraView(new(eye.X, eye.Y, eye.Z), new(target.X, target.Y, target.Z)) { FocalLength = camera.FocalLength };
             }
+            if (attack == 0x42 && summon.Age - 15 is >= 95 and < 110 && summon.CameraView is { } phoenixPrior)
+            {
+                view = PhoenixCamera(phoenixPrior, sign, camera.FocalLength);
+            }
             if (attack == 0x61 && view is { } lance)
             {
                 int age = summon.Age - 15;

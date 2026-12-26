@@ -242,20 +242,14 @@ public sealed partial class Ff7BattleRenderer
         actorBounds.Clear();
         bool captureEscape = PrepareEscapeCapture(primary);
         PreparePandoraCapture(primary);
-        PrepareAlexanderCapture(renderer, primary);
-        PrepareTitanCapture(renderer, primary);
+        SummonStage stage = PrepareSummonStage(renderer, primary);
         Ff7BattlePrimaryWhirlsandSurfaceDraw? whirlsand = PrepareWhirlsandCapture(renderer, primary);
-        Ff7BattlePrimaryKjataGroundDraw? kjataGround = PrepareKjataCapture(renderer, primary);
-        Ff7BattlePrimaryKnightsFloorDraw? knightsFloor = PrepareKnightsFloor(renderer, primary);
-        Ff7BattlePrimaryPhoenixGroundDraw? phoenixGround = PreparePhoenixCapture(renderer, primary);
-        Ff7BattlePrimaryNeoBahamutTerrainDraw? neoGround = PrepareNeoBahamutCapture(renderer, primary);
         PrepareTifaCapture(renderer, primary);
         PrepareTentacleCapture(renderer, primary);
-        PrepareTypoonCapture(renderer, primary);
         PrepareTimeDamageCapture(primary);
         PrepareIfritCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
-        view = RotateTypoonView(view, primary);
+        view = RotateTypoonView(view, stage.Typoon);
         PrepareOdinCapture(renderer, primary, frame, view);
         ITriangleRenderer world = renderer;
         if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
@@ -267,45 +261,28 @@ public sealed partial class Ff7BattleRenderer
         {
             if (primary?.HideScene == true)
             {
-                foreach (var packet in primary.Draws)
+                switch (stage.Sky)
                 {
-                    if (packet is Ff7BattlePrimaryZeroSkyDraw zeroSky)
-                    {
+                    case Ff7BattlePrimaryZeroSkyDraw zeroSky:
                         DrawZeroSky(world, zeroSky, view);
-                    }
-                    else if (packet is Ff7BattlePrimaryKnightsSkyDraw sky)
-                    {
+                        break;
+                    case Ff7BattlePrimaryKnightsSkyDraw sky:
                         DrawKnightsSky(world, sky, view);
-                    }
+                        break;
                 }
             }
             bool showScene = primary?.HideScene != true || captureEscape;
             ushort actorMask = showScene ? ushort.MaxValue : primary!.SceneActorMask;
             if (showScene)
             {
-                if (neoGround is not { Frame: >= 43 and < 534 } && !guestEffects.Any(effect => effect.HideArena))
+                if (stage.Ground is not Ff7BattlePrimaryNeoBahamutTerrainDraw { Frame: >= 43 and < 534 } && !guestEffects.Any(effect => effect.HideArena))
                 {
-                    DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, primary);
+                    DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, primary, hideBackdrop: stage.Typoon is { Age: >= 331 and <= 404 });
                 }
-                if (neoGround is not null)
-                {
-                    DrawNeoGround(world, neoGround, view);
-                }
+                DrawSummonGround(world, stage.Ground, view);
                 if (whirlsand is not null)
                 {
                     DrawWhirlsandSurface(world, whirlsand, view);
-                }
-                if (knightsFloor is not null)
-                {
-                    DrawKnightsFloor(world, knightsFloor, view);
-                }
-                if (kjataGround is { Age: >= 13 })
-                {
-                    DrawKjata(world, kjataGround, view);
-                }
-                if (phoenixGround is { Age: >= 10 })
-                {
-                    DrawPhoenix(world, phoenixGround, view);
                 }
                 if (tentacleArena is not null)
                 {

@@ -273,6 +273,7 @@ public sealed partial class Ff7Installation
             file = "kernel/window.bin";
         }
         if (file is "kernel/kernel.bin" or "kernel/kernel2.bin" or "kernel/window.bin" or "battle/scene.bin" or "battle/kage.dat"
+            or "battle/sky_a.lmd" or "battle/sky_b.ply" or "battle/sky_c.lmd" or "battle/sky_d.ply"
             or "battle/camdat0.bin" or "battle/camdat1.bin" or "battle/camdat2.bin" or "battle/seffect1.tex" or "battle/seffect2.tex" or "battle/seffect3.tex" or "battle/rain7.tex"
             or "sound/audio.fmt" or "sound/audio.dat" or "wm/wm0.map" or "wm/wm2.map" or "wm/wm3.map")
         {

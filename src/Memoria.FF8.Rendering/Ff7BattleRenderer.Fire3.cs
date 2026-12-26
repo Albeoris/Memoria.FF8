@@ -13,7 +13,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer? fire3Pulse;
     private Ff7BattleBillboardRenderer? fire3Particle;
     private Ff7BattleEffectModel? fire3Light;
-    private Vector3[]? fire3LightPositions;
     private Ff7BattleEffectModel? fire3Ring;
     private Ff7BattleEffectModel? fire3Core;
     private Ff7BattleEffectModel? fire3Flame;
@@ -33,7 +32,7 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         fire3Light ??= Ff7BattleEffectModel.Read(MagicArchive(), Fire3AreaDirectory, "light_1.rsd", vertexScale: 25);
-        DrawBillboardLight(renderer, view, fire3Light, ref fire3LightPositions, anchor, scale, draw.Weight);
+        DrawBillboardLight(renderer, view, fire3Light, anchor, scale, draw.Weight);
     }
 
     private void DrawFire3Mesh(ITriangleRenderer renderer, Ff7BattlePrimaryFire3MeshDraw draw, CameraView view)

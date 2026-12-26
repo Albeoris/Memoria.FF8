@@ -9,7 +9,6 @@ public sealed partial class Ff7BattleRenderer
     private const string StigmaDirectory = "ff7/data/battle/special/lasboss1/";
     private Ff7BattleEffectModel?[]? stigmaModels;
     private Ff7BattleBillboardRenderer?[]? stigmaSprites;
-    private Vector3[]? stigmaLightVertices;
 
     private void DrawStigmaModel(ITriangleRenderer renderer, Ff7BattlePrimaryStigmaModelDraw draw, CameraView view)
     {
@@ -26,7 +25,7 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Part == Ff7BattleStigmaPart.Light)
         {
             Vector3 anchor = SpriteAnchor(draw.Position.X, draw.Position.Y, draw.Position.Z, -400, view);
-            DrawBillboardLight(renderer, view, model, ref stigmaLightVertices, anchor, draw.Scale / 4096f, 255);
+            DrawBillboardLight(renderer, view, model, anchor, draw.Scale / 4096f, 255);
             return;
         }
         Matrix4x4 transform = draw.Basis!.Matrix;

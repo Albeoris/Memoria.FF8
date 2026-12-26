@@ -11,7 +11,6 @@ public sealed partial class Ff7BattleRenderer
     private ImmutableArray<Vector3> ultimaSteps;
     private Ff7BattleEffectModel? ultimaLight;
     private Ff7BattleEffectModel? ultimaCylinder;
-    private Vector3[]? ultimaLightVertices;
     private Vector3[]? ultimaCylinderVertices;
 
     private void DrawUltima(ITriangleRenderer renderer, Ff7BattlePrimaryUltimaDraw draw, CameraView view)
@@ -33,7 +32,7 @@ public sealed partial class Ff7BattleRenderer
                 if (draw.Scale > 0)
                 {
                     ultimaLight ??= Ff7BattleEffectModel.Read(MagicArchive(), UltimaDirectory, "light_1.rsd", vertexScale: 50);
-                    DrawBillboardLight(renderer, view, ultimaLight, ref ultimaLightVertices, new(draw.X, -draw.Y, draw.Z), draw.Scale / 4096f, draw.Weight);
+                    DrawBillboardLight(renderer, view, ultimaLight, new(draw.X, -draw.Y, draw.Z), draw.Scale / 4096f, draw.Weight);
                 }
                 break;
             case Ff7BattleUltimaPart.Cylinder:

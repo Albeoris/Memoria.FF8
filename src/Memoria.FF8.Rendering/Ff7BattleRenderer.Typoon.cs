@@ -13,69 +13,24 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleExplosionMesh?[]? typoonRocks;
     private PixelImage? typoonUpper;
     private PixelImage? typoonLower;
-    private PixelImage? typoonArena;
-    private Ff7BattleSummonSpace typoonSpace;
 
-    private static CameraView RotateTypoonView(CameraView view, Ff7BattlePrimaryState? primary)
+    private static CameraView RotateTypoonView(CameraView view, Ff7BattlePrimaryTypoon? main)
     {
-        if (primary is null || primary.Draws.Count == 0)
+        if (main is not { Age: >= 285 and <= 404 })
         {
             return view;
         }
-        for (int i = 0; i < primary.Slots.Count; i++)
+        // In addition to moving the camera endpoints, the world matrix rotates about the origin.
+        // Express the camera basis in that local frame so every participating layer rolls together.
+        int pitch = Ff7BattlePrimaryEffects.TypoonPitch(main.Age - 1);
+        Matrix4x4 inverse = BattleRigidPose.Rotation(new((short)-pitch, 0, 0));
+        return view with
         {
-            if (primary.Slots[i] is not Ff7BattlePrimaryTypoon { Age: >= 285 and <= 404 } main)
-            {
-                continue;
-            }
-            // In addition to moving the camera endpoints, the world matrix rotates about the origin.
-            // Express the camera basis in that local frame so every participating layer rolls together.
-            int pitch = Ff7BattlePrimaryEffects.TypoonPitch(main.Age - 1);
-            Matrix4x4 inverse = BattleRigidPose.Rotation(new((short)-pitch, 0, 0));
-            return view with
-            {
-                Position = Vector3.Transform(view.Position, inverse),
-                Right = Vector3.TransformNormal(view.Right, inverse),
-                Up = Vector3.TransformNormal(view.Up, inverse),
-                Forward = Vector3.TransformNormal(view.Forward, inverse)
-            };
-        }
-        return view;
-    }
-
-    private void PrepareTypoonCapture(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            foreach (var slot in primary.Slots)
-            {
-                if (slot is Ff7BattlePrimaryTypoon { Age: >= 155 and <= 408 } main)
-                {
-                    Capture(main.Space);
-                    return;
-                }
-            }
-            foreach (var draw in primary.Draws)
-            {
-                if (draw is Ff7BattlePrimaryTypoonDebrisDraw bank && Array.Exists(bank.Bank, p => p.Kind is >= 1 and <= 3))
-                {
-                    Capture(bank.Space);
-                    return;
-                }
-            }
-        }
-        typoonArena = null;
-
-        void Capture(Ff7BattleSummonSpace space)
-        {
-            if (typoonArena is null || typoonSpace != space)
-            {
-                float scale = -0.125f * space.Sign;
-                var origin = space.World(new Vector3(0, -65536, 7000));
-                typoonArena = CaptureArenaPage(renderer, origin, new(scale, 0, 0), new(0, 0, scale), depth: 0.125f, width: 256);
-                typoonSpace = space;
-            }
-        }
+            Position = Vector3.Transform(view.Position, inverse),
+            Right = Vector3.TransformNormal(view.Right, inverse),
+            Up = Vector3.TransformNormal(view.Up, inverse),
+            Forward = Vector3.TransformNormal(view.Forward, inverse)
+        };
     }
 
     private Ff7BattleBillboardRenderer TypoonSprite(int resource)
@@ -181,7 +136,7 @@ public sealed partial class Ff7BattleRenderer
     {
         typoonRocks ??= new Ff7BattleExplosionMesh?[3];
         Span<Vector3> bank = stackalloc Vector3[12];
-        TriangleMaterial material = new(typoonArena, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, true, Sampler: TriangleSampler.PointClamp);
+        TriangleMaterial material = new(summonArena, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, true, Sampler: TriangleSampler.PointClamp);
         foreach (ref readonly var particle in draw.Bank.AsSpan())
         {
             if (particle.Kind == 0)
@@ -195,7 +150,7 @@ public sealed partial class Ff7BattleRenderer
                 TypoonSprite(20).Draw(renderer, particle.Age, position, view.Width, view.Height, view.Focal, particle.Scale / 4096f);
                 continue;
             }
-            if (typoonArena is null)
+            if (summonArena is null)
             {
                 throw new InvalidOperationException("FFVII Typoon lost its arena capture.");
             }

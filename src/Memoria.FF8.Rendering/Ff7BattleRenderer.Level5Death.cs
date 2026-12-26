@@ -8,7 +8,6 @@ public sealed partial class Ff7BattleRenderer
 {
     private Ff7BattleBillboardRenderer? level5DeathSprite;
     private Ff7BattleEffectModel? level5DeathLight;
-    private Vector3[]? level5DeathPositions;
 
     private void DrawLevel5Death(ITriangleRenderer renderer, Ff7BattlePrimaryLevel5DeathDraw draw, CameraView view)
     {
@@ -21,6 +20,6 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         level5DeathLight ??= Ff7BattleEffectModel.Read(MagicArchive(), "ff7/data/battle/blue/lv5deth/", "light_1.rsd", vertexScale: 25);
-        DrawBillboardLight(renderer, view, level5DeathLight, ref level5DeathPositions, anchor, scale, draw.Weight);
+        DrawBillboardLight(renderer, view, level5DeathLight, anchor, scale, draw.Weight);
     }
 }

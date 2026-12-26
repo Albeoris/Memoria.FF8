@@ -13,35 +13,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleEffectModel? titanCrater;
     private Ff7BattleBillboardRenderer? titanDust;
     private Ff7BattleBillboardRenderer? titanSmoke;
-    private PixelImage? titanPage;
-    private Ff7BattleSummonSpace titanSpace;
-    private bool titanSecondPage;
-
-    private void PrepareTitanCapture(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            foreach (Ff7BattlePrimaryDraw draw in primary.Draws)
-            {
-                if (draw is not Ff7BattlePrimaryTitanDraw { Resource: 0 or 3 } terrain)
-                {
-                    continue;
-                }
-                bool second = terrain.Resource == 3 || terrain.Frame >= 98;
-                Ff7BattleSummonSpace space = terrain.Space;
-                if (titanPage is null || titanSpace != space || titanSecondPage != second)
-                {
-                    float sign = space.Sign;
-                    Vector3 origin = second ? new(sign * 500, -9000, sign * (4000 - space.TargetZ)) : new(0, -10000, -sign * space.TargetZ);
-                    titanPage = CaptureArenaPage(renderer, origin, new(sign, 0, 0), new(0, 0, sign), depth: 1, width: 192);
-                    titanSpace = space;
-                    titanSecondPage = second;
-                }
-                return;
-            }
-        }
-        titanPage = null;
-    }
 
     private void DrawTitan(ITriangleRenderer renderer, Ff7BattlePrimaryTitanDraw draw, CameraView view)
     {
@@ -163,7 +134,7 @@ public sealed partial class Ff7BattleRenderer
             vertices[i] = p;
         }
 
-        PixelImage? page = pit ? null : titanPage ?? throw new InvalidOperationException("FFVII Titan is missing a terrain capture.");
+        PixelImage? page = pit ? null : summonArena ?? throw new InvalidOperationException("FFVII Titan is missing a terrain capture.");
         TriangleMaterial solid = new(page, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, true, Sampler: TriangleSampler.PointClamp);
         TriangleMaterial fading = new(page, TriangleBlend.Alpha, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { TextureSelectsAlpha = false };
         for (int i = 0; i < mesh.Faces.Length; i++)

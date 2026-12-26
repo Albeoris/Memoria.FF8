@@ -13,31 +13,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer? alexanderExplosion;
     private Ff7BattleEffectModel? alexanderFlash;
     private Ff7BattleEffectModel? alexanderBlast;
-    private Ff7BattleSummonSpace alexanderSpace;
-    private PixelImage? alexanderGround;
-
-    private void PrepareAlexanderCapture(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            for (int i = 0; i < primary.Draws.Count; i++)
-            {
-                if (primary.Draws[i] is not Ff7BattlePrimaryAlexanderGroundDraw ground)
-                {
-                    continue;
-                }
-                if (alexanderGround is null || alexanderSpace != ground.Space)
-                {
-                    int sign = ground.Space.Sign;
-                    Vector3 origin = ground.Space.World(new Vector3(0, -24576, -563 / 0.375f));
-                    alexanderGround = CaptureArenaPage(renderer, origin, new(0, 0, -0.375f * sign), new(0.5f * sign, 0, 0), depth: 0.5f, width: 192);
-                    alexanderSpace = ground.Space;
-                }
-                return;
-            }
-        }
-        alexanderGround = null;
-    }
 
     private void DrawAlexander(ITriangleRenderer renderer, Ff7BattlePrimaryAlexanderGroundDraw draw, CameraView view)
     {
@@ -46,7 +21,7 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         var geometry = alexanderGeometry ??= Ff7PcExecutableData.LoadBattleAlexander(EffectInstallation());
-        PixelImage texture = alexanderGround ?? throw new InvalidOperationException("FFVII Alexander requires a terrain capture.");
+        PixelImage texture = summonArena ?? throw new InvalidOperationException("FFVII Alexander requires a terrain capture.");
         if (draw.Age is >= 6 and <= 105)
         {
             int sign = draw.Space.Sign;

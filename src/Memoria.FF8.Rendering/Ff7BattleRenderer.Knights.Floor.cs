@@ -7,38 +7,12 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private PixelImage? knightsFloor;
-    private Ff7BattleSummonSpace knightsFloorSpace;
     private Ff7BattleEffectModel? knightsReversedTube;
     private static readonly (int Sine, int Cosine)[] KnightsDirections = Enumerable.Range(0, 32).Select(angle => ((int)(Math.Sin(angle * Math.PI / 16) * 4096), (int)(Math.Cos(angle * Math.PI / 16) * 4096))).ToArray();
 
-    private Ff7BattlePrimaryKnightsFloorDraw? PrepareKnightsFloor(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            for (int i = 0; i < primary.Draws.Count; i++)
-            {
-                if (primary.Draws[i] is not Ff7BattlePrimaryKnightsFloorDraw draw)
-                {
-                    continue;
-                }
-                if (knightsFloor is null || knightsFloorSpace != draw.Space)
-                {
-                    float scale = 0.25f * draw.Space.Sign;
-                    Vector3 origin = draw.Space.World(new Vector3(0, -24576, 0));
-                    knightsFloor = CaptureArenaPage(renderer, origin, new(scale, 0, 0), new(0, 0, scale), height: 196, width: 196);
-                    knightsFloorSpace = draw.Space;
-                }
-                return draw;
-            }
-        }
-        knightsFloor = null;
-        return null;
-    }
-
     private void DrawKnightsFloor(ITriangleRenderer renderer, Ff7BattlePrimaryKnightsFloorDraw draw, CameraView view)
     {
-        PixelImage texture = knightsFloor ?? throw new InvalidOperationException("FFVII Knights requires a terrain capture.");
+        PixelImage texture = summonArena ?? throw new InvalidOperationException("FFVII Knights requires a terrain capture.");
         TriangleMaterial material = new(texture, TriangleBlend.Replace, TriangleDepthComparison.Always, true, Sampler: TriangleSampler.PointClamp);
         if (draw.Age is >= 1 and < 40)
         {

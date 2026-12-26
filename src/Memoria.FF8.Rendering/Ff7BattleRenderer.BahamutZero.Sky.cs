@@ -9,8 +9,8 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff7BattleRenderer
 {
     private PixelImage?[]? zeroSkyPages;
-    private Ff7BattleExplosionMesh? zeroSkyA;
-    private Ff7BattleExplosionMesh? zeroSkyB;
+    private Ff7BattleSkySurface? zeroSkyA;
+    private Ff7BattleSkySurface? zeroSkyB;
 
     private PixelImage ZeroSkyPage(int index)
     {
@@ -39,8 +39,8 @@ public sealed partial class Ff7BattleRenderer
         }
         else if (draw.Frame < 640)
         {
-            zeroSkyA ??= Ff7PcExecutableData.ReadBattleSkyMesh(Read(MagicArchive(), "sky_a.lmd"));
-            zeroSkyB ??= Ff7PcExecutableData.ReadBattleSkyMesh(Read(MagicArchive(), "sky_c.lmd"));
+            zeroSkyA ??= Ff7PcExecutableData.LoadBattleSkySurface(EffectInstallation(), outer: false);
+            zeroSkyB ??= Ff7PcExecutableData.LoadBattleSkySurface(EffectInstallation(), outer: true);
             DrawZeroClouds(renderer, view, zeroSkyA, ZeroSkyPage(4), draw.Frame - 585, false);
             DrawZeroClouds(renderer, view, zeroSkyB, ZeroSkyPage(5), draw.Frame - 585, true);
         }
@@ -85,31 +85,36 @@ public sealed partial class Ff7BattleRenderer
         }
     }
 
-    private static void DrawZeroClouds(ITriangleRenderer renderer, CameraView view, Ff7BattleExplosionMesh mesh, PixelImage page, int age, bool outer)
+    private void DrawZeroClouds(ITriangleRenderer renderer, CameraView view, Ff7BattleSkySurface surface, PixelImage page, int age, bool outer)
     {
         int travel = Math.Min(40, age) * 4096 / 40;
         int progress = Math.Max(0, age - 40) * 4096 / 15;
+        int expansion = Ff7BattlePrimaryEffects.ZeroSkyExpansion(progress);
         int pitch = 1024 + (Ff7BattlePrimaryEffects.ZeroSkyTilt(progress) * (outer ? 1536 : 2048) >> 12);
         var transform = Matrix4x4.CreateScale(1 + (1536 * progress >> 12) / 4096f) * BattleRigidPose.Rotation(new((short)pitch, 0, 0));
         transform.Translation = new((travel * 40 >> 12) - 40, (-40 * travel >> 12) - 552, 4096);
-        TriangleMaterial material = new(page, outer ? TriangleBlend.Add : TriangleBlend.Replace, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp);
-        foreach (var face in mesh.Faces)
+        Span<Vector3> positions = EffectVertexBuffer(surface.Mesh.Vertices.Length).Span;
+        for (int i = 0; i < positions.Length; i++)
         {
-            var a = Corner(face.A);
-            var b = Corner(face.B);
-            var c = Corner(face.C);
+            Vector3 position = Vector3.Transform(surface.Vertex(i, expansion), transform);
+            positions[i] = new(position.X, -position.Y, position.Z);
+        }
+        TriangleMaterial material = new(page, outer ? TriangleBlend.Add : TriangleBlend.Replace, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp);
+        foreach (var face in surface.Mesh.Faces)
+        {
+            var a = Corner(face.A, positions);
+            var b = Corner(face.B, positions);
+            var c = Corner(face.C, positions);
             CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
             if (face.Quad)
             {
-                CameraSpaceTriangleSubmission.Draw(renderer, b, Corner(face.D), c, view.Width, view.Height, view.Focal, material);
+                CameraSpaceTriangleSubmission.Draw(renderer, b, Corner(face.D, positions), c, view.Width, view.Height, view.Focal, material);
             }
         }
 
-        CameraSpaceVertex Corner(Ff7BattleExplosionCorner v)
+        CameraSpaceVertex Corner(Ff7BattleExplosionCorner v, ReadOnlySpan<Vector3> vertices)
         {
-            Vector3 position = Vector3.Transform(mesh.Vertices[v.Index], transform);
-            position.Y = -position.Y;
-            return new(position, new((v.U + 0.5f) / page.Width, (v.V + 0.5f) / page.Height), Vector4.One);
+            return new(vertices[v.Index], new((v.U + 0.5f) / page.Width, (v.V + 0.5f) / page.Height), Vector4.One);
         }
     }
 

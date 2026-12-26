@@ -12,32 +12,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer? phoenixGlow;
     private Ff7BattleBillboardRenderer? phoenixSpark;
     private Ff7BattleBillboardRenderer? phoenixFlare;
-    private PixelImage? phoenixGround;
-    private Ff7BattleSummonSpace phoenixGroundSpace;
-
-    private Ff7BattlePrimaryPhoenixGroundDraw? PreparePhoenixCapture(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            for (int i = 0; i < primary.Draws.Count; i++)
-            {
-                if (primary.Draws[i] is not Ff7BattlePrimaryPhoenixGroundDraw ground)
-                {
-                    continue;
-                }
-                if (phoenixGround is null || phoenixGroundSpace != ground.Space)
-                {
-                    int sign = ground.Space.Sign;
-                    Vector3 origin = ground.Space.World(new Vector3(0, -12288, 0));
-                    phoenixGround = CaptureArenaPage(renderer, origin, new(sign, 0, 0), new(0, 0, sign), height: 192, depth: 1, width: 192);
-                    phoenixGroundSpace = ground.Space;
-                }
-                return ground;
-            }
-        }
-        phoenixGround = null;
-        return null;
-    }
 
     private void DrawPhoenix(ITriangleRenderer renderer, Ff7BattlePrimaryPhoenixGroundDraw draw, CameraView view)
     {
@@ -45,7 +19,7 @@ public sealed partial class Ff7BattleRenderer
         {
             return;
         }
-        PixelImage texture = phoenixGround ?? throw new InvalidOperationException("FFVII Phoenix requires a terrain capture.");
+        PixelImage texture = summonArena ?? throw new InvalidOperationException("FFVII Phoenix requires a terrain capture.");
         Span<int> heights = stackalloc int[33];
         for (int ring = 0; ring < heights.Length; ring++)
         {

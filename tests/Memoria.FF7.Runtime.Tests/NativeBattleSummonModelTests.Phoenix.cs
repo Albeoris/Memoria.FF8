@@ -6,6 +6,8 @@ internal static partial class NativeBattleSummonModelTests
 {
     public static void RunPhoenix()
     {
+        CheckPhoenixCamera(1, new(new(-6214, -1636, 2918), new(0, -1396, 300)));
+        CheckPhoenixCamera(-1, new(new(2923, -1474, -6789), new(0, -1396, -300)));
         Ff7BattleRng random = new(new byte[3988], new(new byte[8]));
         Ff7BattlePrimaryContext context = new((_, _, _) => default, _ => default, _ => 0, random.NextCrt);
         var state = Ff7BattlePrimaryEffects.SchedulePhoenix(new(), 300, 0);
@@ -97,6 +99,14 @@ internal static partial class NativeBattleSummonModelTests
                     return;
                 }
                 Check(age == last + 1 && battle.Action?.Summon?.Age == age + 16, $"Phoenix lost synchronization at {age}.");
+                if (age is >= 95 and <= 110)
+                {
+                    var summon = battle.Action!.Summon!;
+                    var view = summon.CameraView!.Value;
+                    int sign = summon.Yaw == 0 ? 1 : -1;
+                    bool overrideActive = view.Focus.X == view.Position.X && view.Focus.Y == view.Position.Y + 1000 && view.Focus.Z == view.Position.Z - sign * 1500;
+                    Check(overrideActive == (age < 110), $"Phoenix camera at {age} was {view}.");
+                }
                 if (age is 75 or 76 or 119 or 120)
                 {
                     var y = battle.Action?.Summon?.Model?.Position.Y;
@@ -106,5 +116,32 @@ internal static partial class NativeBattleSummonModelTests
             }
         });
         Check(!installed || last == 214, $"Phoenix stopped at {last}.");
+    }
+
+    private static void CheckPhoenixCamera(int sign, Ff7BattleCameraView view)
+    {
+        for (int age = 95; age < 110; age++)
+        {
+            if (age == 102)
+            {
+                view = JsonSerializer.Deserialize<Ff7BattleCameraView>(JsonSerializer.SerializeToUtf8Bytes(view));
+            }
+            view = Ff7BattleSession.PhoenixCamera(view, sign, 512);
+            Ff7BattleCameraPoint? expected = (sign, age) switch
+            {
+                (1, 95) => new(-6212, -2436, 4416),
+                (1, 96) => new(-6212, -3236, 5915),
+                (1, 101) => new(-6212, -7232, 13408),
+                (1, 102) => new(-6212, -8031, 14907),
+                (1, 109) => new(-6212, -13625, 25392),
+                (-1, 95) => new(2922, -2273, -8287),
+                (-1, 96) => new(2922, -3072, -9785),
+                (-1, 101) => new(2922, -7069, -17275),
+                (-1, 102) => new(2922, -7868, -18773),
+                (-1, 109) => new(2922, -13462, -29257),
+                _ => null
+            };
+            Check((expected is null || view.Position == expected) && view.Focus.X == view.Position.X && view.Focus.Y == view.Position.Y + 1000 && view.Focus.Z == view.Position.Z - sign * 1500 && view.FocalLength == 512, $"Phoenix {sign} camera at {age} was {view}.");
+        }
     }
 }

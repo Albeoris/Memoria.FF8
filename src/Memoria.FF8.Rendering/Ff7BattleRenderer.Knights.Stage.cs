@@ -120,17 +120,13 @@ public sealed partial class Ff7BattleRenderer
         PixelBounds viewport = ViewportLayout.Fit(320, 240, view.Width, view.Height);
         float scale = viewport.Width / 320f;
         float offset = (view.Height * 0.5f - viewport.Y - center * scale) / (scale * focal);
-        int count = model.Mesh.Vertices.Count;
-        if (cameraEffectPositions is null || cameraEffectPositions.Length < count)
-        {
-            cameraEffectPositions = new Vector3[count];
-        }
-        for (int i = 0; i < count; i++)
+        Memory<Vector3> positions = EffectVertexBuffer(model.Mesh.Vertices.Count);
+        for (int i = 0; i < positions.Length; i++)
         {
             Vector3 p = Vector3.TransformNormal(model.Mesh.Vertices[i], spin) + origin;
-            cameraEffectPositions[i] = new(p.X, offset * p.Z - p.Y, p.Z);
+            positions.Span[i] = new(p.X, offset * p.Z - p.Y, p.Z);
         }
-        DrawModel(renderer, model.Mesh, model.Textures, Matrix4x4.Identity, view with { Focal = focal * scale }, BeginEffectMaterial(cull: false), colorBlend: tint, cameraPositions: cameraEffectPositions.AsMemory(0, count), effectBlendMode: 1);
+        DrawModel(renderer, model.Mesh, model.Textures, Matrix4x4.Identity, view with { Focal = focal * scale }, BeginEffectMaterial(cull: false), colorBlend: tint, cameraPositions: positions, effectBlendMode: 1);
     }
 
     private void DrawKnightsTiles(ITriangleRenderer renderer, Ff7BattlePrimaryKnightsSkyDraw draw, CameraView view)

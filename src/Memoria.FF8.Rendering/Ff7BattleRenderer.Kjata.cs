@@ -16,32 +16,6 @@ public sealed partial class Ff7BattleRenderer
     private PcTexture? kjataPage;
     private PixelImage? kjataLightning;
     private PixelImage? kjataIce;
-    private PixelImage? kjataGround;
-    private Ff7BattleSummonSpace kjataGroundSpace;
-
-    private Ff7BattlePrimaryKjataGroundDraw? PrepareKjataCapture(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            for (int i = 0; i < primary.Draws.Count; i++)
-            {
-                if (primary.Draws[i] is not Ff7BattlePrimaryKjataGroundDraw ground)
-                {
-                    continue;
-                }
-                if (kjataGround is null || kjataGroundSpace != ground.Space)
-                {
-                    float scale = 0.25f * ground.Space.Sign;
-                    Vector3 origin = ground.Space.World(new Vector3(0, -49152, -5000));
-                    kjataGround = CaptureArenaPage(renderer, origin, new(scale, 0, 0), new(0, 0, scale), width: 256);
-                    kjataGroundSpace = ground.Space;
-                }
-                return ground;
-            }
-        }
-        kjataGround = null;
-        return null;
-    }
 
     private void DrawKjata(ITriangleRenderer renderer, Ff7BattlePrimaryKjataGroundDraw draw, CameraView view)
     {
@@ -49,7 +23,7 @@ public sealed partial class Ff7BattleRenderer
         {
             return;
         }
-        PixelImage texture = kjataGround ?? throw new InvalidOperationException("FFVII Kjata requires a terrain capture.");
+        PixelImage texture = summonArena ?? throw new InvalidOperationException("FFVII Kjata requires a terrain capture.");
         Span<int> heights = stackalloc int[33];
         for (int ring = 0; ring < heights.Length; ring++)
         {

@@ -14,7 +14,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleEffectModel? freezeBreeze;
     private Ff7BattleEffectModel? freezeRing;
     private Ff7BattleEffectModel? freezeLight;
-    private Vector3[]? freezeLightPositions;
 
     private void DrawFreezeSprite(ITriangleRenderer renderer, Ff7BattlePrimaryFreezeSpriteDraw draw, CameraView view)
     {
@@ -38,7 +37,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 float projection = view.NativeFocal / point.Z;
                 Vector3 anchor = new((int)(point.X * projection) * 32, (int)(point.Y * projection) * 32, view.NativeFocal * 32);
-                DrawBillboardLight(renderer, view, freezeLight, ref freezeLightPositions, anchor, draw.Scale / 4096f, draw.Weight);
+                DrawBillboardLight(renderer, view, freezeLight, anchor, draw.Scale / 4096f, draw.Weight);
             }
             return;
         }

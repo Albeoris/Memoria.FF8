@@ -12,31 +12,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleEffectModel?[]? neoModels;
     private Ff7BattleBillboardRenderer?[]? neoSprites;
     private Ff7BattleExplosionMesh? neoSurface;
-    private PixelImage? neoPage;
-    private Ff7BattleSummonSpace neoSpace;
-
-    private Ff7BattlePrimaryNeoBahamutTerrainDraw? PrepareNeoBahamutCapture(ITriangleRenderer renderer, Ff7BattlePrimaryState? primary)
-    {
-        if (primary is not null)
-        {
-            foreach (var packet in primary.Draws)
-            {
-                if (packet is not Ff7BattlePrimaryNeoBahamutTerrainDraw ground)
-                {
-                    continue;
-                }
-                if (neoPage is null || neoSpace != ground.Space)
-                {
-                    int sign = ground.Space.Sign;
-                    neoSpace = ground.Space;
-                    neoPage = CaptureArenaPage(renderer, new(0, -8192, -sign * ground.Space.TargetZ), new(0.25f * sign, 0, 0), new(0, 0, 0.5f * sign), depth: 1);
-                }
-                return ground;
-            }
-        }
-        neoPage = null;
-        return null;
-    }
 
     private void DrawNeoBahamut(ITriangleRenderer renderer, Ff7BattlePrimaryNeoBahamutDraw draw, CameraView view)
     {
@@ -200,7 +175,7 @@ public sealed partial class Ff7BattleRenderer
             DrawNeoSky(renderer, view, draw.Space.TargetZ, sky);
         }
         var mesh = neoSurface ??= Ff7PcExecutableData.LoadBattleNeoBahamutGround(EffectInstallation());
-        PixelImage page = neoPage ?? throw new InvalidOperationException("Neo Bahamut requires a captured arena.");
+        PixelImage page = summonArena ?? throw new InvalidOperationException("Neo Bahamut requires a captured arena.");
         int frame = draw.Frame;
         int sign = draw.Space.Sign;
         int y = frame switch

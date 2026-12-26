@@ -4,15 +4,40 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
 
+public sealed record Ff7BattleSkySurface(Ff7BattleExplosionMesh Mesh, ImmutableArray<Vector3> Deltas)
+{
+    public Vector3 Vertex(int index, int progress)
+    {
+        Vector3 p = Mesh.Vertices[index];
+        Vector3 d = Deltas[index];
+        return new(Component(p.X, d.X), Component(p.Y, d.Y), Component(p.Z, d.Z));
+
+        short Component(float origin, float delta) => (short)((int)origin + ((int)delta * progress >> 12));
+    }
+}
+
 public sealed partial class Ff7PcExecutableData
 {
-    public static Ff7BattleExplosionMesh ReadBattleSkyMesh(ReadOnlySpan<byte> table)
+    public static Ff7BattleSkySurface LoadBattleSkySurface(Ff7Installation installation, bool outer)
     {
-        if (table.Length < 20)
+        ArgumentNullException.ThrowIfNull(installation);
+        string model = installation.ResolveDataFile(outer ? "battle/sky_c.lmd" : "battle/sky_a.lmd");
+        string deltas = installation.ResolveDataFile(outer ? "battle/sky_d.ply" : "battle/sky_b.ply");
+        return ReadBattleSkySurface(File.ReadAllBytes(model), File.ReadAllBytes(deltas));
+    }
+
+    public static Ff7BattleSkySurface ReadBattleSkySurface(ReadOnlySpan<byte> model, ReadOnlySpan<byte> deltas)
+    {
+        if (model.Length < 20)
         {
             throw new InvalidDataException("Truncated FFVII sky mesh.");
         }
-        return ReadExplosionMesh(table);
+        var mesh = ReadExplosionMesh(model);
+        if (deltas.Length != mesh.Vertices.Length * 8)
+        {
+            throw new InvalidDataException("FFVII sky displacement count does not match the mesh.");
+        }
+        return new(mesh, ReadEffectPositions(deltas));
     }
 
     public static Ff7BattleExplosionMesh LoadBattleNeoBahamutGround(Ff7Installation installation)

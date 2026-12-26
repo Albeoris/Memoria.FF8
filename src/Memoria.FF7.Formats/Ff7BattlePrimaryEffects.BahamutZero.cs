@@ -337,6 +337,8 @@ public static partial class Ff7BattlePrimaryEffects
 
     public static int ZeroSkyTilt(int progress) => SummonEase(progress, -0x2F0);
 
+    public static int ZeroSkyExpansion(int progress) => SummonEase(progress, 0x3FF);
+
     public static int ZeroBlastHeight(int row, int frame)
     {
         int weight = SilkSine(1024 + row * 32);
