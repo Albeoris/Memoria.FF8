@@ -10,7 +10,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
-    private sealed record Layer(UnityModelPart Part, bool Sky, UnityRenderState State, FieldTextureTrack? Scroll, int Object, bool Affine, float Brightness, bool CutoffIntensity)
+    private sealed record Layer(UnityModelPart Part, bool Sky, UnityRenderState State, ArenaTextureAnimation? Scroll, int Object, bool Affine, float Brightness, bool CutoffIntensity)
     {
         public Vector2 TextureOffset(int frame)
         {
@@ -18,10 +18,7 @@ public sealed partial class Ff9BattleRenderer
             {
                 return Vector2.Zero;
             }
-            Vector2 pixel = track.Frames.Length == 0
-                ? new Vector2(0, (long)frame * track.Rate >> 12)
-                : track.Frames[track.Sample(frame % track.Duration)] - track.Target;
-            return pixel / new Vector2(texture.Width, texture.Height);
+            return track.PixelOffset(frame) / new Vector2(texture.Width, texture.Height);
         }
     }
 
@@ -51,28 +48,17 @@ public sealed partial class Ff9BattleRenderer
             motion[i] = profiles.Animation(environment.Number, i);
         }
 
-        Dictionary<UnityModelMaterial, FieldTextureTrack> animated = new(ReferenceEqualityComparer.Instance);
-        if (environment.TextureCount > 0)
-        {
-            FieldTextureTrack[] tracks = resources.ReadArenaTracks(environment.Number);
-            var mappings = resources.Catalog.BattleModels.ArenaMaterials[environment.Number];
-            if (tracks.Length != mappings.Length || tracks.Length < environment.TextureCount)
-            {
-                throw new InvalidDataException($"Arena {environment.Number} has inconsistent texture animation bindings.");
-            }
-            for (int i = 0; i < environment.TextureCount; i++)
-            {
-                (int group, int material) = mappings[i];
-                // When a single track is provided per model the base mesh is first.
-                UnityModel owner = i > 0 && tracks.Length == objects.Length + 1 ? objects[i - 1] : background;
-                animated.Add(owner.Renderers[group].Materials[material], tracks[i]);
-            }
-        }
+        IReadOnlyDictionary<ArenaSurface, ArenaTextureAnimation> bindings = resources.ReadArenaAnimations(environment);
+        int animated = 0;
 
         AddLayers(background, -1);
         for (int i = 0; i < objects.Length; i++)
         {
             AddLayers(objects[i], i);
+        }
+        if (animated != bindings.Count)
+        {
+            throw new InvalidDataException($"Missing animated surface on arena {environment.Number}.");
         }
         // Keep mesh and submesh order within a queue, including coincident surfaces.
         Layer[] ordered = arena.OrderBy(layer => layer.State.Queue).ToArray();
@@ -81,6 +67,7 @@ public sealed partial class Ff9BattleRenderer
 
         void AddLayers(UnityModel model, int index)
         {
+            Dictionary<int, int> groups = model.Renderers.Select((renderer, group) => (renderer.NodeIndex, group)).ToDictionary(pair => pair.NodeIndex, pair => pair.group);
             int previous = -1;
             int material = -1;
             foreach (UnityModelPart part in model.Pose())
@@ -112,7 +99,10 @@ public sealed partial class Ff9BattleRenderer
                     // These programs write the animated intensity in place of texture alpha.
                     state = state with { Material = state.Material with { MinimumAlpha = 0, ActorOpacityReplacesAlpha = true } };
                 }
-                FieldTextureTrack? scroll = part.Material != null ? animated.GetValueOrDefault(part.Material) : null;
+                if (bindings.TryGetValue(new ArenaSurface(index, groups[part.NodeIndex], material), out ArenaTextureAnimation? scroll))
+                {
+                    animated++;
+                }
                 Layer layer = new(part, group == "Sky", state, scroll, index, !projected, brightness, crystal);
                 arena.Add(layer);
                 if (group == "Ground" && index < 0)
@@ -138,7 +128,7 @@ public sealed partial class Ff9BattleRenderer
             DrawThrough(queue);
             foreach (BattleUnit unit in battle.Units)
             {
-                if (unit.Active && (!victoryFrame.HasValue || unit.IsPlayer))
+                if (unit.Active && (!resultFrame.HasValue || battle.Result != 1 || unit.IsPlayer))
                 {
                     DrawActor(renderer, view, battle, unit, queue);
                 }
@@ -159,7 +149,7 @@ public sealed partial class Ff9BattleRenderer
 
     private void DrawLayer(ITriangleRenderer renderer, View view, Layer layer, Matrix4x4 camera, int frame, float intensity, bool capture = false)
     {
-        if (layer.CutoffIntensity && intensity < 0.5f)
+        if (intensity <= 0 || layer.CutoffIntensity && intensity < 0.5f)
         {
             return;
         }
@@ -176,7 +166,7 @@ public sealed partial class Ff9BattleRenderer
         DrawMesh(renderer, view, layer.Part, camera, tint, layer.TextureOffset(frame), layer.State with { Material = material }, layer.Affine);
     }
 
-    private static Matrix4x4 ObjectTransform(ArenaMotion track, int frame)
+    internal static Matrix4x4 ObjectTransform(ArenaMotion track, int frame)
     {
         const float unit = MathF.Tau / 4096;
         Vector3 center = track.Center;
@@ -186,7 +176,7 @@ public sealed partial class Ff9BattleRenderer
         if (track.WaveRate != 0)
         {
             int angle = (int)((time + track.WavePhase) * track.WaveRate) & 4095;
-            int wave = (int)(MathF.Sin(angle * unit) * 4096);
+            int wave = (int)(MathF.Sin(angle * track.WaveScale) * 4096);
             if (track.HeightDivisor != 0)
             {
                 center.Y -= wave / track.HeightDivisor;
@@ -213,6 +203,14 @@ public sealed partial class Ff9BattleRenderer
         return rotation;
     }
 
+    internal static Vector2 ShadowRadii(BattleShadow plate, int scale)
+    {
+        // The script scales the two byte-sized radii after their initial quantization.
+        int width = unchecked((byte)(plate.Width / 14));
+        int depth = unchecked((byte)(plate.Depth / 12));
+        return new Vector2(unchecked((byte)(width * scale >> 12)) * 14, unchecked((byte)(depth * scale >> 12)) * 12);
+    }
+
     private void DrawShadow(ITriangleRenderer renderer, View view, BattleUnit unit, Pose pose)
     {
         BattleShadow plate = unit.Monster?.Shadow ?? resources.Catalog.BattleModels.PlayerShadow(unit.Member!.SerialId);
@@ -223,10 +221,8 @@ public sealed partial class Ff9BattleRenderer
         }
         Vector3 position = (pose.Transforms[joint] * pose.World).Translation;
         position.Y = 2.5f;
-        int divisor = unit.Has(BattleCondition.Mini) ? 2 : 1;
-        int rx = plate.Width / divisor * 16 / 224;
-        int rz = plate.Depth / divisor * 16 / 192;
-        Matrix4x4 camera = Matrix4x4.CreateScale(rx * 14, 1, rz * 12) * Matrix4x4.CreateTranslation(position) * view.Camera;
+        Vector2 radii = ShadowRadii(plate, unit.ShadowScale);
+        Matrix4x4 camera = Matrix4x4.CreateScale(radii.X, 1, radii.Y) * Matrix4x4.CreateTranslation(position) * view.Camera;
         shadow ??= UnityTextureCache.Decode(resources.ReadShadowPlate());
         bool dissolving = unit.Knockout?.FadeRate != null;
         UnityRenderState pass = dissolving ? passes.Fade : passes.Shadow;

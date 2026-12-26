@@ -1,12 +1,31 @@
 using System.Numerics;
+using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Resources;
+
+public readonly record struct ArenaSurface(int Object, int Group, int Material);
+
+public sealed record ArenaTextureAnimation(FieldTextureTrack Track, bool Reverse)
+{
+    public Vector2 PixelOffset(int frame)
+    {
+        if (Track.Frames.Length != 0)
+        {
+            return Track.Frames[Track.Sample(frame % Track.Duration)] - Track.Target;
+        }
+        int rows = unchecked((short)((long)frame * Track.Rate >> 12));
+        return new Vector2(0, Reverse ? -rows : rows);
+    }
+}
 
 public sealed class ArenaProfiles
 {
     internal HashSet<int> NativeScale { get; } = [];
     internal Dictionary<(int Arena, string Group, int Material), string> Materials { get; } = [];
     internal Dictionary<(int Arena, int Object), ArenaMotion> Motion { get; } = [];
+    internal int ObjectTextures { get; set; }
+    internal Dictionary<int, (int Group, int Material)> SecondaryScroll { get; } = [];
+    internal (int Arena, int Track) ReversedScroll { get; set; }
     internal float ExpandedScale { get; set; }
     internal (int Arena, int Index, string Shader) SpecialObject { get; set; }
 
@@ -36,6 +55,7 @@ public sealed class ArenaProfiles
 public sealed record ArenaMotion(Vector3 Center, float Yaw = 0, float Roll = 0, float YawRate = 0, float RollRate = 0, bool PerFrame = false, bool Inverse = false)
 {
     public float WaveRate { get; init; }
+    public float WaveScale { get; init; }
     public float WavePhase { get; init; }
     public int RollDivisor { get; init; }
     public int HeightDivisor { get; init; }

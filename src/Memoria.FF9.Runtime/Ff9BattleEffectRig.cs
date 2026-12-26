@@ -41,7 +41,7 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
     public static Matrix4x4 World(BattleUnit unit, Vector3 position, Ff9BattleEffectPose? pose)
     {
         position.Y = -position.Y;
-        Vector3 scale = pose?.AxisScale ?? new Vector3(Ff9BattlePose.Scale(unit, pose?.Scale));
+        Vector3 scale = pose?.AxisScale ?? new Vector3(pose?.Scale ?? unit.Scale);
         float heading = pose?.Heading ?? unit.Heading;
         float pitch = pose?.Pitch ?? 0;
         float roll = pose?.Roll ?? 0;

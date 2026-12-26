@@ -14,7 +14,11 @@ internal sealed class UnitySpriteSheet : IDisposable
     {
         sprites = atlas.Sprites;
         pixelSize = atlas.PixelSize;
-        UnityTexture2D source = atlas.Texture;
+        texture = CreateTexture(device, atlas.Texture);
+    }
+
+    internal static Texture2D CreateTexture(GraphicsDevice device, UnityTexture2D source)
+    {
         byte[] rgba = source.DecodeRgba32();
         for (int i = 0; i < rgba.Length; i += 4)
         {
@@ -26,8 +30,9 @@ internal sealed class UnitySpriteSheet : IDisposable
                 rgba[i + 2] = (byte)((rgba[i + 2] * alpha + 127) / 255);
             }
         }
-        texture = new Texture2D(device, source.Width, source.Height);
+        Texture2D texture = new(device, source.Width, source.Height);
         texture.SetData(rgba);
+        return texture;
     }
 
     public Texture2D CopySprite(string name)

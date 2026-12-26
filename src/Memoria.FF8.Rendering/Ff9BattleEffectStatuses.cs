@@ -35,7 +35,7 @@ public sealed partial class Ff9BattleEffectRenderer
             }
 
             float heading = (pose?.Heading ?? actor.Heading) * (MathF.PI / 180);
-            float scale = Ff9BattlePose.Scale(actor, pose?.Scale) / 4096f;
+            float scale = (pose?.Scale ?? actor.Scale) / 4096f;
             for (int i = 0; i < catalog.Marks.Length; i++)
             {
                 BattleStatusMark mark = catalog.Marks[i];

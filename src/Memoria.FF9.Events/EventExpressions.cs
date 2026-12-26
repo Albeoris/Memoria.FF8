@@ -242,11 +242,6 @@ public sealed partial class EventMachine
         if (target.Format == Operand.SystemList)
         {
             _systemList[target.Data] = (ushort)value;
-            if (target.Data == 6)
-            {
-                _battle?.WriteCommand(_systemList[5], value);
-            }
-
             return;
         }
 

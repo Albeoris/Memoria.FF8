@@ -8,7 +8,7 @@ public readonly record struct WorldProjection(float Near, float Far);
 public readonly record struct WorldFogComponent(bool Enabled, bool Distance, bool Radial, bool HeightFog, float Height, float Density, float StartDistance, string Shader);
 public readonly record struct WorldRainComponent(bool Enabled, int Count, int Maximum, int Strength, int Speed, int Over, int Generation, float Factor, Vector3 Offset);
 public readonly record struct WorldMapSettings(float DetectionFarPlane, bool CullBlocks, bool DrawGizmos, bool WrapWorld, bool EnableFog, bool ShowWalkMeshes);
-public sealed record WorldScene(UnityCamera Camera, UnityRenderSettings Rendering, IReadOnlyList<UnityLight> Lights, WorldFogComponent Fog, WorldRainComponent Rain, WorldMapSettings Settings, WorldTextureBank Textures, IReadOnlyList<WorldBlockPlacement> Blocks, string OceanPrefab)
+public sealed record WorldScene(UnityCamera Camera, UnityRenderSettings Rendering, IReadOnlyList<UnityLight> Lights, WorldFogComponent Fog, WorldRainComponent Rain, WorldMapSettings Settings, WorldTextureBank Textures, WorldSceneComponents Components, IReadOnlyList<WorldBlockPlacement> Blocks, string OceanPrefab)
 {
     public WorldWeather ApplyLights(WorldWeather weather)
     {
@@ -47,29 +47,26 @@ public sealed partial class Ff9Resources
         WorldRainComponent? rain = null;
         WorldMapSettings? map = null;
         WorldTextureBank? textures = null;
-        WorldBlockPlacement[] blocks = new WorldBlockPlacement[WorldGrid.Columns * WorldGrid.Rows];
+        Dictionary<string, UnityField> components = new(StringComparer.Ordinal);
+        Dictionary<UnityReference, UnityObject> placements = [];
+        UnityReference settingsLink = default;
         foreach (UnityObject component in level.Objects.Values.Where(item => item.ClassId == 114))
         {
             UnityMonoBehaviour behaviour = level.ReadMonoBehaviour(component);
             (UnityArchive source, UnityObject script) = files.Resolve(level, behaviour.Script);
             string type = source.ReadMonoScript(script).ClassName;
-            if (type is not ("WMBlock" or "WMRenderTextureBank" or "GlobalFog" or "WorldRainRenderer" or "WMWorldSettings"))
+            if (type == "WMBlock")
             {
+                if (!placements.TryAdd(behaviour.Owner, component))
+                {
+                    throw new InvalidDataException("Duplicate placement on a world block.");
+                }
                 continue;
             }
 
             UnityField fields = files.ReadTree(level, component);
             switch (type)
             {
-                case "WMBlock":
-                    WorldBlockPlacement placement = WorldBlockPlacement.Read(fields);
-                    if ((uint)placement.InitialX >= WorldGrid.Columns || (uint)placement.InitialY >= WorldGrid.Rows ||
-                        placement.Number != placement.InitialY * WorldGrid.Columns + placement.InitialX || blocks[placement.Number] != null)
-                    {
-                        throw new InvalidDataException($"Invalid world placement {placement.Number}.");
-                    }
-                    blocks[placement.Number] = placement;
-                    break;
                 case "GlobalFog" when behaviour.Owner == camera.Owner:
                     (UnityArchive file, UnityObject shader) = files.Resolve(level, fields["fogShader"].Reference());
                     fog = new WorldFogComponent(behaviour.Enabled, Flag("distanceFog"), Flag("useRadialDistance"), Flag("heightFog"),
@@ -83,17 +80,44 @@ public sealed partial class Ff9Resources
                     textures = WorldTextureBank.Read(fields);
                     break;
                 case "WMWorldSettings":
+                    settingsLink = new UnityReference(0, component.PathId);
                     map = new WorldMapSettings(fields["FarClipPlaneForDetection"].Single(), Flag("CullBlocks"), Flag("DrawGizmos"), Flag("WrapWorld"), Flag("EnableFog"), Flag("ShowWalkMeshes"));
+                    break;
+                default:
+                    components.Add(type, fields);
                     break;
             }
 
             bool Flag(string key) => fields[key].Byte() != 0;
         }
+        WorldSceneComponents scene = WorldSceneComponents.Read(components);
+        (UnityArchive sourceFile, UnityObject root) = files.Resolve(level, scene.Root.Disc);
+        if (sourceFile != level || scene.Root.Settings != settingsLink)
+        {
+            throw new InvalidDataException("Invalid world scene root links.");
+        }
+        WorldBlockPlacement[] blocks = new WorldBlockPlacement[WorldGrid.Columns * WorldGrid.Rows];
+        foreach (UnityReference child in level.ReadTransform(root).Children)
+        {
+            (UnityArchive file, UnityObject asset) = files.Resolve(level, child);
+            UnityTransform transform = file.ReadTransform(asset);
+            if (file != level || transform.Parent != scene.Root.Disc || !placements.TryGetValue(transform.Owner, out UnityObject? block))
+            {
+                throw new InvalidDataException("Invalid world disc child.");
+            }
+            WorldBlockPlacement placement = WorldBlockPlacement.Read(files.ReadTree(level, block));
+            if ((uint)placement.InitialX >= WorldGrid.Columns || (uint)placement.InitialY >= WorldGrid.Rows ||
+                placement.Number != placement.InitialY * WorldGrid.Columns + placement.InitialX || blocks[placement.Number] != null)
+            {
+                throw new InvalidDataException($"Invalid world placement {placement.Number}.");
+            }
+            blocks[placement.Number] = placement;
+        }
         if (fog == null || rain == null || map == null || textures == null || blocks.Any(block => block == null))
         {
             throw new InvalidDataException("The selected world scene is incomplete.");
         }
-        return new WorldScene(camera, rendering, [lights["DirectionalLight0"], lights["DirectionalLight1"], lights["DirectionalLight2"]], fog.Value, rain.Value, map.Value, textures, blocks, oceanPrefab);
+        return new WorldScene(camera, rendering, [lights["DirectionalLight0"], lights["DirectionalLight1"], lights["DirectionalLight2"]], fog.Value, rain.Value, map.Value, textures, scene, blocks, oceanPrefab);
 
         string Owner(UnityReference reference)
         {

@@ -114,7 +114,7 @@ public sealed partial class Ff9Battle
                 track = Fall(unit);
             }
 
-            if (track is { Down: false } && (Frame >= track.End || unit.LastImpact is { Damage: > 0 } hit && hit.Frame == Frame))
+            if (track is { Down: false } && (Frame >= track.End || unit.LastImpact is { HasHitMotion: true } hit && hit.Frame == Frame))
             {
                 track = null;
             }
@@ -155,7 +155,7 @@ public sealed partial class Ff9Battle
         {
             return track;
         }
-        int hit = unit.LastImpact is { Damage: > 0 } impact && impact.Frame == Frame ? impact.Motion : -1;
+        int hit = unit.LastImpact is { HasHitMotion: true } impact && impact.Frame == Frame ? impact.Motion : -1;
         if (hit >= 0)
         {
             track.Add(hit, Rig.Clip(unit, hit).FrameCount);

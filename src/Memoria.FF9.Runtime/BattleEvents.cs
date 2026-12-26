@@ -138,12 +138,6 @@ public sealed partial class Ff9Battle
         };
     }
 
-    private int FindAbilityCommand(BattleUnit actor, int ability)
-    {
-        PartyMember member = actor.Member!;
-        int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : member.Commands;
-        return commands.First(id => _catalog.Commands[id].Abilities.Contains(ability));
-    }
 
     int IEventHost.ReadObject(int id, int property)
     {
@@ -266,10 +260,10 @@ public sealed partial class Ff9Battle
                 unit.ShadowVisible = value != 0;
                 break;
             case 55:
-                unit.Scale = value;
+                unit.SetScale(value);
                 break;
             case 56:
-                unit.Scale = 4096;
+                unit.SetScale(4096);
                 break;
             case 59:
                 unit.HiddenMeshes |= (ushort)value;
@@ -314,11 +308,7 @@ public sealed partial class Ff9Battle
                 unit.Queued = true;
                 unit.Status &= ~(uint)BattleCondition.Defend;
                 _commands.Enqueue(new Command(BattleActionKind.Spell, slot, (ushort)value, 187, 20));
-                if (ReadySlot == slot)
-                {
-                    ReadySlot = null;
-                    ResetSelection();
-                }
+                RemoveReady(unit);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle member write {property}.");

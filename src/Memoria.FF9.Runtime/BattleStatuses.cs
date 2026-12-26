@@ -19,11 +19,7 @@ public sealed partial class Ff9Battle
         if (!actor.Alive)
         {
             InterruptOrders(actor);
-            if (ReadySlot == actor.Slot)
-            {
-                ReadySlot = null;
-                ResetSelection();
-            }
+            RemoveReady(actor);
         }
         else if ((actor.PermanentStatuses & (uint)BattleCondition.Regen) != 0)
         {

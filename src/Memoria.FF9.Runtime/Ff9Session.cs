@@ -67,6 +67,8 @@ public sealed partial class Ff9Session : IEventHost
         return game;
     }
 
+    public bool HighSpellCost => Machine.Globals[18] != 0;
+
     public void Tick(FieldInput controls = default)
     {
         if (GameOver)
@@ -155,7 +157,7 @@ public sealed partial class Ff9Session : IEventHost
             {
                 State.Menu = new PartyMenu();
             }
-            else if (!State.Menu.Handle(action, resources.Party, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals)))
+            else if (!State.Menu.Handle(action, resources.Party, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost))
             {
                 State.Menu = null;
             }
@@ -193,15 +195,7 @@ public sealed partial class Ff9Session : IEventHost
         foreach (FieldActor actor in State.Actors.Values)
         {
             AdvanceActorAnimation(actor);
-            if (actor.TurnRemaining > 0)
-            {
-                actor.TurnRemaining--;
-                actor.Direction = (actor.TurnTarget - actor.TurnDelta * actor.TurnRemaining / actor.TurnDuration) & 255;
-                if (actor.TurnRemaining == 0)
-                {
-                    actor.Flags &= ~128;
-                }
-            }
+            AdvanceTurn(actor);
         }
         if (State.Movie is { Playing: true, Ended: false } movie)
         {

@@ -3,9 +3,13 @@ using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Resources;
 
+public sealed record HudImage(HudBox Bounds, UnityTexture2D Texture);
+
 public sealed partial class Ff9Resources
 {
     private readonly Dictionary<string, HudNode> hudRoots = new(StringComparer.Ordinal);
+
+    public HudImage GameOverImage => ReadHud("GameOver Sprite").Image;
 
     private HudNode ReadHud(string name)
     {
@@ -30,6 +34,7 @@ internal sealed class HudNode
     private readonly Lazy<HudNode[]> children;
     private readonly Lazy<HudNode>? rowTemplate;
     private readonly Lazy<HudNode>? prototype;
+    private readonly Lazy<HudImage>? image;
 
     private HudNode(UnityAssetSet links, UnityArchive level, UnityTransform transform, bool includeInactiveTweens)
     {
@@ -55,6 +60,15 @@ internal sealed class HudNode
                 components.Add(type, list);
                 rowTemplate = new Lazy<HudNode>(() => Open(links, file, list["itemPrefab"].Reference()));
             }
+            else if (type == "UI2DSprite")
+            {
+                image = new Lazy<HudImage>(() =>
+                {
+                    UnityField widget = links.ReadTree(file, item);
+                    (UnityArchive archive, UnityObject sprite) = links.Resolve(file, widget["mSprite"].Reference());
+                    return new HudImage(Ff9Resources.HudBoundsAt(this, widget, default), archive.ReadStandaloneSprite(sprite, links));
+                });
+            }
             else if (type == "HUDMessage")
             {
                 UnityField message = links.ReadTree(file, item);
@@ -74,6 +88,7 @@ internal sealed class HudNode
     }
 
     public string Name { get; }
+    public HudImage Image => image?.Value ?? throw new InvalidDataException($"Missing UI image on '{Name}'.");
     public Vector2 Position { get; }
     public IReadOnlyList<HudNode> Children => children.Value;
     public HudNode RowTemplate => rowTemplate?.Value ?? throw new InvalidDataException($"Missing UI row template on '{Name}'.");

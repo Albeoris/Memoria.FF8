@@ -232,6 +232,56 @@ internal static class BattleSkillTests
         }
     }
 
+    internal static void CheckSpellPlanning(Ff9Resources resources)
+    {
+        foreach (int ability in new[] { 51, 67 })
+        {
+            GameProgress progress = SetupParty(resources, ability, false);
+            progress.LastBattle = 305;
+            progress.SeenSummons.Clear();
+            PartyMember caster = progress.Party.Members[progress.Party.Slots[0]];
+            caster.Hp = caster.MaxHp;
+            PartyMember partner = progress.Party.Members[progress.Party.Slots[1]];
+            partner.Hp = partner.MaxHp;
+            caster.Abilities = [.. caster.Abilities, 1, 2];
+            byte[] globals = new byte[2048];
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, seed: 26, retainEffectGraphics: false);
+            IBattleEventHost host = battle;
+            host.WriteMember(0, 40, ushort.MaxValue);
+            while (battle.Frame < 20 && battle.ReadySlot == null)
+            {
+                battle.Tick();
+            }
+            int element = resources.Party.Abilities[ability].Element;
+            foreach (BattleUnit enemy in battle.Units.Where(unit => !unit.IsPlayer))
+            {
+                host.WriteMember(enemy.Slot, 35, 8000);
+                host.WriteMember(enemy.Slot, 36, 8000);
+                host.WriteMember(enemy.Slot, 51, element);
+            }
+
+            FieldInput shortcut = new(0, 0, 1);
+            battle.Tick(shortcut);
+            Require(battle.SelectedAbility == ability && battle.SelectedCommand == (ability == 51 ? 16 : 20) && battle.SelectedMask == 48, $"the current summon variant {ability} and all targets share the quick command, got {battle.SelectedAbility}/{battle.SelectedCommand}/{battle.SelectedMask}");
+            ulong state = progress.Random.State;
+            Require(battle.AutoPlayInput().Z == 1 && progress.Random.State == state && progress.SeenSummons.Count == 0, "prediction neither casts the summon nor consumes randomness");
+            progress.Ticks = battle.Frame;
+            battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+            Require(battle.SelectedAbility == ability && battle.SelectedMask == 48, "restoring aim preserves the summon choice");
+            host = battle;
+            host.WriteMember(5, 49, element);
+            battle.Tick(shortcut);
+            Require(battle.SelectedAbility == 1 && battle.AutoPlayInput().Z == 0, "one absorbing monster blocks a group summon");
+            host.WriteMember(5, 49, 0);
+            host.WriteMember(0, 36, 100);
+            battle.Tick(shortcut);
+            Require(battle.SelectedAbility == 2, "Cura takes priority over offense for a large deficit");
+            host.WriteMember(0, 36, 500);
+            battle.Tick(shortcut);
+            Require(battle.SelectedAbility == 1, "Cure suffices for a smaller deficit");
+        }
+    }
+
     internal static void CheckSummonCost(Ff9Resources resources)
     {
         Require(Cost(0, false) == 24, "normal summon cost");

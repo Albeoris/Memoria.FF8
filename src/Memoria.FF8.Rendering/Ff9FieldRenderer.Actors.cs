@@ -10,7 +10,7 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff9FieldRenderer
 {
     private readonly FieldActorPoses poses = new();
-    private readonly List<(FieldActor Actor, FieldActorPose Pose, FieldActorLight Light)> shadows = [];
+    private readonly List<(int Id, FieldActorPose Pose, FieldActorLight Light)> shadows = [];
     private readonly UnitySkinCache skins = new();
     private FieldVertex[] fieldVertices = [];
 
@@ -39,7 +39,7 @@ public sealed partial class Ff9FieldRenderer
             FieldActorLight light = lighting.Sample(actor.Model, actor.Floor, (actor.Attributes & 4) != 0);
             if (submitActor)
             {
-                shadows.Add((actor, pose, light));
+                shadows.Add((id, pose, light));
             }
             if (!drawActor && !drawMirror)
             {

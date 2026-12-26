@@ -50,8 +50,9 @@ internal sealed partial class Ff9Scene
         text.DrawLineClipped(batch, $"{confirm}  Select or swap     {cancel}  {finish}", size * 0.9f, new Vector2(footer.Left + margin, footer.Center.Y), Color.White, footer);
     }
 
-    private void DrawParty(PartyMenu menu, GameProgress progress, Rectangle bounds, float size, int margin, string confirm, string cancel)
+    private void DrawParty(PartyMenu menu, Ff9Session session, Rectangle bounds, float size, int margin, string confirm, string cancel, string toggle)
     {
+        GameProgress progress = session.Progress;
         int row = (int)Math.Ceiling(size * 1.5f);
         Rectangle panel = bounds;
         panel.Inflate(-margin * 2, -margin * 2);
@@ -72,7 +73,8 @@ internal sealed partial class Ff9Scene
         string funds = $"{progress.Gil:N0} Gil";
         text.DrawLineClipped(batch, funds, size, new Vector2(right.Left + margin * 2, footer.Top + margin), Accent, footer);
 
-        bool browsing = menu.Page is PartyPage.Inventory or PartyPage.Target or PartyPage.Equipment;
+        bool magic = menu.Page is PartyPage.Magic or PartyPage.MagicTarget;
+        bool browsing = magic || menu.Page is PartyPage.Inventory or PartyPage.Target or PartyPage.Equipment;
         if (menu.Page == PartyPage.Support)
         {
             int[] skills = menu.Choices(resources.Party, progress);
@@ -113,11 +115,29 @@ internal sealed partial class Ff9Scene
             for (int i = first; i < Math.Min(options.Length, first + count); i++)
             {
                 int item = options[i];
-                string description = item == 255 ? "Remove" : $"{ItemName(item)}  ×{progress.ItemCount(item)}";
-                Row(right, i - first, description, menu.Cursor == i, 0.81f);
+                if (magic)
+                {
+                    BattleAttack spell = resources.Party.Abilities[item];
+                    string label = FieldMessages.PlainText(resources.AbilityNames[item]);
+                    int cost = FieldMagic.Cost(spell, session.HighSpellCost);
+                    Row(right, i - first, label, menu.Cursor == i, 0.81f, FieldMagic.CanCast(member, spell, session.HighSpellCost), $"{cost} MP");
+                }
+                else
+                {
+                    string description = item == 255 ? "Remove" : $"{ItemName(item)}  ×{progress.ItemCount(item)}";
+                    Row(right, i - first, description, menu.Cursor == i, 0.81f);
+                }
             }
             int selected = options[menu.Cursor];
-            if (selected != 255)
+            if (magic)
+            {
+                hint = FieldMessages.PlainText(resources.AbilityHelp[selected]);
+                if (menu.Page == PartyPage.MagicTarget && FieldMagic.CanSplit(resources.Party.Abilities[selected]))
+                {
+                    hint = $"{toggle}  {resources.InterfaceText["BattleTargetHelpAll"]}    {hint}";
+                }
+            }
+            else if (selected != 255)
             {
                 hint = FieldMessages.PlainText(resources.ItemHelp[selected]);
             }
@@ -126,7 +146,14 @@ internal sealed partial class Ff9Scene
         {
             foreach (PartyAction action in Enum.GetValues<PartyAction>())
             {
-                Row(right, (int)action, action.ToString(), menu.Action == action);
+                string key = action switch
+                {
+                    PartyAction.Equipment => "Equip",
+                    PartyAction.Row => "Order",
+                    PartyAction.Support => "Ability",
+                    _ => action.ToString()
+                };
+                Row(right, (int)action, resources.InterfaceText[key], menu.Action == action);
             }
         }
         Rectangle help = new(footer.Left + margin, footer.Top + margin / 2, left.Width - 2 * margin, footer.Height - margin);
@@ -162,7 +189,8 @@ internal sealed partial class Ff9Scene
             {
                 Rectangle box = new(left.Left, left.Top + card * i, left.Width, card);
                 Panel(box, margin);
-                Portrait(box, members[i], menu.Character == i && menu.Page is PartyPage.Character or PartyPage.Target);
+                bool selected = menu.Page == PartyPage.MagicTarget ? menu.AllTargets || menu.Target == i : menu.Character == i && menu.Page is PartyPage.Character or PartyPage.Target or PartyPage.Magic;
+                Portrait(box, members[i], selected);
             }
         }
 
@@ -188,14 +216,22 @@ internal sealed partial class Ff9Scene
             text.DrawLineClipped(batch, $"EXP   {hero.Experience}        Stones   {hero.Capacity}/{hero.MaxCapacity}", size * 0.8f, new Vector2(x, y + 2 * row), Accent, box);
         }
 
-        void Row(Rectangle box, int index, string label, bool active, float scale = 1)
+        void Row(Rectangle box, int index, string label, bool active, float scale = 1, bool enabled = true, string? value = null)
         {
             int y = box.Top + margin + row * index;
+            int x = box.Left + (box == right ? margin : 0);
             if (active)
             {
-                general.Draw(batch, "cursor_hand_choice", new Rectangle(box.Left - margin, y, 3 * margin, 2 * margin));
+                general.Draw(batch, "cursor_hand_choice", new Rectangle(x - margin, y, 3 * margin, 2 * margin));
             }
-            text.DrawLineClipped(batch, label, size * scale, new Vector2(box.Left + margin * 2, y), active ? Accent : Color.White, box);
+            Color color = !enabled ? Color.Gray : active ? Accent : Color.White;
+            if (value != null)
+            {
+                int width = (int)Math.Ceiling(text.MeasureWrapped(value, size * scale, box.Width).X);
+                text.DrawLineClipped(batch, value, size * scale, new Vector2(box.Right - margin - width, y), color, box);
+                box.Width -= width + 2 * margin;
+            }
+            text.DrawLineClipped(batch, label, size * scale, new Vector2(x + margin * 2, y), color, box);
         }
     }
 }

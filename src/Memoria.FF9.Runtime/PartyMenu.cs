@@ -11,7 +11,9 @@ public enum PartyPage
     Inventory,
     Target,
     Status,
-    Support
+    Support,
+    Magic,
+    MagicTarget
 }
 
 public enum PartyAction
@@ -20,7 +22,8 @@ public enum PartyAction
     Item,
     Status,
     Row,
-    Support
+    Support,
+    Magic
 }
 
 internal readonly record struct MenuInput(int Buttons)
@@ -40,6 +43,8 @@ public sealed class PartyMenu
     public int Character { get; set; }
     public int Slot { get; set; }
     public int Cursor { get; set; }
+    public int Target { get; set; }
+    public bool AllTargets { get; set; }
 
     public static PartyMember[] Members(GameProgress progress)
     {
@@ -55,6 +60,10 @@ public sealed class PartyMenu
         }
 
         PartyMember member = Members(progress)[Character];
+        if (Action == PartyAction.Magic)
+        {
+            return member.Abilities.Where(id => (uint)id < catalog.Abilities.Length && (catalog.Abilities[id].Type & 1) != 0).ToArray();
+        }
         if (Action == PartyAction.Support)
         {
             return member.Abilities.Where(id => id >= catalog.Abilities.Length).Select(id => id - catalog.Abilities.Length).ToArray();
@@ -86,16 +95,18 @@ public sealed class PartyMenu
             PartyPage.Inventory or PartyPage.Target => Action == PartyAction.Item,
             PartyPage.Status => Action == PartyAction.Status,
             PartyPage.Support => Action == PartyAction.Support,
+            PartyPage.Magic => Action == PartyAction.Magic,
+            PartyPage.MagicTarget => Action == PartyAction.Magic && (uint)Target < Members(progress).Length,
             PartyPage.Character => Action != PartyAction.Item,
             _ => true
         };
-        if (!valid || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target or PartyPage.Support && Cursor >= Choices(catalog, progress).Length))
+        if (!valid || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget && Cursor >= Choices(catalog, progress).Length))
         {
             throw new InvalidDataException("Invalid party menu page.");
         }
     }
 
-    internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress, int scenario)
+    internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress, int scenario, bool highCost)
     {
         if (input.Cancel)
         {
@@ -105,7 +116,8 @@ public sealed class PartyMenu
             }
             Page = Page switch
             {
-                PartyPage.Gear or PartyPage.Status or PartyPage.Support => PartyPage.Character,
+                PartyPage.Gear or PartyPage.Status or PartyPage.Support or PartyPage.Magic => PartyPage.Character,
+                PartyPage.MagicTarget => PartyPage.Magic,
                 PartyPage.Equipment => PartyPage.Gear,
                 PartyPage.Target => PartyPage.Inventory,
                 _ => PartyPage.Main
@@ -117,7 +129,7 @@ public sealed class PartyMenu
         switch (Page)
         {
             case PartyPage.Main:
-                Action = (PartyAction)input.Move((int)Action, (int)PartyAction.Support + 1);
+                Action = (PartyAction)input.Move((int)Action, (int)PartyAction.Magic + 1);
                 if (input.Confirm && (Action != PartyAction.Item || Choices(catalog, progress).Length > 0))
                 {
                     Character = 0;
@@ -134,11 +146,11 @@ public sealed class PartyMenu
                         members[Character].Row ^= 1;
                         break;
                     }
-                    if (Action == PartyAction.Support)
+                    if (Action is PartyAction.Support or PartyAction.Magic)
                     {
                         if (Choices(catalog, progress).Length > 0)
                         {
-                            Page = PartyPage.Support;
+                            Page = Action == PartyAction.Support ? PartyPage.Support : PartyPage.Magic;
                             Cursor = 0;
                         }
                         break;
@@ -150,6 +162,37 @@ public sealed class PartyMenu
             case PartyPage.Status:
                 Character = input.Move(Character, members.Length);
                 break;
+            case PartyPage.Magic:
+            {
+                int[] options = Choices(catalog, progress);
+                Cursor = input.Move(Cursor, options.Length);
+                if (input.Confirm && FieldMagic.CanCast(members[Character], catalog.Abilities[options[Cursor]], highCost))
+                {
+                    Target = 0;
+                    AllTargets = false;
+                    Page = PartyPage.MagicTarget;
+                }
+                break;
+            }
+            case PartyPage.MagicTarget:
+            {
+                var spell = catalog.Abilities[Choices(catalog, progress)[Cursor]];
+                if ((input.Buttons & (0xc00 | Ff9Session.SpecialButton)) != 0 && FieldMagic.CanSplit(spell))
+                {
+                    AllTargets = !AllTargets;
+                }
+                if (!AllTargets)
+                {
+                    Target = input.Move(Target, members.Length);
+                }
+                PartyMember caster = members[Character];
+                if (input.Confirm && FieldMagic.Cast(catalog, progress, caster, spell, members, Target, AllTargets, highCost) && !FieldMagic.CanCast(caster, spell, highCost))
+                {
+                    Page = PartyPage.Magic;
+                    AllTargets = false;
+                }
+                break;
+            }
             case PartyPage.Support:
             {
                 int[] options = Choices(catalog, progress);
@@ -227,7 +270,7 @@ public sealed class PartyMenu
             return false;
         }
         ItemEffect effect = catalog.ItemEffects[index];
-        bool canHeal = member.Hp > 0 && (member.Status & 0x41) == 0;
+        bool canHeal = FieldMagic.CanRecover(member);
         switch (effect.Program)
         {
             case 69 when canHeal && member.Hp < member.MaxHp:
@@ -240,7 +283,7 @@ public sealed class PartyMenu
                 member.Hp = member.MaxHp;
                 member.Mp = member.MaxMp;
                 return true;
-            case 72 when member.Hp == 0 && (member.Status & 0x41) == 0:
+            case 72 when FieldMagic.CanRevive(member):
                 member.Hp = Math.Min(member.MaxHp, 1 + progress.Random.Byte() % 10);
                 return true;
             case 62 or 73 when (member.Status & (byte)effect.Status) != 0:

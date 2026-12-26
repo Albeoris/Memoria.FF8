@@ -8,6 +8,7 @@ public readonly record struct BattleChoice(BattleActionKind Kind, int CommandId,
 public sealed partial class Ff9Battle
 {
     private readonly List<BattleChoice> _choices = [];
+    private readonly List<int> _readyOrder = new(4);
     private Command? _firstCast;
     private bool _group;
     private bool _aiming;
@@ -52,11 +53,33 @@ public sealed partial class Ff9Battle
         SelectedTarget = -1;
     }
 
+    private static bool ReadyForInput(BattleUnit actor)
+    {
+        return actor.IsPlayer && actor.CanAct && !actor.Queued && actor.Atb >= actor.MaxAtb && !actor.Has(BattleCondition.Confuse | BattleCondition.Berserk);
+    }
+
+    private void RemoveReady(BattleUnit actor)
+    {
+        if (ReadySlot == actor.Slot)
+        {
+            ResetSelection();
+        }
+        _readyOrder.Remove(actor.Slot);
+    }
+
     private void SelectCommand(BattleUnit unit, int pressed, int direction, int vertical, int held)
     {
         MenuInput input = new(pressed);
         if (_choices.Count > 0)
         {
+            if (!_aiming && !_firstCast.HasValue && (pressed & Ff9Session.MenuButton) != 0 && _readyOrder.Count > 1)
+            {
+                _readyOrder.RemoveAt(0);
+                _readyOrder.Add(unit.Slot);
+                ResetSelection();
+                OpenChoices(Unit(_readyOrder[0]));
+                return;
+            }
             UpdateChoices(unit, input);
             return;
         }
@@ -227,7 +250,7 @@ public sealed partial class Ff9Battle
         }
 
         UpdateTarget(input.Horizontal != 0 ? input.Horizontal : input.Vertical);
-        if (CanGroup && (input.Buttons & Ff9Session.SpecialButton) != 0)
+        if (CanGroup && ((input.Buttons & Ff9Session.SpecialButton) != 0 || (input.Buttons & EscapeButtons) is 0x400 or 0x800 && !_escapeHeld))
         {
             _group = !_group;
         }
@@ -288,6 +311,11 @@ public sealed partial class Ff9Battle
             }
         }
         return ChoiceIndex;
+    }
+
+    private int FindAbilityCommand(BattleUnit actor, int ability)
+    {
+        return LearnedSpells(actor).First(choice => choice.Ability == ability).CommandId;
     }
 
     private bool Available(BattleUnit actor, BattleChoice choice)
@@ -377,8 +405,7 @@ public sealed partial class Ff9Battle
         _commands.Enqueue(action);
         actor.Status &= ~(uint)BattleCondition.Defend;
         actor.Queued = true;
-        ReadySlot = null;
-        ResetSelection();
+        RemoveReady(actor);
     }
 
     public bool IsSelectable(BattleUnit candidate)

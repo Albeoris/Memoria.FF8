@@ -88,6 +88,7 @@ internal sealed partial class PartyTableReader
     public ArenaProfiles ReadArenaProfiles()
     {
         ArenaProfiles profile = new();
+        ReadArenaScroll(profile);
         Open("battlebg", "SetDefaultShader");
         Locate([(byte)Ldc_i4_s, 16, (byte)Newarr]);
         profile.NativeScale.UnionWith(Values("Int32"));
@@ -165,6 +166,7 @@ internal sealed partial class PartyTableReader
                 Expect(Add);
                 speed = FloatValue();
             }
+            float scale = WaveArgument();
             float x = Scalar();
             Expect(Ldloca_s);
             ExpectLocal(5);
@@ -179,6 +181,7 @@ internal sealed partial class PartyTableReader
             profile.Motion.Add((floating, i), new ArenaMotion(center, start, start, yaw * direction, roll * direction)
             {
                 WaveRate = speed,
+                WaveScale = scale,
                 WavePhase = phase,
                 HeightDivisor = divisor
             });
@@ -257,8 +260,8 @@ internal sealed partial class PartyTableReader
     private ArenaMotion Pendulum(bool rotated)
     {
         float speed = ClockValue();
-        Locate([(byte)Conv_i4, (byte)Stloc_2, (byte)Ldloc_2]);
-        Take(3);
+        float scale = WaveArgument();
+        Expect(Ldloc_2);
         int divisor = Number();
         Expect(Div, Stloc_2);
         float heading = 0;
@@ -268,6 +271,84 @@ internal sealed partial class PartyTableReader
             Take(2);
             heading = FloatValue();
         }
-        return new ArenaMotion(Anchor(), Yaw: heading) { RollDivisor = divisor, WaveRate = speed };
+        return new ArenaMotion(Anchor(), Yaw: heading) { RollDivisor = divisor, WaveRate = speed, WaveScale = scale };
+    }
+
+    private float WaveArgument()
+    {
+        Expect(Mul, Conv_i4);
+        if (Number() != 4095)
+        {
+            throw Invalid();
+        }
+        Expect(And, Stloc_2, Ldloc_2, Conv_r4);
+        float period = FloatValue();
+        Expect(Div);
+        float span = FloatValue();
+        Expect(Mul);
+        Method(Call, "Sin");
+        if (period != 4096 || FloatValue() != period)
+        {
+            throw Invalid();
+        }
+        Expect(Mul, Conv_i4, Stloc_2);
+        return span / period;
+    }
+
+    private void ReadArenaScroll(ArenaProfiles profile)
+    {
+        Open("GEOTEXHEADER", "InitTextureAnim");
+        LocateField(Ldfld, "bbgnumber", "GEOTEXHEADER");
+        profile.ObjectTextures = Number();
+        Branch(Bne_un);
+        LocateField(Ldfld, "bbgnumber", "GEOTEXHEADER");
+        LocateField(Ldfld, "bbgnumber", "GEOTEXHEADER");
+        if (Number() != profile.ObjectTextures)
+        {
+            throw Invalid();
+        }
+        Branch(Bne_un);
+        for (int i = 0; i < 2; i++)
+        {
+            LocateField(Ldfld, "bbgnumber", "GEOTEXHEADER");
+            int arena = Number();
+            Branch(Bne_un);
+            Expect(Ldarg_0);
+            Field(Ldfld, "extraTexAimMaterials");
+            Expect(Ldloc_2, Ldarg_0);
+            Field(Ldfld, "_mrs");
+            int group = Number();
+            Expect(Ldelem_ref);
+            Method(Callvirt, "get_materials");
+            int material = Number();
+            Expect(Ldelem_ref, Stelem_ref);
+            profile.SecondaryScroll.Add(arena, (group, material));
+        }
+
+        Open("battlebg", "geoBGTexAnimService");
+        LocateField(Ldsfld, "nf_BbgNumber");
+        int reversed = Number();
+        Branch(Bne_un);
+        Expect(Ldloc_s);
+        ExpectLocal(6);
+        profile.ReversedScroll = (reversed, Number());
+        Branch(Bne_un);
+        Expect(Ldloc_s);
+        ExpectLocal(16);
+        if (FloatValue() != -1)
+        {
+            throw Invalid();
+        }
+        Expect(Mul, Stloc_s);
+        ExpectLocal(16);
+        foreach (int arena in profile.SecondaryScroll.Keys)
+        {
+            LocateField(Ldsfld, "nf_BbgNumber");
+            if (Number() != arena)
+            {
+                throw Invalid();
+            }
+            Branch(Bne_un);
+        }
     }
 }

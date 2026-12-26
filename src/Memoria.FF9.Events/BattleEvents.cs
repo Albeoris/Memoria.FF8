@@ -10,16 +10,6 @@ public interface IBattleEventHost
     int ReadMember(int slot, int property);
 
     void WriteMember(int slot, int property, int value);
-
-    int ReadCommand(int property)
-    {
-        throw new NotSupportedException($"Cannot read battle command property {property}.");
-    }
-
-    void WriteCommand(int property, int value)
-    {
-        throw new NotSupportedException($"Cannot set battle command property {property}.");
-    }
 }
 
 public enum BattleEvent
@@ -84,19 +74,12 @@ public sealed partial class EventMachine
 
     private int ReadList(int index)
     {
-        if (_battle == null)
+        if (_battle != null && index is >= 2 and <= 4)
         {
-            return _systemList[index];
+            int mask = index == 2 ? 15 : index == 3 ? 240 : 255;
+            _systemList[index] = (ushort)(_battle.ActiveMask & mask);
         }
-
-        return index switch
-        {
-            2 => _battle.ActiveMask & 15,
-            3 => _battle.ActiveMask & 240,
-            4 => _battle.ActiveMask & 255,
-            6 => _battle.ReadCommand(_systemList[5]),
-            _ => _systemList[index]
-        };
+        return _systemList[index];
     }
 
     private int SelectMember(int mask)

@@ -4,6 +4,7 @@ using Memoria.FF8.GameUi;
 using Memoria.FF8.Rendering;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.Unity.Formats;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -26,6 +27,7 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly SystemTextRenderer text;
     private readonly UnitySpriteSheet windows;
     private readonly UnitySpriteSheet general;
+    private readonly Dictionary<UnityTexture2D, Texture2D> uiTextures = [];
     private MovieState? playing;
     private MoviePresentation? movie;
     private MovieBackground? movieBackground;
@@ -56,6 +58,16 @@ internal sealed partial class Ff9Scene : IDisposable
     }
 
     public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
+
+    private Texture2D UiTexture(UnityTexture2D source)
+    {
+        if (!uiTextures.TryGetValue(source, out Texture2D? texture))
+        {
+            texture = UnitySpriteSheet.CreateTexture(device, source);
+            uiTextures.Add(source, texture);
+        }
+        return texture;
+    }
 
     public void BeginBattleEntry(Ff9Session session)
     {
@@ -187,7 +199,7 @@ internal sealed partial class Ff9Scene : IDisposable
             DisposeQuadMist();
         }
         bool showMovie = !cards && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
-        bool showMap = !cards && !session.GameOver && !showMovie && (ShowingResult || session.Battle != null || session.Field.Background != null || session.World != null);
+        bool showMap = ShowingResult || !cards && !session.GameOver && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
         bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.Track.CameraAt(movie.MediaFrame) != null;
         if (composite && (renderedMovieFrame != movie!.MediaFrame || session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
@@ -277,6 +289,11 @@ internal sealed partial class Ff9Scene : IDisposable
         tutorialIcons?.Dispose();
         faces?.Dispose();
         DisposeWorldInterface();
+        foreach (Texture2D texture in uiTextures.Values)
+        {
+            texture.Dispose();
+        }
+        uiTextures.Clear();
         DisposeQuadMist();
         text.Dispose();
         uiPixel?.Dispose();

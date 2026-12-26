@@ -81,7 +81,7 @@ public sealed partial class Ff9FieldRenderer
             {
                 foreach (var shadow in shadows)
                 {
-                    DrawShadow(target, view, scene.DepthShift, shadow.Actor, shadow.Pose, shadow.Light);
+                    DrawShadow(target, view, scene.DepthShift, state, shadow.Id, shadow.Pose, shadow.Light);
                 }
             }
             if (layer.Sprites)

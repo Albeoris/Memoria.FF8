@@ -42,12 +42,21 @@ public sealed partial class Ff9Battle
         };
     }
 
+    private bool FullSummon(BattleUnit actor, int ability)
+    {
+        bool first = ability != 187 && !_progress.SeenSummons.Contains(ability);
+        // The wind form of Fenrir uses the opposite history test.
+        return (ability == 67 ? !first : first) || actor.Supports(SupportAbility.Boost);
+    }
+
     private bool UseShortSummon(BattleUnit actor, int ability, BattleAttack attack)
     {
-        bool first = ability != 187 && _progress.SeenSummons.Add(ability);
-        // The wind form of Fenrir uses the opposite history test.
-        bool full = ability == 67 ? !first : first;
-        if (full || actor.Supports(SupportAbility.Boost))
+        bool full = FullSummon(actor, ability);
+        if (ability != 187)
+        {
+            _progress.SeenSummons.Add(ability);
+        }
+        if (full)
         {
             return false;
         }

@@ -55,11 +55,16 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
             : new Vector2(anchor.X + window.X + wrapped, screenOrigin.Y + sprite.Y + drift);
     }
 
-    public Vector2 Offset(FieldOverlay overlay, Vector2 cameraDelta, int frame, OverlayWindow? viewport = null)
+    public Vector2 Offset(FieldOverlay overlay, Vector2 cameraDelta, int frame, OverlayWindow? viewport = null, OverlayPosition? position = null, bool subpixelParallax = false)
     {
         if ((Flags & 8) != 0)
         {
-            return new Vector2(MathF.Floor(cameraDelta.X * DeltaX / 256), MathF.Floor(cameraDelta.Y * DeltaY / 256));
+            // Fixed-point conversion takes place after adding the overlay origin.
+            OverlayPosition origin = position ?? overlay.Origin;
+            Vector2 start = new(origin.X, origin.Y);
+            Vector2 scaled = start * 256 + cameraDelta * new Vector2(DeltaX, DeltaY);
+            Vector2 current = subpixelParallax ? scaled / 256 : new Vector2((short)((int)scaled.X >> 8), (short)((int)scaled.Y >> 8));
+            return current - start;
         }
         if ((Flags & 4) == 0)
         {

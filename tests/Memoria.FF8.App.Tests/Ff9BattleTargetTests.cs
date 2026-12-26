@@ -252,7 +252,10 @@ public sealed class Ff9BattleTargetTests
         }
 
         List<(TriangleVertex Vertex, PixelImage? Page)> triangles = [];
-        scene.Draw(new Display(gpu) { Additive = triangles }, battle, 320, 220);
+        Display display = new(gpu) { Additive = triangles };
+        scene.Draw(display, battle, 320, 220);
+        // A zero-intensity arena is disabled. Even black surfaces would still occlude effects.
+        Assert.Equal(0, display.BlackSurfaces);
         if (frame == 23)
         {
             PixelImage[] texture = triangles.Select(item => item.Page).OfType<PixelImage>().ToArray();
@@ -554,6 +557,7 @@ public sealed class Ff9BattleTargetTests
         public bool SuppressScreen { get; set; }
         public int Aligned { get; private set; }
         public int Warped { get; private set; }
+        public int BlackSurfaces { get; private set; }
         public int Copies { get; private set; }
 
         public bool TryCaptureArgb(out uint[] pixels)
@@ -569,6 +573,10 @@ public sealed class Ff9BattleTargetTests
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
             bool packet = material.Sampler is TriangleSampler.PointClamp or TriangleSampler.LinearClamp && a.ReciprocalW == 1 && a.Depth == b.Depth && b.Depth == c.Depth;
+            if (material.Sampler == TriangleSampler.LinearWrap && material.Texture != null && a.Color.X == 0 && a.Color.Y == 0 && a.Color.Z == 0)
+            {
+                BlackSurfaces++;
+            }
             if (packet && Additive != null && material.Blend is TriangleBlend.Add or TriangleBlend.AlphaAdd)
             {
                 Assert.Equal(TriangleDepthComparison.GreaterEqual, material.DepthComparison);

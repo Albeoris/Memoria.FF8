@@ -23,6 +23,21 @@ public sealed record FieldTextureTrack(int Destination, int Source, int Rate, in
         return Parse(table, bindings, null);
     }
 
+    public static FieldTextureTrack[] ParseArena(ReadOnlySpan<byte> table)
+    {
+        FieldTextureTrack[] tracks = Parse(table, null, null);
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            int header = 4 + i * 20;
+            bool scroll = tracks[i].Frames.Length == 0;
+            if (table[header] != (scroll ? 4 : 0) || table[header + 12] != 1 || tracks[i].MaxDelay != 0)
+            {
+                throw new InvalidDataException($"Unsupported arena texture animation at index {i}.");
+            }
+        }
+        return tracks;
+    }
+
     internal static FieldTextureTrack[] ParsePages(ReadOnlySpan<byte> table, int pageCount)
     {
         return Parse(table, null, pageCount);

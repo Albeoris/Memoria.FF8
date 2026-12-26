@@ -17,7 +17,7 @@ public sealed partial class Ff9Battle
         Controls Input, Messages Text, Presentation Visuals, EscapeState Escape, int EidolonOwner, int EidolonAbility, int EidolonTime, bool AwaitingSummon = false, ushort? ReactionCommand = null, int? RequestedGem = null);
 
     internal sealed record Controls(int Buttons, int X, int? Ready, BattleActionKind Action, int Target, BattleChoice[] Choices,
-        int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming);
+        int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming, int[]? ReadyOrder = null);
 
     internal sealed record Messages(DialogState? Dialog, DialogWait? Owner, string? Message, bool Title, int Priority, int Duration,
         Dictionary<int, int> Values, int? ScannedSlot, bool Detect, int Page, int Signal, int Choice);
@@ -35,7 +35,7 @@ public sealed partial class Ff9Battle
         // Both event machines refer to the same global storage in the field save.
         EventSnapshot machine = _machine.Capture() with { Globals = [] };
         Controls input = new(_previousButtons, _previousX, ReadySlot, SelectedAction, SelectedTarget, [.. _choices],
-            ChoiceIndex, _firstCast, _group, _aiming);
+            ChoiceIndex, _firstCast, _group, _aiming, [.. _readyOrder]);
         Messages text = new(Dialog, _messageOwner, BattleMessage, BattleTitle, _messagePriority, _messageDuration,
             new(MessageValues), ScannedSlot, _detectItems, _inspectionPage, _signal, _choice);
         Presentation visuals = new(Camera, cameraSamples.Skip(cameraIndex).ToArray(), Fade,
@@ -163,7 +163,22 @@ public sealed partial class Ff9Battle
         }
         _previousButtons = input.Buttons;
         _previousX = input.X;
-        ReadySlot = input.Ready;
+        if (input.ReadyOrder is { } order)
+        {
+            if (order.Length > 4 || order.Any(id => (uint)id >= 4 || _slots[id] == null) || order.Distinct().Count() != order.Length ||
+                (order.Length == 0 ? input.Ready.HasValue : order[0] != input.Ready))
+            {
+                throw new InvalidDataException("Invalid ready party order.");
+            }
+            _readyOrder.AddRange(order);
+        }
+        else if (input.Ready is int active)
+        {
+            // Older saves recorded the current actor only. Other full
+            // gauges used physical party order on the next handoff.
+            _readyOrder.Add(active);
+            _readyOrder.AddRange(Units.Where(unit => unit.Slot != active && ReadyForInput(unit)).Select(unit => unit.Slot));
+        }
         SelectedAction = input.Action;
         SelectedTarget = input.Target;
         _choices.AddRange(input.Choices);

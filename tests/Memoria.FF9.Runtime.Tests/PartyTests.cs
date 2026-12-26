@@ -15,9 +15,109 @@ public static class PartyTests
             TestInstalled(resources.Party);
             PartyStateTests.Run(resources);
             TestMenu(resources);
+            TestFieldMagic(resources);
             TestSupport(resources);
             TestSupportEquipment(resources);
             TestMessages(resources);
+        }
+    }
+
+    private static void TestFieldMagic(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.Progress.Party.Slots = [0, -1, 2, 1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        game.State.UserControl = true;
+        game.State.MenuEnabled = true;
+        PartyMember caster = game.Progress.Party.Members[2];
+        caster.Abilities = [1, 2, 3, 5, 6, 8, 9, 10, 11];
+        caster.Mp = caster.MaxMp = 99;
+        caster.Magic = 20;
+        foreach (PartyMember member in PartyMenu.Members(game.Progress))
+        {
+            member.Hp = 1;
+            member.MaxHp = 9999;
+        }
+        PartyMember first = game.Progress.Party.Members[0];
+        first.Status = 1;
+        Press(Ff9Session.MenuButton);
+        Press(0x10);
+        Press(Ff9Session.ConfirmButton);
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        PartyMenu menu = game.State.Menu!;
+        Require(menu.Page == PartyPage.Magic && menu.Character == 1, "caster selection in a sparse party");
+        Require(menu.Choices(resources.Party, game.Progress).SequenceEqual([1, 2, 3, 5, 6, 8, 9, 10]), "field-enabled abilities");
+        caster.Status = 8;
+        Press(Ff9Session.ConfirmButton);
+        Require(menu.Page == PartyPage.Magic, "silence prevents casting");
+        caster.Status = 0;
+        Press(Ff9Session.ConfirmButton);
+        ulong random = game.Progress.Random.State;
+        Press(Ff9Session.ConfirmButton);
+        Require(menu.Page == PartyPage.MagicTarget && first.Hp == 1 && caster.Mp == 99 && game.Progress.Random.State == random, "invalid target consumes neither an MP nor a random roll");
+        Press(0x400);
+        game = Ff9Session.Restore(resources, game.Capture());
+        menu = game.State.Menu!;
+        caster = game.Progress.Party.Members[2];
+        first = game.Progress.Party.Members[0];
+        Require(menu.AllTargets && menu.Target == 0 && menu.Character == 1, "restored party-wide target keeps its caster");
+        GameplayRandom expected = new() { State = random };
+        int casterHeal = Roll();
+        int otherHeal = Roll();
+        Press(Ff9Session.ConfirmButton);
+        Require(first.Hp == 1 && caster.Hp == 1 + casterHeal && game.Progress.Party.Members[1].Hp == 1 + otherHeal, "per-recipient split healing");
+        Require(game.Progress.Random.State == expected.State && caster.Mp == 93, "one MP payment and two rolls");
+        Press(Ff9Session.SpecialButton);
+        Require(!menu.AllTargets, "alternate target control");
+        caster.EquippedSupport |= 1UL << (int)SupportAbility.Concentrate;
+        first.Status = 0;
+        first.Hp = 0;
+        Select(5);
+        Press(0x800);
+        Require(!menu.AllTargets, "life stays single-target");
+        Press(Ff9Session.ConfirmButton);
+        Require(first.Hp == first.MaxHp * (first.Spirit + 5) / 50 && caster.Mp == 85, "concentrated life");
+        first.Status = 0x1b;
+        Select(8);
+        Press(Ff9Session.ConfirmButton);
+        Require(first.Status == 0x19 && caster.Mp == 81, "panacea removes venom");
+        Select(9);
+        Press(Ff9Session.ConfirmButton);
+        Require(first.Status == 0x18 && caster.Mp == 73, "stona removes petrify");
+        Select(10);
+        Press(Ff9Session.ConfirmButton);
+        Require(first.Status == 0 && caster.Mp == 53, "esuna removes persistent field ailments");
+        Select(2);
+        caster.Mp = 10;
+        Press(Ff9Session.ConfirmButton);
+        Require(menu.Page == PartyPage.Magic && caster.Mp == 0, "return to list when a repeat would overspend");
+        Press(Ff9Session.ConfirmButton);
+        Require(menu.Page == PartyPage.Magic, "insufficient MP cannot enter targeting");
+
+        int Roll()
+        {
+            int power = caster.Magic + expected.Word() % (1 + ((caster.Level + caster.Magic) >> 3));
+            return 16 * (power / 2);
+        }
+
+        void Select(int ability)
+        {
+            Press(Ff9Session.CancelButton);
+            int[] options = menu.Choices(resources.Party, game.Progress);
+            for (int i = 0; i < options.Length && options[menu.Cursor] != ability; i++)
+            {
+                Press(0x40);
+            }
+            Require(options[menu.Cursor] == ability, "known field spell");
+            Press(Ff9Session.ConfirmButton);
+            Require(menu.Page == PartyPage.MagicTarget, "new spell targets the first member");
+        }
+
+        void Press(int button)
+        {
+            game.Tick(new FieldInput(button));
+            game.Tick();
         }
     }
 

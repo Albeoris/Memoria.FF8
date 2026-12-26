@@ -74,6 +74,28 @@ public sealed partial class Ff9Session
         }
     }
 
+    private static void AdvanceTurn(FieldActor actor)
+    {
+        if (actor.TurnRemaining == 0)
+        {
+            return;
+        }
+
+        // Animated turns complete when the clip ends. Speed is truncated to
+        // sixteenths of a frame, so the final frame can outlast the nominal turn.
+        int remaining = actor.TurnRemaining - 1;
+        if (actor.TurnDuration > 5)
+        {
+            remaining = actor.Animation.Executing ? Math.Max(1, remaining) : 0;
+        }
+        actor.TurnRemaining = remaining;
+        actor.Direction = (actor.TurnTarget - actor.TurnDelta * remaining / actor.TurnDuration) & 255;
+        if (remaining == 0)
+        {
+            actor.Flags &= ~128;
+        }
+    }
+
     private void SetPathing(FieldActor actor, bool enabled)
     {
         actor.Pathing = enabled;

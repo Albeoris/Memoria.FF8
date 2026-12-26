@@ -14,6 +14,10 @@ public sealed class FieldActorDisplay
     internal Dictionary<(int Field, int Script), int> InitialQueues { get; } = [];
     internal Dictionary<(int Field, int Object, Vector3 Position), int> PositionQueues { get; } = [];
     internal int AdditiveModel { get; set; }
+    internal float ShadowHeight { get; set; }
+    internal Dictionary<(int Field, int Object), Vector3> ShadowOffsets { get; } = [];
+    internal HashSet<(int Field, int Object)> ShadowAtOrigin { get; } = [];
+    internal (int Field, int Object) ScaledShadow { get; set; }
     public IEnumerable<int> Queues => InitialQueues.Values.Concat(PositionQueues.Values).Distinct();
 
     public bool InFront(int field, int script, float depth, bool previous)
@@ -31,6 +35,13 @@ public sealed class FieldActorDisplay
 
     public int InitialBlend(int model) => model == AdditiveModel ? 1 : -1;
     public float DepthOffset(int field, int id) => DepthOffsets.GetValueOrDefault((field, id));
+
+    public FieldShadowDisplay Shadow(int field, int id)
+    {
+        var key = (field, id);
+        Vector3 offset = ShadowOffsets.GetValueOrDefault(key) - Vector3.UnitY * ShadowHeight;
+        return new FieldShadowDisplay(offset, ShadowAtOrigin.Contains(key), ScaledShadow == key);
+    }
 
     public int? InitialQueue(int field, int script)
     {
@@ -142,6 +153,7 @@ internal sealed partial class PartyTableReader
                 throw Invalid();
             }
         }
+        ReadShadowRules(profile);
         ReadActorQueues(profile);
         return profile;
     }

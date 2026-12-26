@@ -1,4 +1,5 @@
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
 
@@ -12,13 +13,33 @@ internal sealed partial class Ff9Scene
     private int resultPageTicks;
     private string[] drops = [];
     private bool canContinue;
+    private double gameOverAlpha;
+    private bool leavingGameOver;
+
+    public bool AdvanceGameOver(TimeSpan elapsed, bool confirm)
+    {
+        if (gameOverAlpha == 1 && confirm)
+        {
+            leavingGameOver = true;
+        }
+        double delta = elapsed.TotalSeconds;
+        gameOverAlpha = Math.Clamp(gameOverAlpha + (leavingGameOver ? -delta : delta), 0, 1);
+        return leavingGameOver && gameOverAlpha == 0;
+    }
+
+    private void DrawGameOver(Rectangle bounds)
+    {
+        HudImage image = resources.GameOverImage;
+        Rectangle area = new BattleViewport(bounds).Area(image.Bounds);
+        batch.Draw(UiTexture(image.Texture), area, Color.White * (float)gameOverAlpha);
+    }
 
     public bool ShowingResult => result != null;
-    private int RewardDelay => result == null ? 0 : combat.RewardDelay(result);
+    private int ResultDelay => result == null ? 0 : combat.ResultDelay(result);
 
     public void ShowResult(Ff9Battle battle, GameProgress progress)
     {
-        if (!battle.Finished || !battle.Rewards.Paid)
+        if (!battle.Finished)
         {
             return;
         }
@@ -28,6 +49,12 @@ internal sealed partial class Ff9Scene
         resultPage = 0;
         resultPageTicks = 0;
         canContinue = false;
+        renderedTick = -1;
+        drops = [];
+        if (!battle.Rewards.Paid)
+        {
+            return;
+        }
         List<string> loot = [];
         foreach (var group in battle.Rewards.Items.GroupBy(id => id))
         {
@@ -50,7 +77,6 @@ internal sealed partial class Ff9Scene
             }
         }
         drops = loot.ToArray();
-        renderedTick = -1;
     }
 
     public void AdvanceResult(FieldInput input, bool automatic)
@@ -64,8 +90,13 @@ internal sealed partial class Ff9Scene
         bool pressed = (input.Buttons & (Ff9Session.ConfirmButton | Ff9Session.CancelButton)) != 0;
         bool trigger = canContinue && pressed;
         canContinue = !pressed;
-        if (resultTicks < RewardDelay)
+        if (resultTicks < ResultDelay)
         {
+            return;
+        }
+        if (!result.Rewards.Paid)
+        {
+            result = null;
             return;
         }
         resultPageTicks++;
@@ -85,7 +116,7 @@ internal sealed partial class Ff9Scene
 
     private void DrawResult(Ff9Battle battle, KeyboardInput keyboard, Rectangle bounds, int margin, float size)
     {
-        if (resultTicks < RewardDelay)
+        if (resultTicks < ResultDelay)
         {
             return;
         }

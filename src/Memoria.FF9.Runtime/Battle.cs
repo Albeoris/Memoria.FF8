@@ -222,7 +222,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public int Result { get; private set; }
     public bool VictoryPose { get; private set; }
     public bool Finished { get; private set; }
-    public int? ReadySlot { get; private set; }
+    public int? ReadySlot => _readyOrder.Count == 0 ? null : _readyOrder[0];
     public int SelectedTarget { get; private set; } = -1;
     public string? Message { get; private set; }
     public ScreenFade? Fade { get; private set; }
@@ -421,7 +421,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private void CancelCommands()
     {
         _commands.Clear();
-        ReadySlot = null;
+        _readyOrder.Clear();
         ResetSelection();
         foreach (BattleUnit unit in Units)
         {
@@ -431,11 +431,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private void AdvanceGauges()
     {
-        if (ReadySlot is int current && (!Unit(current).CanAct || Unit(current).Has(BattleCondition.Confuse | BattleCondition.Berserk)))
-        {
-            ReadySlot = null;
-        }
-
+        int? current = ReadySlot;
         foreach (BattleUnit unit in Units)
         {
             int rate = unit.Has(BattleCondition.Haste) ? NormalAtbRate * 3 / 2 : unit.Has(BattleCondition.Slow) ? NormalAtbRate * 2 / 3 : NormalAtbRate;
@@ -460,18 +456,24 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             {
                 QueueForcedAttack(unit);
             }
-            else if (ReadySlot == null && !_awaitingSummon)
+            else if (!_awaitingSummon && !_readyOrder.Contains(unit.Slot))
             {
-                ReadySlot = unit.Slot;
-                ResetSelection();
+                _readyOrder.Add(unit.Slot);
             }
         }
 
-        if (ReadySlot == null)
+        for (int index = _readyOrder.Count - 1; index >= 0; index--)
+        {
+            if (!ReadyForInput(Unit(_readyOrder[index])))
+            {
+                _readyOrder.RemoveAt(index);
+            }
+        }
+        if (ReadySlot != current || ReadySlot == null)
         {
             ResetSelection();
         }
-        else
+        if (ReadySlot.HasValue)
         {
             UpdateTarget(0);
         }

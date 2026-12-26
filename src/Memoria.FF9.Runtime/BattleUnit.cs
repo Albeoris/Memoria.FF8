@@ -56,6 +56,7 @@ public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical
     public int? MpDamage { get; init; }
     public bool DirectHp { get; init; }
     public bool ShowZeroHp { get; init; }
+    public bool HasHitMotion { get; init; } = Damage > 0;
 }
 
 public sealed partial class BattleUnit
@@ -160,7 +161,19 @@ public sealed partial class BattleUnit
     public int MaxMp { get; internal set; }
     public int Hp { get; internal set; }
     public int Mp { get; internal set; }
-    public uint Status { get; internal set; }
+    public uint Status
+    {
+        get;
+        internal set
+        {
+            if (((field ^ value) & (uint)BattleCondition.Mini) != 0)
+            {
+                SetScale((value & (uint)BattleCondition.Mini) != 0 ? 2048 : 4096);
+            }
+            field = value;
+        }
+    }
+
     public bool GaugeEnabled { get; private set; }
     public int Trance { get; internal set; }
     public bool TranceModel { get; internal set; }
@@ -193,6 +206,14 @@ public sealed partial class BattleUnit
     public bool ShadowVisible { get; internal set; } = true;
     public int? SequenceFade { get; internal set; }
     public int Scale { get; internal set; } = 4096;
+    internal int ShadowScale { get; private set; } = 4096;
+
+    internal void SetScale(int scale)
+    {
+        Scale = scale;
+        ShadowScale = scale;
+    }
+
     public int StandAnimation { get; internal set; }
     public Dictionary<int, TexturePlayback> TextureAnimations { get; } = new() { [2] = new TexturePlayback(0, true) };
     public int? AttachedTo { get; internal set; }
@@ -214,7 +235,13 @@ public sealed partial class BattleUnit
     internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
 
-    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None, bool directHp = false, bool showZeroHp = false)
+    internal bool CanPlayHitMotion(BattleUnit source, int category = 0, uint weaponStatus = 0)
+    {
+        const BattleCondition immobile = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Death | BattleCondition.Stop | BattleCondition.Freeze | BattleCondition.Jump;
+        return this != source && CoveredAlly == null && (category & 64) == 0 && (weaponStatus & (uint)immobile) == 0 && !Has(immobile | BattleCondition.Defend);
+    }
+
+    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None, bool directHp = false, bool showZeroHp = false, bool hitMotion = false)
     {
         int motion;
         if (IsPlayer)
@@ -229,7 +256,7 @@ public sealed partial class BattleUnit
         {
             symbols |= BattleImpactSymbol.Miss;
         }
-        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp, ShowZeroHp = showZeroHp };
+        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp, ShowZeroHp = showZeroHp, HasHitMotion = hitMotion };
     }
 
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;

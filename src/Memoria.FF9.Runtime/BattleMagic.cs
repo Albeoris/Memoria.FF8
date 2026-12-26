@@ -418,21 +418,12 @@ public sealed partial class Ff9Battle
             return null;
         }
 
-        int multiplier = ability.Program == 18 ? _random.Word() % Math.Max(1, actor.Magic + actor.Level) : actor.Magic + _random.Word() % (1 + ((actor.Level + actor.Magic) >> 3));
+        int multiplier = ability.Program == 18 ? _random.Word() % Math.Max(1, actor.Magic + actor.Level) : RecoveryMagic.Roll(actor.Magic, actor.Level, _random);
         int defense = ability.Program == 18 ? 0 : target.MagicDefense;
         if (ability.Program == 21 && actor.Level == target.Level)
         {
             multiplier += actor.Level;
             defense = 0;
-        }
-
-        if (ability.Program == 10 && actor.Supports(SupportAbility.Concentrate))
-        {
-            multiplier += multiplier / 2;
-        }
-        if (actor.Has(BattleCondition.Mini))
-        {
-            multiplier /= 2;
         }
 
         bool undead = IsUndead(target);
@@ -443,10 +434,14 @@ public sealed partial class Ff9Battle
                 return null;
             }
 
-            int heal = Math.Min(9999, ability.Power * (SplitCast(ability) ? multiplier / 2 : multiplier));
+            int heal = RecoveryMagic.Heal(ability.Power, multiplier, actor.Supports(SupportAbility.Concentrate), SplitCast(ability), actor.Has(BattleCondition.Mini));
             return undead ? heal : -heal;
         }
 
+        if (actor.Has(BattleCondition.Mini))
+        {
+            multiplier /= 2;
+        }
         if (target.Has(BattleCondition.Shell))
         {
             multiplier /= 2;

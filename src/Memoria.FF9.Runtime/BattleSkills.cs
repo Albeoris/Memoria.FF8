@@ -26,8 +26,7 @@ public sealed partial class Ff9Battle
             return null;
         }
         RemoveStatuses(target, remove & ~(uint)BattleCondition.Death);
-        int divisor = actor.Supports(SupportAbility.Concentrate) ? 50 : 100;
-        return -Math.Min(9999, target.MaxHp * (target.Spirit + ability.Power) / divisor);
+        return -RecoveryMagic.Revive(target.MaxHp, target.Spirit, ability.Power, actor.Supports(SupportAbility.Concentrate));
     }
 
     private int? WeaponSkill(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, ref BattleImpactSymbol symbols)

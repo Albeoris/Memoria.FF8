@@ -97,7 +97,7 @@ public sealed partial class Ff9BattleRenderer
         {
             return;
         }
-        Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + victoryFrame.GetValueOrDefault());
+        Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + resultFrame.GetValueOrDefault());
         BattleModelCatalog models = resources.Catalog.BattleModels;
         BattleWeaponMount? mount = unit.Monster is { } monster ? models.EnemyWeapon(monster.ModelId) : null;
         if (body.Queue == queue)
@@ -132,7 +132,7 @@ public sealed partial class Ff9BattleRenderer
         UnityModel model = pose.Model;
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId, unit.TranceModel) : unit.Monster!.ModelId;
         bool? shortHair = resources.Party.Appearance.BattleHair(resources.Catalog.Geometry, geometry, unit.Member?.SerialId);
-        textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
+        textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + resultFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
         Matrix4x4 camera = pose.World * view.Camera;
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
@@ -189,10 +189,10 @@ public sealed partial class Ff9BattleRenderer
 
         int motion = effect?.Motion ?? Ff9BattlePose.StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
-        int tick = Ff9BattlePose.AnimationTick(unit, openingFrame, victoryFrame.GetValueOrDefault());
+        int tick = Ff9BattlePose.AnimationTick(unit, openingFrame, resultFrame.GetValueOrDefault());
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : Ff9BattleEffectRig.SampleTime(clip, tick);
         float intensity = 1;
-        if (victoryFrame is int elapsedTicks)
+        if (resultFrame is int elapsedTicks && battle.Result == 1)
         {
             if (battle.VictoryPose && unit.Member is { VictoryPose: > 0 } && unit.CanFight && !unit.Expelled)
             {
@@ -215,7 +215,7 @@ public sealed partial class Ff9BattleRenderer
         else if (effect == null && LastHit(battle, unit) is { } impact)
         {
             UnityAnimationClip hit = effects.Rig.Clip(unit, impact.Motion);
-            int elapsed = Math.Max(0, battle.Frame - impact.Frame - 1);
+            int elapsed = Math.Max(0, battle.Frame - impact.Frame - 1) + resultFrame.GetValueOrDefault();
             if (elapsed < hit.FrameCount)
             {
                 clip = hit;
@@ -237,7 +237,7 @@ public sealed partial class Ff9BattleRenderer
         for (int i = 0; i < battle.Units.Count; i++)
         {
             BattleUnit target = battle.Units[i];
-            if (target.MasterSlot == unit.Slot && target.LastImpact is { Damage: > 0 } hit && (!result.HasValue || result.Value.Frame < hit.Frame))
+            if (target.MasterSlot == unit.Slot && target.LastImpact is { HasHitMotion: true } hit && (!result.HasValue || result.Value.Frame < hit.Frame))
             {
                 result = target == unit ? hit : hit with { Motion = 2 + unit.StandAnimation };
             }

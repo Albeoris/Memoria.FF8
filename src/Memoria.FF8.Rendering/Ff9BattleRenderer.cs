@@ -19,14 +19,14 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     private IReadOnlyList<float[]> cameraTrack = [];
     private int players;
     private int openingFrame;
-    private int? victoryFrame;
+    private int? resultFrame;
     private IReadOnlyList<BattleCameraSample> victoryTrack = [];
     private int? victoryFade;
 
     private int OpeningLength => Math.Max(cameraTrack.Count - 1, Ff9BattleEffectNative.WipeFrames);
     public bool Opening => current?.Frame == 0 && openingFrame < OpeningLength;
 
-    public int RewardDelay(Ff9Battle battle)
+    public int ResultDelay(Ff9Battle battle)
     {
         Load(battle);
         if (victoryFade == null)
@@ -82,10 +82,10 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         }
     }
 
-    public void Draw(ITriangleRenderer renderer, Ff9Battle battle, int width, int height, int? victory = null)
+    public void Draw(ITriangleRenderer renderer, Ff9Battle battle, int width, int height, int? ending = null)
     {
         Load(battle);
-        victoryFrame = victory;
+        resultFrame = ending;
         actors.Clear();
         countdowns.Clear();
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
@@ -93,10 +93,10 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         ScreenFade? wipe = null;
         const int fadeTicks = Ff9BattleEffectNative.WipeFrames;
         ReadOnlySpan<float> camera = effects.Prepare(battle).Span;
-        if (victory is int elapsed)
+        if (ending is int elapsed)
         {
-            int fadeStart = RewardDelay(battle) - fadeTicks;
-            if (elapsed >= fadeStart)
+            int fadeStart = ResultDelay(battle) - fadeTicks;
+            if (battle.Result != 5 && elapsed >= fadeStart)
             {
                 wipe = new ScreenFade(2, fadeTicks, 0, 255, 255, 255) { StartFrame = fadeStart };
             }
@@ -119,19 +119,19 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            int sceneFrame = battle.Frame + openingFrame + victory.GetValueOrDefault();
+            int sceneFrame = battle.Frame + openingFrame + ending.GetValueOrDefault();
             DrawScene(renderer, view, battle, sceneFrame);
             if (wipe == null)
             {
                 DrawRain(renderer, view, battle, sceneFrame);
             }
-            if (!victory.HasValue)
+            if (!ending.HasValue)
             {
                 effects.DrawStatuses(renderer, battle, view, Joint);
                 effects.Draw(renderer, battle, width, height, ActorCenter);
                 Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
             }
-            Ff9ScreenFilter.Draw(renderer, wipe, victory ?? openingFrame, Vector2.Zero, new Vector2(width, height));
+            Ff9ScreenFilter.Draw(renderer, wipe, ending ?? openingFrame, Vector2.Zero, new Vector2(width, height));
         }
         finally
         {

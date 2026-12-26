@@ -8,7 +8,7 @@ public sealed partial class BattleUnit
     // can subsequently change the very stance, status or target masks it sampled.
     internal readonly record struct Appearance(int Slot, bool Active, int Heading, int Row, int Hp, uint Status, bool TranceModel,
         bool Targetable, bool Hidden, int HiddenMeshes, int Scale, int StandAnimation, int? AttachedTo, byte TargetBone,
-        int? CoveredAlly, bool Covered, bool RunningAway, int EscapeDistance, int AnimationFrame, int? AttachmentBone = null);
+        int? CoveredAlly, bool Covered, bool RunningAway, int EscapeDistance, int AnimationFrame, int? AttachmentBone = null, int? ShadowScale = null);
 
     internal sealed record Snapshot(Appearance Pose, int? Member, int MaxHp, int MaxMp, int Mp, bool GaugeEnabled, int Trance,
         BattleElementDefense Elements, int[] StatusTime, int[] PulseTime, int Strength, int Magic, int Defense, int Evasion,
@@ -20,7 +20,7 @@ public sealed partial class BattleUnit
     internal Appearance CapturePose()
     {
         return new Appearance(Slot, Active, Heading, Row, Hp, Status, TranceModel, Targetable, Hidden, HiddenMeshes,
-            Scale, StandAnimation, AttachedTo, TargetBone, CoveredAlly?.Slot, Covered, RunningAway, EscapeDistance, AnimationFrame, AttachedTo.HasValue ? AttachmentBone : null);
+            Scale, StandAnimation, AttachedTo, TargetBone, CoveredAlly?.Slot, Covered, RunningAway, EscapeDistance, AnimationFrame, AttachedTo.HasValue ? AttachmentBone : null, ShadowScale);
     }
 
     internal Snapshot Capture()
@@ -49,7 +49,10 @@ public sealed partial class BattleUnit
         Targetable = pose.Targetable;
         Hidden = pose.Hidden;
         HiddenMeshes = pose.HiddenMeshes;
-        Scale = pose.Scale;
+        // Earlier poses applied Mini at draw time and stored no independent shadow transform.
+        bool legacyMini = !pose.ShadowScale.HasValue && Has(BattleCondition.Mini);
+        Scale = legacyMini ? pose.Scale / 2 : pose.Scale;
+        ShadowScale = pose.ShadowScale ?? (legacyMini ? 2048 : 4096);
         StandAnimation = pose.StandAnimation;
         AttachedTo = pose.AttachedTo;
         // The opening pose in an older command snapshot does not contain its own bone.

@@ -152,7 +152,7 @@ public sealed class Ff9BattleKnockoutRenderingTests
         Assert.Equal(1, battle.Result);
         Assert.True(battle.Rewards.Paid);
 
-        int delay = renderer.RewardDelay(battle);
+        int delay = renderer.ResultDelay(battle);
         Assert.True(delay > 32);
         renderer.Draw(sink, battle, 640, 440, 0);
         Vector2 startPosition = renderer.ActorCenter(0);

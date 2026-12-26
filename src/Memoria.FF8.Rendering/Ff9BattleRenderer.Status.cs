@@ -14,7 +14,7 @@ public sealed partial class Ff9BattleRenderer
 
     private void ProjectCountdown(View view, BattleUnit actor, Pose pose, Ff9BattleEffectPose? effect)
     {
-        if (pose.Hidden || !actor.Alive || victoryFrame.HasValue || !actor.Has(BattleCondition.Doom | BattleCondition.GradualPetrify))
+        if (pose.Hidden || !actor.Alive || resultFrame.HasValue || !actor.Has(BattleCondition.Doom | BattleCondition.GradualPetrify))
         {
             return;
         }
@@ -26,7 +26,7 @@ public sealed partial class Ff9BattleRenderer
         // The sixth icon anchor is reserved for overhead countdowns. The vertical offset
         // is scaled in integer map units before conversion to the battle coordinate system.
         BattleIcon joint = actor.Monster?.Icons[5] ?? resources.StatusCatalog.Characters[actor.Member!.SerialId][5];
-        int offset = joint.Y * Ff9BattlePose.Scale(actor, effect?.Scale) / 4096;
+        int offset = joint.Y * (effect?.Scale ?? actor.Scale) / 4096;
         Vector3 position = pose.Bone(joint.Bone).Translation - Vector3.UnitY * (offset * 16);
         Vector3 point = Vector3.Transform(position, view.Camera);
         if (point.Z < 1)

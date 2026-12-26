@@ -23,6 +23,7 @@ public static class MovementTests
         ScriptedSlide(resources);
         FinalStep(resources);
         WaitTurn(resources);
+        AnimatedTurn(resources);
         ExitAndRestore(resources);
         CameraCommands(resources);
     }
@@ -120,6 +121,32 @@ public static class MovementTests
             walk.Tick();
             Require(actor.Position.Z == expected && actor.Speed == 10, "arrival completes after the final step");
         }
+    }
+
+    private static void AnimatedTurn(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources);
+        FieldActor actor = session.State.Actors[0];
+        actor.TurnRight = 2084;
+        byte[] code = [0x56, 0, 24, 16, 0x50, 0x26, 0, 10, 4];
+        EventMachine machine = Commands(session, code);
+        machine.Tick();
+        Require(actor.Animation.FrameCount == 20 && actor.Animation.Speed == 45, "turn speed rounds down to sixteenths of a frame");
+        for (int tick = 0; tick < 7; tick++)
+        {
+            session.Tick(default);
+            machine.Tick();
+        }
+        Require(actor.Animation.Frame == 19 && actor.Animation.Fraction == 11 && actor.TurnRemaining > 0, "the last partial frame still belongs to the turn");
+        Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
+        EventMachine continued = Commands(resumed, code);
+        continued.Restore(machine.Capture());
+        resumed.Tick(default);
+        continued.Tick();
+        FieldActor restored = resumed.State.Actors[0];
+        Require(restored.Direction == 24 && restored.TurnRemaining == 0 && (restored.Flags & 128) == 0 && restored.Speed != 10, "the turn completes on the animation boundary after restoration");
+        continued.Tick();
+        Require(restored.Speed == 10, "walking resumes after the completed turn wait");
     }
 
     private static void WaitTurn(Ff9Resources resources)

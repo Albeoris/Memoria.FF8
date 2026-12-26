@@ -152,7 +152,7 @@ internal sealed partial class Ff9BattleEffectNative
             motionFrame = Ff9BattlePose.AnimationTick(unit, openingFrame);
             hidden = unit.Hidden;
             hiddenMeshes = unit.HiddenMeshes;
-            scaled = unit.Scale != 4096 || unit.Has(BattleCondition.Mini);
+            scaled = unit.Scale != 4096;
             origin = Ff9BattlePose.Origin(unit, players, pattern, frame);
             Position = origin;
         }
@@ -280,7 +280,7 @@ internal sealed partial class Ff9BattleEffectNative
                     };
                     break;
                 case 5:
-                    Vector3 scale = axisScale ?? new Vector3(Ff9BattlePose.Scale(Unit, SequencePose?.Scale));
+                    Vector3 scale = axisScale ?? new Vector3(SequencePose?.Scale ?? Unit.Scale);
                     Marshal.WriteInt32(address, (int)scale.X);
                     Marshal.WriteInt32(address, 4, (int)scale.Y);
                     Marshal.WriteInt32(address, 8, (int)scale.Z);

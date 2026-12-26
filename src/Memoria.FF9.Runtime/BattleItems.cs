@@ -177,13 +177,14 @@ public sealed partial class Ff9Battle
                 break;
         }
 
+        bool hitMotion = displayHp > 0 && target.CanPlayHitMotion(Unit(command.Slot));
         target.UpdateHealth();
         int hp = displayHp ?? previousHp - target.Hp;
         if (displayHp > 0 && command.Slot != target.Slot)
         {
             target.FaceOpponent();
         }
-        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp, showZeroHp: displayHp == 0);
+        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp, showZeroHp: displayHp == 0, hitMotion: hitMotion);
         NotifyEnemy(Unit(command.Slot), target, command);
 
         Record(command, item.Program, hp, miss);

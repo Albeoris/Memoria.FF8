@@ -56,12 +56,13 @@ public sealed partial class Ff9FieldRenderer
                 continue;
             }
 
-            OverlayPosition position = state.OverlayPositions.GetValueOrDefault(i, new OverlayPosition(overlay.X, overlay.Y, overlay.Depth));
-            Vector2 origin = new(scene.X + position.X, scene.Y + position.Y);
             OverlayMotion motion = state.OverlayMotions.GetValueOrDefault(i, OverlayMotion.Initial(overlay));
+            OverlayPosition initial = (motion.Flags & 8) != 0 ? overlay.Origin : new OverlayPosition(overlay.X, overlay.Y, overlay.Depth);
+            OverlayPosition position = state.OverlayPositions.GetValueOrDefault(i, initial);
+            Vector2 origin = new(scene.X + position.X, scene.Y + position.Y);
             int windowIndex = state.OverlayWindows.GetValueOrDefault(i, overlay.Viewport);
             OverlayWindow window = state.ScrollWindows.GetValueOrDefault(windowIndex, OverlayWindow.Default);
-            origin += motion.Offset(overlay, view.Center - cameraOrigin, state.Frame, window);
+            origin += motion.Offset(overlay, view.Center - cameraOrigin, state.Frame, window, position, loaded?.SubpixelParallax == true);
             int depth = scene.OverlayDepth(position.Depth);
             Vector4 color = Shade(state.OverlayColors.GetValueOrDefault(i));
             if (state.Attachments.TryGetValue(i, out OverlayAttachment attachment))

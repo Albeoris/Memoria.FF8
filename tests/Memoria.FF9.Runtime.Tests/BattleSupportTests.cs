@@ -10,6 +10,7 @@ internal static class BattleSupportTests
         CheckGuardianMog(resources);
         CheckStatusSetup(resources);
         CheckPhysicalModifiers(resources);
+        CheckWeaponStatus(resources);
         CheckRecovery(resources);
         CheckCoverAndMagic(resources);
         CheckSpellCost(resources);
@@ -62,6 +63,52 @@ internal static class BattleSupportTests
                     Require(battle.Units[2].Heading == 180, "the untouched monster still faces away");
                 }
             }
+        }
+    }
+
+    internal static void CheckWeaponStatus(Ff9Resources resources)
+    {
+        Strike(3, 27, 5, BattleCondition.Sleep, true);
+        Strike(4, 37, 7, BattleCondition.Petrify, false);
+        Strike(7, 47, 5, BattleCondition.Death, false);
+        Strike(7, 47, 5, BattleCondition.EasyKill, false);
+
+        void Strike(int slot, int weapon, ulong seed, BattleCondition expected, bool hitMotion)
+        {
+            GameProgress progress = Party(resources, slot);
+            progress.LastBattle = 305;
+            PartyMember caster = progress.Party.Members[slot];
+            caster.Equipment[0] = weapon;
+            Equip(caster, SupportAbility.AddStatus, SupportAbility.Accuracy);
+            byte[] globals = new byte[2048];
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, seed: 26, retainEffectGraphics: false);
+            while (battle.Frame < 6)
+            {
+                battle.Tick();
+            }
+
+            BattleUnit target = battle.Units[1];
+            target.MaxHp = target.Hp = 8000;
+            if (expected == BattleCondition.EasyKill)
+            {
+                target.Status |= (uint)BattleCondition.EasyKill;
+            }
+            battle.Units[0].Atb = battle.Units[0].MaxAtb;
+            battle.Tick();
+            battle.Tick(new FieldInput(Ff9Session.ConfirmButton));
+            while (battle.CurrentTiming is { } command && battle.Frame < command.Impact)
+            {
+                battle.Tick();
+            }
+            progress.Random.State = seed;
+            battle.Tick();
+            Require(battle.Actions is [{ TargetMask: 16, Damage: > 0 }] && target.Status == (uint)expected, $"weapon {weapon} applies damage before {expected}");
+            Require(target.Hp == (expected == BattleCondition.Death ? 0 : target.MaxHp - battle.Actions[0].Damage), "the status cannot absorb the preceding strike");
+            Require(target.LastImpact?.HasHitMotion == hitMotion, "the attempted weapon status controls the damage pose");
+            progress.Ticks = battle.Frame;
+            Ff9Battle restored = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+            restored.Tick();
+            Require(restored.Units[1].Status == target.Status && restored.Units[1].LastImpact == target.LastImpact, "the applied ailment and pose survive a save after impact");
         }
     }
 
@@ -478,7 +525,7 @@ internal static class BattleSupportTests
         }
     }
 
-    private static void CheckCoverAndMagic(Ff9Resources resources)
+    internal static void CheckCoverAndMagic(Ff9Resources resources)
     {
         foreach (SupportAbility ability in new[] { SupportAbility.Cover, SupportAbility.ProtectGirls })
         {
@@ -494,6 +541,7 @@ internal static class BattleSupportTests
                 battle.Tick();
             }
             Require(battle.Actions.Single() is { TargetMask: 1, Damage: > 0 } && battle.Units[1].Hp == hp && battle.Units[0].Hp < battle.Units[0].MaxHp, $"{ability} intercepts the intended single-target strike");
+            Require(battle.Units[0].LastImpact is { Damage: > 0, HasHitMotion: false }, "the protector stays in the cover pose during damage");
         }
 
         GameProgress magic = Party(resources, 0, 2);

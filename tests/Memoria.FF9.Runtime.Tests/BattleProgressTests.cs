@@ -493,6 +493,117 @@ internal static class BattleProgressTests
         return progress;
     }
 
+    internal static void TestDelayedOrders(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0, 1, 2);
+        progress.LastBattle = 858;
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(858), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        while (initial.Frame < 6)
+        {
+            initial.Tick();
+        }
+
+        // Two orders have already been submitted when the actors are disabled.
+        foreach (BattleUnit actor in initial.Units.Where(unit => unit.IsPlayer))
+        {
+            actor.Queued = true;
+            actor.Atb = actor.MaxAtb;
+        }
+        initial.Units[0].Status |= (uint)BattleCondition.Stop;
+        initial.Units[1].Status |= (uint)BattleCondition.Freeze;
+        initial.Units[1].StatusTime[25] = 10000;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with
+        {
+            Queue = [new(BattleActionKind.Defend, 0, 1, 0), new(BattleActionKind.Defend, 1, 2, 0), new(BattleActionKind.Defend, 2, 4, 0)]
+        };
+        progress.Ticks = saved.Frame;
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        battle.Tick();
+        Require(battle.Actions is [{ Slot: 2, Kind: BattleActionKind.Defend }], "the first mobile actor acts without waiting behind Stop and Freeze");
+        Require(battle.Capture(false).Queue is [{ Slot: 0 }, { Slot: 1 }], "deferred orders keep their priority");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+        for (int tick = 0; tick < 3; tick++)
+        {
+            copy.Tick();
+        }
+        Require(copy.Units.Take(2).All(unit => unit.Queued && unit.Atb == unit.MaxAtb), "an entirely blocked queue spends no gauges after restore");
+        copy.Units[1].Status &= ~(uint)BattleCondition.Freeze;
+        copy.Tick();
+        Require(copy.Actions is [{ Slot: 2 }, { Slot: 1 }], "a thawed actor can resume ahead of a stopped one");
+        copy.Units[0].Status &= ~(uint)BattleCondition.Stop;
+        copy.Tick();
+        Require(copy.Actions is [{ Slot: 2 }, { Slot: 1 }, { Slot: 0 }] && copy.Capture(false).Queue.Length == 0, "the last unblocked actor spends the original order once");
+    }
+
+    internal static void TestStatusRecovery(Ff9Resources resources, bool spell, BattleCondition status)
+    {
+        GameProgress progress = new() { LastBattle = 858 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Join(resources.Party, 6, false, 6, 2, 6);
+        progress.Party.Slots = [6, 0, -1, -1];
+        PartyMember caster = progress.Party.Members[6];
+        caster.Mp = caster.MaxMp = 100;
+        caster.Abilities = spell ? [21] : [];
+        progress.Party.Members[0].Status = (int)status;
+        progress.Inventory.Clear();
+        progress.AddItem(247, 2);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(858), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        IBattleEventHost host = battle;
+        host.WriteMember(0, 40, ushort.MaxValue);
+        while (battle.Frame < 240 && battle.Actions.Count == 0)
+        {
+            foreach (BattleUnit enemy in battle.Units.Where(unit => !unit.IsPlayer))
+            {
+                host.WriteMember(enemy.Slot, 40, 0);
+            }
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(battle.Actions is [{ Slot: 0, TargetMask: 2, Miss: false }] && battle.Actions[0].Ability == (spell ? 21 : 247), $"Dispel or a Remedy removes {status} from the incapacitated actor");
+        Require(progress.ItemCount(247) == (spell ? 2 : 1) && battle.Units[0].Mp == (spell ? 84 : 100), "only one remedy is spent and a learned spell takes priority");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+        int gauge = copy.Units[1].Atb;
+        copy.Tick();
+        BattleUnit patient = copy.Units[1];
+        Require(!patient.Has(status) && patient.CanAct && (patient.Atb > gauge || gauge == patient.MaxAtb && copy.ReadySlot == patient.Slot), "the restored patient charges or takes the turn accumulated under Venom");
+    }
+
+    internal static void TestCounterReserve(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0, 1, 2, 3);
+        progress.LastBattle = 300;
+        progress.Inventory.Clear();
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(300), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        ((IBattleEventHost)battle).WriteMember(0, 40, ushort.MaxValue);
+        while (battle.ReadySlot == null && battle.Frame < 100)
+        {
+            battle.Tick();
+        }
+        progress.Ticks = battle.Frame;
+        Ff9Battle.Command[] strikes =
+        [
+            new(BattleActionKind.Attack, 2, 16, 176),
+            new(BattleActionKind.Attack, 3, 16, 176)
+        ];
+        Ff9Battle.Snapshot state = battle.Capture(false) with
+        {
+            Actions =
+            [
+                new BattleAction(0, BattleActionKind.EnemyCommand, 4, 15, 0, 93, 1200, false, false),
+                new BattleAction(1, BattleActionKind.Counter, 4, 1, 3, 8, 200, false, false)
+            ],
+            Queue = strikes
+        };
+        Ff9Battle waiting = Ff9Battle.Restore(resources, progress, globals, state, retainEffectGraphics: false);
+        Require(waiting.AutoPlayInput() == default, "keep a healing reserve after a party-wide HP reduction and a counter");
+        Ff9Battle ready = Ff9Battle.Restore(resources, progress, globals, state with { Queue = strikes[..1] }, retainEffectGraphics: false);
+        Require(ready.AutoPlayInput().Buttons == Ff9Session.ConfirmButton, "resume attacks as the queue empties");
+    }
+
     internal static void TestOpeningDefense(Ff9Resources resources)
     {
         GameProgress progress = PhysicalTeam(resources, 930);

@@ -133,13 +133,21 @@ internal sealed class Ff9Game : GamePresentationHost
             QuickSave();
         }
 
-        bool suspended = session.GameOver || paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
-        scene.UpdateAudio(session, fieldAudio, gameTime.ElapsedGameTime, suspended);
-        if (!scene.ShowingResult)
+        bool suspended = paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
+        bool gameOver = session.GameOver && !scene.ShowingResult;
+        scene.UpdateAudio(session, fieldAudio, gameTime.ElapsedGameTime, suspended || gameOver);
+        if (!scene.ShowingResult && !gameOver)
         {
             scene.UpdateMovie(session, suspended);
         }
-        if (!suspended && automatic == null && scene.UpdateNaming(session, input, keyboard, pad.IsConnected))
+        if (gameOver)
+        {
+            if (!suspended && scene.AdvanceGameOver(gameTime.ElapsedGameTime, input.Confirm))
+            {
+                Exit();
+            }
+        }
+        else if (!suspended && automatic == null && scene.UpdateNaming(session, input, keyboard, pad.IsConnected))
         {
             controls.Clear();
             tickUnits = 0;
@@ -156,7 +164,7 @@ internal sealed class Ff9Game : GamePresentationHost
         if (feedback != null)
         {
             ControllerVibration request = default;
-            if (IsActive && !suspended && !scene.ShowingResult && !session.State.MenuOpen)
+            if (IsActive && !suspended && !gameOver && !scene.ShowingResult && !session.State.MenuOpen)
             {
                 request = session.Battle?.Vibration ?? session.State.Vibration?.Output ?? default;
             }
@@ -220,7 +228,7 @@ internal sealed class Ff9Game : GamePresentationHost
                 tickUnits = 0;
                 break;
             }
-            if (previous is { Finished: true, Rewards.Paid: true })
+            if (previous is { Finished: true })
             {
                 scene.ShowResult(previous, session.Progress);
                 controls.Clear();

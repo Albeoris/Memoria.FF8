@@ -22,9 +22,10 @@ internal sealed partial class Ff9Scene
             DrawStatus(session, keyboard, bounds, paused, false, margin, size);
             return;
         }
-        if (session.GameOver)
+        if (session.GameOver && !ShowingResult)
         {
-            DrawPanel("Game Over", bounds, bounds.Center.Y + margin * 2, margin, size * 1.5f, Color.White);
+            DrawGameOver(bounds);
+            DrawStatus(session, keyboard, bounds, paused, false, margin, size);
             return;
         }
         int bottom = bounds.Bottom - margin;
@@ -58,7 +59,7 @@ internal sealed partial class Ff9Scene
         }
         else if (session.State.Menu is { } menu)
         {
-            DrawParty(menu, session.Progress, bounds, size, margin, confirm, cancel);
+            DrawParty(menu, session, bounds, size, margin, confirm, cancel, keyboard.BindingHint(ControlAction.Card));
         }
         else
         {

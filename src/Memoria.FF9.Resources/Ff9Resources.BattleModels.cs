@@ -43,7 +43,36 @@ public sealed partial class Ff9Resources
     public FieldTextureTrack[] ReadArenaTracks(int number)
     {
         byte[] bytes = ReadBytes(Bundle(2), $"assets/resources/battlemap/battletexanim/tam_b{number:D3}.tab.bytes");
-        return FieldTextureTrack.Parse(bytes, null);
+        return FieldTextureTrack.ParseArena(bytes);
+    }
+
+    public IReadOnlyDictionary<ArenaSurface, ArenaTextureAnimation> ReadArenaAnimations(BattleEnvironment environment)
+    {
+        Dictionary<ArenaSurface, ArenaTextureAnimation> result = [];
+        if (environment.TextureCount == 0)
+        {
+            return result;
+        }
+        int number = environment.Number;
+        ArenaProfiles profile = Catalog.BattleModels.Arena;
+        FieldTextureTrack[] tracks = ReadArenaTracks(number);
+        if (!Catalog.BattleModels.ArenaMaterials.TryGetValue(number, out var mappings) || tracks.Length != mappings.Length || tracks.Length < environment.TextureCount)
+        {
+            throw new InvalidDataException($"Arena {number} has inconsistent texture animation bindings.");
+        }
+        for (int i = 0; i < environment.TextureCount; i++)
+        {
+            int model = number == profile.ObjectTextures ? i - 1 : -1;
+            (int group, int material) = mappings[i];
+            ArenaTextureAnimation animation = new(tracks[i], profile.ReversedScroll == (number, i));
+            result.Add(new ArenaSurface(model, group, material), animation);
+            if (tracks[i].Frames.Length == 0 && profile.SecondaryScroll.TryGetValue(number, out var secondary))
+            {
+                // Multiple scrolling tracks can write this slot in one tick. The last one wins.
+                result[new ArenaSurface(-1, secondary.Group, secondary.Material)] = animation;
+            }
+        }
+        return result;
     }
 
     private UnityModel ReadArenaModel(string background)

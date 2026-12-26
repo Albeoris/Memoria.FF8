@@ -9,7 +9,6 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
-    private readonly Dictionary<UnityTexture2D, Texture2D> worldImages = [];
     private UnitySpriteSheet? worldButtons;
     private UnitySpriteSheet? chocographs;
     private WorldTitleGraphic? continentTitle;
@@ -50,7 +49,7 @@ internal sealed partial class Ff9Scene
             void DrawTitle(UnityTexture2D source)
             {
                 Vector2 center = new(source.Width * 0.5f, source.Height * 0.5f);
-                batch.Draw(WorldTexture(source), position, null, Color.White * opacity, 0, center, scale, SpriteEffects.None, 0);
+                batch.Draw(UiTexture(source), position, null, Color.White * opacity, 0, center, scale, SpriteEffects.None, 0);
             }
         }
     }
@@ -66,7 +65,7 @@ internal sealed partial class Ff9Scene
         if (full)
         {
             batch.Draw(triangles.Target, bounds, Color.Black);
-            Texture2D background = WorldTexture(resources.ReadWorldMap(map.ExpandedMap));
+            Texture2D background = UiTexture(resources.ReadWorldMap(map.ExpandedMap));
             Vector2 size = new(1278f / background.Width, 1080f / background.Height);
             batch.Draw(background, center, null, Color.White, 0, new Vector2(background.Width, background.Height) / 2, size * scale, SpriteEffects.None, 0);
             if (state.MapMarkersHidden)
@@ -149,33 +148,8 @@ internal sealed partial class Ff9Scene
         static float Rotation(int bearing) => bearing * (MathF.Tau / 4096) + MathF.PI / 2;
     }
 
-    private Texture2D WorldTexture(UnityTexture2D source)
-    {
-        if (worldImages.TryGetValue(source, out Texture2D? texture))
-        {
-            return texture;
-        }
-        byte[] rgba = source.DecodeRgba32();
-        for (int i = 0; i < rgba.Length; i += 4)
-        {
-            int alpha = rgba[i + 3];
-            rgba[i] = (byte)((rgba[i] * alpha + 127) / 255);
-            rgba[i + 1] = (byte)((rgba[i + 1] * alpha + 127) / 255);
-            rgba[i + 2] = (byte)((rgba[i + 2] * alpha + 127) / 255);
-        }
-        texture = new Texture2D(device, source.Width, source.Height);
-        texture.SetData(rgba);
-        worldImages.Add(source, texture);
-        return texture;
-    }
-
     private void DisposeWorldInterface()
     {
-        foreach (Texture2D texture in worldImages.Values)
-        {
-            texture.Dispose();
-        }
-        worldImages.Clear();
         worldButtons?.Dispose();
         chocographs?.Dispose();
     }

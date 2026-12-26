@@ -3,7 +3,7 @@ using static System.Reflection.Metadata.ILOpCode;
 
 namespace Memoria.FF9.Resources;
 
-internal sealed record FieldOverlayDisplay(string OpaqueMap, int OpaqueIndex, string ScrollingMap, float ScrollOffsetX)
+internal sealed record FieldOverlayDisplay(string OpaqueMap, int OpaqueIndex, string ScrollingMap, float ScrollOffsetX, IReadOnlySet<int> SubpixelParallax, FieldTileDepth TileDepth)
 {
     public FieldBackground Apply(string background, FieldBackground scene)
     {
@@ -59,7 +59,39 @@ internal sealed partial class PartyTableReader
         {
             throw Invalid();
         }
-        return new FieldOverlayDisplay(background, overlay, scroll, offset);
+        return new FieldOverlayDisplay(background, overlay, scroll, offset, ReadSubpixelParallax(), ReadTileDepth());
+    }
+
+    private HashSet<int> ReadSubpixelParallax()
+    {
+        Open("FieldMap", "EBG_sceneServiceScroll");
+        index = 0x266;
+        HashSet<int> fields = [];
+        int apply = -1;
+        while (true)
+        {
+            if (!fields.Add(FieldMapNumber()))
+            {
+                throw Invalid();
+            }
+            if (Next(Bne_un))
+            {
+                if (BranchTarget(Bne_un) <= apply || index != apply)
+                {
+                    throw Invalid();
+                }
+                break;
+            }
+            int target = BranchTarget(Beq);
+            if (apply >= 0 && target != apply)
+            {
+                throw Invalid();
+            }
+            apply = target;
+        }
+        Expect(Ldloc_3, Ldc_i4_1);
+        Field(Stfld, "isSpecialParallax");
+        return fields;
     }
 
     private (string, int) ReadOpaqueLayer(string source, int start, int local)

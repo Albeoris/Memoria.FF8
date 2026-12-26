@@ -13,6 +13,22 @@ public sealed record UnityAnimation(UnityReference Owner, bool Enabled, UnityRef
 
 public sealed partial class UnityArchive
 {
+    public UnityTexture2D ReadStandaloneSprite(UnityObject item, UnityAssetSet? links = null)
+    {
+        UnitySprite sprite = ReadSprite(item);
+        (UnityArchive file, UnityObject source) = links != null
+            ? links.Resolve(this, sprite.Texture)
+            : sprite.Texture.FileId == 0 ? (this, this.Resolve(sprite.Texture.PathId)) : throw new InvalidDataException($"Missing linked archive for sprite {sprite.Name}.");
+        UnityTexture2D texture = file.ReadTexture2D(source);
+        Vector4 full = new(0, 0, texture.Width, texture.Height);
+        // A tight mesh may cover only the opaque pixels of a full, unpacked texture.
+        if (sprite.Rect != full || (sprite.Settings & 1) != 0 || !sprite.Alpha.IsNull)
+        {
+            throw new NotSupportedException($"Expected an unpacked sprite for {sprite.Name}.");
+        }
+        return texture;
+    }
+
     public UnityGameObject ReadGameObject(UnityObject asset)
     {
         UnityReader reader = UnityModelData.Open(this, asset, 1);

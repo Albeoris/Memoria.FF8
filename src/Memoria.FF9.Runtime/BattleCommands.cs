@@ -19,7 +19,7 @@ public sealed partial class Ff9Battle
         {
             BeginEscape();
         }
-        if (Performance == null && _pendingResult == null && Phase is not (DefeatPhase or EscapePhase) && _commands.TryDequeue(out Command command))
+        if (Performance == null && _pendingResult == null && Phase is not (DefeatPhase or EscapePhase) && TryTakeCommand(out Command command))
         {
             BeginCommand(command);
         }
@@ -55,6 +55,40 @@ public sealed partial class Ff9Battle
             Resolve(running with { TargetMask = target });
             QueueFigures(performance, Frame);
         }
+    }
+
+    private bool TryTakeCommand(out Command selected)
+    {
+        // Temporary incapacitation does not cancel an order. Scan past
+        // blocked actors without changing the order of the remaining queue.
+        selected = default;
+        bool found = false;
+        for (int remaining = _commands.Count; remaining > 0; remaining--)
+        {
+            Command command = _commands.Dequeue();
+            if (!found && !CommandBlocked(command))
+            {
+                selected = command;
+                found = true;
+            }
+            else
+            {
+                _commands.Enqueue(command);
+            }
+        }
+        return found;
+    }
+
+    private bool CommandBlocked(Command command)
+    {
+        if (command.Kind == BattleActionKind.ScriptSequence || command.CommandId is 56 or 58 or > 59)
+        {
+            return false;
+        }
+
+        BattleUnit actor = Unit(command.Slot);
+        const BattleCondition blocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop | BattleCondition.Freeze;
+        return actor.Has(blocked) || command.CommandId == 57 && !actor.Alive;
     }
 
     private void ApplySequenceChange(BattleCommandTiming timing, BattleVisualStep step)
@@ -104,10 +138,16 @@ public sealed partial class Ff9Battle
             return;
         }
 
+        if (step.Operation == BattleVisualOperation.Scale)
+        {
+            // Sequence transforms affect the mesh only. The event script owns the shadow.
+            Unit(timing.Slot).Scale = step.Value;
+            return;
+        }
+
         int property = step.Operation switch
         {
             BattleVisualOperation.Shadow => 54,
-            BattleVisualOperation.Scale => 55,
             BattleVisualOperation.Hide => 59,
             BattleVisualOperation.Show => 60,
             BattleVisualOperation.TexturePlay => 61,
@@ -434,6 +474,7 @@ public sealed partial class Ff9Battle
             BattleImpactSymbol symbols = BattleImpactSymbol.None;
             bool trouble = program is 1 or 2 or 3 or 4 or 5 or 7 or 8 && target.Has(BattleCondition.Trouble);
             bool targetCritical = false;
+            uint weaponStatus = 0;
             if (breath.HasValue)
             {
                 result = breath;
@@ -478,7 +519,7 @@ public sealed partial class Ff9Battle
                     }
                     else if (command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.AddStatus) && actor.Weapon!.Rate > _random.Word() % 100)
                     {
-                        symbols |= AlterStatus(target, _catalog.AddedStatuses[actor.Weapon.AddedStatus]) & BattleImpactSymbol.Death;
+                        weaponStatus = _catalog.AddedStatuses[actor.Weapon.AddedStatus];
                     }
                     if (program == 107 && target.IsPlayer)
                     {
@@ -497,6 +538,7 @@ public sealed partial class Ff9Battle
             }
             bool directHp = program is 22 or 25 or 27 or 93;
             bool showZeroHp = false;
+            bool hitMotion = false;
             bool counter = CounterAttack(target, actor, command, ability);
             if (result is int amount)
             {
@@ -531,6 +573,8 @@ public sealed partial class Ff9Battle
                     // attacker can benefit from the same opening.
                     target.FaceOpponent();
                 }
+                // Capture the recipient's pose before a fatal hit changes its state.
+                hitMotion = (amount > 0 || directHp) && target.CanPlayHitMotion(actor, ability.Category, weaponStatus);
                 damage += amount;
                 target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
                 if (mpDamage is int mana)
@@ -542,7 +586,7 @@ public sealed partial class Ff9Battle
                 {
                     ShareTroubleDamage(target, amount);
                 }
-                if (amount > 0 && !actor.IsPlayer && target.IsPlayer)
+                if ((amount > 0 || directHp) && !actor.IsPlayer && target.IsPlayer)
                 {
                     if (!counter && command.Kind == BattleActionKind.EnemyCommand)
                     {
@@ -555,11 +599,17 @@ public sealed partial class Ff9Battle
                     }
                 }
             }
+            // A weapon can put its victim to sleep after the same strike woke it.
+            // Death from the blow itself prevents the secondary application.
+            if (weaponStatus != 0 && target.Alive && ((weaponStatus & (uint)BattleCondition.Death) == 0 || !target.Has(BattleCondition.EasyKill)))
+            {
+                symbols |= AlterStatus(target, weaponStatus) & BattleImpactSymbol.Death;
+            }
             if (command.Kind != BattleActionKind.Steal || result.HasValue)
             {
                 // Direct HP assignments can produce a hit pose without
                 // displaying a numerical damage figure.
-                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols, directHp, showZeroHp);
+                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols, directHp, showZeroHp, hitMotion);
             }
 
             NotifyEnemy(actor, target, command);

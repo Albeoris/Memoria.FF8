@@ -10,6 +10,8 @@ public sealed partial record FieldResources
 {
     internal FieldVisualCatalog? Visuals { get; init; }
 
+    public bool SubpixelParallax => Visuals?.Layers.SubpixelParallax.Contains(Id) == true;
+
     public FieldRainVolume? RainVolume => Visuals?.Rain is { } volume && string.Equals(BackgroundId, volume.Background, StringComparison.OrdinalIgnoreCase) ? volume : null;
 
     public float LoopOffsetX => Visuals?.Layers is { } display && string.Equals(BackgroundId, display.ScrollingMap, StringComparison.OrdinalIgnoreCase) ? display.ScrollOffsetX : 0;
@@ -81,6 +83,11 @@ public sealed partial class Ff9Resources
         }
         bool exclude = Language == FieldVisuals.Language && string.Equals(background, FieldVisuals.Background, StringComparison.OrdinalIgnoreCase);
         scene = FieldMaps.ApplyDepth(background, scene, exclude ? (FieldVisuals.Overlay, FieldVisuals.Sprite) : null);
+        FieldTileDepth tiles = FieldVisuals.Layers.TileDepth;
+        if (Catalog.Backgrounds.TryGetValue(tiles.Field, out string? selected) && string.Equals(background, selected, StringComparison.OrdinalIgnoreCase))
+        {
+            scene = tiles.Apply(scene);
+        }
         return FieldVisuals.Layers.Apply(background, scene);
     }
 }

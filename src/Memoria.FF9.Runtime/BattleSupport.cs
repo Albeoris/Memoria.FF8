@@ -6,11 +6,7 @@ public sealed partial class Ff9Battle
 {
     private int SpellCost(BattleUnit actor, BattleAttack attack)
     {
-        int cost = attack.MpCost;
-        if (_machine.Globals[18] != 0 && (attack.Type & 4) != 0)
-        {
-            cost *= 4;
-        }
+        int cost = RecoveryMagic.Cost(attack, _machine.Globals[18] != 0);
         return actor.Supports(SupportAbility.HalfMp) ? cost / 2 : cost;
     }
 }

@@ -92,7 +92,7 @@ public sealed partial class Ff9Resources
         return new HudLabel(HudBoundsAt(node, widget, origin), alignment, widget["mFontSize"].Int32(), HudNode.Color(widget["mColor"]), caption);
     }
 
-    private static HudBox HudBoundsAt(HudNode node, UnityField widget, Vector2 origin)
+    internal static HudBox HudBoundsAt(HudNode node, UnityField widget, Vector2 origin)
     {
         Vector2 size = HudNode.Size(widget);
         int pivot = widget["mPivot"].Int32();

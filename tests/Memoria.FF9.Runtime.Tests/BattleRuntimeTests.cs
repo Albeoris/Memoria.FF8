@@ -41,6 +41,7 @@ public static class BattleRuntimeTests
             }
         }
         BattleSkillTests.CheckSummonCost(resources);
+        BattleSkillTests.CheckSpellPlanning(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_835") == "1")
         {
             BattleScriptTests.TestSummonRay(resources);
@@ -71,6 +72,15 @@ public static class BattleRuntimeTests
         TestSpellMenu(opening, resources.Party);
         TestSpellChoice(resources);
         TestGuestCommands(resources);
+        TestReadyQueue(resources);
+        BattleProgressTests.TestCounterReserve(resources);
+        BattleProgressTests.TestDelayedOrders(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_STOP") == "1")
+        {
+            BattleProgressTests.TestStatusRecovery(resources, true, BattleCondition.Stop);
+            BattleProgressTests.TestStatusRecovery(resources, false, BattleCondition.Stop);
+            BattleProgressTests.TestStatusRecovery(resources, false, BattleCondition.Venom);
+        }
         BattleScriptTests.TestConditions(resources);
         BattleScriptTests.TestPeriodicFigures(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_TRANCE") == "1")
@@ -583,6 +593,10 @@ public static class BattleRuntimeTests
         Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 0);
         ChooseFirstSpell();
         Require(battle.SelectedAbility == 1 && battle.CanGroup && battle.SelectedMask == 1, "Cure starts on one friend");
+        Press(0x400);
+        Require(battle.SelectedMask == 3, "left shoulder selects the entire party");
+        Press(0x800);
+        Require(battle.SelectedMask == 1, "right shoulder returns to the original target");
         Press(Ff9Session.SpecialButton);
         Require(battle.SelectedMask == 3, "group selection matches the allied party");
         Press(Ff9Session.ConfirmButton);
@@ -634,6 +648,51 @@ public static class BattleRuntimeTests
         void Press(int buttons)
         {
             battle.Tick(new FieldInput(buttons));
+            battle.Tick();
+        }
+    }
+
+    private static void TestReadyQueue(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 915 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        IBattleEventHost host = battle;
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, 0);
+        }
+        while (battle.Frame < 6)
+        {
+            battle.Tick();
+        }
+        foreach (int slot in new[] { 2, 1, 0 })
+        {
+            host.WriteMember(slot, 40, ushort.MaxValue);
+            battle.Tick();
+        }
+        Require(battle.ReadySlot == 2, "the first charged actor keeps the cursor");
+        Press(Ff9Session.MenuButton);
+        progress.Ticks = battle.Frame;
+        Ff9Battle.Snapshot saved = battle.Capture(false);
+        Ff9Battle legacy = Ff9Battle.Restore(resources, progress, globals, saved with { Input = saved.Input with { ReadyOrder = null } }, retainEffectGraphics: false);
+        Require(legacy.ReadySlot == 2 && legacy.Capture(false).Input.ReadyOrder is [2, 0, 1], "older snapshots keep the active cursor ahead of other full gauges");
+
+        battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+        Press(Ff9Session.MenuButton);
+        Require(battle.ReadySlot == 1 && battle.Choices.Count > 0 && battle.Actions.Count == 0, "Menu rotates charged actors in saved arrival order without spending a turn");
+        Press(Ff9Session.MenuButton);
+        Require(battle.ReadySlot == 0 && battle.Choices.Count > 0, "the last waiting actor gets the next turn");
+        ((IBattleEventHost)battle).WriteMember(2, 36, 0);
+        Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
+        Require(battle.Actions is [{ Kind: BattleActionKind.Defend, Slot: 0 }] && battle.ReadySlot == 1, "handoff skips the knocked-out waiting actor");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
             battle.Tick();
         }
     }

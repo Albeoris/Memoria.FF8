@@ -1,6 +1,8 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
+using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -8,6 +10,96 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff9BattleRenderingTests
 {
+    [Fact]
+    public void ScriptScaleControlsQuantizedShadowRadiiIndependentlyOfAnimatedScale()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new() { LastBattle = 305 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, 1);
+        BattleUnit actor = battle.Units[0];
+        IBattleEventHost script = battle;
+        BattleShadow plate = new(239, 199, 0, 0, 0, 0);
+        Assert.Equal(new Vector2(238, 192), Ff9BattleRenderer.ShadowRadii(plate, actor.ShadowScale));
+        script.WriteMember(actor.Slot, 55, 6144);
+        Assert.Equal(6144, actor.Scale);
+        Assert.Equal(new Vector2(350, 288), Ff9BattleRenderer.ShadowRadii(plate, actor.ShadowScale));
+        actor.Scale = 3072;
+        Ff9Battle restored = Ff9Battle.Restore(resources, progress, globals, battle.Capture(false), true);
+        Assert.Equal(3072, restored.Units[0].Scale);
+        Assert.Equal(6144, restored.Units[0].ShadowScale);
+        script.WriteMember(actor.Slot, 56, 0);
+        Assert.Equal(4096, actor.ShadowScale);
+        actor.Status |= (uint)BattleCondition.Mini;
+        Assert.Equal(2048, actor.Scale);
+        Assert.Equal(new Vector2(112, 96), Ff9BattleRenderer.ShadowRadii(plate, actor.ShadowScale));
+        Ff9Battle.Snapshot old = battle.Capture(false);
+        old.Units[0] = old.Units[0] with { Pose = old.Units[0].Pose with { Scale = 4096, ShadowScale = null } };
+        Ff9Battle legacy = Ff9Battle.Restore(resources, progress, globals, old, true);
+        Assert.Equal(2048, legacy.Units[0].Scale);
+        Assert.Equal(2048, legacy.Units[0].ShadowScale);
+        legacy.Units[0].Status &= ~(uint)BattleCondition.Mini;
+        Assert.Equal(4096, legacy.Units[0].ShadowScale);
+        Assert.Equal(4096, legacy.Units[0].Scale);
+    }
+
+    [Fact]
+    public void InterruptedBattleKeepsTheArenaAndEnemiesThroughTheClosingTicks()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleRenderer renderer = new(resources);
+        GameProgress progress = new() { LastBattle = 305 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        byte[] globals = new byte[2048];
+        Ff9Battle source = new(resources.LoadBattle(305), progress, resources.Party, globals, 1);
+        Ff9Battle.Snapshot saved = source.Capture(false) with { Phase = 1, PendingResult = 5 };
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, true);
+        for (int tick = 0; tick < 30 && !battle.Finished; tick++)
+        {
+            battle.Tick();
+        }
+        Assert.True(battle.Finished);
+        Assert.Equal(5, battle.Result);
+        Assert.Equal(32, renderer.ResultDelay(battle));
+        Sink interrupted = new();
+        renderer.Draw(interrupted, battle, 640, 440, 31);
+        Assert.Equal(0, interrupted.WipeTriangles);
+        foreach (BattleUnit unit in battle.Units.Where(unit => !unit.IsPlayer))
+        {
+            unit.Active = false;
+        }
+        Sink empty = new();
+        renderer.Draw(empty, battle, 640, 440, 31);
+        Assert.True(interrupted.Count > empty.Count);
+    }
+
+    [Fact]
+    public void ArenaMotionUsesTheInstalledOscillatorAndThePoseClockSeparately()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        ArenaProfiles profiles = resources.Catalog.BattleModels.Arena;
+        const float turn = MathF.Tau / 4096;
+        Matrix4x4 first = Sample(68, 0);
+        Matrix4x4 second = Sample(110, 0);
+        Assert.Equal(MathF.Sin(618 * turn), first.M12, 5);
+        Assert.Equal(MathF.Sin(55 * turn), second.M12, 5);
+        Assert.Equal(340, Sample(112, 0).M42);
+        Assert.Equal(1438, Sample(112, 1).M42);
+        Assert.Equal(778, Sample(112, 2).M42);
+        Assert.Equal(MathF.Sin(24 * 30 * turn), Sample(171, 0).M12, 5);
+
+        Matrix4x4 Sample(int arena, int index) => Ff9BattleRenderer.ObjectTransform(profiles.Animation(arena, index), 30);
+    }
+
     [Theory]
     [InlineData(316)]
     [InlineData(317)]
@@ -179,6 +271,7 @@ public sealed class Ff9BattleRenderingTests
     {
         public readonly HashSet<PixelImage> Textures = new(ReferenceEqualityComparer.Instance);
         public bool Completed { get; private set; }
+        public int WipeTriangles { get; private set; }
         public int Count { get; private set; }
         public double Checksum { get; private set; }
 
@@ -189,6 +282,10 @@ public sealed class Ff9BattleRenderingTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
+            if (material.Texture == null && material.Blend == TriangleBlend.Subtract && material.DepthComparison == TriangleDepthComparison.Always)
+            {
+                WipeTriangles++;
+            }
             if (material.Texture is not { } texture || !material.DepthWrite)
             {
                 return;

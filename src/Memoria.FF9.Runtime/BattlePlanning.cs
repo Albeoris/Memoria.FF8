@@ -69,6 +69,10 @@ public sealed partial class Ff9Battle
                 return ChooseItem(gem, enemy);
             }
         }
+        if (enemy != null && PlanStatusRecovery(actor) is FieldInput recovery)
+        {
+            return recovery;
+        }
         if (enemy != null && FindItem(62) >= 0)
         {
             BattleUnit? stone = Units.Where(unit => unit.IsPlayer && unit.Targetable && unit.Active && unit.Alive &&
@@ -100,7 +104,7 @@ public sealed partial class Ff9Battle
             return PressMenu(Ff9Session.CancelButton);
         }
         int spell = FindSpell(actor, enemy);
-        bool exploitsWeakness = enemy != null && spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
+        bool exploitsWeakness = enemy != null && ExploitsWeakness(spell, enemy);
         bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
         bool canDelegate = (exploitsWeakness || tranceSkill) && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
         // Every ordinary command spends trance. Let an available ally handle
@@ -110,20 +114,9 @@ public sealed partial class Ff9Battle
             return Aim(enemy.Slot, 1);
         }
         bool healingSpell = spell >= 0 && _catalog.Abilities[spell].Program == 10;
-        if (healingSpell)
+        if (healingSpell && HealingTargets(actor) is { } healing)
         {
-            BattleUnit[] allies = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable).ToArray();
-            BattleCondition avoid = BattleCondition.Petrify | BattleCondition.Zombie;
-            if (!actor.Supports(SupportAbility.ReflectNull))
-            {
-                avoid |= BattleCondition.Reflect;
-            }
-            BattleUnit[] hurt = allies.Where(unit => unit.Hp < unit.MaxHp && !unit.Has(avoid) && !RestorativePending(unit)).OrderBy(unit => (double)unit.Hp / unit.MaxHp).ToArray();
-            if (hurt.Length > 0 && (hurt.Length > 1 || hurt[0].Hp * 3 <= hurt[0].MaxHp * 2))
-            {
-                bool split = hurt.Length > 1 && !allies.Any(unit => unit.Has(avoid));
-                return Aim(hurt[0].Slot, 1, split);
-            }
+            return Aim(healing.Patient.Slot, 1, healing.Group);
         }
 
         if (!canDelegate && FindItem(72) >= 0)
@@ -182,7 +175,7 @@ public sealed partial class Ff9Battle
         {
             return default;
         }
-        if (spell >= 0 && !healingSpell && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness || ExpectedDamage(actor, enemy, _catalog.Abilities[spell]) > ExpectedDamage(actor, enemy, null)))
+        if (spell >= 0 && !healingSpell && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness || ExpectedDamage(actor, enemy, _catalog.Abilities[spell], spell) > ExpectedDamage(actor, enemy, null)))
         {
             return Aim(enemy.Slot, 1);
         }
@@ -192,13 +185,66 @@ public sealed partial class Ff9Battle
             return Aim(actor.Slot, -1);
         }
 
+        // A counter immediately after a party-wide HP reduction can wipe out
+        // the party. Once both moves have been seen, keep half of the party
+        // out of the attack queue so healing can begin before more counters.
+        int strikes = _commands.Count(command => command.Kind == BattleActionKind.Attack);
+        if (strikes > 0 && strikes * 2 >= Units.Count(unit => unit.IsPlayer && unit.EnteredAlive) &&
+            _actions.Any(action => action.Kind == BattleActionKind.Counter) &&
+            _actions.Any(action => action.Program == 93 && action.Slot == enemy.Slot))
+        {
+            return default;
+        }
+
         return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
     }
 
     private bool ExploitsWeakness(BattleUnit actor, BattleUnit enemy)
     {
-        int spell = FindSpell(actor, enemy);
-        return spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
+        return ExploitsWeakness(FindSpell(actor, enemy), enemy);
+    }
+
+    private bool ExploitsWeakness(int spell, BattleUnit enemy)
+    {
+        if (spell < 0)
+        {
+            return false;
+        }
+        BattleAttack ability = _catalog.Abilities[spell];
+        return (enemy.Elements.Weak & ability.Element) != 0 && (ability.Program != 9 || ability.Power > enemy.MagicDefense);
+    }
+
+    private FieldInput? PlanStatusRecovery(BattleUnit actor)
+    {
+        const uint incapacitating = (uint)(BattleCondition.Stop | BattleCondition.Venom);
+        foreach (BattleUnit patient in Units)
+        {
+            uint ailments = patient.Status & ~patient.PermanentStatuses & incapacitating;
+            if (ailments == 0 || !patient.IsPlayer || !patient.Active || !patient.Alive || !patient.Targetable || RestorativePending(patient))
+            {
+                continue;
+            }
+
+            foreach (BattleChoice choice in LearnedSpells(actor))
+            {
+                BattleAttack spell = _catalog.Abilities[choice.Ability];
+                if (spell.Program == 12 && (_catalog.AddedStatuses[spell.AddedStatus] & ailments) != 0 && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(patient, spell)))
+                {
+                    return ChooseFromMenu(BattleActionKind.Spell, choice.Ability, patient);
+                }
+            }
+
+            int start = _catalog.Items.Length - _catalog.ItemEffects.Length;
+            for (int i = 0; i < _catalog.ItemEffects.Length; i++)
+            {
+                ItemEffect remedy = _catalog.ItemEffects[i];
+                if (remedy.Program == 73 && (remedy.Status & ailments) != 0 && CanUseBattleItem(start + i, patient))
+                {
+                    return ChooseItem(start + i, patient);
+                }
+            }
+        }
+        return null;
     }
 
     private FieldInput? OpeningTent(BattleUnit enemy)
@@ -227,13 +273,15 @@ public sealed partial class Ff9Battle
         return ChooseItem(tent, enemy);
     }
 
-    private FieldInput ChooseItem(int item, BattleUnit target)
+    private FieldInput ChooseItem(int item, BattleUnit target) => ChooseFromMenu(BattleActionKind.Item, item, target);
+
+    private FieldInput ChooseFromMenu(BattleActionKind kind, int ability, BattleUnit target)
     {
         if (_choices.Count == 0)
         {
             return PressMenu(Ff9Session.MenuButton);
         }
-        int index = _choices.FindIndex(choice => choice.Kind == BattleActionKind.Item && choice.Ability == item);
+        int index = _choices.FindIndex(choice => choice.Kind == kind && choice.Ability == ability);
         if (index < 0 || _aiming && ChoiceIndex != index)
         {
             return PressMenu(Ff9Session.CancelButton);
@@ -276,7 +324,7 @@ public sealed partial class Ff9Battle
 
         bool IsRestorative(BattleActionKind kind, int ability, int slot)
         {
-            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program == 10 ||
+            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 10 or 12 ||
                 kind == BattleActionKind.Attack && Unit(slot).HealsWithWeapon && unit.IsPlayer && !IsUndead(unit);
         }
     }
@@ -344,50 +392,95 @@ public sealed partial class Ff9Battle
         return Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
     }
 
+    private (BattleUnit Patient, bool Group, int Missing)? HealingTargets(BattleUnit actor)
+    {
+        BattleUnit[] allies = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable).ToArray();
+        BattleCondition avoid = BattleCondition.Petrify | BattleCondition.Zombie;
+        if (!actor.Supports(SupportAbility.ReflectNull))
+        {
+            avoid |= BattleCondition.Reflect;
+        }
+        BattleUnit[] hurt = allies.Where(unit => unit.Hp < unit.MaxHp && !unit.Has(avoid) && !RestorativePending(unit)).OrderBy(unit => (double)unit.Hp / unit.MaxHp).ToArray();
+        if (hurt.Length == 0 || hurt.Length == 1 && hurt[0].Hp * 3 > hurt[0].MaxHp * 2)
+        {
+            return null;
+        }
+        bool split = hurt.Length > 1 && !allies.Any(unit => unit.Has(avoid));
+        int missing = split ? hurt.Max(unit => unit.MaxHp - unit.Hp) : hurt[0].MaxHp - hurt[0].Hp;
+        return (hurt[0], split, missing);
+    }
+
     private int FindSpell(BattleUnit actor, BattleUnit? enemy = null)
     {
         enemy ??= PreferredEnemy();
         int best = -1;
         int damage = 0;
+        int cure = -1;
+        int restored = 0;
+        (BattleUnit Patient, bool Group, int Missing)? healing = null;
         foreach (BattleChoice choice in LearnedSpells(actor))
         {
             BattleAttack ability = _catalog.Abilities[choice.Ability];
             if (ability.Program == 10)
             {
-                return choice.Ability;
+                if (cure < 0)
+                {
+                    healing = HealingTargets(actor);
+                }
+                int hp = RecoveryMagic.Heal(ability.Power, actor.Magic, actor.Supports(SupportAbility.Concentrate), healing?.Group == true, actor.Has(BattleCondition.Mini));
+                int useful = Math.Min(healing?.Missing ?? 0, hp);
+                if (cure < 0 || useful > restored || useful == restored && choice.Cost < SpellCost(actor, _catalog.Abilities[cure]))
+                {
+                    cure = choice.Ability;
+                    restored = useful;
+                }
+                continue;
             }
-            if (enemy == null || ability.Program is not (9 or 19 or 63))
+            if (enemy == null || ability.Program is not (9 or 19 or 63 or 85))
+            {
+                continue;
+            }
+
+            // A summon hits the entire opposing side. Avoid healing another
+            // monster or hurting a captive to exploit one enemy's weakness.
+            if (ability.Program == 85 && ((enemy.Elements.Weak & ability.Element) == 0 ||
+                Units.Any(unit => IsEnemyTarget(unit) && (unit.AttachedTo.HasValue || (unit.Elements.Absorb & ability.Element) != 0))))
             {
                 continue;
             }
 
             // Compare only damage still needed to defeat this target. When
             // both spells finish it, keep the extra MP for the next turn.
-            int amount = ExpectedDamage(actor, enemy, ability);
+            int amount = ExpectedDamage(actor, enemy, ability, choice.Ability);
+            if (ability.Program == 85 && amount <= ExpectedDamage(actor, enemy, null))
+            {
+                continue;
+            }
             if (amount > damage || amount == damage && best >= 0 && choice.Cost < SpellCost(actor, _catalog.Abilities[best]))
             {
                 damage = amount;
                 best = choice.Ability;
             }
         }
-        return best;
+        return healing.HasValue || best < 0 ? cure : best;
     }
 
     // Base output before variance or critical rolls. Planning is read-only
     // and must not consume any numbers from the battle random stream.
-    private int ExpectedDamage(BattleUnit actor, BattleUnit enemy, BattleAttack? ability)
+    private int ExpectedDamage(BattleUnit actor, BattleUnit enemy, BattleAttack? ability, int abilityId = -1)
     {
         if (ability != null && !actor.Supports(SupportAbility.ReflectNull) && Reflects(enemy, ability))
         {
             return 0;
         }
         ItemWeapon weapon = actor.Weapon!;
-        bool magic = ability?.Program == 9;
+        bool magic = ability?.Program is 9 or 85;
         int multiplier = magic ? actor.Magic : actor.Strength;
         int defense = magic ? enemy.MagicDefense : enemy.Defense;
         int power = ability?.Program switch
         {
             9 => ability.Power,
+            85 => ability.Power + SummonBonus(actor, abilityId),
             19 => weapon.Power * ability.Power / 10,
             63 => weapon.Power + ability.Power,
             _ => WeaponPower(actor, weapon.Power)
@@ -413,15 +506,20 @@ public sealed partial class Ff9Battle
         {
             multiplier /= 2;
         }
-        int element = ability?.Program is 9 or 63 ? ability.Element : weapon.Element;
+        int element = ability?.Program is 9 or 63 or 85 ? ability.Element : weapon.Element;
         bool absorbed = false;
-        bool hits = ability?.Program is 9 or 63
+        bool hits = ability?.Program is 9 or 63 or 85
             ? ApplyMagicElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) == BattleImpactSymbol.None
             : ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed);
         if (!hits || absorbed)
         {
             return 0;
         }
-        return Math.Min(enemy.Hp, Math.Max(1, multiplier) * Math.Max(1, power - defense));
+        int amount = Math.Max(1, multiplier) * Math.Max(1, power - defense);
+        if (ability?.Program == 85 && !FullSummon(actor, abilityId))
+        {
+            amount = amount * 2 / 3;
+        }
+        return Math.Min(Math.Min(enemy.Hp, 9999), amount);
     }
 }

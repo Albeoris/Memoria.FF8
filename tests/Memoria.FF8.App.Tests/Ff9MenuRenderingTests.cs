@@ -106,6 +106,55 @@ public sealed class Ff9MenuRenderingTests
         }
     }
 
+    [Theory]
+    [InlineData(0x400)]
+    [InlineData(0x800)]
+    [InlineData(Ff9Session.SpecialButton)]
+    public void HealingTargetsRemainHighlightedAcrossSaveAndConsumeMpOnce(int button)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX field magic resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Progress.Party.Slots = [2, -1, 0, -1];
+        session.Machine.BindParty(session.Progress.Party.Slots);
+        PartyMember caster = session.Progress.Party.Members[2];
+        caster.Mp = caster.MaxMp = 32;
+        caster.Abilities = [1];
+        caster.Hp = 1;
+        session.Progress.Party.Members[0].Hp = 1;
+        session.State.Menu = new PartyMenu { Action = PartyAction.Magic, Page = PartyPage.Magic };
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Press(Ff9Session.ConfirmButton);
+        Color[] single = Draw();
+        Press(button);
+        Color[] group = Draw();
+        Assert.False(single.AsSpan().SequenceEqual(group));
+        session = Ff9Session.Restore(resources, session.Capture());
+        Assert.True(group.AsSpan().SequenceEqual(Draw()));
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(26, session.Progress.Party.Members[2].Mp);
+        Assert.All(PartyMenu.Members(session.Progress), target => Assert.True(target.Hp > 1));
+        Assert.False(group.AsSpan().SequenceEqual(Draw()));
+
+        void Press(int input)
+        {
+            session.Tick(new FieldInput(input));
+            session.Tick();
+        }
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
     [Fact]
     public void SupportStoneSelectionSurvivesRestoreAndHighlightsTheEquippedSkill()
     {
@@ -215,6 +264,79 @@ public sealed class Ff9MenuRenderingTests
         string name = session.Progress.CharacterName(resources, session.Progress.Party.Members[0]);
         Assert.StartsWith("Mi", name);
         Assert.Equal(name, session.Progress.MessageText(resources, session.Field, "[ZDNE]", session.State.MessageValues));
+    }
+
+    [Theory]
+    [InlineData(305, 6)]
+    [InlineData(336, 3)]
+    [InlineData(305, 4)]
+    public void BattleExitKeepsTheArenaUntilTheWipeAndSkipsUnpaidRewards(int encounter, int expected)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources for battle exits.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Progress.Party.Slots = [0, -1, -1, -1];
+        PartyMember leader = session.Progress.Party.Members[0];
+        leader.Hp = 1;
+        if (expected == 4)
+        {
+            leader.Level = 99;
+            leader.Hp = leader.MaxHp;
+        }
+        Ff9Battle battle = new(resources.LoadBattle(encounter), session.Progress, resources.Party, new byte[2048], 1);
+        for (int tick = 0; tick < 4000 && !battle.Finished; tick++)
+        {
+            FieldInput input = expected == 4 ? new FieldInput(0xC00) : battle.Message == null ? default : battle.AutoPlayInput();
+            battle.Tick(input);
+        }
+        Assert.True(battle.Finished);
+        Assert.Equal(expected, battle.Result);
+        Assert.False(battle.Rewards.Paid);
+        session.Progress.BattleResult = battle.Result;
+        byte[] before = session.Capture();
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        scene.ShowResult(battle, session.Progress);
+        Assert.True(scene.ShowingResult);
+        Color[] arena = Draw();
+        Assert.True(arena.Count(pixel => pixel.R > 32 || pixel.G > 32 || pixel.B > 32) > 10000);
+        for (int tick = 1; tick <= 31; tick++)
+        {
+            scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), true);
+        }
+        Assert.True(scene.ShowingResult);
+        Assert.True(Draw().All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
+        scene.AdvanceResult(default, true);
+        Assert.False(scene.ShowingResult);
+        if (expected == 6)
+        {
+            Assert.True(session.GameOver);
+            Assert.Equal(1572, resources.GameOverImage.Bounds.Size.X);
+            Assert.Equal(1543, resources.GameOverImage.Texture.Width);
+            Assert.False(scene.AdvanceGameOver(TimeSpan.FromMilliseconds(500), true));
+            long half = Brightness();
+            Assert.False(scene.AdvanceGameOver(TimeSpan.FromMilliseconds(500), false));
+            long full = Brightness();
+            Assert.True(half > 10000 && half < full);
+            Assert.False(scene.AdvanceGameOver(TimeSpan.FromMilliseconds(500), true));
+            Assert.Equal(half, Brightness());
+            Assert.True(scene.AdvanceGameOver(TimeSpan.FromMilliseconds(500), false));
+            Assert.Equal(0, Brightness());
+        }
+        Assert.True(before.AsSpan().SequenceEqual(session.Capture()));
+
+        long Brightness() => Draw().Sum(color => (long)color.R + color.G + color.B);
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
     }
 
     [Fact]

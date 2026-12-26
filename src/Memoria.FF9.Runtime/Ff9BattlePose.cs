@@ -23,8 +23,6 @@ internal static class Ff9BattlePose
 
     public static int FloatY(int frame) => -200 - (int)(30 * MathF.Sin((frame & 15) * (MathF.Tau / 16)));
 
-    public static int Scale(BattleUnit unit, int? scale) => (scale ?? unit.Scale) / (unit.Has(BattleCondition.Mini) ? 2 : 1);
-
     public static int AnimationTick(BattleUnit unit, int opening, int victory = 0)
     {
         return unit.AnimationFrame + (unit.StartsPaused ? 0 : opening) + (unit.MotionPaused ? 0 : victory);

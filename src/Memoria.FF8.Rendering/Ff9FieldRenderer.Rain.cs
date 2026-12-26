@@ -45,12 +45,14 @@ public sealed partial class Ff9FieldRenderer
 
         void DrawStrip(Vector2 start, Vector2 end, Vector4 from, Vector4 to)
         {
-            Vector2 line = end - start;
+            // The orthographic pass constructs its perpendicular in a unit square.
+            Vector2 aspect = new(1, ViewHeight / ViewWidth);
+            Vector2 line = (end - start) / aspect;
             if (line.LengthSquared() < 0.0001f)
             {
                 return;
             }
-            Vector2 normal = Vector2.Normalize(new Vector2(-line.Y, line.X)) * (0.5f * view.Scale);
+            Vector2 normal = Vector2.Normalize(new Vector2(-line.Y, line.X)) * aspect * (0.5f * view.Scale);
             TriangleVertex a = new(start - normal, 0, 1, default, from);
             TriangleVertex b = new(start + normal, 0, 1, default, from);
             TriangleVertex c = new(end - normal, 0, 1, default, to);
@@ -64,6 +66,7 @@ public sealed partial class Ff9FieldRenderer
     {
         // Empty slots start at the origin. Generation and projection each consume
         // one step until the stored point first reaches the lower boundary.
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(step);
         int elapsed = Math.Max(0, (rain.HoldFrame ?? frame) - rain.StartFrame);
         int warmup = (2000 + 2 * step - 1) / (2 * step);
         if (elapsed < warmup)

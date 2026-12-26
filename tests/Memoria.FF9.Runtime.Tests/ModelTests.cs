@@ -77,8 +77,10 @@ public static class ModelTests
         Require(sky.DepthTest == "False" && floor.DepthWrite == "Off" && screen.Blend == "One OneMinusSrcColor", "installed shader states");
         ArenaProfiles arena = resources.Catalog.BattleModels.Arena;
         int tracks = 0;
+        int surfaces = 0;
         foreach (var group in resources.BattleIds.Select(resources.ReadBattleEnvironment).DistinctBy(value => value.Number))
         {
+            surfaces += resources.ReadArenaAnimations(group).Count;
             for (int i = 0; i < group.ObjectCount; i++)
             {
                 ArenaMotion motion = arena.Animation(group.Number, i);
@@ -87,6 +89,15 @@ public static class ModelTests
             }
         }
         Require(tracks == 10 && arena.Animation(112, 1).Center == new Vector3(1725, 1500, -75), "arena object origins");
+        Require(surfaces == 36, "animated arena surfaces including secondary material slots");
+        var paired = resources.ReadArenaAnimations(resources.ReadBattleEnvironment(297));
+        Require(paired[new(-1, 0, 2)] == paired[new(-1, 2, 0)], "secondary scroll follows its primary material");
+        var streams = resources.ReadArenaAnimations(resources.ReadBattleEnvironment(94));
+        Require(streams[new(-1, 0, 11)].PixelOffset(15).Y == 10 && streams[new(-1, 0, 10)].PixelOffset(15).Y == 60, "the last continuous stream drives the extra surface");
+        var opposed = resources.ReadArenaAnimations(resources.ReadBattleEnvironment(102));
+        Require(opposed[new(-1, 0, 4)].PixelOffset(15).Y == -7 && opposed[new(-1, 0, 5)].PixelOffset(15).Y == 30, "reverse after whole-row quantization");
+        var independent = resources.ReadArenaAnimations(resources.ReadBattleEnvironment(948));
+        Require(independent.ContainsKey(new(-1, 0, 4)) && !independent.ContainsKey(new(-1, 2, 4)), "two slots can reference one material without sharing its motion");
         Require(arena.Animation(171, 1).Inverse && arena.Animation(171, 1).YawRate == 44, "inverse frame-clock rotation");
         Require(resources.ReadShaderPass(arena.Shader(52, -1, "Plus", 6, "_Abr_1")).Cull == "Off", "double-sided foreground");
         Require(resources.ReadShaderPass(arena.Shader(171, -1, "Minus", 0, "_Abr_1")).Blend == "SrcAlpha One", "moon blend");

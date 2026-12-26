@@ -245,6 +245,10 @@ public static class EventTests
             5, 0xD4, 7, 121, 3, 41, 47, 46, 127,
             5, 0xD4, 8, 121, 3, 77, 44, 127,
             5, 0xD4, 9, 121, 4, 42, 44, 127,
+            // System lists use three address bits and unsigned WORD storage.
+            5, 121, 5, 125, 36, 0, 44, 127,
+            5, 121, 14, 125, 255, 255, 44, 127,
+            5, 0xDC, 10, 121, 6, 44, 127,
             // Assign and add to each selected slot. Empty lists make no writes.
             5, 121, 3, 41, 39, 125, 64, 0, 45, 127,
             5, 121, 3, 41, 39, 125, 2, 0, 57, 127,
@@ -261,6 +265,9 @@ public static class EventTests
         EventMachine machine = probe.Start(EventProgram.Parse(Build(root, actor)));
         machine.Tick();
         Require(machine.Globals.AsSpan(0, 10).SequenceEqual(new byte[] { 208, 64, 144, 64, 16, 10, 144, 192, 64, 5 }), "list comparisons, tie breaking, selection and counting");
+        EventSnapshot words = machine.Capture();
+        machine.Restore(words);
+        Require(words.SystemList[5] == 36 && words.SystemList[6] == ushort.MaxValue && machine.Globals[10] == 255 && machine.Globals[11] == 255, "list six is an independent word across a save");
         Require(probe.Stats[4, 39] == 66 && probe.Stats[5, 39] == 0 && probe.Stats[6, 39] == 66 && probe.Stats[7, 39] == 66, "member writes preserve physical indices");
         machine.Tick();
         Require(machine.RequestBattleAction(4, BattleEvent.Reaction) && machine.RequestBattleAction(4, BattleEvent.Counter, 2), "counter interrupts reaction");

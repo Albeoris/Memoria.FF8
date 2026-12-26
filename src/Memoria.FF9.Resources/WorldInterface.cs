@@ -44,16 +44,7 @@ public sealed partial class Ff9Resources
                     continue;
                 }
 
-                UnitySprite sprite = file.ReadSprite(item);
-                if (sprite.Texture.FileId != 0 || !file.Objects.TryGetValue(sprite.Texture.PathId, out UnityObject? source))
-                {
-                    throw new InvalidDataException($"Missing world sprite texture for {name}.");
-                }
-                graphic = file.ReadTexture2D(source);
-                if (sprite.Rect.X != 0 || sprite.Rect.Y != 0 || sprite.Rect.Z != graphic.Width || sprite.Rect.W != graphic.Height || !sprite.Alpha.IsNull)
-                {
-                    throw new NotSupportedException($"Unsupported packed world sprite {name}.");
-                }
+                graphic = file.ReadStandaloneSprite(item);
                 worldGraphics.Add(name, graphic);
                 return graphic;
             }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
+using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime.Tests;
 
@@ -19,6 +20,7 @@ public static partial class WorldTests
         if (gameRoot is not null)
         {
             using Ff9Resources resources = new(gameRoot);
+            TestWorldPrefabs(gameRoot);
             WorldResources world = resources.LoadWorld();
             TestGrid(world, 268565);
             TestEntry(world);
@@ -96,6 +98,31 @@ public static partial class WorldTests
         Require(WorldEntry.FromGlobals(globals) == new WorldEntry(65543, -1, -65536, 201), "signed world entry globals");
     }
 
+    private static void TestWorldPrefabs(string root)
+    {
+        using UnityArchive archive = UnityArchive.Open(Path.Combine(root, "StreamingAssets", "p0data3.bin"));
+        int blocks = 0;
+        HashSet<UnityReference> transforms = [];
+        foreach (UnityObject component in archive.Objects.Values.Where(item => item.ClassId == 114))
+        {
+            UnityMonoBehaviour behaviour = archive.ReadMonoBehaviour(component);
+            if (behaviour.Script.FileId != 0 || archive.ReadMonoScript(archive.Objects[behaviour.Script.PathId]).ClassName != "WMBlockPrefab")
+            {
+                continue;
+            }
+
+            WorldBlockPrefab prefab = WorldBlockPrefab.Read(archive.ReadTree(component));
+            Require(behaviour.Enabled && archive.ReadGameObject(archive.Objects[behaviour.Owner.PathId]).Active, "active world block prefab");
+            Require(prefab.Transforms.Count == 23, "world block transform slots");
+            foreach (UnityReference slot in prefab.Transforms.Where(slot => !slot.IsNull))
+            {
+                Require(slot.FileId == 0 && archive.Objects[slot.PathId].ClassId == 4 && transforms.Add(slot), "unique local world block transform");
+            }
+            blocks++;
+        }
+        Require(blocks == 962 && transforms.Count == 2922, "installed world block prefabs and layers");
+    }
+
     private static void TestGrid(WorldResources world, int expectedTriangles)
     {
         Require(world.Scene.Fog is { Enabled: true, HeightFog: true, Distance: true, Radial: false, Height: 29, Density: 0.07f, StartDistance: 55.5f, Shader: "Hidden/GlobalFog" }, "camera global fog component");
@@ -104,6 +131,12 @@ public static partial class WorldTests
         WorldWeather original = world.Weather[0];
         WorldScene dim = world.Scene with { Lights = [world.Scene.Lights[0] with { Enabled = false }, world.Scene.Lights[1] with { Intensity = 0.5f }, world.Scene.Lights[2]] };
         Require(dim.ApplyLights(original) == (original with { Light0 = Vector3.Zero, Light1 = original.Light1 * 0.5f }), "weather preserves scene light intensities");
+        WorldSceneComponents components = world.Scene.Components;
+        Require(!components.Root.Disc.IsNull && !components.Root.Settings.IsNull && components.Root.SeaPrefab.IsNull, "serialized world root and runtime ocean allocation");
+        Require(components.Root.Effects.Thunder1.Count == WorldStorm.Count && components.Root.Effects.Thunder2.Count == WorldStorm.Count && components.Root.Effects.Arches.Count == WorldStorm.Count, "scene effect slots");
+        Require(components.Root.Transform is { ScreenDistance: 220, ClipDistance: 300000 } && components.Root.Transform.Rotation == Quaternion.Identity, "initial projection state");
+        Require(components.Director.ForceTwenty && !components.Tweaks.CustomCamera && !components.Watcher.Eye.IsNull && !components.ShowMenu, "world scene presentation controls");
+        Require(components.Animations.Zidane.Idle.IsNull && components.Animations.Ship.Moving.IsNull && components.Aspect.Size == Vector2.Zero, "runtime-assigned animation and camera links");
         WorldTextureBank bank = world.Scene.Textures;
         Require(bank.Sequences.Count == 10 && bank.Targets.Count == 4 && bank.Beaches.Count == 2 && bank.Layers.Count == 2, "world texture bank channels");
         Require(bank.Sea.Limit == 6 && bank.River.Limit == 6 && bank.Sea6.Limit == 4 && bank.Sequences["Sea_11_192_64"].Textures.Count == 6, "world texture bank palette bounds");

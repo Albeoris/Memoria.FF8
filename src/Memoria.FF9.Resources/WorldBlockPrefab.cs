@@ -47,7 +47,7 @@ public sealed record WorldBlockPrefab(int Number, int InitialX, int InitialY, in
 
     public UnityReference this[WorldLayerSlot slot] => Transforms[(int)slot];
 
-    internal static WorldBlockPrefab Read(UnityField tree)
+    public static WorldBlockPrefab Read(UnityField tree)
     {
         Dictionary<string, UnityField> fields = tree.Fields().ToDictionary(field => field.Node.Name, StringComparer.Ordinal);
         UnityReference[] transforms = new UnityReference[SlotNames.Length];
