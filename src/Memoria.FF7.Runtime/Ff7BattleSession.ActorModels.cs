@@ -524,6 +524,21 @@ public sealed partial class Ff7BattleSession
         ReplaceActorModel(model with { Modifiers = model.Modifiers! with { Deferred = deferred } });
     }
 
+    private static Ff7BattleWorldJoint CachedJoint(Ff7BattleWorldJoint[] joints, int bone)
+    {
+        if ((uint)bone < joints.Length)
+        {
+            return joints[bone];
+        }
+        // The native actor has 50 zero-initialized points. A small auxiliary model
+        // can share selectors with its parent without writing all those points.
+        if ((uint)bone < 50)
+        {
+            return default;
+        }
+        throw new NotSupportedException($"FFVII joint {bone} is outside the actor's point cache.");
+    }
+
     private void PublishActorFrames(bool deferred)
     {
         if (animations is null)
@@ -577,7 +592,7 @@ public sealed partial class Ff7BattleSession
                 ReadLiveJoints(joints, prefix, (clip, frame), model.Slot, placement, modifiers.PoseTransform);
             }
             int selector = animations.JointSelector(prefix, 0);
-            Vector3 projected = BattleCameraBasis.Create(RenderCameraOutput).Transform(joints[selector].ToVector());
+            Vector3 projected = BattleCameraBasis.Create(RenderCameraOutput).Transform(CachedJoint(joints, selector).ToVector());
             short screenX = projected.Z <= 0 ? (short)-1 : unchecked((short)(int)(160 + projected.X * 512 / projected.Z));
             ReplaceActorModel(model with { Joints = joints, Render = new(clip, frame, Ff7BattlePosition.FromVector(placement.Position), placement.Yaw, modifiers, VisualLimitId(model.Slot), screenX) { FloatOffset = model.Float?.Offset ?? 0 } });
         }

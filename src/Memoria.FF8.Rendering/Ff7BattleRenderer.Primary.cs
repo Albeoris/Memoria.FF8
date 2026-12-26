@@ -410,6 +410,99 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryRockTossDraw rockToss:
                     DrawRockToss(renderer, rockToss, view);
                     break;
+                case Ff7BattlePrimaryWaterGunModelDraw waterGunModel:
+                    DrawWaterGunModel(renderer, waterGunModel, view);
+                    break;
+                case Ff7BattlePrimaryWaterGunSpriteDraw waterGunSprite:
+                    DrawWaterGunSprite(renderer, waterGunSprite, view);
+                    break;
+                case Ff7BattlePrimaryWLaserDraw wLaser:
+                    DrawWLaser(renderer, wLaser, view);
+                    break;
+                case Ff7BattlePrimaryAero3Draw aero3:
+                    DrawAero3(renderer, aero3, view);
+                    break;
+                case Ff7BattlePrimaryWaterballDraw waterball:
+                    DrawWaterball(renderer, waterball, view);
+                    break;
+                case Ff7BattlePrimaryFrozenModelDraw frozenModel:
+                    DrawFrozenModel(renderer, frozenModel, view);
+                    break;
+                case Ff7BattlePrimaryFrozenSpriteDraw frozenSprite:
+                    DrawFrozenSprite(renderer, frozenSprite, view);
+                    break;
+                case Ff7BattlePrimaryFrozenShellDraw frozenShell:
+                    DrawFrozenShell(renderer, frozenShell, view);
+                    break;
+                case Ff7BattlePrimaryVacuumDraw vacuum:
+                    DrawVacuum(renderer, vacuum, view);
+                    break;
+                case Ff7BattlePrimaryScatterBeamModelDraw scatterBeamModel:
+                    DrawScatterBeamModel(renderer, scatterBeamModel, view);
+                    break;
+                case Ff7BattlePrimaryScatterBeamSpriteDraw scatterBeamSprite:
+                    DrawScatterBeamSprite(renderer, scatterBeamSprite, view);
+                    break;
+                case Ff7BattlePrimaryRefuseModelDraw refuseModel:
+                    DrawRefuseModel(renderer, refuseModel, view);
+                    break;
+                case Ff7BattlePrimaryRefuseSpriteDraw refuseSprite:
+                    DrawRefuseSprite(renderer, refuseSprite, view);
+                    break;
+                case Ff7BattlePrimaryTriangleAttackModelDraw triangleAttackModel:
+                    DrawTriangleAttack(renderer, triangleAttackModel, view);
+                    break;
+                case Ff7BattlePrimaryTriangleAttackSpriteDraw triangleAttackSprite:
+                    DrawTriangleAttack(renderer, triangleAttackSprite, view);
+                    break;
+                case Ff7BattlePrimaryBombBlastDraw bombBlast:
+                    DrawBombBlast(renderer, bombBlast, view);
+                    break;
+                case Ff7BattlePrimaryCardSuitModelDraw cardSuitModel:
+                    DrawCardSuit(renderer, cardSuitModel, view);
+                    break;
+                case Ff7BattlePrimaryCardSuitSpriteDraw cardSuitSprite:
+                    DrawCardSuit(renderer, cardSuitSprite, view);
+                    break;
+                case Ff7BattlePrimaryCardModelDraw cardModel:
+                    DrawCardModel(renderer, cardModel, view);
+                    break;
+                case Ff7BattlePrimaryTarotStarModelDraw tarotStarModel:
+                    DrawTarotStarModel(renderer, tarotStarModel, view);
+                    break;
+                case Ff7BattlePrimaryTarotStarSpriteDraw tarotStarSprite:
+                    DrawTarotStarSprite(renderer, tarotStarSprite, view);
+                    break;
+                case Ff7BattlePrimaryShieldThrowDraw shieldThrow:
+                    DrawShieldThrow(renderer, shieldThrow, view);
+                    break;
+                case Ff7BattlePrimaryIcicleDropDraw icicleDrop:
+                    DrawIcicleDrop(renderer, icicleDrop, view);
+                    break;
+                case Ff7BattlePrimaryEmeraldLaserModelDraw emeraldLaserModel:
+                    DrawEmeraldLaserModel(renderer, emeraldLaserModel, view);
+                    break;
+                case Ff7BattlePrimaryEmeraldLaserSpriteDraw emeraldLaserSprite:
+                    DrawEmeraldLaserSprite(renderer, emeraldLaserSprite, view);
+                    break;
+                case Ff7BattlePrimaryShotSpriteDraw shotSprite:
+                    DrawShot(renderer, shotSprite, view);
+                    break;
+                case Ff7BattlePrimaryShotModelDraw shotModel:
+                    DrawShot(renderer, shotModel, view);
+                    break;
+                case Ff7BattlePrimaryFallingRocksDraw fallingRocks:
+                    DrawFallingRocks(renderer, fallingRocks, view);
+                    break;
+                case Ff7BattlePrimaryCrawlerBreathDraw crawlerBreath:
+                    DrawCrawlerBreath(renderer, crawlerBreath, view);
+                    break;
+                case Ff7BattlePrimaryEmeraldBeamModelDraw emeraldBeamModel:
+                    DrawEmeraldBeamModel(renderer, emeraldBeamModel, view);
+                    break;
+                case Ff7BattlePrimaryEmeraldBeamSpriteDraw emeraldBeamSprite:
+                    DrawEmeraldBeamSprite(renderer, emeraldBeamSprite, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

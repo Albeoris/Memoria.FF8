@@ -187,9 +187,9 @@ public sealed partial class Ff7BattleSession
     private Vector3 BonePosition(int slot, int bone)
     {
         Ff7BattleActorModelState? model = FindActorModelState(slot);
-        if (model?.Joints is { } joints && (uint)bone < joints.Length)
+        if (model?.Joints is { } joints)
         {
-            return joints[bone].ToVector();
+            return CachedJoint(joints, bone).ToVector();
         }
         return LiveBonePosition(slot, bone);
     }

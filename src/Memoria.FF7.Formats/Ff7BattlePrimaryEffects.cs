@@ -6,6 +6,67 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamInitializer), "EmeraldBeamInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamController), "EmeraldBeamController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamLayer), "EmeraldBeamLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamShot), "EmeraldBeamShot")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamLine), "EmeraldBeamLine")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCrawlerBreathController), "CrawlerBreathController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCrawlerBreathLayer), "CrawlerBreathLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFallingRocksController), "FallingRocksController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFallingRocksLayer), "FallingRocksLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFallingRocksShake), "FallingRocksShake")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldLaserInitializer), "EmeraldLaserInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldLaserController), "EmeraldLaserController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldLaserLayer), "EmeraldLaserLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldLaserParticle), "EmeraldLaserParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShotController), "ShotController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShotSprite), "ShotSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShotWheel), "ShotWheel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShotSeed), "ShotSeed")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryIcicleDropController), "IcicleDropController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryIcicleDropLayer), "IcicleDropLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShieldThrowController), "ShieldThrowController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShieldThrowFlight), "ShieldThrowFlight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShieldThrowTrail), "ShieldThrowTrail")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShieldThrowFlash), "ShieldThrowFlash")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTarotStarController), "TarotStarController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTarotStarLayer), "TarotStarLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTarotStarStone), "TarotStarStone")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTarotStarRay), "TarotStarRay")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardSuitController), "CardSuitController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardDiamondCoin), "CardDiamondCoin")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardDiamondBurst), "CardDiamondBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardInitializer), "CardInitializer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardController), "CardController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardLaunch), "CardLaunch")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardReveal), "CardReveal")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardFlight), "CardFlight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardOutcome), "CardOutcome")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBombBlastController), "BombBlastController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBombBlastFade), "BombBlastFade")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBombBlastLayer), "BombBlastLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTriangleAttackController), "TriangleAttackController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTriangleAttackLayer), "TriangleAttackLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRefuseController), "RefuseController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRefuseLayer), "RefuseLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryScatterBeamController), "ScatterBeamController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryScatterBeamLayer), "ScatterBeamLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryVacuumController), "VacuumController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryVacuumLayer), "VacuumLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryColdSnapController), "ColdSnapController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryAvalancheController), "AvalancheController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFrozenLayer), "FrozenLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFrozenSprite), "FrozenSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterballController), "WaterballController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterballLayer), "WaterballLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryAero3Controller), "Aero3Controller")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryAero3Spiral), "Aero3Spiral")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWLaserController), "WLaserController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWLaserBeam), "WLaserBeam")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterGunController), "WaterGunController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterGunStream), "WaterGunStream")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterGunSprite), "WaterGunSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRockTossController), "RockTossController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRockTossLayer), "RockTossLayer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryGeyserController), "GeyserController")]
@@ -417,6 +478,37 @@ public sealed record Ff7BattlePrimaryScopeEmitter(Ff7BattleBraverPoint Source, F
 public sealed record Ff7BattlePrimaryScopeSprite(Ff7BattleBraverPoint Position, int Stage = 0) : Ff7BattlePrimaryCallback;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamModelDraw), "EmeraldBeamModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldBeamSpriteDraw), "EmeraldBeamSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCrawlerBreathDraw), "CrawlerBreath")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFallingRocksDraw), "FallingRocks")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldLaserModelDraw), "EmeraldLaserModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEmeraldLaserSpriteDraw), "EmeraldLaserSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShotSpriteDraw), "ShotSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShotModelDraw), "ShotModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryIcicleDropDraw), "IcicleDrop")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryShieldThrowDraw), "ShieldThrow")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTarotStarModelDraw), "TarotStarModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTarotStarSpriteDraw), "TarotStarSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardSuitModelDraw), "CardSuitModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardSuitSpriteDraw), "CardSuitSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCardModelDraw), "CardModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBombBlastDraw), "BombBlast")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTriangleAttackModelDraw), "TriangleAttackModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTriangleAttackSpriteDraw), "TriangleAttackSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRefuseModelDraw), "RefuseModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryRefuseSpriteDraw), "RefuseSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryScatterBeamModelDraw), "ScatterBeamModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryScatterBeamSpriteDraw), "ScatterBeamSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryVacuumDraw), "Vacuum")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFrozenModelDraw), "FrozenModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFrozenSpriteDraw), "FrozenSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFrozenShellDraw), "FrozenShell")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterballDraw), "Waterball")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryAero3Draw), "Aero3")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWLaserDraw), "WLaser")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterGunModelDraw), "WaterGunModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryWaterGunSpriteDraw), "WaterGunSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRockTossDraw), "RockToss")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryGoldCoinDraw), "GoldCoin")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryGeyserFlashDraw), "GeyserFlash")]
@@ -630,6 +722,7 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public Func<int, Vector3>? ActorRoot { get; init; }
     public Func<SceneCameraPlacement>? CurrentCamera { get; init; }
     public Func<SceneCameraPlacement>? ScriptCamera { get; init; }
+    public Func<Vector3, byte>? PointPan { get; init; }
 
     public int UnscaledRadius(int slot) => (BaseCollisionRadius ?? CollisionRadius)(slot);
 }
@@ -653,6 +746,30 @@ public sealed record Ff7BattlePrimaryState
     public Ff7BattleSearchScopeBasis? BeamGunBasis { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public short BreakYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleCrawlerBreathState? CrawlerBreath { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FallingRocksAlternate { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public short WheelFade { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleShieldThrowGlobals ShieldThrow { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleTriangleLevels TriangleLevels { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleVacuumField? Vacuum { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleUltimaBeamState? BigBreath { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleColdSnapState? ColdSnap { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleWaterballField? Waterball { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleAeroField? Aero { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public short TornadeWaveYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleWaterGunState? WaterGun { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Ff7BattleRockTossField? RockToss { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -1293,6 +1410,87 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryRockTossController:
             case Ff7BattlePrimaryRockTossLayer:
                 return ExecuteRockToss(callback, pass);
+            case Ff7BattlePrimaryWaterGunController:
+            case Ff7BattlePrimaryWaterGunStream:
+            case Ff7BattlePrimaryWaterGunSprite:
+                return ExecuteWaterGun(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryWLaserController:
+            case Ff7BattlePrimaryWLaserBeam:
+                return ExecuteWLaser(callback, pass);
+            case Ff7BattlePrimaryAero3Controller:
+            case Ff7BattlePrimaryAero3Spiral:
+                return ExecuteAero3(callback, pass);
+            case Ff7BattlePrimaryWaterballController:
+            case Ff7BattlePrimaryWaterballLayer:
+                return ExecuteWaterball(callback, pass);
+            case Ff7BattlePrimaryColdSnapController:
+            case Ff7BattlePrimaryAvalancheController:
+            case Ff7BattlePrimaryFrozenLayer:
+            case Ff7BattlePrimaryFrozenSprite:
+                return ExecuteFrozenShell(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryVacuumController:
+            case Ff7BattlePrimaryVacuumLayer:
+                return ExecuteVacuum(callback, pass);
+            case Ff7BattlePrimaryScatterBeamController:
+            case Ff7BattlePrimaryScatterBeamLayer:
+                return ExecuteScatterBeam(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryRefuseController:
+            case Ff7BattlePrimaryRefuseLayer:
+                return ExecuteRefuse(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryTriangleAttackController:
+            case Ff7BattlePrimaryTriangleAttackLayer:
+                return ExecuteTriangleAttack(callback, pass);
+            case Ff7BattlePrimaryBombBlastController:
+            case Ff7BattlePrimaryBombBlastFade:
+            case Ff7BattlePrimaryBombBlastLayer:
+                return ExecuteBombBlast(callback, pass);
+            case Ff7BattlePrimaryCardInitializer:
+            case Ff7BattlePrimaryCardController:
+            case Ff7BattlePrimaryCardLaunch:
+            case Ff7BattlePrimaryCardReveal:
+            case Ff7BattlePrimaryCardFlight:
+            case Ff7BattlePrimaryCardOutcome:
+                return ExecuteCard(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryCardSuitController:
+            case Ff7BattlePrimaryCardDiamondCoin:
+            case Ff7BattlePrimaryCardDiamondBurst:
+                return ExecuteCardSuit(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryTarotStarController:
+            case Ff7BattlePrimaryTarotStarLayer:
+            case Ff7BattlePrimaryTarotStarStone:
+            case Ff7BattlePrimaryTarotStarRay:
+                return ExecuteTarotStar(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryShieldThrowController:
+            case Ff7BattlePrimaryShieldThrowFlight:
+            case Ff7BattlePrimaryShieldThrowTrail:
+            case Ff7BattlePrimaryShieldThrowFlash:
+                return ExecuteShieldThrow(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryIcicleDropController:
+            case Ff7BattlePrimaryIcicleDropLayer:
+                return ExecuteIcicleDrop(callback, pass);
+            case Ff7BattlePrimaryShotController:
+            case Ff7BattlePrimaryShotSprite:
+            case Ff7BattlePrimaryShotWheel:
+            case Ff7BattlePrimaryShotSeed:
+                return ExecuteShot(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryEmeraldLaserInitializer:
+            case Ff7BattlePrimaryEmeraldLaserController:
+            case Ff7BattlePrimaryEmeraldLaserLayer:
+            case Ff7BattlePrimaryEmeraldLaserParticle:
+                return ExecuteEmeraldLaser(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryFallingRocksController:
+            case Ff7BattlePrimaryFallingRocksLayer:
+            case Ff7BattlePrimaryFallingRocksShake:
+                return ExecuteFallingRocks(callback, pass);
+            case Ff7BattlePrimaryCrawlerBreathController:
+            case Ff7BattlePrimaryCrawlerBreathLayer:
+                return ExecuteCrawlerBreath(callback, pass, pass.Context!);
+            case Ff7BattlePrimaryEmeraldBeamInitializer:
+            case Ff7BattlePrimaryEmeraldBeamController:
+            case Ff7BattlePrimaryEmeraldBeamLayer:
+            case Ff7BattlePrimaryEmeraldBeamShot:
+            case Ff7BattlePrimaryEmeraldBeamLine:
+                return ExecuteEmeraldBeam(callback, pass, pass.Context!);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:
@@ -1490,6 +1688,18 @@ public static partial class Ff7BattlePrimaryEffects
         public Ff7BattleBubblePool Bubbles;
         public Ff7BattleSearchScopeBasis? BeamGunBasis;
         public short BreakYaw;
+        public Ff7BattleCrawlerBreathState? CrawlerBreath;
+        public bool FallingRocksAlternate;
+        public short WheelFade;
+        public Ff7BattleShieldThrowGlobals ShieldThrow;
+        public Ff7BattleTriangleLevels TriangleLevels;
+        public Ff7BattleVacuumField? Vacuum;
+        public Ff7BattleUltimaBeamState? BigBreath;
+        public Ff7BattleColdSnapState? ColdSnap;
+        public Ff7BattleWaterballField? Waterball;
+        public Ff7BattleAeroField? Aero;
+        public short TornadeWaveYaw;
+        public Ff7BattleWaterGunState? WaterGun;
         public Ff7BattleRockTossField? RockToss;
         public Ff7BattleGeyserLevels GeyserLevels;
         public Ff7BattleBadMouthField? BadMouth;
@@ -1551,6 +1761,18 @@ public static partial class Ff7BattlePrimaryEffects
             Bubbles = state.Bubbles;
             BeamGunBasis = state.BeamGunBasis;
             BreakYaw = state.BreakYaw;
+            CrawlerBreath = state.CrawlerBreath;
+            FallingRocksAlternate = state.FallingRocksAlternate;
+            WheelFade = state.WheelFade;
+            ShieldThrow = state.ShieldThrow;
+            TriangleLevels = state.TriangleLevels;
+            Vacuum = state.Vacuum;
+            BigBreath = state.BigBreath;
+            ColdSnap = state.ColdSnap;
+            Waterball = state.Waterball;
+            Aero = state.Aero;
+            TornadeWaveYaw = state.TornadeWaveYaw;
+            WaterGun = state.WaterGun;
             RockToss = state.RockToss;
             GeyserLevels = state.GeyserLevels;
             BadMouth = state.BadMouth;
@@ -1638,6 +1860,18 @@ public static partial class Ff7BattlePrimaryEffects
                 Slots = Slots,
                 BeamGunBasis = BeamGunBasis,
                 BreakYaw = BreakYaw,
+                CrawlerBreath = CrawlerBreath,
+                FallingRocksAlternate = FallingRocksAlternate,
+                WheelFade = WheelFade,
+                ShieldThrow = ShieldThrow,
+                TriangleLevels = TriangleLevels,
+                Vacuum = Vacuum,
+                BigBreath = BigBreath,
+                ColdSnap = ColdSnap,
+                Waterball = Waterball,
+                Aero = Aero,
+                TornadeWaveYaw = TornadeWaveYaw,
+                WaterGun = WaterGun,
                 RockToss = RockToss,
                 GeyserLevels = GeyserLevels,
                 BadMouth = BadMouth,

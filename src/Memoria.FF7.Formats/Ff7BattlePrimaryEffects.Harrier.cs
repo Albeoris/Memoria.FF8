@@ -24,17 +24,12 @@ public static partial class Ff7BattlePrimaryEffects
         Func<int, int, Vector3> joint = context.JointPoint ?? throw new InvalidOperationException("FFVII Harrier requires source and target joints.");
         Ff7BattleBraverPoint source = Ff7BattleBraverPoint.At(joint(group.Source, 6));
         Ff7BattleBraverPoint end = Ff7BattleBraverPoint.At(joint(target, 0));
-        Ff7BattleSearchScopeBasis aim = Ff7BattleSearchScopeEffect.AimFromDirection(HarrierStep(source, end));
+        Ff7BattleSearchScopeBasis aim = Ff7BattleSearchScopeEffect.AimFromDirection(Ff7BattleEffectMatrix.ProjectileStep(source, end, 8));
         Ff7BattleSearchScopeBasis launch = Ff7BattleEffectMatrix.Compose(Ff7BattleEffectMatrix.RotateYxz(new(0, -1024, 0)), aim);
         Ff7BattleSearchScopeBasis missile = Ff7BattleEffectMatrix.Compose(Ff7BattleEffectMatrix.RotateXyz(new(-1024, 0, 0)), aim);
         pass.HarrierAim = new(aim, Ff7BattleEffectMatrix.Scale(launch, 6144, 6144, 6144), Ff7BattleEffectMatrix.Scale(missile, 1024, 1024, 1024));
         Ff7BattleBraverPoint origin = Ff7BattleEffectMatrix.Add(source, Ff7BattleEffectMatrix.Transform(new(0, 0, 200), aim));
-        pass.Allocate(new Ff7BattlePrimaryHarrierController(target, BitOperations.TrailingZeroCount(group.Targets), origin, HarrierStep(origin, end)) { Owner = group.Owner });
-    }
-
-    private static Ff7BattleBraverPoint HarrierStep(Ff7BattleBraverPoint source, Ff7BattleBraverPoint end)
-    {
-        return new((short)((end.X - source.X) / 8), (short)((end.Y - source.Y) / 8), (short)((end.Z - source.Z) / 8));
+        pass.Allocate(new Ff7BattlePrimaryHarrierController(target, BitOperations.TrailingZeroCount(group.Targets), origin, Ff7BattleEffectMatrix.ProjectileStep(origin, end, 8)) { Owner = group.Owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteHarrier(Ff7BattlePrimaryCallback callback, PrimaryPass pass)

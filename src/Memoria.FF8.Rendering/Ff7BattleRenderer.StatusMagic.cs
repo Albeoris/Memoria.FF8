@@ -9,6 +9,7 @@ public sealed partial class Ff7BattleRenderer
     private const string BerserkDirectory = "ff7/data/battle/magic/barsac/";
     private Ff7BattleEffectModel? sleepelModel;
     private Ff7BattleEffectModel? silenceModel;
+    private Ff7BattleEffectModel? sunCardModel;
     private Ff7BattleEffectModel? berserkModel;
     private Ff7BattleBillboardRenderer? sleepelParticles;
     private Ff7BattleBillboardRenderer? berserkSmoke;
@@ -19,6 +20,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleEffectModel model = draw.Family switch
         {
             Ff7BattlePrimaryFamily.Sleepel when draw.Model == 0 => sleepelModel ??= Ff7BattleEffectModel.Read(MagicArchive(), "ff7/data/battle/magic/slipl", "slipl.rsd", vertexScale: 25),
+            Ff7BattlePrimaryFamily.Silence when draw.Card && draw.Model is 0 or 1 => sunCardModel ??= Ff7BattleEffectModel.Read(MagicArchive(), "ff7/data/battle/special/dia2", "sailess.rsd", vertexScale: 25),
             Ff7BattlePrimaryFamily.Silence when draw.Model is 0 or 1 => silenceModel ??= Ff7BattleEffectModel.Read(MagicArchive(), "ff7/data/battle/magic/sailess", "sailess.rsd", vertexScale: 25),
             Ff7BattlePrimaryFamily.Berserk when draw.Model == 0 => berserkModel ??= Ff7BattleEffectModel.Read(MagicArchive(), BerserkDirectory, "barsac_1.rsd", vertexScale: 100),
             _ => throw new InvalidDataException("FFVII status magic has an unsupported model.")

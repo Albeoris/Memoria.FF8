@@ -1,15 +1,24 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Formats;
 
 public sealed record Ff7BattlePrimarySleepelMesh(int Target, Ff7BattleBraverPoint Origin, int Radius) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimarySleepelEmitter(Ff7BattleBraverPoint Origin, short Radius, short Scale) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimarySleepelParticle(Ff7BattleBraverPoint Position, short Scale) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimarySilenceMesh(int Target, Ff7BattleBraverPoint Origin, int Distance, short Yaw) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimarySilenceMesh(int Target, Ff7BattleBraverPoint Origin, int Distance, short Yaw) : Ff7BattlePrimaryCallback
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Card { get; init; }
+}
 public sealed record Ff7BattlePrimaryBerserkController(Ff7BattleBraverPoint Position, short Radius) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryBerserkMesh(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryBerserkSprite(short X, short Y, short Z, short Radius, bool Smoke, short StepX = 0, short StepZ = 0) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryStatusMeshDraw(Ff7BattlePrimaryFamily Family, int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Weight, ushort UvOffset = 0) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryStatusMeshDraw(Ff7BattlePrimaryFamily Family, int Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Weight, ushort UvOffset = 0) : Ff7BattlePrimaryDraw
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Card { get; init; }
+}
 public sealed record Ff7BattlePrimarySleepelParticleDraw(Ff7BattleBraverPoint Position, short Scale, int Frame) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattlePrimaryBerserkSpriteDraw(short X, short Y, short Z, short Radius, bool Smoke, int Frame, byte Brightness) : Ff7BattlePrimaryDraw;
 
@@ -38,7 +47,7 @@ public static partial class Ff7BattlePrimaryEffects
         return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.Berserk, targets, step) { Owner = owner });
     }
 
-    private static void InitializeStatusMagicTarget(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context)
+    private static void InitializeStatusMagicTarget(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context, bool card = false)
     {
         Func<int, int, Vector3> joint = context.JointPoint ?? throw new InvalidOperationException("FFVII status magic requires original target joints.");
         Ff7BattleBraverPoint position = Ff7BattleBraverPoint.At(joint(target, 0));
@@ -57,7 +66,7 @@ public static partial class Ff7BattlePrimaryEffects
                 pass.Allocate(new Ff7BattlePrimarySleepelEmitter(origin, radius, scale) { Owner = group.Owner });
                 break;
             case Ff7BattlePrimaryFamily.Silence:
-                pass.Allocate(new Ff7BattlePrimarySilenceMesh(target, position, Math.Min(radius + 224, 1900), context.ActorRotation(target).Y) { Owner = group.Owner });
+                pass.Allocate(new Ff7BattlePrimarySilenceMesh(target, position, Math.Min(radius + 224, 1900), context.ActorRotation(target).Y) { Owner = group.Owner, Card = card });
                 break;
             case Ff7BattlePrimaryFamily.Berserk:
                 Vector3 root = context.ActorRoot?.Invoke(target) ?? throw new InvalidOperationException("FFVII Berserk requires the actor root for sound projection.");
@@ -149,7 +158,7 @@ public static partial class Ff7BattlePrimaryEffects
         Ff7BattleBraverPoint offset = Ff7BattleEffectMatrix.Transform(new(0, 0, (short)-distance), rotation);
         Ff7BattleBraverPoint position = Ff7BattleEffectMatrix.Add(mesh.Origin, offset);
         Ff7BattleSearchScopeBasis basis = Ff7BattleEffectMatrix.Scale(rotation, scale, scale, scale);
-        pass.Emit(new Ff7BattlePrimaryStatusMeshDraw(Ff7BattlePrimaryFamily.Silence, age < 12 ? 0 : 1, position, basis, ExpandEffectBrightness(128 - fade * 8)));
+        pass.Emit(new Ff7BattlePrimaryStatusMeshDraw(Ff7BattlePrimaryFamily.Silence, age < 12 ? 0 : 1, position, basis, ExpandEffectBrightness(128 - fade * 8)) { Card = mesh.Card });
         if (age == 20)
         {
             pass.Contact(mesh.Target);

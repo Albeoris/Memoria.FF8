@@ -4,25 +4,24 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Formats;
 
-public readonly record struct Ff7BattleSandgunSegment(Ff7BattleParticlePoint Start, Ff7BattleParticlePoint End, int Remaining);
 public sealed record Ff7BattleSandgunField
 {
     public short Direction { get; init; } = 1;
-    public IReadOnlyList<Ff7BattleSandgunSegment> Segments { get; init; } = [];
+    public IReadOnlyList<Ff7BattleRibbonSegment> Segments { get; init; } = [];
 }
 
 public sealed record Ff7BattlePrimarySandgunController(int Target, int PrimaryTarget, Ff7BattleBraverPoint Origin, Ff7BattleBraverPoint Destination) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimarySandgunLayer(int Resource, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis? Basis = null) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimarySandgunStrand(Ff7BattleParticlePoint Position, Ff7BattleParticlePoint Step, short Angle, short Spin, short MaxRadius, short Radius = 0) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimarySandgunDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, Ff7BattleSearchScopeBasis? Basis = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<Ff7BattleSandgunSegment> Segments = default) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimarySandgunDraw(int Resource, Ff7BattleBraverPoint Position, int Frame, Ff7BattleSearchScopeBasis? Basis = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<Ff7BattleRibbonSegment> Segments = default) : Ff7BattlePrimaryDraw;
 
 public static partial class Ff7BattlePrimaryEffects
 {
     private sealed partial class PrimaryPass
     {
-        private List<Ff7BattleSandgunSegment>? sandgunSegments;
+        private List<Ff7BattleRibbonSegment>? sandgunSegments;
 
-        public List<Ff7BattleSandgunSegment> SandgunSegments()
+        public List<Ff7BattleRibbonSegment> SandgunSegments()
         {
             if (sandgunSegments is null)
             {
@@ -114,17 +113,7 @@ public static partial class Ff7BattlePrimaryEffects
             {
                 strand = strand with { Angle = (short)(strand.Angle + strand.Spin), Radius = (short)(strand.Radius - strand.Radius / 16) };
             }
-            List<Ff7BattleSandgunSegment> segments = pass.SandgunSegments();
-            int index = segments.FindIndex(item => item.Remaining == 0);
-            Ff7BattleSandgunSegment segment = new(from, SandgunPoint(strand), 8);
-            if (index >= 0)
-            {
-                segments[index] = segment;
-            }
-            else if (segments.Count < 500)
-            {
-                segments.Add(segment);
-            }
+            AddRibbonSegment(pass.SandgunSegments(), new(from, SandgunPoint(strand), 8), 500);
             return age == 15 ? null : strand with { Age = age + 1 };
         }
 
@@ -135,25 +124,11 @@ public static partial class Ff7BattlePrimaryEffects
             return age == 7 ? null : layer with { Age = age + 1 };
         }
 
-        List<Ff7BattleSandgunSegment> rows = pass.SandgunSegments();
+        List<Ff7BattleRibbonSegment> rows = pass.SandgunSegments();
         if (rows.Count > 0)
         {
             pass.Emit(new Ff7BattlePrimarySandgunDraw(2, layer.Position, age, Segments: [.. rows]));
-            int active = 0;
-            for (int i = 0; i < rows.Count; i++)
-            {
-                Ff7BattleSandgunSegment segment = rows[i];
-                if (segment.Remaining > 1)
-                {
-                    rows[i] = segment with { Remaining = segment.Remaining - 1 };
-                    active = i + 1;
-                }
-                else
-                {
-                    rows[i] = default;
-                }
-            }
-            rows.RemoveRange(active, rows.Count - active);
+            AgeRibbonSegments(rows);
         }
         return age == 29 ? null : layer with { Age = age + 1 };
     }

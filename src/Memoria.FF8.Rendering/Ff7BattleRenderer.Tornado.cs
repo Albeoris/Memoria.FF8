@@ -6,16 +6,25 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private const string TornadoDirectory = "ff7/data/battle/magic/tornado/";
-    private Ff7BattleEffectModel? tornadoUpper;
-    private Ff7BattleEffectModel? tornadoLower;
-    private Ff7BattleBillboardRenderer? tornadoParticle;
+    private sealed class TornadoBank(string directory)
+    {
+        public readonly string Directory = directory;
+        public Ff7BattleEffectModel? Upper;
+        public Ff7BattleEffectModel? Lower;
+        public Ff7BattleBillboardRenderer? Particle;
+    }
+
+    private TornadoBank? tornado;
+    private TornadoBank? tornadeWave;
 
     private void DrawTornado(ITriangleRenderer renderer, Ff7BattlePrimaryTornadoDraw draw, CameraView view)
     {
+        TornadoBank bank = draw.Wave
+            ? tornadeWave ??= new("ff7/data/battle/special/uzumaki/")
+            : tornado ??= new("ff7/data/battle/magic/tornado/");
         if (draw.Part == Ff7BattleTornadoPart.Particle)
         {
-            tornadoParticle ??= new([[new(0, 0, -24, -24, 0, 0, 0x2C, 0x7808, 47, 47)]], [ReadMagicTexture(MagicArchive(), TornadoDirectory + "tornad00.tex")], _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            bank.Particle ??= new([[new(0, 0, -24, -24, 0, 0, 0x2C, 0x7808, 47, 47)]], [ReadMagicTexture(MagicArchive(), bank.Directory + "tornad00.tex")], _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
             foreach (Ff7BattleTornadoStream stream in draw.Streams)
             {
                 int count = Math.Min((int)stream.Age - 1, 5);
@@ -23,10 +32,10 @@ public sealed partial class Ff7BattleRenderer
                 {
                     Ff7BattleTornadoPoint point = stream[8 - count + i - 1];
                     Vector3 anchor = view.Transform(new(point.X, point.Y, point.Z));
-                    if (anchor.Z is > 0 and < 30000)
+                    if (draw.Wave || anchor.Z is > 0 and < 30000)
                     {
                         int shade = i * 128 / 5 * draw.Fade >> 12;
-                        tornadoParticle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, brightness: shade * 2 / 255f, opacity: 128f / 255);
+                        bank.Particle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, brightness: shade * 2 / 255f, opacity: 128f / 255);
                     }
                 }
             }
@@ -43,8 +52,8 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         Ff7BattleEffectModel model = draw.Part == Ff7BattleTornadoPart.Upper
-            ? tornadoUpper ??= Ff7BattleEffectModel.Read(MagicArchive(), TornadoDirectory, "tornado1.rsd", vertexScale: 25)
-            : tornadoLower ??= Ff7BattleEffectModel.Read(MagicArchive(), TornadoDirectory, "tornado2.rsd", vertexScale: 25);
+            ? bank.Upper ??= Ff7BattleEffectModel.Read(MagicArchive(), bank.Directory, "tornado1.rsd", vertexScale: 25)
+            : bank.Lower ??= Ff7BattleEffectModel.Read(MagicArchive(), bank.Directory, "tornado2.rsd", vertexScale: 25);
         Matrix4x4 transform = (draw.Basis ?? throw new InvalidDataException("FFVII Tornado lost its model orientation.")).Matrix;
         transform.Translation = draw.Center.Position;
         DrawModel(renderer, model.Mesh, model.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);

@@ -165,11 +165,11 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleCameraPoint CameraJoint(int slot, int bone)
     {
         Ff7BattleActorModelState? model = FindActorModelState(slot);
-        if (model?.Joints is not { } joints || (uint)bone >= joints.Length)
+        if (model?.Joints is not { } joints)
         {
             throw new NotSupportedException($"FFVII camera joint {slot}:{bone} has no initialized native actor cache.");
         }
-        return joints[bone].ToCameraPoint();
+        return CachedJoint(joints, bone).ToCameraPoint();
     }
 
     private Ff7BattleCameraActorInput CameraActor(int slot)

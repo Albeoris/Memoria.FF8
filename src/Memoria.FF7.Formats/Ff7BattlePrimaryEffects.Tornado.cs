@@ -49,9 +49,9 @@ public readonly record struct Ff7BattleTornadoStream(short Radius, short Height,
     }
 }
 
-public sealed record Ff7BattlePrimaryTornadoController(int Target, Ff7BattleBraverPoint Center, int ParticleSlot = -1, int RibbonSlot = -1) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryTornadoLayer(Ff7BattleTornadoPart Part, Ff7BattleBraverPoint Center, ImmutableArray<Ff7BattleTornadoStream> Streams, Ff7BattleTornadoStream Seed = default) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryTornadoDraw(Ff7BattleTornadoPart Part, Ff7BattleBraverPoint Center, ImmutableArray<Ff7BattleTornadoStream> Streams, int Fade, Ff7BattleSearchScopeBasis? Basis = null, byte Weight = 0) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryTornadoController(int Target, Ff7BattleBraverPoint Center, int ParticleSlot = -1, int RibbonSlot = -1, bool Wave = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryTornadoLayer(Ff7BattleTornadoPart Part, Ff7BattleBraverPoint Center, ImmutableArray<Ff7BattleTornadoStream> Streams, Ff7BattleTornadoStream Seed = default, bool Wave = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryTornadoDraw(Ff7BattleTornadoPart Part, Ff7BattleBraverPoint Center, ImmutableArray<Ff7BattleTornadoStream> Streams, int Fade, Ff7BattleSearchScopeBasis? Basis = null, byte Weight = 0, bool Wave = false) : Ff7BattlePrimaryDraw;
 
 public static partial class Ff7BattlePrimaryEffects
 {
@@ -61,11 +61,17 @@ public static partial class Ff7BattlePrimaryEffects
         return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.Tornado, targets, 90) { Owner = owner });
     }
 
+    public static Ff7BattlePrimaryState ScheduleTornadeWave(Ff7BattlePrimaryState state, ushort targets, int owner = 0)
+    {
+        ValidateTargets(targets);
+        return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.Tornado, targets, 90, Variant: 1) { Owner = owner });
+    }
+
     private static void InitializeTornadoTarget(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context)
     {
         Vector3 joint = context.JointPoint?.Invoke(target, 0) ?? throw new InvalidOperationException("FFVII Tornado requires the selected actor joint.");
         Ff7BattleBraverPoint center = Ff7BattleBraverPoint.At(joint with { Y = 0 });
-        pass.Allocate(new Ff7BattlePrimaryTornadoController(target, center) { Owner = group.Owner });
+        pass.Allocate(new Ff7BattlePrimaryTornadoController(target, center, Wave: group.Variant != 0) { Owner = group.Owner });
         pass.PositionedSounds.Add(new(78, -1, 64, Point: center));
     }
 
@@ -88,10 +94,11 @@ public static partial class Ff7BattlePrimaryEffects
             int height = 5376 + expansion * 4096 / 30;
             int width = age < 15 ? age * 5376 / 15 : height;
             byte weight = ExpandEffectBrightness(age < 15 ? age * 128 / 15 : 128 - expansion * 128 / 30);
-            Ff7BattleSearchScopeBasis basis = Ff7BattleEffectMatrix.Scale(Ff7BattleEffectMatrix.RotateXyz(new(0, pass.TornadoYaw, 0)), width, height, width);
-            pass.Emit(new Ff7BattlePrimaryTornadoDraw(layer.Part, layer.Center, [], 4096, basis, weight));
-            pass.Emit(new Ff7BattlePrimaryTornadoDraw(Ff7BattleTornadoPart.Lower, layer.Center, [], 4096, basis, weight));
-            pass.TornadoYaw = (short)(pass.TornadoYaw + 128);
+            ref short yaw = ref (layer.Wave ? ref pass.TornadeWaveYaw : ref pass.TornadoYaw);
+            Ff7BattleSearchScopeBasis basis = Ff7BattleEffectMatrix.Scale(Ff7BattleEffectMatrix.RotateXyz(new(0, yaw, 0)), width, height, width);
+            pass.Emit(new Ff7BattlePrimaryTornadoDraw(layer.Part, layer.Center, [], 4096, basis, weight, layer.Wave));
+            pass.Emit(new Ff7BattlePrimaryTornadoDraw(Ff7BattleTornadoPart.Lower, layer.Center, [], 4096, basis, weight, layer.Wave));
+            yaw = (short)(yaw + 128);
             return layer with { Age = age + 1 };
         }
 
@@ -110,7 +117,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             // The dispatcher executes both marked slots once more on the retirement pass.
             int fade = 4096 - Math.Clamp(age - 30, 0, 14) * 4096 / 15;
-            pass.Emit(new Ff7BattlePrimaryTornadoDraw(layer.Part, layer.Center, next, fade));
+            pass.Emit(new Ff7BattlePrimaryTornadoDraw(layer.Part, layer.Center, next, fade, Wave: layer.Wave));
         }
         return age == 45 ? null : layer with { Age = age + 1, Streams = next, Seed = default };
     }
@@ -127,7 +134,7 @@ public static partial class Ff7BattlePrimaryEffects
         }
         if (age == 4)
         {
-            int Allocate(Ff7BattleTornadoPart part) => pass.Allocate(new Ff7BattlePrimaryTornadoLayer(part, controller.Center, []) { Owner = controller.Owner });
+            int Allocate(Ff7BattleTornadoPart part) => pass.Allocate(new Ff7BattlePrimaryTornadoLayer(part, controller.Center, [], Wave: controller.Wave) { Owner = controller.Owner });
             controller = controller with { ParticleSlot = Allocate(Ff7BattleTornadoPart.Particle), RibbonSlot = Allocate(Ff7BattleTornadoPart.Ribbon) };
             Allocate(Ff7BattleTornadoPart.Upper);
         }

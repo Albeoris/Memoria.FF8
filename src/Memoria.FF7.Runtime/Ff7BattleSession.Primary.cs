@@ -48,6 +48,7 @@ public sealed partial class Ff7BattleSession
             ShadowScale = slot => animations!.ShadowScale(ActorModel(slot)),
             ActorRoot = slot => VisualPlacement(slot).Position,
             CurrentCamera = () => RenderCameraOutput,
+            PointPan = SoundPointPan,
             ScriptCamera = () => CameraOutput
         };
     }
@@ -354,6 +355,10 @@ public sealed partial class Ff7BattleSession
             primary.Draws is null || primary.Draws.Any(draw => draw is null || draw.Slot is < 0 or >= Ff7BattlePrimaryEffects.Capacity))
         {
             throw new InvalidDataException("FFVII primary presentation has invalid native slots or draw receipts.");
+        }
+        if (primary.Aero is { } aero && (aero.Controllers is < 1 or > 9 || aero.Segments is not { Count: <= 200 } || aero.Segments.Any(row => row.Remaining is < 0 or > 8 || row.Phase > 1)))
+        {
+            throw new InvalidDataException("FFVII Aero3 has invalid ribbon slots or controller count.");
         }
         if (primary.StoneStare is { } stone && (stone.Velocities.IsDefault || stone.Velocities.Length != 128 || stone.ShatterAge is < 0 or > 150) ||
             primary.BadMouth is { } mouth && (mouth.Parts.IsDefault || mouth.Parts.Length != 128))

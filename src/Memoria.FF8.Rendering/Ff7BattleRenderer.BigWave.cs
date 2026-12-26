@@ -6,27 +6,34 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private const string BigWaveDirectory = "ff7/data/battle/special/tunami/";
-    private Ff7BattleBillboardRenderer? bigWaveExplosion;
-    private Ff7BattleBillboardRenderer? bigWaveSpark;
-    private PixelImage? bigWaveSurface;
+    private readonly BigWaveResources tidalWave = new("ff7/data/battle/special/tunami/");
+    private readonly BigWaveResources sewerWave = new("ff7/data/battle/special/gesui1/");
+
+    private sealed class BigWaveResources(string directory)
+    {
+        public readonly string Directory = directory;
+        public Ff7BattleBillboardRenderer? Explosion;
+        public Ff7BattleBillboardRenderer? Spark;
+        public PixelImage? Surface;
+    }
 
     private void DrawBigWave(ITriangleRenderer renderer, Ff7BattlePrimaryBigWaveDraw draw, CameraView view)
     {
+        BigWaveResources wave = draw.Sewer ? sewerWave : tidalWave;
         switch (draw.Resource)
         {
             case 0:
-                bigWaveExplosion ??= LoadBillboard(BigWaveDirectory + "baku1.s", [BigWaveDirectory + "baku1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd);
-                DrawBlastSprite(renderer, view, bigWaveExplosion, draw.Position!, draw.Frame, 6144, 255, 0, 128f / 255);
+                wave.Explosion ??= LoadBillboard(wave.Directory + "baku1.s", [wave.Directory + "baku1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd);
+                DrawBlastSprite(renderer, view, wave.Explosion, draw.Position!, draw.Frame, 6144, 255, 0, 128f / 255);
                 break;
             case 1:
-                bigWaveSpark ??= LoadSharedHitmarkBillboard(BigWaveDirectory + "jo_c03.s", 8);
-                DrawBlastSprite(renderer, view, bigWaveSpark, draw.Position!, draw.Frame, 10240, 255, 0, 1);
+                wave.Spark ??= LoadSharedHitmarkBillboard(wave.Directory + "jo_c03.s", 8);
+                DrawBlastSprite(renderer, view, wave.Spark, draw.Position!, draw.Frame, 10240, 255, 0, 1);
                 break;
             case 2:
             case 3:
-                bigWaveSurface ??= Ff7TextureDecoder.Decode(ReadMagicTexture(MagicArchive(), BigWaveDirectory + "1.tex"), paletteOverride: 0);
-                DrawBigWaveSurface(renderer, draw, view, bigWaveSurface);
+                wave.Surface ??= Ff7TextureDecoder.Decode(ReadMagicTexture(MagicArchive(), wave.Directory + "1.tex"), paletteOverride: 0);
+                DrawBigWaveSurface(renderer, draw, view, wave.Surface);
                 break;
             default:
                 throw new InvalidDataException("Unknown FFVII Big Wave layer.");

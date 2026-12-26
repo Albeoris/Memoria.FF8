@@ -82,7 +82,20 @@ public enum Ff7BattlePrimaryFamily
     StoneStare,
     BadMouth,
     Geyser,
-    RockToss
+    RockToss,
+    WaterGun,
+    WLaser,
+    Aero3,
+    Waterball,
+    ColdSnap,
+    Vacuum,
+    TriangleAttack,
+    BombBlast,
+    ShieldThrow,
+    IcicleDrop,
+    Shot,
+    FallingRocks,
+    CrawlerBreath
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
@@ -296,6 +309,45 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.RockToss:
                             InitializeRockTossTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.WaterGun:
+                            InitializeWaterGunTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.WLaser:
+                            InitializeWLaserTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Aero3:
+                            InitializeAero3Target(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Waterball:
+                            InitializeWaterballTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ColdSnap:
+                            InitializeColdSnapTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Vacuum:
+                            InitializeVacuumTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.TriangleAttack:
+                            InitializeTriangleAttackTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BombBlast:
+                            InitializeBombBlastTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.ShieldThrow:
+                            InitializeShieldThrowTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.IcicleDrop:
+                            InitializeIcicleDropTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.Shot:
+                            InitializeShotTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.FallingRocks:
+                            InitializeFallingRocksTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.CrawlerBreath:
+                            InitializeCrawlerBreathTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

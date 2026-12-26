@@ -59,7 +59,7 @@ internal sealed class Ff7BattleBillboardRenderer
 
     public int FrameCount => frames.Length;
 
-    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1, float? verticalScale = null, Axes? axes = null)
+    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1, float? verticalScale = null, Axes? axes = null, Vector3? tint = null)
     {
         if ((uint)frame >= frames.Length)
         {
@@ -71,6 +71,7 @@ internal sealed class Ff7BattleBillboardRenderer
         {
             scaleY = -scaleY;
         }
+        Vector4 color = new(tint is { } rgb ? rgb * brightness : new Vector3(brightness), 1);
         foreach (Quad quad in frames[frame])
         {
             PixelImage image = Image(quad.Page, quad.Palette);
@@ -95,7 +96,7 @@ internal sealed class Ff7BattleBillboardRenderer
                 Vector3 position = axes is { } basis
                     ? anchor + basis.Right * dx + basis.Down * dy
                     : transform is null ? anchor + new Vector3(dx, -dy, 0) : transform(new(dx, dy, 0));
-                return new(position, new(u, v), new(brightness, brightness, brightness, 1));
+                return new(position, new(u, v), color);
             }
 
             CameraSpaceVertex a = Vertex(quad.X, quad.Y, u0, v0);

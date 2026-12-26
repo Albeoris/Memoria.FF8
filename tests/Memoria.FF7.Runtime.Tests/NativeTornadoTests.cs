@@ -1,23 +1,39 @@
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
+using Memoria.FF7.Resources;
 
 internal static class NativeTornadoTests
 {
     public static void Run()
     {
-        VerifyTimeline();
+        VerifyTimeline(false);
         NativeSharedEffectTests.CheckMagic(0x31, (ushort?)null, 78, 34, Age, CheckFrame, step: 90, finish: CheckDamage, perTargetSound: true);
     }
 
-    private static void VerifyTimeline()
+    public static void CheckTornadeWave()
+    {
+        VerifyTimeline(true);
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            Console.WriteLine("SKIP installed Tornade Wave. MEMORIA_FF7_GAME_DIR is unset.");
+            return;
+        }
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x67, null, 34, Age, [(764, 0x2FA), (804, 0x301), (805, 0x301), (806, 0x301), (964, 0x301), (967, 0x301)]);
+    }
+
+    private static void VerifyTimeline(bool wave)
     {
         int random = 0;
         Ff7BattlePrimaryContext context = new((_, _, _) => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), () => ++random * 97 & 32767)
         {
             JointPoint = (target, joint) => joint == 0 ? new(target == 4 ? 425 : 860, -825, -721) : throw new InvalidOperationException()
         };
-        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleTornado(new(), 0x50, owner: 6);
+        Ff7BattlePrimaryState state = wave
+            ? Ff7BattlePrimaryEffects.ScheduleTornadeWave(new(), 0x50, owner: 6)
+            : Ff7BattlePrimaryEffects.ScheduleTornado(new(), 0x50, owner: 6);
         for (int tick = 0; tick <= 139; tick++)
         {
             state = Ff7BattlePrimaryEffects.Advance(state, context);
@@ -43,6 +59,8 @@ internal static class NativeTornadoTests
             }
 
             Ff7BattlePrimaryTornadoDraw[] packets = state.Draws.Cast<Ff7BattlePrimaryTornadoDraw>().ToArray();
+            Check(packets.All(packet => packet.Wave == wave), "Tornado changed its model or texture bank.");
+            Check((wave ? state.TornadoYaw : state.TornadeWaveYaw) == 0, "Tornado changed the other effect's retained yaw.");
             if (age is >= 6 and <= 49)
             {
                 Check(packets[0].Part == Ff7BattleTornadoPart.Particle && packets[0].Streams.Length == launches && packets[1].Part == Ff7BattleTornadoPart.Ribbon && packets[1].Streams.Length == (launches + 4) / 5, "Tornado lost the stream allocation order.");
@@ -68,7 +86,7 @@ internal static class NativeTornadoTests
             }
             if (age == 49)
             {
-                Check(packets.Length == 2 && packets[0].Fade == 274 && packets[1].Fade == 274 && state.TornadoYaw == (tick / 90 + 1) * 5760, "Tornado skipped its final callback or reset the next yaw.");
+                Check(packets.Length == 2 && packets[0].Fade == 274 && packets[1].Fade == 274 && (wave ? state.TornadeWaveYaw : state.TornadoYaw) == (tick / 90 + 1) * 5760, "Tornado skipped its final callback or reset the next yaw.");
             }
             if (tick == 49)
             {

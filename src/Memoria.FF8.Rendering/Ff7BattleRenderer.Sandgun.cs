@@ -33,8 +33,7 @@ public sealed partial class Ff7BattleRenderer
 
     private static void DrawSandgunRibbons(ITriangleRenderer renderer, Ff7BattlePrimarySandgunDraw draw, CameraView view)
     {
-        TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false);
-        foreach (Ff7BattleSandgunSegment segment in draw.Segments)
+        foreach (Ff7BattleRibbonSegment segment in draw.Segments)
         {
             if (segment.Remaining == 0)
             {
@@ -42,18 +41,7 @@ public sealed partial class Ff7BattleRenderer
             }
             float strength = segment.Remaining * 16 / 255f;
             Vector4 color = new(0, strength * 0.5f, strength, 1);
-            CameraSpaceVertex a = Corner(segment.Start, 20);
-            CameraSpaceVertex b = Corner(segment.End, 20);
-            CameraSpaceVertex c = Corner(segment.Start, -20);
-            CameraSpaceVertex d = Corner(segment.End, -20);
-            CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
-            CameraSpaceTriangleSubmission.Draw(renderer, b, d, c, view.Width, view.Height, view.Focal, material);
-
-            CameraSpaceVertex Corner(Ff7BattleParticlePoint point, int offset)
-            {
-                Vector3 position = new(point.X, (short)(point.Y + offset), point.Z);
-                return new(view.Transform(position), Vector2.Zero, color);
-            }
+            DrawRibbonSegment(renderer, view, segment, -20, color, color);
         }
     }
 }

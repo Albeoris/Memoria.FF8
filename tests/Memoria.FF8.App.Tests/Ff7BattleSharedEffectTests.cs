@@ -55,6 +55,7 @@ public sealed class Ff7BattleSharedEffectTests
             ShadowScale = _ => (4096, 4096),
             ActorRoot = _ => Vector3.Zero,
             CurrentCamera = () => camera,
+            PointPan = point => Ff7NativeBattleSound.ProjectPointPan(camera, point),
             ScriptCamera = () => camera
         };
         renderer.Render(gpu, 320, 240, new(camera, []));
@@ -628,6 +629,241 @@ public sealed class Ff7BattleSharedEffectTests
             }
         }
 
+        Ff7BattlePrimaryState waterGun = Ff7BattlePrimaryEffects.ScheduleWaterGun(new(), 0, 0x10);
+        Verify(waterGun, "Water Gun stream", draw => draw is Ff7BattlePrimaryWaterGunModelDraw);
+        Verify(waterGun, "Water Gun splash", draw => draw is Ff7BattlePrimaryWaterGunSpriteDraw { Resource: 1 });
+        Verify(waterGun, "Water Gun sparks", draw => draw is Ff7BattlePrimaryWaterGunSpriteDraw { Resource: 2 });
+
+        Verify(Ff7BattlePrimaryEffects.ScheduleWLaser(new(), 0, 0x10), "W-Laser", draw => draw is Ff7BattlePrimaryWLaserDraw);
+        for (int resource = 1; resource <= 3; resource++)
+        {
+            VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.WLaser, new(0, -450, 0), resource), $"W-Laser burst {resource}");
+        }
+
+        Verify(Ff7BattlePrimaryEffects.ScheduleAero3(new(), 0x10), "Aero3 ribbons", draw => draw is Ff7BattlePrimaryAero3Draw);
+
+        Verify(Ff7BattlePrimaryEffects.ScheduleTropicWind(new(), 0, 0x10), "Tropic Wind", draw => draw is Ff7BattlePrimaryMagicBreathDraw { Heat: true });
+        Ff7BattlePrimaryState tornadeWave = Ff7BattlePrimaryEffects.ScheduleTornadeWave(new(), 0x10);
+        foreach (Ff7BattleTornadoPart part in Enum.GetValues<Ff7BattleTornadoPart>())
+        {
+            Verify(tornadeWave, $"Tornade Wave {part}", draw => draw is Ff7BattlePrimaryTornadoDraw { Wave: true } packet && packet.Part == part, new(new(150, -3600, -8500), new(0, -2400, 0)), finalFade: new(0, 0, 0, 1024));
+        }
+
+        Ff7BattlePrimaryState waterball = Ff7BattlePrimaryEffects.ScheduleWaterball(new(), 0, 0x10);
+        foreach (int resource in new[] { 0, 1, 2, 3, 4, 5, 7, 9 })
+        {
+            Verify(waterball, $"Waterball {resource}", draw => draw is Ff7BattlePrimaryWaterballDraw packet && packet.Resource == resource, resource == 0 ? new SceneCameraPlacement(new(150, 2800, -3100), new(0, 200, 0)) : close);
+        }
+
+        foreach (bool avalanche in new[] { false, true })
+        {
+            string name = avalanche ? "Avalanche" : "Cold Snap";
+            Ff7BattlePrimaryState frozen = avalanche
+                ? Ff7BattlePrimaryEffects.ScheduleAvalanche(new(), 0x10, new(-1000, -500, 300), default)
+                : Ff7BattlePrimaryEffects.ScheduleColdSnap(new(), 0, 0x10);
+            SceneCameraPlacement? distant = avalanche ? new(new(150, -5000, -29000), new(0, -1000, 0)) : null;
+            for (int index = 0; index < (avalanche ? 2 : 10); index++)
+            {
+                int model = index;
+                Verify(frozen, $"{name} model {model}", draw => draw is Ff7BattlePrimaryFrozenModelDraw packet && packet.Avalanche == avalanche && packet.Model == model, distant);
+            }
+            for (int index = 0; index < 3; index++)
+            {
+                int resource = index + (avalanche ? 2 : 10);
+                Verify(frozen, $"{name} sprite {resource}", draw => draw is Ff7BattlePrimaryFrozenSpriteDraw packet && packet.Avalanche == avalanche && packet.Resource == resource);
+            }
+            Verify(frozen, $"{name} shell", draw => draw is Ff7BattlePrimaryFrozenShellDraw packet && packet.Avalanche == avalanche);
+        }
+
+        Ff7BattlePrimaryState bigBreath = Ff7BattlePrimaryEffects.ScheduleBigBreath(new(), 0, 0x10, beamContext);
+        for (int model = 0; model <= 10; model++)
+        {
+            Verify(bigBreath, $"Big Breath model {model}", draw => draw is Ff7BattlePrimaryUltimaBeamModelDraw { BigBreath: true } packet && packet.Model == model, model is 4 or 6 ? beamView : null, effectContext: beamContext, effectSeed: beamSeed);
+        }
+        Verify(bigBreath, "Big Breath core", draw => draw is Ff7BattlePrimaryUltimaBeamSpriteDraw { BigBreath: true, Resource: 11, Core: true }, effectContext: beamContext, effectSeed: beamSeed);
+        Verify(bigBreath, "Big Breath halo", draw => draw is Ff7BattlePrimaryUltimaBeamSpriteDraw { BigBreath: true, Resource: 11, Core: false }, effectContext: beamContext, effectSeed: beamSeed);
+        Verify(bigBreath, "Big Breath sparks", draw => draw is Ff7BattlePrimaryUltimaBeamSpriteDraw { BigBreath: true, Resource: 13 }, effectContext: beamContext, effectSeed: beamSeed);
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.BigBreath, new(0, -450, 0), 14), "Big Breath burst");
+        Ff7BattlePrimaryState vacuum = Ff7BattlePrimaryEffects.ScheduleVacuum(new(), 0, 0x10);
+        for (int resource = 0; resource <= 2; resource++)
+        {
+            Verify(vacuum, $"Vacuum {resource}", draw => draw is Ff7BattlePrimaryVacuumDraw packet && packet.Resource == resource, resource == 1 ? new SceneCameraPlacement(new(1800, -1000, -4400), new(1800, -500, -500)) : close);
+        }
+        Ff7BattlePrimaryState scatterBeam = Ff7BattlePrimaryEffects.ScheduleScatterBeam(new(), 0, 0x10, context);
+        for (int model = 0; model <= 3; model++)
+        {
+            Verify(scatterBeam, $"Scatter Beam {model}", draw => draw is Ff7BattlePrimaryScatterBeamModelDraw packet && packet.Model == model);
+        }
+        for (int resource = 4; resource <= 9; resource++)
+        {
+            Verify(scatterBeam, $"Scatter Beam sprite {resource}", draw => draw is Ff7BattlePrimaryScatterBeamSpriteDraw packet && packet.Resource == resource, resource == 5 ? overhead : null, transparent: resource == 4);
+        }
+        Ff7BattlePrimaryState refuse = Ff7BattlePrimaryEffects.ScheduleRefuse(new(), 0x10, new(-1000, -500, 300), target);
+        Verify(refuse, "Refuse model", draw => draw is Ff7BattlePrimaryRefuseModelDraw);
+        foreach (int resource in new[] { 2, 4, 5, 6 })
+        {
+            Verify(refuse, $"Refuse sprite {resource}", draw => draw is Ff7BattlePrimaryRefuseSpriteDraw packet && packet.Resource == resource);
+        }
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.Refuse, new(0, -450, 0), 3), "Refuse debris");
+        Ff7BattlePrimaryState triangle = Ff7BattlePrimaryEffects.ScheduleTriangleAttack(new(), 0, 0x10);
+        for (int model = 0; model <= 12; model++)
+        {
+            Verify(triangle, $"Triangle Attack {model}", draw => draw is Ff7BattlePrimaryTriangleAttackModelDraw packet && packet.Model == model, close);
+        }
+        foreach (int resource in new[] { 13, 14, 15, 16, 17, 20 })
+        {
+            Verify(triangle, $"Triangle Attack sprite {resource}", draw => draw is Ff7BattlePrimaryTriangleAttackSpriteDraw packet && packet.Resource == resource, close, effectSeed: seed with { CrtSeed = 26 });
+        }
+        foreach (int resource in new[] { 18, 19 })
+        {
+            VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.TriangleAttack, new(0, -450, 0), resource), $"Triangle Attack burst {resource}");
+        }
+        Ff7BattlePrimaryState bombBlast = Ff7BattlePrimaryEffects.ScheduleBombBlast(new(), 0, 0x10);
+        foreach (int resource in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 10 })
+        {
+            Verify(bombBlast, $"Bomb Blast {resource}", draw => draw is Ff7BattlePrimaryBombBlastDraw packet && packet.Resource == resource);
+        }
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.BombBlast, new(0, -450, 0), 8) { FixedFrame = 2, Velocity = new(0, -100, 0) }, "Bomb Blast shard");
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.BombBlast, new(0, -450, 0), 9) { Basis = new(new(4096, 0, 0), new(0, 4096, 0), new(0, 0, 4096)), Velocity = new(0, -100, 0) }, "Bomb Blast fragment");
+        for (byte selector = 0x2E; selector <= 0x37; selector++)
+        {
+            Ff7BattlePrimaryState card = Ff7BattlePrimaryEffects.ScheduleCard(new(), 0, 0x10, selector, 0x10);
+            foreach (Ff7BattleCardPhase phase in Enum.GetValues<Ff7BattleCardPhase>())
+            {
+                Verify(card, $"Card {selector:X} {phase}", draw => draw is Ff7BattlePrimaryCardModelDraw packet && packet.Phase == phase);
+            }
+            switch (selector)
+            {
+                case 0x2E:
+                    Verify(card, "Spade fade", draw => draw is Ff7BattlePrimaryCardModelDraw { Weight: > 0 and < 255 });
+                    break;
+                case 0x2F:
+                case 0x33:
+                    Verify(card, $"Healing {selector:X}", draw => draw is Ff7BattlePrimaryCureDraw);
+                    break;
+                case 0x30:
+                    Verify(card, "Club ground", draw => draw is Ff7BattlePrimaryQuakeDraw { Club: true }, overhead);
+                    break;
+                case 0x31:
+                    foreach (int resource in new[] { 4, 5 })
+                    {
+                        Verify(card, $"Diamond model {resource}", draw => draw is Ff7BattlePrimaryCardSuitModelDraw packet && packet.Resource == resource);
+                    }
+                    foreach (int resource in new[] { 2, 3 })
+                    {
+                        Verify(card, $"Diamond sprite {resource}", draw => draw is Ff7BattlePrimaryCardSuitSpriteDraw packet && packet.Resource == resource);
+                    }
+                    break;
+                case 0x32:
+                    Verify(card, "Joker actor", draw => draw is Ff7BattlePrimaryDeathSentenceDraw);
+                    break;
+                case 0x34:
+                    foreach (Ff7BattleRemoveLayer layer in Enum.GetValues<Ff7BattleRemoveLayer>())
+                    {
+                        Verify(card, $"Hidden One {layer}", draw => draw is Ff7BattlePrimaryRemoveDraw { HiddenOne: true } packet && packet.Layer == layer, new(new(150, -3000, -4500), new(0, -400, 0)));
+                    }
+                    break;
+                case 0x35:
+                    for (int model = 3; model <= 21; model++)
+                    {
+                        Verify(card, $"Star {model}", draw => draw is Ff7BattlePrimaryTarotStarModelDraw packet && packet.Model == model);
+                    }
+                    foreach (int resource in new[] { 1, 2, 22 })
+                    {
+                        Verify(card, $"Star sprite {resource}", draw => draw is Ff7BattlePrimaryTarotStarSpriteDraw packet && packet.Resource == resource);
+                    }
+                    break;
+                case 0x36:
+                    for (int model = 0; model <= 1; model++)
+                    {
+                        Verify(card, $"Tarot Silence {model}", draw => draw is Ff7BattlePrimaryStatusMeshDraw { Card: true } packet && packet.Model == model);
+                    }
+                    break;
+                case 0x37:
+                    foreach (Ff7BattleTimeMagicModel model in new[] { Ff7BattleTimeMagicModel.StopFace, Ff7BattleTimeMagicModel.StopRing, Ff7BattleTimeMagicModel.StopHand })
+                    {
+                        Verify(card, $"Tarot {model}", draw => draw is Ff7BattlePrimaryTimeMagicDraw { Card: true } packet && packet.Model == model);
+                    }
+                    break;
+            }
+        }
+        foreach (bool reverse in new[] { false, true })
+        {
+            Ff7BattlePrimaryState tsunami = Ff7BattlePrimaryEffects.ScheduleBigWave(new(), 0x10, new(0, -500, 3000), target, sewer: true, reverse: reverse);
+            for (int resource = 0; resource <= 3; resource++)
+            {
+                Verify(tsunami, $"Sewer Tsunami {resource} reverse={reverse}", draw => draw is Ff7BattlePrimaryBigWaveDraw { Sewer: true } wave && wave.Resource == resource, new(new(150, -2600, -8500), new(0, -1500, 0)));
+            }
+        }
+        for (byte selector = 0x7F; selector <= 0x82; selector++)
+        {
+            Ff7BattlePrimaryState thrown = Ff7BattlePrimaryEffects.ScheduleShieldThrow(new(), 0, 0x10, selector);
+            for (int model = 0; model < 4; model += selector is 0x7F or 0x81 ? 2 : 1)
+            {
+                Verify(thrown, $"Shield Throw {selector:X} {model}", draw => draw is Ff7BattlePrimaryShieldThrowDraw packet && packet.Model == model, effectContext: beamContext);
+            }
+            Verify(thrown, $"Shield Throw {selector:X} flash", draw => draw is Ff7BattlePrimaryGeyserFlashDraw, effectContext: beamContext);
+        }
+        Ff7BattlePrimaryState icicle = Ff7BattlePrimaryEffects.ScheduleIcicleDrop(new(), 0, 0x10);
+        for (int resource = 0; resource <= 4; resource++)
+        {
+            Verify(icicle, $"Icicle Drop {resource}", draw => draw is Ff7BattlePrimaryIcicleDropDraw packet && packet.Resource == resource, effectSeed: seed with { CrtSeed = 2 });
+        }
+        foreach (int resource in new[] { 5, 6 })
+        {
+            VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.IcicleDrop, new(0, -450, 0), resource) { Velocity = new(0, -320, 0) }, $"Icicle Drop shard {resource}");
+        }
+        foreach (bool gold in new[] { false, true })
+        {
+            Ff7BattlePrimaryState emerald = Ff7BattlePrimaryEffects.ScheduleEmeraldLaser(new(), 0, 0x10, gold);
+            foreach (int model in gold ? new[] { 3, 5 } : new[] { 2, 4 })
+            {
+                Verify(emerald, $"Emerald Laser {model}", draw => draw is Ff7BattlePrimaryEmeraldLaserModelDraw packet && packet.Model == model);
+            }
+            for (int resource = 0; resource < 2; resource++)
+            {
+                Verify(emerald, $"Emerald Laser sprite {resource} gold={gold}", draw => draw is Ff7BattlePrimaryEmeraldLaserSpriteDraw packet && packet.Resource == resource);
+            }
+        }
+        foreach (Ff7BattleShotKind kind in Enum.GetValues<Ff7BattleShotKind>())
+        {
+            Ff7BattlePrimaryState shot = Ff7BattlePrimaryEffects.ScheduleShot(new(), 0, 0x10, kind);
+            int models = kind == Ff7BattleShotKind.Wheel ? 1 : kind == Ff7BattleShotKind.Seed ? 2 : 0;
+            for (int model = 0; model < models; model++)
+            {
+                Verify(shot, $"{kind} model {model}", draw => draw is Ff7BattlePrimaryShotModelDraw packet && packet.Model == model, close);
+            }
+            int last = kind == Ff7BattleShotKind.Wheel ? 7 : kind == Ff7BattleShotKind.Seed ? 2 : 1;
+            for (int resource = models; resource <= last; resource++)
+            {
+                Verify(shot, $"{kind} sprite {resource}", draw => draw is Ff7BattlePrimaryShotSpriteDraw packet && packet.Resource == resource, close, effectSeed: seed with { CrtSeed = 2 });
+            }
+        }
+        Ff7BattlePrimaryState rocks = Ff7BattlePrimaryEffects.ScheduleFallingRocks(new(), 0, 0x10);
+        for (int resource = 0; resource <= 13; resource++)
+        {
+            Verify(rocks, $"Falling Rocks {resource}", draw => draw is Ff7BattlePrimaryFallingRocksDraw packet && packet.Resource == resource, resource is >= 7 and <= 10 ? overhead : null);
+        }
+        Ff7BattlePrimaryState crawler = Ff7BattlePrimaryEffects.ScheduleCrawlerBreath(new(), 0, 0x10);
+        for (int resource = 0; resource < 4; resource++)
+        {
+            Verify(crawler, $"Crawler Breath {resource}", draw => draw is Ff7BattlePrimaryCrawlerBreathDraw packet && packet.Resource == resource);
+        }
+        Ff7BattlePrimaryState emeraldBeam = Ff7BattlePrimaryEffects.ScheduleEmeraldBeam(new(), 0, 0x10);
+        for (int resource = 0; resource <= 3; resource++)
+        {
+            Verify(emeraldBeam, $"Emerald Beam sprite {resource}", draw => draw is Ff7BattlePrimaryEmeraldBeamSpriteDraw packet && packet.Resource == resource);
+        }
+        for (int model = 4; model <= 6; model++)
+        {
+            Verify(emeraldBeam, $"Emerald Beam model {model}", draw => draw is Ff7BattlePrimaryEmeraldBeamModelDraw packet && packet.Model == model);
+        }
+        Ff7BattlePrimaryState swamp = Ff7BattlePrimaryEffects.ScheduleGrandSpark(new(), 0, 0x10, swamp: true);
+        Verify(swamp, "Swamp Shoot segment", draw => draw is Ff7BattlePrimaryGrandSparkModelDraw { Swamp: true });
+        Verify(swamp, "Swamp Shoot shard", draw => draw is Ff7BattlePrimaryGrandSparkSpriteDraw { Swamp: true, Smoke: false });
+        Verify(swamp, "Swamp Shoot smoke", draw => draw is Ff7BattlePrimaryGrandSparkSpriteDraw { Swamp: true, Smoke: true });
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.SwampShoot, new(0, -450, 0), 1), "Swamp Shoot debris");
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.SwampShoot, new(0, -450, 0), 2), "Swamp Shoot burst");
         VerifyReviveFade();
         Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleCure(new(), 0x10, Ff7BattleCureKind.Howling), "Howling", draw => draw is Ff7BattlePrimaryCureDraw);

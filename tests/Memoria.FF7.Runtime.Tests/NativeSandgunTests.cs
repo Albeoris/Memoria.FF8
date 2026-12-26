@@ -66,7 +66,7 @@ internal static class NativeSandgunTests
             }
             if (tick == 2)
             {
-                Ff7BattleSandgunSegment last = batch.Single(draw => draw.Resource == 2).Segments[^1];
+                Ff7BattleRibbonSegment last = batch.Single(draw => draw.Resource == 2).Segments[^1];
                 Check(last.Start == new Ff7BattleParticlePoint(-717, -703, 643) && last.End == new Ff7BattleParticlePoint(-760, -726, 438), $"Sandgun changed the second trail step {last}.");
                 state = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
             }
@@ -76,7 +76,7 @@ internal static class NativeSandgunTests
             }
             if (tick == 23 && count == 1)
             {
-                Ff7BattleSandgunSegment last = batch.Single().Segments[^1];
+                Ff7BattleRibbonSegment last = batch.Single().Segments[^1];
                 Check(last is { Remaining: 1 } && last.End == new Ff7BattleParticlePoint(531, -910, -620), $"Sandgun changed the final ribbon {last}.");
             }
         }

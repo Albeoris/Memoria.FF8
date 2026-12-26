@@ -107,7 +107,8 @@ internal static class NativeSceneEffectTests
                 break;
             }
         }
-        Check(restored is not null && comparedNextPass && battle.Action is null && contacts == 1 && entries == (sound.HasValue ? 1 : 0) && releases.SequenceEqual(released), $"Scene attack {attackId:X} did not complete. Last callback age {previous}, contacts {contacts}, sounds {entries}, releases {releases.Count}.");
+        int expectedContacts = impactAge == -1 ? 0 : 1;
+        Check(restored is not null && comparedNextPass && battle.Action is null && previous >= 0 && contacts == expectedContacts && entries == (sound.HasValue ? 1 : 0) && releases.SequenceEqual(released), $"Scene attack {attackId:X} did not complete. Last callback age {previous}, contacts {contacts}, sounds {entries}, releases {releases.Count}.");
         bool resolved = checkResult is null ? battle.Actors[0].Actor.HitPoints < 9999 : checkResult(battle);
         Check(resolved, $"Scene attack {attackId:X} had an unexpected result. {battle.LastHit}, status {battle.Actors[0].Actor.Statuses:X}.");
         Check(JsonSerializer.Serialize(battle.Capture()) == JsonSerializer.Serialize(restored!.Capture()), $"Scene attack {attackId:X} restoration changed the final state.");

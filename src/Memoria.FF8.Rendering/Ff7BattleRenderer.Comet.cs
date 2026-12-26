@@ -69,12 +69,16 @@ public sealed partial class Ff7BattleRenderer
     private static void DrawCometSpark(ITriangleRenderer renderer, Ff7BattlePrimaryCometSparkDraw draw, CameraView view)
     {
         Ff7BattleCometPoint point = draw.Position;
-        Vector3 camera = view.Transform(new(point.X, point.Y, point.Z));
+        DrawWorldSpark(renderer, view, new(point.X, point.Y, point.Z), new(1, draw.Green / 255f, 0, 1));
+    }
+
+    private static void DrawWorldSpark(ITriangleRenderer renderer, CameraView view, Vector3 position, Vector4 color)
+    {
+        Vector3 camera = view.Transform(position);
         if (camera.Z <= 0)
         {
             return;
         }
-        Vector4 color = new(1, draw.Green / 255f, 0, 1);
         CameraSpaceScreenVertex projected = CameraSpaceTriangleSubmission.Project(new(camera, Vector2.Zero, color), view.Width, view.Height, view.Focal);
         float extent = view.Height / 240f;
         Vector2 start = projected.Position;

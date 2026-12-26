@@ -179,9 +179,9 @@ public static partial class Ff7BattlePrimaryEffects
         pass.PositionedSounds.Add(new(water ? (ushort)356 : (ushort)374, target, 0x40));
     }
 
-    private static Ff7BattleBraverPoint BlastVelocity(Func<int> random)
+    private static Ff7BattleBraverPoint BlastVelocity(Func<int> random, int speed = 250)
     {
-        Ff7BattleBraverPoint lift = new(0, (short)(-350 + 2 * (random() % 100)), 0);
+        Ff7BattleBraverPoint lift = new(0, (short)(-speed - 100 + 2 * (random() % 100)), 0);
         BattleRotationWords rotation = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
         return Ff7BattleEffectMatrix.Transform(lift, Ff7BattleEffectMatrix.RotateXyz(rotation));
     }
@@ -192,14 +192,20 @@ public static partial class Ff7BattlePrimaryEffects
         {
             return null;
         }
-        Ff7BattleBraverPoint moved = Ff7BattleEffectMatrix.Add(fragment.Position, fragment.Velocity);
-        short vy = fragment.Velocity.Y;
+        (Ff7BattleBraverPoint moved, Ff7BattleBraverPoint velocity) = StepBlastFragment(fragment.Position, fragment.Velocity);
+        return fragment with { Age = fragment.Age + 1, Position = moved, Velocity = velocity, Roll = (short)(fragment.Roll + 512) };
+    }
+
+    internal static (Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity) StepBlastFragment(Ff7BattleBraverPoint position, Ff7BattleBraverPoint velocity)
+    {
+        Ff7BattleBraverPoint moved = Ff7BattleEffectMatrix.Add(position, velocity);
+        short vy = velocity.Y;
         if (moved.Y > 0)
         {
             moved = moved with { Y = 0 };
             vy = (short)-vy;
         }
-        return fragment with { Age = fragment.Age + 1, Position = moved, Velocity = fragment.Velocity with { Y = (short)(vy + 20) }, Roll = (short)(fragment.Roll + 512) };
+        return (moved, velocity with { Y = (short)(vy + 20) });
     }
 
     private static void EmitBlastSparks(PrimaryPass pass, Ff7BattleBraverPoint center, int age, bool napalm, bool water = false)

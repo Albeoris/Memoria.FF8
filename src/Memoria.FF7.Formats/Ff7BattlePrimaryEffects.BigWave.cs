@@ -1,10 +1,11 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattlePrimaryBigWaveController(ushort Targets, int Direction) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryBigWaveLayer(int Resource, Ff7BattleBraverPoint? Position = null, int Direction = 1) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryBigWaveDraw(int Resource, int Frame, Ff7BattleBraverPoint? Position = null, int Direction = 1, byte Brightness = 255) : Ff7BattlePrimaryDraw
+public sealed record Ff7BattlePrimaryBigWaveController(ushort Targets, int Direction, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sewer = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryBigWaveLayer(int Resource, Ff7BattleBraverPoint? Position = null, int Direction = 1, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sewer = false) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryBigWaveDraw(int Resource, int Frame, Ff7BattleBraverPoint? Position = null, int Direction = 1, byte Brightness = 255, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Sewer = false) : Ff7BattlePrimaryDraw
 {
     private int Travel => Frame * (400 - Frame * 3) - 1000;
 
@@ -35,12 +36,12 @@ public sealed record Ff7BattlePrimaryBigWaveDraw(int Resource, int Frame, Ff7Bat
 
 public static partial class Ff7BattlePrimaryEffects
 {
-    public static Ff7BattlePrimaryState ScheduleBigWave(Ff7BattlePrimaryState state, ushort targets, Vector3 origin, Vector3 center, int owner = 0)
+    public static Ff7BattlePrimaryState ScheduleBigWave(Ff7BattlePrimaryState state, ushort targets, Vector3 origin, Vector3 center, int owner = 0, bool sewer = false, bool reverse = false)
     {
         ValidateTargets(targets);
         PrimaryPass pass = new(state, null);
-        int direction = (short)origin.Z > (short)center.Z ? -1 : 1;
-        pass.Allocate(new Ff7BattlePrimaryBigWaveController(targets, direction) { Owner = owner });
+        bool negative = reverse ? (short)origin.Z < (short)center.Z : (short)origin.Z > (short)center.Z;
+        pass.Allocate(new Ff7BattlePrimaryBigWaveController(targets, negative ? -1 : 1, sewer) { Owner = owner });
         return pass.Finish(state.Tick, preserveReceipts: true);
     }
 
@@ -55,7 +56,7 @@ public static partial class Ff7BattlePrimaryEffects
                 pass.StageGreen = 0;
                 pass.StageBlue = 0;
                 pass.FadeTo(4096, 4);
-                pass.Allocate(new Ff7BattlePrimaryBigWaveLayer(2, Direction: controller.Direction) { Owner = controller.Owner });
+                pass.Allocate(new Ff7BattlePrimaryBigWaveLayer(2, Direction: controller.Direction, Sewer: controller.Sewer) { Owner = controller.Owner });
             }
             if (age == 20)
             {
@@ -77,7 +78,7 @@ public static partial class Ff7BattlePrimaryEffects
                         short Scatter(float value) => (short)((short)value + context.NextCrt() % (radius * 2) - radius);
                         Vector3 center = joint(target, 0);
                         Ff7BattleBraverPoint point = new(Scatter(center.X), Scatter(center.Y), Scatter(center.Z));
-                        pass.Allocate(new Ff7BattlePrimaryBigWaveLayer(sprite, point) { Owner = controller.Owner });
+                        pass.Allocate(new Ff7BattlePrimaryBigWaveLayer(sprite, point, Sewer: controller.Sewer) { Owner = controller.Owner });
                     }
                 }
             }
@@ -92,10 +93,10 @@ public static partial class Ff7BattlePrimaryEffects
         if (layer.Resource == 2)
         {
             int intensity = age < 4 ? age * 32 : 128 - Math.Max(0, age - 43) * 16;
-            pass.Emit(new Ff7BattlePrimaryBigWaveDraw(intensity == 128 ? 2 : 3, age, Direction: layer.Direction, Brightness: ExpandEffectBrightness(intensity)));
+            pass.Emit(new Ff7BattlePrimaryBigWaveDraw(intensity == 128 ? 2 : 3, age, Direction: layer.Direction, Brightness: ExpandEffectBrightness(intensity), Sewer: layer.Sewer));
             return age == 49 ? null : layer with { Age = age + 1 };
         }
-        pass.Emit(new Ff7BattlePrimaryBigWaveDraw(layer.Resource, age, layer.Position));
+        pass.Emit(new Ff7BattlePrimaryBigWaveDraw(layer.Resource, age, layer.Position, Sewer: layer.Sewer));
         return age == (layer.Resource == 1 ? 7 : 11) ? null : layer with { Age = age + 1 };
     }
 }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF7.Formats;
 
@@ -17,8 +18,17 @@ public sealed record Ff7BattlePrimaryHasteGroup(ushort Targets) : Ff7BattlePrima
 public sealed record Ff7BattlePrimaryHasteController(ushort Targets) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryHasteClock(Ff7BattleBraverPoint Origin, int Radius, short Orbit, short Roll = 0, int Direction = 0) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimarySlowController(ushort Targets, Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, Ff7BattleSearchScopeBasis Flight) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryStopPart(int Target, Ff7BattleBraverPoint Origin, short Yaw, Ff7BattleTimeMagicModel Model, int Radius, int Side) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryTimeMagicDraw(Ff7BattleTimeMagicModel Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, int Frame, byte Weight = 255, bool Additive = false, int DepthOffset = 0) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryStopPart(int Target, Ff7BattleBraverPoint Origin, short Yaw, Ff7BattleTimeMagicModel Model, int Radius, int Side) : Ff7BattlePrimaryCallback
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Card { get; init; }
+}
+
+public sealed record Ff7BattlePrimaryTimeMagicDraw(Ff7BattleTimeMagicModel Model, Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, int Frame, byte Weight = 255, bool Additive = false, int DepthOffset = 0) : Ff7BattlePrimaryDraw
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Card { get; init; }
+}
 
 public static partial class Ff7BattlePrimaryEffects
 {
@@ -211,17 +221,17 @@ public static partial class Ff7BattlePrimaryEffects
         return slow with { Age = age + 1, Position = position };
     }
 
-    private static void InitializeStopTarget(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context)
+    private static void InitializeStopTarget(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context, bool card = false)
     {
         Func<int, int, Vector3> joint = context.JointPoint ?? throw new InvalidOperationException("FFVII Stop requires the selected actor joint.");
         Ff7BattleBraverPoint origin = Ff7BattleBraverPoint.At(joint(target, 0));
         short yaw = context.ActorRotation(target).Y;
         int radius = Math.Min(context.UnscaledRadius(target) + 256, 1900);
-        pass.Allocate(new Ff7BattlePrimaryStopPart(target, origin, yaw, Ff7BattleTimeMagicModel.StopFace, radius, 0) { Owner = group.Owner });
+        pass.Allocate(new Ff7BattlePrimaryStopPart(target, origin, yaw, Ff7BattleTimeMagicModel.StopFace, radius, 0) { Owner = group.Owner, Card = card });
         for (int side = 1; side >= -1; side -= 2)
         {
-            pass.Allocate(new Ff7BattlePrimaryStopPart(target, origin, yaw, Ff7BattleTimeMagicModel.StopRing, radius, side) { Owner = group.Owner });
-            pass.Allocate(new Ff7BattlePrimaryStopPart(target, origin, yaw, Ff7BattleTimeMagicModel.StopHand, radius, side) { Owner = group.Owner });
+            pass.Allocate(new Ff7BattlePrimaryStopPart(target, origin, yaw, Ff7BattleTimeMagicModel.StopRing, radius, side) { Owner = group.Owner, Card = card });
+            pass.Allocate(new Ff7BattlePrimaryStopPart(target, origin, yaw, Ff7BattleTimeMagicModel.StopHand, radius, side) { Owner = group.Owner, Card = card });
         }
     }
 
@@ -288,7 +298,7 @@ public static partial class Ff7BattlePrimaryEffects
         void Emit(int angle, int size, short fade)
         {
             Ff7BattleSearchScopeBasis basis = TimeBasis(new(0, part.Yaw, (short)angle), size);
-            pass.Emit(new Ff7BattlePrimaryTimeMagicDraw(part.Model, position, basis, age, Ff7BattleStageFade.Alpha(fade), part.Model == Ff7BattleTimeMagicModel.StopRing));
+            pass.Emit(new Ff7BattlePrimaryTimeMagicDraw(part.Model, position, basis, age, Ff7BattleStageFade.Alpha(fade), part.Model == Ff7BattleTimeMagicModel.StopRing) { Card = part.Card });
         }
     }
 

@@ -7,14 +7,15 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
-    private readonly Ff7BattleEffectModel?[] timeModels = new Ff7BattleEffectModel?[7];
+    private readonly Ff7BattleEffectModel?[] timeModels = new Ff7BattleEffectModel?[10];
     private TimeMagicMesh? hasteClock;
     private TimeMagicMesh? slowClock;
     private Ff7BattleTimeMagicResources? timeResources;
 
     private void DrawTimeMagic(ITriangleRenderer renderer, Ff7BattlePrimaryTimeMagicDraw draw, CameraView view)
     {
-        Ff7BattleEffectModel resource = timeModels[(int)draw.Model] ??= LoadTimeMagicModel(draw.Model);
+        int index = (int)draw.Model + (draw.Card ? 3 : 0);
+        Ff7BattleEffectModel resource = timeModels[index] ??= LoadTimeMagicModel(draw.Model, draw.Card);
         PcPolygonModel mesh = resource.Mesh;
         if (draw.Model is Ff7BattleTimeMagicModel.HasteClock or Ff7BattleTimeMagicModel.SlowClock)
         {
@@ -34,7 +35,7 @@ public sealed partial class Ff7BattleRenderer
         DrawModel(renderer, mesh, resource.Textures, transform, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: draw.Additive ? 1 : 4);
     }
 
-    private Ff7BattleEffectModel LoadTimeMagicModel(Ff7BattleTimeMagicModel model)
+    private Ff7BattleEffectModel LoadTimeMagicModel(Ff7BattleTimeMagicModel model, bool card)
     {
         (string directory, string descriptor, int scale) = model switch
         {
@@ -47,7 +48,8 @@ public sealed partial class Ff7BattleRenderer
             Ff7BattleTimeMagicModel.StopHand => ("stop", "hari_1.rsd", 100),
             _ => throw new InvalidDataException("Invalid FFVII time magic model.")
         };
-        return Ff7BattleEffectModel.Read(MagicArchive(), $"ff7/data/battle/magic/{directory}/", descriptor, vertexScale: scale);
+        string path = card ? "ff7/data/battle/special/joker2/" : $"ff7/data/battle/magic/{directory}/";
+        return Ff7BattleEffectModel.Read(MagicArchive(), path, descriptor, vertexScale: scale);
     }
 
     private sealed class TimeMagicMesh

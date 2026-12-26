@@ -52,7 +52,7 @@ public readonly record struct Ff7BattleHomingVector(int X, int Y, int Z)
         return Axis(axis, angle, out up, out forward);
     }
 
-    private static Ff7BattleHomingVector Axis(Ff7BattleHomingVector axis, int angle, out Ff7BattleHomingVector up, out Ff7BattleHomingVector forward)
+    internal static Ff7BattleHomingVector Axis(Ff7BattleHomingVector axis, int angle, out Ff7BattleHomingVector up, out Ff7BattleHomingVector forward)
     {
         int sine = Ff7BattleSearchScopeEffect.Sine(angle);
         int cosine = (int)(Math.Cos(angle * 0.087890625f * (Math.PI / 180)) * 4096);

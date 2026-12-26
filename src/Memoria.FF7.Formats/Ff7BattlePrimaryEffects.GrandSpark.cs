@@ -2,42 +2,43 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattleGrandSparkState(Ff7BattleBraverPoint Origin, short Red);
+public sealed record Ff7BattleGrandSparkState(Ff7BattleBraverPoint Origin, short Red, bool Swamp = false);
 public sealed record Ff7BattlePrimaryGrandSparkController(int Target, Ff7BattleBraverPoint Destination) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryGrandSparkTrail(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Step) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryGrandSparkModel(Ff7BattleBraverPoint Position, int Segment, bool Blast = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryGrandSparkShard(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, int Frame, short Roll = 0) : Ff7BattlePrimaryBlastFragment(Position, Velocity, Frame, Roll);
 public sealed record Ff7BattlePrimaryGrandSparkSmoke(Ff7BattleBraverPoint Position) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryGrandSparkModelDraw(Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Alpha, bool Blast) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattlePrimaryGrandSparkSpriteDraw(Ff7BattleBraverPoint Position, int Frame, short Roll, byte Brightness) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryGrandSparkModelDraw(Ff7BattleBraverPoint Position, Ff7BattleSearchScopeBasis Basis, byte Alpha, bool Blast, bool Swamp = false) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryGrandSparkSpriteDraw(Ff7BattleBraverPoint Position, int Frame, short Roll, byte Brightness, bool Swamp = false, bool Smoke = false) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattlePrimaryGrandSparkFlashDraw(byte Red) : Ff7BattlePrimaryDraw;
 
 public static partial class Ff7BattlePrimaryEffects
 {
     private static readonly Ff7BattleSearchScopeBasis GrandSparkTilt = Ff7BattleEffectMatrix.RotateYxz(new(1024, -1024, 0));
 
-    public static Ff7BattlePrimaryState ScheduleGrandSpark(Ff7BattlePrimaryState state, int source, ushort targets, int owner = 0)
+    public static Ff7BattlePrimaryState ScheduleGrandSpark(Ff7BattlePrimaryState state, int source, ushort targets, int owner = 0, bool swamp = false)
     {
         ValidateTargets(targets);
-        return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.GrandSpark, targets, 4, Source: source) { Owner = owner });
+        return ScheduleGroup(state, new(Ff7BattlePrimaryFamily.GrandSpark, targets, 4, Source: source, Variant: (byte)(swamp ? 1 : 0)) { Owner = owner });
     }
 
     private static void InitializeGrandSparkTarget(Ff7BattlePrimaryTargetGroup group, int target, PrimaryPass pass, Ff7BattlePrimaryContext context)
     {
         Func<int, int, Vector3> joint = context.JointPoint ?? throw new InvalidOperationException("FFVII Grand Spark requires source and target joints.");
         Ff7BattleBraverPoint origin = Ff7BattleBraverPoint.At(joint(group.Source, 0));
-        pass.GrandSpark = new(origin, pass.GrandSpark?.Red ?? 0);
+        pass.GrandSpark = new(origin, pass.GrandSpark?.Red ?? 0, group.Variant != 0);
         pass.Allocate(new Ff7BattlePrimaryGrandSparkController(target, Ff7BattleBraverPoint.At(joint(target, 0))) { Owner = group.Owner });
     }
 
     private static Ff7BattlePrimaryCallback? ExecuteGrandSpark(Ff7BattlePrimaryCallback callback, PrimaryPass pass)
     {
         int age = callback.Age;
+        bool swamp = pass.GrandSpark?.Swamp == true;
         switch (callback)
         {
             case Ff7BattlePrimaryGrandSparkController controller:
                 AdvanceGrandSpark(pass, controller);
-                return age == 29 ? null : controller with { Age = age + 1 };
+                return age == (swamp ? 34 : 29) ? null : controller with { Age = age + 1 };
             case Ff7BattlePrimaryGrandSparkTrail trail:
                 pass.Allocate(new Ff7BattlePrimaryGrandSparkModel(trail.Position, age) { Owner = trail.Owner });
                 Ff7BattleBraverPoint next = Ff7BattleEffectMatrix.Add(trail.Position, trail.Step);
@@ -51,10 +52,14 @@ public static partial class Ff7BattlePrimaryEffects
                 return age == (model.Blast ? 29 : 3) ? null : model with { Age = age + 1 };
             case Ff7BattlePrimaryGrandSparkShard shard:
                 byte brightness = ExpandEffectBrightness(Math.Min(8, 15 - age) << 4);
-                pass.Emit(new Ff7BattlePrimaryGrandSparkSpriteDraw(shard.Position, shard.Frame, shard.Roll, brightness));
+                pass.Emit(new Ff7BattlePrimaryGrandSparkSpriteDraw(shard.Position, shard.Frame, shard.Roll, brightness, swamp));
                 return AdvanceBlastFragment(shard, 15);
             case Ff7BattlePrimaryGrandSparkSmoke smoke:
-                // This slot advances the smoke frames without a texture. Only the secondary callback supplies an atlas.
+                // Only Swamp Shoot binds a texture to the primary smoke slot.
+                if (swamp)
+                {
+                    pass.Emit(new Ff7BattlePrimaryGrandSparkSpriteDraw(smoke.Position, age, 0, 255, Swamp: true, Smoke: true));
+                }
                 return age == 7 ? null : smoke with { Age = age + 1 };
             default:
                 throw new InvalidDataException("Unknown FFVII Grand Spark callback.");
@@ -65,16 +70,22 @@ public static partial class Ff7BattlePrimaryEffects
     {
         int age = controller.Age;
         Ff7BattleGrandSparkState shared = pass.GrandSpark ?? throw new InvalidDataException("FFVII Grand Spark lost the shared origin.");
-        pass.Emit(new Ff7BattlePrimaryGrandSparkFlashDraw((byte)shared.Red));
-        int delta = age < 15 ? 4 : age > 15 ? -4 : 0;
-        pass.GrandSpark = shared with { Red = (short)(shared.Red + delta) };
+        if (!shared.Swamp)
+        {
+            pass.Emit(new Ff7BattlePrimaryGrandSparkFlashDraw((byte)shared.Red));
+            int delta = age < 15 ? 4 : age > 15 ? -4 : 0;
+            pass.GrandSpark = shared with { Red = (short)(shared.Red + delta) };
+        }
         Ff7BattleBraverPoint end = controller.Destination;
         if (age == 0)
         {
             Ff7BattleBraverPoint start = shared.Origin with { Y = 0 };
             Ff7BattleBraverPoint step = new((short)((end.X - start.X) / 10), 0, (short)((end.Z - start.Z) / 10));
             pass.Allocate(new Ff7BattlePrimaryGrandSparkTrail(start, step) { Owner = controller.Owner });
-            pass.PositionedSounds.Add(new(371, -1, 64));
+            if (!shared.Swamp)
+            {
+                pass.PositionedSounds.Add(new(371, -1, 64));
+            }
         }
         if (age == 10)
         {
@@ -83,14 +94,18 @@ public static partial class Ff7BattlePrimaryEffects
             {
                 SpawnGrandSparkShard(pass, center, controller.Owner, false);
             }
-            pass.Allocate(new Ff7BattlePrimaryGrandSparkModel(center, 0, true) { Owner = controller.Owner });
-            pass.PositionedSounds.Add(new(250, -1, 64, Channel: 2));
+            if (!shared.Swamp)
+            {
+                pass.Allocate(new Ff7BattlePrimaryGrandSparkModel(center, 0, true) { Owner = controller.Owner });
+            }
+            pass.PositionedSounds.Add(new((ushort)(shared.Swamp ? 20 : 250), -1, 64, Channel: 2));
         }
         if (age is >= 7 and <= 13)
         {
             Func<int> random = pass.Context!.NextCrt;
-            pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.GrandSpark, ScatterPoint(end, 600, random), 2));
-            pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.GrandSpark, ScatterPoint(end, 800, random), 3));
+            Ff7BattleBillboardBank bank = shared.Swamp ? Ff7BattleBillboardBank.SwampShoot : Ff7BattleBillboardBank.GrandSpark;
+            pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(bank, ScatterPoint(end, 600, random), shared.Swamp ? 1 : 2));
+            pass.SecondaryCallbacks.Add(new Ff7BattleTimedBillboard(bank, ScatterPoint(end, 800, random), shared.Swamp ? 2 : 3));
             pass.CameraFocusYDelta += (short)(32 - (age & 1) * 64);
         }
         if (age == 12)
@@ -128,6 +143,6 @@ public static partial class Ff7BattlePrimaryEffects
             basis = Ff7BattleEffectMatrix.Scale(basis, scale, scale, scale);
         }
         byte alpha = ExpandEffectBrightness(model.Blast ? 128 - (age << 2) : 96 - age * 24);
-        pass.Emit(new Ff7BattlePrimaryGrandSparkModelDraw(model.Position, basis, alpha, model.Blast));
+        pass.Emit(new Ff7BattlePrimaryGrandSparkModelDraw(model.Position, basis, alpha, model.Blast, pass.GrandSpark!.Swamp));
     }
 }

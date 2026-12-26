@@ -17,6 +17,7 @@ public sealed partial class Ff7BattleRenderer
             case Ff7BattleBillboardBank.DragonFang:
                 DrawDragonFangSprite(renderer, draw.Resource, draw.Position, draw.Frame, draw.Resource >= 23 ? 12288 : 8192, (short)draw.Roll, 255, view);
                 break;
+            case Ff7BattleBillboardBank.SwampShoot:
             case Ff7BattleBillboardBank.GrandSpark:
                 DrawGrandSpark(renderer, draw, view);
                 break;
@@ -26,11 +27,27 @@ public sealed partial class Ff7BattleRenderer
             case Ff7BattleBillboardBank.BadMouth:
                 DrawBadMouthBurst(renderer, draw, view);
                 break;
+            case Ff7BattleBillboardBank.WLaser:
+                DrawWLaserBurst(renderer, draw, view);
+                break;
             case Ff7BattleBillboardBank.UltimaBeam:
+            case Ff7BattleBillboardBank.BigBreath:
                 DrawUltimaBeamBurst(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.BombBlast:
+                DrawBombBlastDebris(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.IcicleDrop:
+                DrawIcicleDropDebris(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.TriangleAttack:
+                DrawTriangleAttack(renderer, draw, view);
                 break;
             case Ff7BattleBillboardBank.WaterWave:
                 DrawWaveSpark(renderer, draw.Position, draw.Frame, true, view);
+                break;
+            case Ff7BattleBillboardBank.Refuse:
+                DrawRefuseSpark(renderer, draw, view);
                 break;
             case Ff7BattleBillboardBank.ColdBreath:
                 DrawColdBreathBlast(renderer, draw, view);

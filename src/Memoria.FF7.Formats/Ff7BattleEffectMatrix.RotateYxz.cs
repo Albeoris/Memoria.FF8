@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Memoria.FF7.Formats;
 
 internal static partial class Ff7BattleEffectMatrix
@@ -10,10 +12,7 @@ internal static partial class Ff7BattleEffectMatrix
 
     public static (short Cosine, short Sine, short Vertical) FacingXZ(System.Numerics.Vector3 delta)
     {
-        (short x, _, short z) = Ff7BattleSearchScopeEffect.NormalizeComponents(delta with { Y = 0 }, out _);
-        int cross = -x;
-        int magnitude = (int)Math.Sqrt((cross * cross >> 12) * 4096);
-        int angle = (int)(Math.Atan2(magnitude, -z) * 2048 / Math.PI);
+        int angle = HorizontalAngle(delta, out int cross, out _);
         int axis = Ff7BattleSearchScopeEffect.NormalizeComponents(new(0, cross, 0), out _).Y;
         int sine = axis * Ff7BattleSearchScopeEffect.Sine(angle) >> 12;
         int cosine = Ff7BattleSearchScopeEffect.Sine(angle + 1024);
@@ -22,7 +21,38 @@ internal static partial class Ff7BattleEffectMatrix
         return ((short)cosine, (short)sine, (short)vertical);
     }
 
+    public static short HeadingXZ(System.Numerics.Vector3 delta, out int distanceSquared)
+    {
+        int angle = HorizontalAngle(delta, out int cross, out distanceSquared);
+        return (short)(cross < 0 ? -angle : angle);
+    }
+
+    private static int HorizontalAngle(System.Numerics.Vector3 delta, out int cross, out int distanceSquared)
+    {
+        (short x, _, short z) = Ff7BattleSearchScopeEffect.NormalizeComponents(delta with { Y = 0 }, out distanceSquared);
+        cross = -x;
+        int magnitude = (int)Math.Sqrt((cross * cross >> 12) * 4096);
+        return (int)(Math.Atan2(magnitude, -z) * 2048 / Math.PI);
+    }
+
     public static Ff7BattleSearchScopeBasis RotateYxz(BattleRotationWords rotation)
+    {
+        var (right, up, forward) = YxzAxes(rotation);
+        return new(new(right.X, right.Y, right.Z), new(up.X, up.Y, up.Z), new(forward.X, forward.Y, forward.Z));
+    }
+
+    public static Matrix4x4 ScaledYxzMatrix(BattleRotationWords rotation, int scale)
+    {
+        var (right, up, forward) = YxzAxes(rotation);
+        float Scaled(short word) => (short)((long)word * scale / 4096) / 4096f;
+        return new(
+            Scaled(right.X), Scaled(right.Y), Scaled(right.Z), 0,
+            Scaled(up.X), Scaled(up.Y), Scaled(up.Z), 0,
+            Scaled(forward.X), Scaled(forward.Y), Scaled(forward.Z), 0,
+            0, 0, 0, 1);
+    }
+
+    private static (Ff7BattleParticlePoint Right, Ff7BattleParticlePoint Up, Ff7BattleParticlePoint Forward) YxzAxes(BattleRotationWords rotation)
     {
         (float sx, float cx) = Trig(rotation.X);
         (float sy, float cy) = Trig(rotation.Y);
