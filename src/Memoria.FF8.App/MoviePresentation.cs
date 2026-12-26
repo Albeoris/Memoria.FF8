@@ -30,12 +30,12 @@ internal sealed class MoviePresentation : IDisposable
     private bool disposed;
     private int decodedMediaFrame = -1;
 
-    public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null, MovieFileRead? selectedFile = null, string? externalAudioPath = null)
+    public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null, MovieFileRead? selectedFile = null, string? externalAudioPath = null, int? timelineStartFrame = null)
     {
         this.device = device;
         this.audioOutput = audioOutput;
         this.audioEnabled = audioEnabled;
-        decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information, selectedFile, externalAudioPath);
+        decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information, selectedFile, externalAudioPath, timelineStartFrame);
         try
         {
             sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null, () => decoder.AudioFinished);
@@ -132,7 +132,8 @@ internal sealed class MoviePresentation : IDisposable
             this.decodedFrame?.Dispose();
             this.decodedFrame = frame;
             revision++;
-            int mediaIndex = checked(MovieClock.AbsoluteFrame(decoder.StartSeconds, decoder.Information) + (int)frame.Index);
+            int first = decoder.TimelineStartFrame ?? MovieClock.AbsoluteFrame(decoder.StartSeconds, decoder.Information);
+            int mediaIndex = checked(first + (int)frame.Index);
             if (decoder.Information.FrameCount > 0)
             {
                 mediaIndex = Math.Min(decoder.Information.FrameCount - 1, mediaIndex);

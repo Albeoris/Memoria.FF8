@@ -28,6 +28,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     private readonly Channel<byte[]> samples = Channel.CreateBounded<byte[]>(8);
     private readonly Task videoTask;
     private readonly Task audioTask;
+    private readonly double framePhase;
     private int disposed;
     private FileStream? selectedRead;
     private int pendingInputOpens = 2;
@@ -37,7 +38,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     {
     }
 
-    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected, string? externalAudioPath = null)
+    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected, string? externalAudioPath = null, int? timelineStartFrame = null)
     {
         Information = information ?? Probe(toolsDirectory, moviePath);
         using MovieFileRead? temporarySelection = OperatingSystem.IsWindows() && selected is null && Information.SourceVersion?.IsVerified == true ? new(moviePath) : null;
@@ -59,7 +60,25 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         frameBuffers = new(checked(Information.Width * Information.Height * 4), QueuedFrames + 2);
         string offset = startSeconds.ToString(CultureInfo.InvariantCulture);
         string executable = Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffmpeg");
-        video = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+        TimelineStartFrame = timelineStartFrame;
+        if (timelineStartFrame is int first)
+        {
+            double frame = startSeconds * Information.FramesPerSecond;
+            if (!double.IsFinite(frame) || Information.FramesPerSecond <= 0 || first < 0 || first >= Information.FrameCount || Math.Floor(frame + 1e-9) != first)
+            {
+                throw new InvalidDataException("Movie seek and presentation frame do not agree.");
+            }
+
+            // Ogg input seeks can restart at the beginning. Expand timestamp gaps before
+            // trimming, including a final held image up to the declared end granule.
+            framePhase = frame - first;
+            string filter = FormattableString.Invariant($"fps={Information.FramesPerSecond:R}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=start_frame={first}:end_frame={Information.FrameCount},setpts=PTS-STARTPTS");
+            video = Start(executable, "-v", "error", "-i", moviePath, "-an", "-vf", filter, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+        }
+        else
+        {
+            video = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+        }
         try
         {
             // External sound follows the movie seek and stops at the end of the video, even for a longer track.
@@ -94,6 +113,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
 
     public MovieInformation Information { get; }
     public double StartSeconds { get; }
+    internal int? TimelineStartFrame { get; }
     public bool VideoFinished => videoTask.IsCompleted && !frames.Reader.TryPeek(out _);
     public bool AudioFinished => audioTask.IsCompleted && !samples.Reader.TryPeek(out _);
     public string? Error { get; private set; }
@@ -134,7 +154,15 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     internal bool TryTakeNextFrame(double seconds, [NotNullWhen(true)] out DecodedMovieFrame? frame)
     {
         frame = null;
-        return Volatile.Read(ref disposed) == 0 && frames.Reader.TryPeek(out DecodedMovieFrame? next) && next.Index / Information.FramesPerSecond <= seconds && frames.Reader.TryRead(out frame);
+        if (Volatile.Read(ref disposed) != 0 || !frames.Reader.TryPeek(out DecodedMovieFrame? next))
+        {
+            return false;
+        }
+        // An exact seek may resume partway through the first displayed image.
+        bool due = TimelineStartFrame.HasValue
+            ? next.Index <= seconds * Information.FramesPerSecond + framePhase + 1e-9
+            : next.Index / Information.FramesPerSecond <= seconds;
+        return due && frames.Reader.TryRead(out frame);
     }
 
     internal int CreatedVideoBuffers => frameBuffers.Created;
@@ -228,7 +256,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             while (!cancellation.IsCancellationRequested)
             {
                 byte[] pixels = await frameBuffers.RentAsync(cancellation.Token).ConfigureAwait(false);
-                DecodedMovieFrame? frame = new(index++, pixels, frameBuffers);
+                DecodedMovieFrame? frame = new(index, pixels, frameBuffers);
                 try
                 {
                     if (!await ReadFull(video.StandardOutput.BaseStream, pixels, cancellation.Token).ConfigureAwait(false))
@@ -238,6 +266,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                     ConfirmInputOpen(ref confirmingInput);
                     await frames.Writer.WriteAsync(frame, cancellation.Token).ConfigureAwait(false);
                     frame = null;
+                    index++;
                 }
                 finally
                 {
@@ -250,6 +279,10 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                 if (video.ExitCode != 0)
                 {
                     Error = await video.StandardError.ReadToEndAsync(cancellation.Token);
+                }
+                else if (TimelineStartFrame is int first && index != Information.FrameCount - first)
+                {
+                    Error = $"Movie decoder returned {index} images for a {Information.FrameCount - first} frame timeline.";
                 }
             }
         }

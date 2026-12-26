@@ -36,7 +36,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         Vector3 offset = dialogOffset is { } adjustment
             ? adjustment + Vector3.UnitY * (MathF.Floor(-eye * actor.Scale.Y / 64) + 50)
             : -Vector3.UnitY * eye;
-        return Project(session, scene.Cameras[state.Camera], actor.Position + offset, width, height);
+        return Project(session, scene, actor.Position + offset, width, height);
     }
 
     public Vector2? PlayerPosition(Ff9Session session, int width, int height)
@@ -46,17 +46,24 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         {
             return null;
         }
-        return Project(session, scene.Cameras[state.Camera], actor.Position, width, height);
+        return Project(session, scene, actor.Position, width, height);
     }
 
-    private static Vector2? Project(Ff9Session session, FieldCamera camera, Vector3 position, int width, int height)
+    private Vector2? Project(Ff9Session session, FieldBackground background, Vector3 position, int width, int height)
     {
-        if (!camera.TryProject(position, out Vector3 projected))
+        View view = displayedMovie is { } movie && session.State.Movie is { Playing: true, Ended: false } active && ReferenceEquals(movie.Source, active)
+            ? movie.Fit(width, height)
+            : FieldView(background.Cameras[session.State.Camera], session.CurrentView(), width, height);
+        if (!view.Camera.TryProject(position, out Vector3 projected))
         {
             return null;
         }
-        View view = new(camera, session.CurrentView().Center, new Vector2(width * 0.5f, height * 0.5f), Math.Min(width / ViewWidth, height / ViewHeight));
         return view.Screen(new Vector2(projected.X, projected.Y));
+    }
+
+    private static View FieldView(FieldCamera camera, FieldCameraView viewport, int width, int height)
+    {
+        return new View(camera, viewport.Center, new Vector2(width * 0.5f, height * 0.5f), Math.Min(width / ViewWidth, height / ViewHeight));
     }
 
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
@@ -86,6 +93,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
             LoadField(field);
         }
 
+        displayedMovie = null;
         if (field.Background is not { } scene || atlas == null)
         {
             return;
@@ -98,8 +106,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
         TrackMovement(state);
         FieldCamera camera = scene.Cameras[state.Camera];
-        float scale = Math.Min(width / ViewWidth, height / ViewHeight);
-        View view = new(camera, viewport.Center, new Vector2(width * 0.5f, height * 0.5f), scale);
+        View view = FieldView(camera, viewport, width, height);
         PrepareTiles(scene, state, viewport.Focus, view);
         DrawLayers(target, state, scene, view);
         DrawBorders(target, view);

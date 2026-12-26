@@ -17,6 +17,25 @@ public sealed partial class FieldActor
 public sealed partial class Ff9Session
 {
     private readonly FieldActorPoses carrierPoses = new();
+    private (MovieState? Source, MovieBackground? Background) movieProjection;
+
+    /// <summary>The playing movie's camera and occluders, shared by field simulation and presentation.</summary>
+    public MovieBackground? PlayingMovieBackground
+    {
+        get
+        {
+            if (State.Movie is not { Playing: true, Ended: false } movie)
+            {
+                movieProjection = default;
+                return null;
+            }
+            if (!ReferenceEquals(movieProjection.Source, movie))
+            {
+                movieProjection = (movie, resources.ReadMovieBackground(movie.Id));
+            }
+            return movieProjection.Background;
+        }
+    }
 
     private bool? SelectHair(int model)
     {
@@ -27,7 +46,8 @@ public sealed partial class Ff9Session
     private void UpdateFieldVisibility(FieldBackground background, bool restoring = false)
     {
         carrierPoses.Clear();
-        FieldCamera camera = background.Cameras[State.Camera];
+        // The movie replaces the field projection and its ordering offset for the late visibility pass.
+        FieldCamera camera = PlayingMovieBackground?.Track.CameraAt(State.Movie!.Frame) ?? background.Cameras[State.Camera];
         FieldActorDisplay profile = resources.FieldActors;
         foreach (EventObject item in Machine.Objects)
         {

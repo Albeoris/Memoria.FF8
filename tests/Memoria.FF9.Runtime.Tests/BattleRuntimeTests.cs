@@ -84,6 +84,7 @@ public static class BattleRuntimeTests
             BattleProgressTests.TestStatusRecovery(resources, true, BattleCondition.Stop);
             BattleProgressTests.TestStatusRecovery(resources, false, BattleCondition.Stop);
             BattleProgressTests.TestStatusRecovery(resources, false, BattleCondition.Venom);
+            BattleProgressTests.TestStatusRecovery(resources, false, BattleCondition.Mini);
         }
         BattleScriptTests.TestConditions(resources);
         BattleScriptTests.TestPeriodicFigures(resources);

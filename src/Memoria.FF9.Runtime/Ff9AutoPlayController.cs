@@ -9,7 +9,27 @@ namespace Memoria.FF9.Runtime;
 /// <summary>Observes the same event objects, input edges and field geometry as an interactive player.</summary>
 public sealed class Ff9AutoPlayController
 {
+    internal sealed class VisitTracker
+    {
+        private FieldState? previous;
+        private int entry;
+
+        internal string Key(FieldState field, int scenario, int mapIndex, int actor, int phase, string? objective)
+        {
+            if (previous != field)
+            {
+                previous = field;
+                entry++;
+            }
+            // The same scripted exit must work on every trip. Keep exploration
+            // coverage for visits without a specific route objective.
+            int trip = objective == null ? 0 : entry;
+            return $"{field.Map}/{scenario}/{mapIndex}/{actor}/{field.AttributeMask}/{phase}/{objective}/{trip}";
+        }
+    }
+
     private readonly Ff9Session session;
+    private readonly VisitTracker visits = new();
     private readonly AutoPlayPlanner<IAutoPlayParticipantPolicyDeferral> planner = new();
     private readonly Queue<FieldInput> path = [];
     private readonly Ff9AutoPlayRoute.Footpath worldPath = new();
@@ -161,7 +181,7 @@ public sealed class Ff9AutoPlayController
         string? objective = Ff9AutoPlayRoute.Objective(session, scenario, player.Position);
         // The script's map index distinguishes different entrances, including lift floors.
         int mapIndex = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals.AsSpan(2));
-        string current = $"{field.Map}/{scenario}/{mapIndex}/{session.Machine.ControlId}/{field.AttributeMask}/{Ff9AutoPlayRoute.RoutePhase(session)}/{objective}";
+        string current = visits.Key(field, scenario, mapIndex, session.Machine.ControlId, Ff9AutoPlayRoute.RoutePhase(session), objective);
         if (visitKey != current || lastPosition == player.Position && path.Count > 0 && field.Contact.Timer == 0)
         {
             if (visitKey != null && pending != null)

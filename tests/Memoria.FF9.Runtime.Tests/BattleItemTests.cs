@@ -11,6 +11,8 @@ internal static class BattleItemTests
         if (id == 242)
         {
             TestPetrifiedAlly(resources);
+            TestPetrifiedHealer(resources, restore: false);
+            TestPetrifiedHealer(resources, restore: true);
         }
         if (id == 253)
         {
@@ -39,6 +41,56 @@ internal static class BattleItemTests
             knight.Hp != hp || !knight.CanAct || progress.ItemCount(242) != 0 || progress.ItemCount(236) != 1)
         {
             throw new InvalidOperationException("The petrified ally did not regain a turn after using one Soft.");
+        }
+    }
+
+    private static void TestPetrifiedHealer(Ff9Resources resources, bool restore)
+    {
+        GameProgress progress = new() { LastBattle = 336 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 5, 6, 7];
+        progress.Inventory.Clear();
+        progress.AddItem(236, 1);
+        progress.AddItem(242, 1);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        foreach (BattleUnit unit in battle.Units)
+        {
+            unit.Atb = 0;
+        }
+        BattleUnit leader = battle.Units[0];
+        leader.Hp = leader.MaxHp / 2;
+        leader.Atb = leader.MaxAtb;
+        while (battle.ReadySlot == null && battle.Frame < 500)
+        {
+            battle.Tick();
+        }
+        battle.Tick(new FieldInput(0, 1, -1));
+        battle.Tick(new FieldInput(Ff9Session.ConfirmButton, 0, -1));
+        if (!leader.Queued || battle.CurrentTiming != null || battle.AvailableItemCount(236) != 0)
+        {
+            throw new InvalidOperationException("The leader must have a reserved, queued Potion before petrification.");
+        }
+        leader.Status |= (uint)BattleCondition.Petrify;
+        foreach (BattleUnit unit in battle.Units.Skip(1).Where(unit => unit.IsPlayer))
+        {
+            unit.Atb = unit.MaxAtb;
+        }
+        if (restore)
+        {
+            progress.Ticks = battle.Frame;
+            battle = Ff9Battle.Restore(resources, progress, globals, battle.Capture(randomEncounter: false), retainEffectGraphics: false);
+            leader = battle.Units[0];
+        }
+
+        while (battle.Frame < 350 && battle.Actions.Count < 2)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        if (battle.Actions is not [{ Kind: BattleActionKind.Item, Ability: 242, TargetMask: 1, Slot: > 0 }, { Kind: BattleActionKind.Item, Ability: 236, TargetMask: 1, Slot: 0 }] ||
+            !leader.CanAct || leader.Hp != leader.MaxHp || progress.ItemCount(242) != 0 || progress.ItemCount(236) != 0)
+        {
+            throw new InvalidOperationException("An ally must use Soft before the blocked healer can finish the queued Potion.");
         }
     }
 

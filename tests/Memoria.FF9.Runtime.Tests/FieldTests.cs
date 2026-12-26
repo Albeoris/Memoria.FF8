@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -16,6 +17,7 @@ public static class FieldTests
         if (gameRoot is not null)
         {
             InstalledField(gameRoot);
+            InstalledMovieDepth(gameRoot);
         }
     }
 
@@ -218,6 +220,38 @@ public static class FieldTests
         Write16(block, 60 + 12, 4);
         RejectInvalid(() => FieldWalkmesh.Parse(data));
         RejectInvalid(() => FieldWalkmesh.Parse([]));
+    }
+
+    private static void InstalledMovieDepth(string gameRoot)
+    {
+        using Ff9Resources resources = new(gameRoot);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        session.ChangeField(1001);
+        for (int tick = 0; tick < 360 && session.State.Movie is not { Playing: true, Frame: 167 }; tick++)
+        {
+            session.Tick();
+        }
+
+        FieldActor actor = session.State.Actors[6];
+        Require(session.State.Movie is { Frame: 167 } && actor.FrontCamera == false && !actor.CameraVisible, "actor still behind the movie near plane");
+        int frame = session.State.Frame;
+        session.Tick();
+        Require(session.State.Frame == frame && !actor.CameraVisible, "the intermediate movie tick does not advance visibility");
+        Ff9Session skipped = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        session.Tick();
+        Require(session.State.Movie is { Frame: 168 } && actor.FrontCamera == true && !actor.CameraVisible, "late movie camera enters the visible range");
+        session.Tick();
+        Require(!actor.CameraVisible, "late camera latch survives a held frame");
+        session.Tick();
+        Require(session.State.Movie is { Frame: 169 } && actor.CameraVisible, "movie actor enters on the following script frame");
+
+        FieldActor restored = skipped.State.Actors[6];
+        Require(restored.FrontCamera == false && !restored.CameraVisible, "visibility survives a restore between movie steps");
+        skipped.SkipMovie();
+        skipped.Tick();
+        Require(skipped.PlayingMovieBackground == null && skipped.State.Frame == frame + 1 && restored.FrontCamera == true && !restored.CameraVisible, "first field frame samples the static camera after a skip");
+        skipped.Tick();
+        Require(skipped.State.Frame == frame + 2 && restored.CameraVisible, "normal field cadence and actor visibility resume");
     }
 
     private static void InstalledField(string gameRoot)

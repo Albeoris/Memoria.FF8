@@ -128,12 +128,12 @@ internal sealed partial class Ff9Scene : IDisposable
             try
             {
                 string path = resources.MoviePath(current.Id);
-                movieBackground = resources.ReadMovieBackground(current.Id);
+                movieBackground = session.PlayingMovieBackground;
                 double position = current.Ticks / (double)Ff9Session.FieldTicksPerSecond;
                 MovieInformation information = ReadMovieInformation(path, current.Timing);
                 // The external stream shares the decoder's seek, pause and playback clock.
                 Ff9AudioSource? track = audioEnabled ? resources.MovieAudio(current.Id) : null;
-                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, audioEnabled, externalAudioPath: track == null ? null : Ff9FieldAudio.DecoderInput(track));
+                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, audioEnabled, externalAudioPath: track == null ? null : Ff9FieldAudio.DecoderInput(track), timelineStartFrame: current.Frame);
             }
             catch (Exception ex) when (ex is IOException or Win32Exception or InvalidDataException)
             {

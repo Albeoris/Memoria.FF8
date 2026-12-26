@@ -86,6 +86,128 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void MovieAnchorsFollowTheDecodedCameraAcrossHeldFramesAndReturnToTheField()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        Capture capture = new();
+        session.ChangeField(100);
+        for (int tick = 0; tick < 260 && session.State.Movie is not { Playing: true, Frame: 120 }; tick++)
+        {
+            session.Tick();
+        }
+
+        MovieState movie = Assert.IsType<MovieState>(session.State.Movie);
+        Assert.Equal(120, movie.Frame);
+        MovieBackground background = Assert.IsType<MovieBackground>(session.PlayingMovieBackground);
+        byte[] image = new byte[48];
+        int frame = session.State.Frame;
+        Vector2 anchor = RenderMovie(movie.Frame);
+        Assert.Contains(capture.Triangles, triangle => triangle.Material.ClipRectangle != null);
+        var original = capture.Triangles.ToArray();
+        session.Tick();
+        Assert.Equal(frame, session.State.Frame);
+        Assert.Equal(anchor, RenderMovie(movie.Frame));
+        Assert.Equal(original, capture.Triangles.ToArray());
+
+        // The decoder can present a different camera between two event passes.
+        Vector2 next = RenderMovie(movie.Frame + 1);
+        Assert.NotEqual(anchor, next);
+        session.Tick();
+        Assert.Equal(frame + 1, session.State.Frame);
+        Assert.Equal(121, movie.Frame);
+        RenderMovie(movie.Frame);
+
+        for (int tick = 0; tick < movie.TotalTicks && !movie.Ended; tick++)
+        {
+            session.Tick();
+        }
+        Assert.True(movie.Ended);
+        CheckField(19);
+        renderer.ReleaseMovie();
+        foreach ((int field, int actor) in new[] { (102, 12), (1208, 11) })
+        {
+            session.ChangeField(field);
+            for (int tick = 0; tick < 6; tick++)
+            {
+                session.Tick();
+            }
+            Assert.Equal(6, session.State.Frame);
+            CheckField(actor);
+        }
+
+        Vector2 RenderMovie(int decoded)
+        {
+            renderer.DrawMovie(capture, session.Field, session.State, background, decoded, image, 4, 3, new MovieFrameRevision(movie, decoded), 800, 480);
+            Memoria.FF9.Formats.FieldCamera camera = Assert.IsType<Memoria.FF9.Formats.FieldCamera>(background.Track.CameraAt(decoded));
+            Assert.True(camera.TryProject(Eye(19), out Vector3 projected));
+            Vector2 expected = new(80 + 2 * projected.X, 2 * projected.Y);
+            Vector2 actual = Assert.IsType<Vector2>(renderer.ActorAnchor(session, 19, 800, 480));
+            Assert.InRange(Vector2.Distance(actual, expected), 0, 0.001f);
+            return actual;
+        }
+
+        void CheckField(int owner)
+        {
+            Assert.Null(session.PlayingMovieBackground);
+            renderer.Draw(capture, session, 800, 480);
+            Assert.NotEmpty(capture.Triangles);
+            var camera = session.Field.Background!.Cameras[session.State.Camera];
+            Assert.True(camera.TryProject(Eye(owner), out Vector3 projected));
+            Vector2 expected = new Vector2(400, 240) + (new Vector2(projected.X, projected.Y) - session.CurrentView().Center) * (480f / 224);
+            Vector2 actual = Assert.IsType<Vector2>(renderer.ActorAnchor(session, owner, 800, 480));
+            Assert.InRange(Vector2.Distance(actual, expected), 0, 0.001f);
+        }
+
+        Vector3 Eye(int owner)
+        {
+            FieldActor actor = session.State.Actors[owner];
+            return actor.Position - Vector3.UnitY * (actor.EyeHeight > 0 ? actor.EyeHeight : session.State.AimHeight);
+        }
+    }
+
+    [Fact]
+    public void MovieCameraHidesTheDistantActorUntilTheNextEventPass()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        Capture capture = new();
+        session.ChangeField(2007);
+        for (int tick = 0; tick < 310 && session.State.Movie is not { Playing: true, Frame: 146 }; tick++)
+        {
+            session.Tick();
+        }
+        MovieState movie = Assert.IsType<MovieState>(session.State.Movie);
+        MovieBackground background = Assert.IsType<MovieBackground>(session.PlayingMovieBackground);
+        FieldActor actor = session.State.Actors[10];
+        Assert.Equal(1, actor.Flags & 1);
+        Check(146, false, false);
+        session.Tick();
+        Check(146, false, false);
+        session.Tick();
+        Check(147, true, false);
+        session.Tick();
+        session.Tick();
+        Check(148, true, true);
+
+        void Check(int frame, bool inFront, bool visible)
+        {
+            Assert.Equal(frame, movie.Frame);
+            Assert.Equal(inFront, actor.FrontCamera);
+            Assert.Equal(visible, actor.CameraVisible);
+            renderer.DrawMovie(capture, session.Field, session.State, background, frame, new byte[48], 4, 3, new MovieFrameRevision(movie, frame), 640, 480);
+            // The shadow plate has its own enable flags and may remain visible.
+            Assert.Equal(visible, capture.Triangles.Any(item => item.Material.ClipRectangle != null && item.Material.Blend != TriangleBlend.Subtract));
+        }
+    }
+
+    [Fact]
     public void WorldCameraProjectsWaterAndTerrainAtTheInstalledClipPlanes()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

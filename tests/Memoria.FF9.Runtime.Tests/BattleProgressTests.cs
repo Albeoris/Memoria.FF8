@@ -216,6 +216,14 @@ internal static class BattleProgressTests
 
     internal static void TestInstalled(Ff9Resources resources)
     {
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_271") == "1")
+        {
+            TestLastAttacker(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_66") == "1")
+        {
+            TestMagicReserve(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_83") == "1")
         {
             TestMotionCounter(resources);
@@ -262,6 +270,7 @@ internal static class BattleProgressTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_70") == "1")
         {
             TestPendingEat(resources);
+            TestFinishingStrike(resources);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_107") == "1")
         {
@@ -278,6 +287,10 @@ internal static class BattleProgressTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_890") == "1")
         {
             TestConsecutiveRevival(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_160") == "1")
+        {
+            TestLastSurvivor(resources);
         }
         foreach (int id in new[] { 155, 160, 163 })
         {
@@ -440,13 +453,16 @@ internal static class BattleProgressTests
     internal static void TestMagicTeam(Ff9Resources resources, int encounter)
     {
         GameProgress progress = encounter == 294 ? Party(resources, 3, 0, 1, 2) : Party(resources, 1, 0, 3);
+        progress.LastBattle = encounter;
         foreach (PartyMember member in progress.Party.Members)
         {
             member.Hp = member.MaxHp = 300;
         }
         progress.AddItem(236, 14);
 
-        Ff9Battle battle = new(resources.LoadBattle(encounter), progress, resources.Party, new byte[2048], 1);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(encounter), progress, resources.Party, globals, 1);
+        Ff9Battle? resumed = null;
         int[] mp = battle.Units.Select(unit => unit.Mp).ToArray();
         int[] hp = new int[4];
         int seen = 0;
@@ -454,6 +470,12 @@ internal static class BattleProgressTests
         for (int tick = 0; tick < 3000 && !battle.Finished; tick++)
         {
             FieldInput input = battle.AutoPlayInput();
+            if (resumed != null)
+            {
+                Require(input == resumed.AutoPlayInput(), "counter history leads to the same decision after restore");
+                resumed.Tick(input);
+            }
+            progress.Ticks++;
             if (battle.ReadySlot != null && battle.SelectedTarget >= 0)
             {
                 Require(battle.SelectedAbility >= 0, "a selectable command exposes its ability to the HUD");
@@ -472,6 +494,10 @@ internal static class BattleProgressTests
             }
 
             BattleAction action = battle.Actions[seen++];
+            if (encounter == 294 && resumed == null && action is { Kind: BattleActionKind.Counter, Program: 9, TargetMask: 7 })
+            {
+                resumed = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+            }
             if (action.Kind != BattleActionKind.Spell)
             {
                 continue;
@@ -511,6 +537,10 @@ internal static class BattleProgressTests
         if (encounter == 294)
         {
             Require(battle.Actions.Any(action => action.Program == 10), "the healer casts group Cure");
+            Require(resumed is { Finished: true, Result: 1 } && battle.Actions.SequenceEqual(resumed.Actions), "the response to group fire survives a standalone save");
+            BattleAction response = battle.Actions.First(action => action.Kind == BattleActionKind.Counter);
+            Require(battle.Actions.Any(action => action is { Kind: BattleActionKind.Spell, Slot: 2, Ability: 25 } && action.Frame < response.Frame), "the mage first tries Fire");
+            Require(battle.Actions.Any(action => action is { Kind: BattleActionKind.Attack, Slot: 2 } && action.Frame > response.Frame), "after a matching group counter the mage uses a weapon");
         }
         else
         {
@@ -579,6 +609,16 @@ internal static class BattleProgressTests
             unit.Atb = unit.MaxAtb;
         }
 
+        if (id == 326)
+        {
+            Ff9Battle optional = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress supplies, out _);
+            for (int tick = 0; tick < 600 && !optional.Actions.Any(action => action.Slot < 4); tick++)
+            {
+                optional.Units[^1].Atb = 0;
+                optional.Tick(optional.AutoPlayInput(allowTent: false));
+            }
+            Require(supplies.ItemCount(253) == 2 && optional.Actions.Any(action => action.Slot < 4), "the party can fight without using the Tents reserved for resting");
+        }
         BattleCondition ailments = id == 933 ? BattleCondition.Silence : BattleCondition.Blind | BattleCondition.Silence;
         BattleUnit enemy = battle.Units.Single(unit => !unit.IsPlayer);
         for (int tick = 0; tick < 600 && progress.ItemCount(253) == 2; tick++)
@@ -627,6 +667,29 @@ internal static class BattleProgressTests
         }
     }
 
+    internal static void TestMagicReserve(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0, 1, 2);
+        progress.LastBattle = 66;
+        progress.Inventory.Clear();
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 600;
+        }
+        PartyMember caster = progress.Party.Members[1];
+        caster.Mp = 43;
+        caster.MaxMp = 84;
+        caster.Abilities = [25, 30];
+        caster.Magic = 30;
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(66), progress, resources.Party, globals, seed: 111, retainEffectGraphics: false);
+        Require(battle.Units.Count(unit => !unit.IsPlayer) == 1, "the reserve applies to a single guard");
+        Ff9Battle supplied = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress restored, out _);
+        restored.AddItem(238, 1);
+        Require(PlanTurn(battle, 1) is { Kind: BattleActionKind.Attack }, "keep a magic reserve when other attackers can handle a lone guard");
+        Require(PlanTurn(supplied, 1) is { Kind: BattleActionKind.Spell }, "a restored mage with an Ether available can spend the reserve");
+    }
+
     internal static void TestCasterSupport(Ff9Resources resources)
     {
         GameProgress progress = new() { LastBattle = 107 };
@@ -657,15 +720,98 @@ internal static class BattleProgressTests
         Require(PlanTurn(copy, 1) is { Kind: BattleActionKind.Spell, Ability: 34, TargetMask: 16 }, "the restored MP pays for the next offensive spell");
     }
 
+    internal static void TestLastSurvivor(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0, 3, 5);
+        progress.LastBattle = 160;
+        progress.Party.Join(resources.Party, 5, false, 5, 0, 5);
+        progress.Party.Members[3].MaxHp = 1802;
+        progress.Party.Members[3].Hp = 110;
+        progress.Party.Members[5].Hp = 0;
+        progress.Inventory.Clear();
+        progress.AddItem(237, 2);
+        progress.AddItem(239, 1);
+        progress.AddItem(240, 2);
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(160), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        for (int tick = 0; tick < 4; tick++)
+        {
+            initial.Tick();
+        }
+        progress.Ticks = initial.Frame;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with
+        {
+            Actions = [new BattleAction(3, BattleActionKind.EnemyCommand, 4, 6, 2, 100, 2808, false, false)]
+        };
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        Require(PlanTurn(battle, 1) is { Kind: BattleActionKind.Item, Ability: 239, TargetMask: 2 }, "the sole surviving fighter can use an Elixir after a party-wide strike");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        for (int frame = 0; frame < 250 && resumed.ItemCount(239) > 0; frame++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick();
+        }
+        Require(resumed.ItemCount(239) == 0 && copy.Units[1].Hp == copy.Units[1].MaxHp && resumed.ItemCount(240) == 2, "the submitted recovery survives loading and preserves both revivals");
+    }
+
+    internal static void TestFinishingStrike(Ff9Resources resources)
+    {
+        GameProgress progress = PhysicalTeam(resources, 70);
+        progress.Inventory.Clear();
+        progress.AddItem(237, 1);
+        progress.Party.Members[0].Hp = 4;
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(70), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        initial.Units[^1].Hp = 100;
+        initial.Tick();
+        progress.Ticks = initial.Frame;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with
+        {
+            Actions = [new BattleAction(0, BattleActionKind.Item, 2, 1, 240, 72, -4, false, false)]
+        };
+        Ff9Battle copy = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        Require(PlanTurn(copy, 3) is { Kind: BattleActionKind.Attack, TargetMask: 16 }, "finish the last enemy before topping up the revived actor");
+    }
+
+    internal static void TestLastAttacker(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 3, 0);
+        progress.LastBattle = 271;
+        progress.Inventory.Clear();
+        progress.AddItem(240, 2);
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(271), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        initial.Units[1].Status |= (uint)BattleCondition.Death;
+        initial.Units[1].Hp = 0;
+        initial.Units[2].Hp = 1;
+        initial.Tick();
+        progress.Ticks = initial.Frame;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with
+        {
+            Actions = [new BattleAction(0, BattleActionKind.Item, 0, 2, 240, 72, -4, false, false)]
+        };
+        Ff9Battle copy = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        Require(copy.Units.Count(unit => !unit.IsPlayer && unit.Alive) == 2, "two opponents can attack before a revived ally acts");
+        Require(PlanTurn(copy, 0) is { Kind: BattleActionKind.Attack, TargetMask: 16 }, "the sole attacker reduces enemy numbers before attempting another revival");
+    }
+
     internal static void TestReverseSword(Ff9Resources resources)
     {
         GameProgress progress = Party(resources, 3, 1);
         PartyMember knight = progress.Party.Members[3];
         knight.Equipment[0] = 16;
-        knight.Row = 0;
+        knight.Row = 1;
         knight.Mp = knight.MaxMp = 100;
         progress.Party.Members[1].Abilities = [25];
         Ff9Battle battle = new(resources.LoadBattle(882), progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+        battle.Units[0].Atb = battle.Units[0].MaxAtb;
+        for (int tick = 0; tick < 60 && battle.ReadySlot == null; tick++)
+        {
+            battle.Tick();
+        }
+        battle.Tick(new FieldInput(Ff9Session.MenuButton));
+        Require(battle.Choices.Any(choice => choice.CommandId == 31), "the knight can use Sword Magic with this partner");
         Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Attack }, "the reversed weapon strike wins over unreversed Fire Sword");
     }
 
@@ -687,6 +833,27 @@ internal static class BattleProgressTests
         heated.StatusTime[24] = 1000;
         Require(PlanTurn(battle, 1) is { Kind: BattleActionKind.Item, Ability: 240, TargetMask: 8 }, "another actor can revive an ally while the mage has a weakness to exploit");
         Require(heated.Alive && !heated.Queued && heated.Has(BattleCondition.Heat), "the menu cycles past a heated actor without spending that turn");
+
+        GameProgress healer = new() { LastBattle = 932 };
+        PartyState.Initialize(resources.Party, healer);
+        healer.Party.Slots = [2, 0, -1, -1];
+        healer.Party.Members[2].Abilities = [1];
+        healer.Party.Members[2].Mp = healer.Party.Members[2].MaxMp = 100;
+        Ff9Battle initial = new(resources.LoadBattle(932), healer, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        initial.Units[0].Atb = initial.Units[0].MaxAtb;
+        for (int tick = 0; tick < 900 && initial.ReadySlot != 0; tick++)
+        {
+            initial.Units[^1].Atb = 0;
+            initial.Tick();
+        }
+        Require(initial.ReadySlot == 0 && initial.AutoPlayInput() != default, "the healer can act before a threat enters the queue");
+        healer.Ticks = initial.Frame;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with
+        {
+            Queue = [new Ff9Battle.Command(BattleActionKind.EnemyCommand, 4, 2, 0)]
+        };
+        Ff9Battle waiting = Ff9Battle.Restore(resources, healer, globals, saved, retainEffectGraphics: false);
+        Require(waiting.ReadySlot == 0 && waiting.AutoPlayInput() == default, "let the impending enemy hit resolve before committing the healer");
     }
 
     internal static void TestProjectileChoice(Ff9Resources resources)
@@ -968,6 +1135,10 @@ internal static class BattleProgressTests
         progress.AddItem(247, 2);
         byte[] globals = new byte[2048];
         Ff9Battle battle = new(resources.LoadBattle(858), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        if (status == BattleCondition.Mini)
+        {
+            Require(battle.Units[1] is { Scale: 2048, ShadowScale: 2048 }, "Mini halves the actor and shadow at battle entry");
+        }
         IBattleEventHost host = battle;
         host.WriteMember(0, 40, ushort.MaxValue);
         while (battle.Frame < 240 && battle.Actions.Count == 0)
@@ -985,7 +1156,8 @@ internal static class BattleProgressTests
         int gauge = copy.Units[1].Atb;
         copy.Tick();
         BattleUnit patient = copy.Units[1];
-        Require(!patient.Has(status) && patient.CanAct && (patient.Atb > gauge || gauge == patient.MaxAtb && copy.ReadySlot == patient.Slot), "the restored patient charges or takes the turn accumulated under Venom");
+        Require(patient is { Scale: 4096, ShadowScale: 4096 }, "the restored patient has full size after treatment");
+        Require(!patient.Has(status) && patient.CanAct && (patient.Atb > gauge || gauge == patient.MaxAtb && (copy.ReadySlot == patient.Slot || patient.Queued)), "the restored patient charges or takes an already accumulated turn");
     }
 
     internal static void TestCounterReserve(Ff9Resources resources)

@@ -228,7 +228,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public ScreenFade? Fade { get; private set; }
     public int? NextMap { get; private set; }
 
-    public FieldInput AutoPlayInput()
+    public FieldInput AutoPlayInput(bool allowTent = true)
     {
         if ((_previousButtons & Ff9Session.ConfirmButton) != 0)
         {
@@ -240,7 +240,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             return new FieldInput(Ff9Session.ConfirmButton);
         }
 
-        return ReadySlot is int slot ? PlanCommand(Unit(slot)) : default;
+        return ReadySlot is int slot ? PlanCommand(Unit(slot), allowTent) : default;
     }
 
     public void Tick(FieldInput input = default)

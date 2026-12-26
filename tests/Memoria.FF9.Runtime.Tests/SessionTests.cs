@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using Memoria.AutoPlay;
 using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -20,6 +21,7 @@ internal static class SessionTests
         TestScriptedFan();
         TestActorPlacement();
         TestFieldEncounters();
+        TestReturnRoute();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
         Require(messages.Count == 3 && FieldMessages.PlainText(messages[1]) == "B" && FieldMessages.PlainText(messages[4]) == "C", "sparse message offsets");
         if (gameRoot == null)
@@ -141,6 +143,27 @@ internal static class SessionTests
         Ff9Session corridor = Ff9Session.Restore(resources, forest.Capture());
         AdvanceUntil(corridor, state => state.Map == 208, 1000);
         Require(corridor.Progress.LastBattle == 301 && corridor.Progress.BattleResult == 1, "the party returned from the forest and completed the hallway turn");
+    }
+
+    private static void TestReturnRoute()
+    {
+        Ff9AutoPlayController.VisitTracker visits = new();
+        AutoPlayPlanner<IAutoPlayParticipantPolicyDeferral> planner = new();
+        FieldState first = new() { Map = 5 };
+        FieldState second = new() { Map = 5 };
+        const string exit = "4/2";
+        string unplanned = visits.Key(first, 9, 7, 1, 0, null);
+        string key = visits.Key(first, 9, 7, 1, 0, exit);
+        AutoPlayEvent[] exits = [new(exit, AutoPlayEventKind.Interaction)];
+        planner.Observe(new AutoPlayVisit(key, "hall"), exits);
+        planner.BeginEvent(key, exit);
+        planner.Completed(key, exit, "outside", observedStoryChanged: true);
+        first.Frame++;
+        Require(key == visits.Key(first, 9, 7, 1, 0, exit) && planner.Plan(key) == null, "stepping within one visit keeps its completed interactions");
+        string returned = visits.Key(second, 9, 7, 1, 0, exit);
+        planner.Observe(new AutoPlayVisit(returned, "hall"), exits);
+        Require(planner.Plan(returned)?.Event.Id == exit, "a second trip can take the same scripted exit after restocking");
+        Require(unplanned == visits.Key(second, 9, 7, 1, 0, null), "exploration without an objective retains its visit history");
     }
 
     private static void TestFieldEncounters()

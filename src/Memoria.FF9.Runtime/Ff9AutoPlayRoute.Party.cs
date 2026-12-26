@@ -1,0 +1,620 @@
+using System.Buffers.Binary;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+internal static partial class Ff9AutoPlayRoute
+{
+    private static ReadOnlySpan<int> AirshipParty => [0, 6, 3, 1];
+
+    private static bool ChangeCrew(PartyState party)
+    {
+        return !party.Slots.AsSpan().SequenceEqual(AirshipParty) && party.Find(6) is { Available: true };
+    }
+
+    // The Earth shrine left the second set of Gaia Gear on Quina. Use the
+    // save point's party switch to transfer it to an active magic user.
+    private static bool BorrowGaiaGear(GameProgress progress)
+    {
+        return progress.Party.Find(5) is { Available: true } quina && quina.Equipment[3] == GaiaGear && progress.ItemCount(154) > 0;
+    }
+
+    private static bool ChangingEquipment(GameProgress progress)
+    {
+        return BorrowGaiaGear(progress) || progress.Party.Slots.Contains(5);
+    }
+
+    internal static int SelectParty(Ff9Session session, PartySelection selection)
+    {
+        if (session.State.Map is 2209 or 2706 or 2750 or 2856 or 2916 && selection.Required == PartySelection.PartySize)
+        {
+            // Bring a second physical attacker to Oeilvert, where magic is sealed.
+            // Regroup for Pandemonium and the flight to the Iifa Tree.
+            ReadOnlySpan<int> party = session.State.Map switch
+            {
+                2916 when BorrowGaiaGear(session.Progress) => [0, 6, 5, 1],
+                2750 or 2916 => AirshipParty,
+                2856 => [0, 1, 2, 3],
+                _ => [0, 1, 3, 6]
+            };
+            for (int target = 0; target < selection.Required; target++)
+            {
+                int source = Array.IndexOf(selection.Slots, party[target]);
+                if (source < 0 || source == target || source >= PartySelection.PartySize && selection.Fixed(selection.Slots[target]))
+                {
+                    continue;
+                }
+                if (selection.Picked is int picked && picked != source)
+                {
+                    return Ff9Session.CancelButton;
+                }
+
+                int destination = selection.Picked.HasValue ? target : source;
+                if (selection.Cursor / PartySelection.PartySize != destination / PartySelection.PartySize)
+                {
+                    return 0x20;
+                }
+                return selection.Cursor == destination ? Ff9Session.ConfirmButton : 0x40;
+            }
+        }
+        return selection.NextButton(session.Progress.Party);
+    }
+
+    internal static FieldInput BattleInput(Ff9Session session, Ff9Battle battle)
+    {
+        BattleSceneFlags flags = battle.Resources.Scene.Flags;
+        // In reversed arenas the party carries its weakest weapons.
+        // Avoid drawn-out optional battles, especially during a solo search.
+        if (!session.RandomEncounter || flags.HasFlag(BattleSceneFlags.NoEscape) || battle.Resources.Id == 950 && TrainingStage(session))
+        {
+            return battle.AutoPlayInput();
+        }
+        bool outOfPotions = session.Progress.ItemCount(Potion) == 0 && session.Progress.ItemCount(HiPotion) == 0;
+        // Keep Phoenix Downs for the undead on the way down the Iifa Tree.
+        bool saveSupplies = session.State.Map is >= 2901 and <= 2926 || flags.HasFlag(BattleSceneFlags.ReverseAttack) ||
+            BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) is >= 6690 and <= 6730 && session.Progress.ItemCount(PhoenixDown) < 12 ||
+            outOfPotions && battle.Resources.Scene.Attacks.Any(attack => attack.Program == 16);
+        // Multiple enemies can incapacitate the party before the next
+        // restorative lands. Judge endurance by current HP without revivals.
+        if (!saveSupplies)
+        {
+            int partyHp = 0;
+            int currentHp = 0;
+            int opponents = 0;
+            int enemyHp = 0;
+            foreach (BattleUnit unit in battle.Units)
+            {
+                if (unit.Active && unit.IsPlayer)
+                {
+                    partyHp += unit.MaxHp;
+                    currentHp += unit.Hp;
+                }
+                else if (unit.Active && unit.Alive && unit.Targetable)
+                {
+                    opponents++;
+                    enemyHp += unit.Hp;
+                }
+            }
+            int revivals = session.Progress.ItemCount(PhoenixDown);
+            saveSupplies = revivals == 0 && (opponents > 1 || enemyHp > currentHp) ||
+                opponents > 1 && enemyHp > partyHp * 2 ||
+                outOfPotions && currentHp * 2 < partyHp && revivals < PartySelection.PartySize;
+        }
+        if (!saveSupplies)
+        {
+            // Reserve Tents for mandatory encounters and for resting at moogles.
+            return battle.AutoPlayInput(allowTent: false);
+        }
+
+        // Save supplies for the guardians. Hold both shoulder buttons and
+        // choose Flee from Zidane's skill list on his first available turn.
+        const int run = 0xc00;
+        const int flee = 101;
+        if ((battle.Frame & 1) != 0 || battle.ReadySlot is not int slot)
+        {
+            return new FieldInput(run);
+        }
+        PartyMember? actor = battle.Units.First(unit => unit.Slot == slot).Member;
+        int button = Ff9Session.CancelButton;
+        if (actor?.Abilities.Contains(flee) == true)
+        {
+            if (battle.Choices.Count == 0)
+            {
+                button = Ff9Session.MenuButton;
+            }
+            else if (battle.Choices.Any(choice => choice.Kind == BattleActionKind.Spell && choice.Ability == flee))
+            {
+                button = battle.SelectedAbility == flee ? Ff9Session.ConfirmButton : 0x40;
+            }
+        }
+        return new FieldInput(run | button);
+    }
+
+    private static (int Slot, int Item)? EquipmentUpgrade(Ff9Session session, PartyMember member, int index, int scenario)
+    {
+        PartyMenu gear = new() { Character = index };
+        if (session.State.Map == 1017 && scenario == 4660)
+        {
+            // Supply the unarmoured party member before the group splits up in town.
+            gear.Slot = 3;
+            return member.Equipment[gear.Slot] == 255 && gear.Choices(session.Catalog, session.Progress).Contains(149) ? (gear.Slot, 149) : null;
+        }
+        if (scenario is 4510 or >= 5670 and <= 5690 or 5510 or 6130 or 6170 or 9700 or 9825 or 9950 or >= 10500 and <= 10700 or 10950 or 10960 or 11100 or 11615 or 11645 or 11690 or 11700 or 11765)
+        {
+            ReadOnlySpan<int> outfit = (scenario, member.CharacterId) switch
+            {
+                (11765, 0) => [255, 255, 255, 255, 194],
+                (11765, 1) => [255, 255, 255, 255, 226],
+                (11765, _) => [],
+                (11700, 0 or 1) => [255, 255, 92, GaiaGear],
+                (11700, 5) => [255, 255, 255, 154],
+                (11700, 3) => [255, 255, 255, 182],
+                (11700, _) => [],
+                (11690, 0 or 1) => [255, 255, 90],
+                (11690, _) => [],
+                (11645, 0) => [255, 255, 255, 155],
+                (11645, 1) => [255, 255, 255, 157],
+                (11645, 3) => [255, 255, 255, 177],
+                (11645, _) => [],
+                (11615, 1) => [255, 255, 255, 155],
+                (11615, 3) => [255, 255, 255, 182],
+                (11615, _) => [],
+                // Keep Gaia Gear's physical defence, halve Tidal Wave with the armlet.
+                (11100, 0) => [255, 255, 90],
+                (11100, _) => [],
+                (10960, 0) => [6, 129, 255, GaiaGear, 210],
+                (10960, 1) => [76, 129],
+                (10960, 3) => [255, 255, 255, 177],
+                (10960, 6) => [255, 255, 255, 255, 221],
+                (10960, _) => [],
+                (10950, 0) => [6, 130, 255, GaiaGear, 210],
+                (10950, _) => [],
+                // The Earth Guardian also casts single-target elemental spells.
+                (10670, 0) => [5, 255, 255, GaiaGear, 221],
+                (10670, 5) => [255, 255, 255, GaiaGear, 206],
+                (>= 10600 and <= 10670, 0) => [5, 255, 255, GaiaGear],
+                (>= 10600 and <= 10670, 5) => [255, 255, 255, GaiaGear],
+                (>= 10600 and <= 10700, 0) => [5],
+                (>= 10600 and <= 10700, 3) => [22],
+                (>= 10600 and <= 10700, _) => [],
+                // Reverse Attack rewards low weapon power. Keep the casters' spells.
+                (>= 10500 and <= 10590, 0) => [1],
+                (10520, 6) => [255, 255, 255, 255, 221],
+                (>= 10500 and <= 10590, 3) => [16],
+                (>= 10500 and <= 10590, _) => [],
+                (9950, 0) => [5],
+                (9950, 1) => [76],
+                (9950, 2) => [53, 255, 255, 255, 234],
+                (9950, 3) => [255, 255, 102],
+                (9950, _) => [],
+                // The palace guardian uses elemental magic against the reserve party.
+                (9825, 4) => [255, 136, 107, 183, 207],
+                (9825, 5) => [255, 126, 95, 154, 206],
+                (9825, 7) => [255, 118, 96, 151, 199],
+                (9825, 2) => [255, 118, 90, 157],
+                (9825, _) => [],
+                (9700, 0) => [255, 125, 255, 159],
+                (9700, 1) => [75, 125],
+                (9700, 3) => [22, 141, 106, 182],
+                (9700, 6) => [66, 125],
+                (9700, _) => [],
+                (4510, 2) => [255, 112, 88, 255, 206],
+                (4510, 3) => [255, 255, 102, 255, 194],
+                (4510, _) => [],
+                // The old daggers grant Flee. Save supplies for the crossing
+                // to the village, where stronger weapons can be bought.
+                (5510 or 6130 or 6170, 0) when !member.Abilities.Contains(101) => [session.Progress.ItemCount(2) > 0 ? 2 : 1],
+                (5510 or 6130 or 6170, _) => [],
+                // Vivi keeps Blizzara from the hat while learning Thundara.
+                // Keep the robe which teaches Garnet Cure.
+                (_, 1) => [73, 117, 92, 154],
+                (_, 2) => [255, 118, 92],
+                (_, 0 or 5) => [255, 118, 92, 154],
+                _ => []
+            };
+            for (int slot = 0; slot < outfit.Length; slot++)
+            {
+                int item = outfit[slot];
+                gear.Slot = slot;
+                if (item != 255 && member.Equipment[slot] != item && session.Progress.ItemCount(item) > 0 && gear.Choices(session.Catalog, session.Progress).Contains(item))
+                {
+                    return (slot, item);
+                }
+            }
+            return null;
+        }
+        if (scenario == 6890)
+        {
+            gear.Slot = 3;
+            return member.Equipment[gear.Slot] != 157 && gear.Choices(session.Catalog, session.Progress).Contains(157) ? (gear.Slot, 157) : null;
+        }
+        if (scenario == 8000 && member.CharacterId == 3)
+        {
+            // Steiner faces consecutive waves without a chance to reopen the menu.
+            gear.Slot = 4;
+            return member.Equipment[4] != 208 && gear.Choices(session.Catalog, session.Progress).Contains(208) ? (4, 208) : null;
+        }
+        if (scenario == 6810 && member.CharacterId == 0)
+        {
+            // The Bandana grants Man Eater and Auto-Potion for the duel.
+            int hat = member.Equipment[1] == 118 || session.Progress.ItemCount(118) > 0 ? 118 : 116;
+            ReadOnlySpan<int> outfit = [255, hat, 255, 255, 194];
+            for (int slot = 1; slot < outfit.Length; slot++)
+            {
+                int item = outfit[slot];
+                gear.Slot = slot;
+                if (item != 255 && member.Equipment[slot] != item && session.Progress.ItemCount(item) > 0 && gear.Choices(session.Catalog, session.Progress).Contains(item))
+                {
+                    return (slot, item);
+                }
+            }
+            gear.Slot = 0;
+        }
+        if (member.CharacterId is 0 or 3 || scenario == 4888)
+        {
+            int weapon = BetterWeapon(session, member, gear.Choices(session.Catalog, session.Progress));
+            if (weapon >= 0)
+            {
+                return (0, weapon);
+            }
+        }
+        if (scenario is >= 3700 and <= 3730)
+        {
+            // Water protection for the grotto. The marsh recruit joins after shopping.
+            ReadOnlySpan<int> armour = [116, 90, 151];
+            for (int slot = 1; slot <= armour.Length; slot++)
+            {
+                int item = armour[slot - 1];
+                gear.Slot = slot;
+                if (session.Progress.ItemCount(item) > 0 && gear.Choices(session.Catalog, session.Progress).Contains(item))
+                {
+                    return (slot, item);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static SupportAbility? SupportUpgrade(PartyCatalog catalog, PartyMember member, int scenario, bool returnMagic = false)
+    {
+        // Return Magic can send Meteor back at Deathguise after Kraken.
+        if (returnMagic && member.CharacterId == 1 && !member.HasSupport(SupportAbility.ReturnMagic) &&
+            member.Abilities.Contains(catalog.Abilities.Length + (int)SupportAbility.ReturnMagic) &&
+            member.Capacity >= catalog.Support[(int)SupportAbility.ReturnMagic].Cost)
+        {
+            return SupportAbility.ReturnMagic;
+        }
+        // Reflected water magic heals Kraken.
+        if (scenario == 11690)
+        {
+            return member.HasSupport(SupportAbility.ReturnMagic) ? SupportAbility.ReturnMagic : null;
+        }
+        if (scenario == 10670)
+        {
+            // Reserve enough stones for High Tide and Distract against the Earth Guardian.
+            ReadOnlySpan<SupportAbility> unused = [SupportAbility.AutoPotion, SupportAbility.Insomniac, SupportAbility.Antibody, SupportAbility.Locomotion, SupportAbility.ClearHeaded];
+            foreach (SupportAbility ability in unused)
+            {
+                if (member.HasSupport(ability))
+                {
+                    return ability;
+                }
+            }
+        }
+        if (scenario == 9750 && member.HasSupport(SupportAbility.ManEater))
+        {
+            return SupportAbility.ManEater;
+        }
+        ReadOnlySpan<SupportAbility> priorities = (scenario, member.CharacterId) switch
+        {
+            (11765, 0 or 1) => [SupportAbility.BirdKiller, SupportAbility.AutoPotion, SupportAbility.HighTide],
+            (11765, _) => [],
+            (11100, 1) => [SupportAbility.ReturnMagic],
+            (11100, _) => [],
+            (10960, 0) => [SupportAbility.Distract, SupportAbility.ManEater, SupportAbility.HighTide, SupportAbility.Locomotion],
+            (10960, 1) => [SupportAbility.AutoPotion, SupportAbility.Locomotion],
+            (10960, 3) => [SupportAbility.BirdKiller, SupportAbility.AutoLife],
+            (10960, 6) => [SupportAbility.AutoRegen, SupportAbility.Locomotion],
+            (10960, _) => [],
+            (10950, 0) => [SupportAbility.Distract, SupportAbility.HighTide],
+            (10950, _) => [],
+            (10670, 0) => [SupportAbility.HighTide, SupportAbility.Distract],
+            (10670, 5) => [SupportAbility.HighTide],
+            (5900, 0) => [SupportAbility.ManEater],
+            (5900, 1) => [SupportAbility.AutoPotion],
+            (5900, _) => [],
+            (9950, 0) => [SupportAbility.Antibody, SupportAbility.AutoPotion, SupportAbility.Hp10],
+            (9950, 2 or 3) => [SupportAbility.Antibody],
+            (9950, _) => [],
+            (9835, _) => [SupportAbility.Locomotion, SupportAbility.Insomniac],
+            (9825, 4) => [SupportAbility.HighTide, SupportAbility.RestoreHp],
+            (9825, 5) => [SupportAbility.HighTide],
+            (9825, 7) => [SupportAbility.Locomotion, SupportAbility.Counter],
+            (9825, _) => [SupportAbility.Locomotion],
+            (9750, 0) => [SupportAbility.ClearHeaded, SupportAbility.AutoPotion],
+            (9750, 3) => [SupportAbility.ClearHeaded, SupportAbility.BirdKiller, SupportAbility.AutoLife],
+            (9750, 6) => [SupportAbility.ClearHeaded, SupportAbility.AutoRegen],
+            (9750, _) => [SupportAbility.ClearHeaded],
+            (4510, _) => [SupportAbility.Antibody, SupportAbility.Insomniac, SupportAbility.Hp10],
+            (_, 3) => [SupportAbility.AutoLife],
+            _ => [SupportAbility.ManEater, SupportAbility.AutoPotion, SupportAbility.Hp10]
+        };
+        foreach (SupportAbility ability in priorities)
+        {
+            int id = (int)ability;
+            if (!member.HasSupport(ability) && member.Abilities.Contains(catalog.Abilities.Length + id) && member.Capacity >= catalog.Support[id].Cost)
+            {
+                return ability;
+            }
+        }
+        return null;
+    }
+
+    private static int RecoveryItem(Ff9Session session, PartyMember member, bool restoreMagic)
+    {
+        PartyCatalog catalog = session.Catalog;
+        int blocking = member.Status & (int)(BattleCondition.Petrify | BattleCondition.Zombie);
+        int ailments = blocking | member.Status & (int)BattleCondition.Trouble;
+        if ((member.Status & (int)BattleCondition.Silence) != 0 && member.Abilities.Any(id => (uint)id < catalog.Abilities.Length && catalog.Abilities[id].Program is 9 or 10))
+        {
+            ailments |= (int)BattleCondition.Silence;
+        }
+        if (ailments != 0)
+        {
+            // Silence prevents casting, but does not prevent ordinary item recovery.
+            int first = catalog.Items.Length - catalog.ItemEffects.Length;
+            for (int i = 0; i < catalog.ItemEffects.Length; i++)
+            {
+                ItemEffect effect = catalog.ItemEffects[i];
+                int id = first + i;
+                if (effect.Program is 62 or 73 && (effect.Status & ailments) != 0 && (catalog.Items[id].Type & 1) != 0 && session.Progress.ItemCount(id) > 0)
+                {
+                    return id;
+                }
+            }
+            if (blocking != 0)
+            {
+                return -1;
+            }
+        }
+        if (restoreMagic)
+        {
+            return Ether;
+        }
+        if (member.Hp == 0)
+        {
+            return PhoenixDown;
+        }
+        if (session.Progress.ItemCount(Potion) != 0)
+        {
+            return member.Hp * 10 < member.MaxHp * 9 ? Potion : -1;
+        }
+        return member.Hp * 4 < member.MaxHp * 3 ? HiPotion : -1;
+    }
+
+    private static int CureInput(Ff9Session session)
+    {
+        PartyMember[] members = PartyMenu.Members(session.Progress);
+        const int cure = 1;
+        BattleAttack spell = session.Catalog.Abilities[cure];
+        int caster = Array.FindIndex(members, member => member.Abilities.Contains(cure) && FieldMagic.CanCast(member, spell, session.HighSpellCost));
+        bool NeedsHealing(PartyMember member) => member.Hp * 10 < member.MaxHp * 9 && FieldMagic.CanTarget(session.Catalog, spell, member);
+        int target = Array.FindIndex(members, NeedsHealing);
+        if (caster < 0 || target < 0 || spell.Program != 10)
+        {
+            return 0;
+        }
+        PartyMenu? menu = session.State.Menu;
+        if (menu == null)
+        {
+            return Ff9Session.MenuButton;
+        }
+        if (menu.Page == PartyPage.Main)
+        {
+            return menu.Action == PartyAction.Magic ? Ff9Session.ConfirmButton : 0x40;
+        }
+        if (menu.Action == PartyAction.Magic)
+        {
+            if (menu.Page == PartyPage.Character)
+            {
+                return menu.Character == caster ? Ff9Session.ConfirmButton : 0x40;
+            }
+            if (menu.Character == caster)
+            {
+                int selected = menu.Choices(session.Catalog, session.Progress)[menu.Cursor];
+                if (menu.Page == PartyPage.Magic)
+                {
+                    return selected == cure ? Ff9Session.ConfirmButton : 0x40;
+                }
+                if (menu.Page == PartyPage.MagicTarget && selected == cure)
+                {
+                    bool split = FieldMagic.CanSplit(spell) && members.Count(NeedsHealing) > 2;
+                    if (menu.AllTargets != split)
+                    {
+                        return Ff9Session.SpecialButton;
+                    }
+                    return split || menu.Target == target ? Ff9Session.ConfirmButton : 0x40;
+                }
+            }
+        }
+        return Ff9Session.CancelButton;
+    }
+
+    internal static FieldInput? PartyInput(Ff9Session session, int scenario)
+    {
+        FieldState field = session.State;
+        FieldInput Press(int button) => (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
+        PartyMenu? menu = field.Menu;
+        if (menu == null && ((field.InputMasks[0] & Ff9Session.MenuButton) != 0 || !field.MenuEnabled || !field.UserControl || field.MovementMasked || field.WalkingToExit || field.ReturningFromBattle))
+        {
+            return null;
+        }
+        // Rest after Deathguise. Revive fallen party members first so they
+        // benefit from the Tent, then leave ordinary healing to the crystal.
+        bool camping = scenario == 11770 && field.Map is 2925 or 2926 && NeedsTent(session);
+        // Rest points restore MP, so spend it before drawing down supplies.
+        if (scenario == 11765 && field.Map is >= 2901 and <= 2926 && CureInput(session) is > 0 and var restCure)
+        {
+            return Press(restCure);
+        }
+        if (scenario >= 3700)
+        {
+            GameProgress progress = session.Progress;
+            PartyMember[] members = PartyMenu.Members(progress);
+            for (int i = 0; i < members.Length; i++)
+            {
+                PartyMember member = members[i];
+                if (camping && member.Hp > 0)
+                {
+                    continue;
+                }
+                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1 or 2) or (_, 5510, 2) or (1414 or 1425, 5900, 1) or (1463, 6170, 1 or 2) or (1554, 6300 or 6305, 1) or (2050, 8000, 11) or (9005, 9605 or 9615, 1) or (_, 9825, 2) or (2503 or 2504 or 2505 or 2506 or 2507 or 2508, 10540, 1 or 3 or 6) or (2714, 10980, 3) or (2901, 11615, 1 or 6) or (2904, 11615, 3) or (2919, 11720, 6);
+                bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
+                bool restoreCaster = (field.Map, scenario, member.CharacterId) is (2915, 11690, 1 or 6) or (2919, 11720, 1) && member.Hp > 0 && member.Mp * 4 < member.MaxMp * 3 && progress.ItemCount(Elixir) > 0;
+                int item = restoreCaster ? Elixir : RecoveryItem(session, member, restoreMagic);
+                if (item < 0 || progress.ItemCount(item) == 0)
+                {
+                    continue;
+                }
+
+                if (menu == null)
+                {
+                    return Press(Ff9Session.MenuButton);
+                }
+                if (menu.Page == PartyPage.Main)
+                {
+                    return Press(menu.Action == PartyAction.Item ? Ff9Session.ConfirmButton : 0x40);
+                }
+                if (menu.Action == PartyAction.Item)
+                {
+                    int selected = menu.Choices(session.Catalog, progress)[menu.Cursor];
+                    if (menu.Page == PartyPage.Inventory)
+                    {
+                        return Press(selected == item ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                    if (menu.Page == PartyPage.Target && selected == item)
+                    {
+                        return Press(menu.Character == i ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                }
+                break;
+            }
+        }
+        // Use the armour found while lighting the palace candles as soon
+        // as possible. Blaster can stop an unprotected party on the way.
+        bool palace = scenario == 9825;
+        bool lowHealth = scenario >= 5200 && session.Progress.ItemCount(Potion) == 0 && session.Progress.ItemCount(HiPotion) == 0 &&
+            PartyMenu.Members(session.Progress).Any(member => member.Hp > 0 && member.Hp * 2 <= member.MaxHp);
+        if (!camping && (lowHealth || palace || field.Map == 1463 && scenario == 6170 || field.Map == 9003 && scenario == 9910 || scenario is >= 10540 and <= 10590 or >= 11615 and < 11780) && CureInput(session) is > 0 and var cureButton)
+        {
+            return Press(cureButton);
+        }
+        bool fireGuardian = field.Map == 2904 && scenario == 11615;
+        bool waterGuardian = field.Map == 2915 && scenario == 11690;
+        bool crystalWorld = field.Map == 2909 && scenario == 11765;
+        if (crystalWorld || field.Map == 2916 && scenario == 11700 || waterGuardian || fireGuardian || palace || scenario is 11645 or >= 2610 and < 2940 or >= 3700 and <= 3730 or 4510 or 4888 or 5075 or 5510 or >= 5670 and <= 5690 or 6130 or 6170 or 6208 or 6810 or 6890 or 8000 or 9700 or 9950 or >= 10500 and <= 10700 or 10950 or 10960 or 11100 || field.Map == 1017 && scenario == 4660)
+        {
+            GameProgress progress = session.Progress;
+            PartyMember[] members = PartyMenu.Members(progress);
+            for (int i = 0; i < members.Length; i++)
+            {
+                PartyMember member = members[i];
+                if (EquipmentUpgrade(session, member, i, scenario) is not { } target)
+                {
+                    continue;
+                }
+                if (menu == null)
+                {
+                    return Press(Ff9Session.MenuButton);
+                }
+                if (menu.Page == PartyPage.Main)
+                {
+                    return Press(menu.Action == PartyAction.Equipment ? Ff9Session.ConfirmButton : 0x40);
+                }
+                if (menu.Action == PartyAction.Equipment)
+                {
+                    if (menu.Page == PartyPage.Character)
+                    {
+                        return Press(menu.Character == i ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                    if (menu.Character == i && menu.Page == PartyPage.Gear)
+                    {
+                        return Press(menu.Slot == target.Slot ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                    if (menu.Character == i && menu.Slot == target.Slot && menu.Page == PartyPage.Equipment)
+                    {
+                        int selected = menu.Choices(session.Catalog, progress)[menu.Cursor];
+                        return Press(selected == target.Item ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                }
+                break;
+            }
+        }
+        bool lowerShaft = field.Map == 2361 && scenario == 9950 && (session.Machine.Globals[0x196] & 2) != 0;
+        bool airship = field.Map == 2750 && scenario == 11100 && !ChangeCrew(session.Progress.Party);
+        bool observatory = field.Map == 2714 && scenario == 10980;
+        bool finalGuardian = field.Map == 2926 && scenario == 11765;
+        bool finalParty = field.Map == 2926 && scenario == 11770 && !camping;
+        if (finalParty || finalGuardian || observatory || crystalWorld || waterGuardian || fireGuardian || airship || lowerShaft || palace || scenario is 4510 or 5900 or 6810 or 8000 or 9605 or 9615 or 9750 or 9835 or 10670 or 10950 or 10960)
+        {
+            PartyMember[] members = PartyMenu.Members(session.Progress);
+            // Put physical attackers up front before Oeilvert seals magic.
+            int index = scenario switch
+            {
+                6810 => Array.FindIndex(members, member => member.CharacterId == 0),
+                8000 => Array.FindIndex(members, member => member.CharacterId == 3),
+                11690 or 11765 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario, finalGuardian).HasValue),
+                11615 => Array.FindIndex(members, member => member.CharacterId == 0 && member.Row == 0),
+                // The next three battles have no access to the field menu.
+                // Keep the entire party in the back against physical sweeps.
+                10980 or 11770 => Array.FindIndex(members, member => member.Row != 0),
+                11100 => Array.FindIndex(members, member => member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                9950 => Array.FindIndex(members, member => member.CharacterId == 2 && member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                9825 => Array.FindIndex(members, member => member.Row == 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                4510 or 5900 or 9750 or 9835 or 10670 or 10950 or 10960 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                _ => Array.FindIndex(members, member => member.CharacterId is 0 or 3 && member.Row == 0)
+            };
+            if (index >= 0)
+            {
+                PartyMember member = members[index];
+                SupportAbility? support = scenario is 9605 or 9615 or 10980 or 11615 or 11770 ? null : SupportUpgrade(session.Catalog, member, scenario, finalGuardian);
+                bool changeRow = scenario switch
+                {
+                    4510 or 5900 or 9750 or 9835 or 10670 or 10950 or 10960 => false,
+                    9605 or 9615 or 9825 => member.Row == 0,
+                    11690 or 11765 => false,
+                    11615 => member.Row == 0,
+                    11100 => member.Row != 0,
+                    9950 => member.CharacterId == 2 && member.Row != 0,
+                    _ => member.Row != 0
+                };
+                if (changeRow || support.HasValue)
+                {
+                    if (menu == null)
+                    {
+                        return Press(Ff9Session.MenuButton);
+                    }
+                    PartyAction action = changeRow ? PartyAction.Row : PartyAction.Support;
+                    if (menu.Page == PartyPage.Main)
+                    {
+                        return Press(menu.Action == action ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                    if (menu.Action == action)
+                    {
+                        if (menu.Page == PartyPage.Character)
+                        {
+                            return Press(menu.Character == index ? Ff9Session.ConfirmButton : 0x40);
+                        }
+                        if (menu.Page == PartyPage.Support && menu.Character == index)
+                        {
+                            int selected = menu.Choices(session.Catalog, session.Progress)[menu.Cursor];
+                            return Press((SupportAbility)selected == support ? Ff9Session.ConfirmButton : 0x40);
+                        }
+                    }
+                }
+            }
+        }
+        return menu == null ? null : Press(Ff9Session.CancelButton);
+    }
+}

@@ -13,9 +13,22 @@ public sealed partial class Ff9FieldRenderer
     private MovieBackground? maskOwner;
     private PixelImage? maskSheet;
     private int sheetIndex;
+    private MovieProjection? displayedMovie;
+
+    private readonly record struct MovieProjection(MovieState? Source, FieldCamera Camera, int Width, int Height)
+    {
+        public View Fit(int width, int height)
+        {
+            PixelBounds fit = ViewportLayout.Fit(Width, Height, width, height);
+            Vector2 size = new(fit.Width, fit.Height);
+            Vector2 center = new(Camera.Width * 0.5f, Camera.Height * 0.5f);
+            return new View(Camera, center, new Vector2(fit.X, fit.Y) + size * 0.5f, size.X / Camera.Width) { HalfSize = size * 0.5f };
+        }
+    }
 
     public void ReleaseMovie()
     {
+        displayedMovie = null;
         movieTexture = null;
         maskSheet = null;
         maskOwner = null;
@@ -32,11 +45,10 @@ public sealed partial class Ff9FieldRenderer
         FieldBackground background = field.Background ?? throw new InvalidDataException("A movie camera requires a field.");
         movieTexture ??= new MovieFrameTexture();
         PixelImage image = movieTexture.Update(pixels, movieWidth, movieHeight, revision);
-        PixelBounds fit = ViewportLayout.Fit(movieWidth, movieHeight, width, height);
-        Vector2 origin = new(fit.X, fit.Y);
-        Vector2 size = new(fit.Width, fit.Height);
-        Vector2 center = new(camera.Width / 2f, camera.Height / 2f);
-        View view = new(camera, center, origin + size / 2, size.X / camera.Width) { HalfSize = size / 2 };
+        MovieProjection projection = new(state.Movie, camera, movieWidth, movieHeight);
+        View view = projection.Fit(width, height);
+        Vector2 origin = view.OutputCenter - view.HalfSize;
+        Vector2 size = view.HalfSize * 2;
         TrackMovement(state);
         target.Begin(width, height, new Vector4(0, 0, 0, 1));
         try
@@ -54,6 +66,8 @@ public sealed partial class Ff9FieldRenderer
         {
             target.End();
         }
+        // Dialogs follow the decoded frame actually submitted, even if the script clock is between steps.
+        displayedMovie = projection;
     }
 
     private void DrawMask(ITriangleRenderer target, MovieBackground movie, MovieMask mask, Vector2 origin, Vector2 size)

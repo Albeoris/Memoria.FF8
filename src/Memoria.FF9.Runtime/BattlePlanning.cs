@@ -43,7 +43,7 @@ public sealed partial class Ff9Battle
         }
     }
 
-    private FieldInput PlanCommand(BattleUnit actor)
+    private FieldInput PlanCommand(BattleUnit actor, bool allowTent)
     {
         // A command dispatched under Heat kills its user. Use the same
         // next-character key as the manual menu while the timer runs down.
@@ -56,6 +56,16 @@ public sealed partial class Ff9Battle
             return _readyOrder.Count > 1 ? PressMenu(Ff9Session.MenuButton) : default;
         }
 
+        // Against Heat, queueing the healer before another enemy turn can
+        // kill the caster or leave the party locked into the wrong recovery.
+        bool enemyTurn = CurrentTiming is { Kind: BattleActionKind.EnemyCommand } swing && swing.Impact >= Frame ||
+            _commands.Any(command => command.Kind == BattleActionKind.EnemyCommand && Unit(command.Slot).CanAct);
+        if (enemyTurn && Resources.Scene.Attacks.Any(attack => (_catalog.AddedStatuses[attack.AddedStatus] & (uint)BattleCondition.Heat) != 0) &&
+            LearnedSpells(actor).Any(choice => _catalog.Abilities[choice.Ability].Program == 10))
+        {
+            return default;
+        }
+
         // A hit in progress can unlock a stronger command or change the only
         // surviving party member's need for a potion before the next turn.
         if (CurrentTiming is { Kind: BattleActionKind.EnemyCommand or BattleActionKind.Counter } incoming && incoming.Impact >= Frame && (incoming.TargetMask & actor.Mask) != 0)
@@ -63,7 +73,10 @@ public sealed partial class Ff9Battle
             bool nearTrance = actor.GaugeEnabled && !actor.Has(BattleCondition.Trance) && actor.Trance + actor.Spirit > byte.MaxValue;
             bool canHeal = actor.Hp * 2 > actor.MaxHp && FindItem(69) >= 0 && !Units.Any(unit => unit.IsPlayer && unit != actor && unit.CanAct);
             BattleAttack threat = Resources.Scene.Attacks[incoming.Ability];
-            if (nearTrance || canHeal || threat.Program == 93 || (_catalog.AddedStatuses[threat.AddedStatus] & (uint)BattleCondition.Heat) != 0)
+            // Meteor and unavoidable physical sweeps can leave the entire
+            // party unable to act before an already queued order can start.
+            bool sweep = threat.Program is 18 or 100 && (incoming.TargetMask & (incoming.TargetMask - 1)) != 0;
+            if (nearTrance || canHeal || sweep || threat.Program == 93 || (_catalog.AddedStatuses[threat.AddedStatus] & (uint)BattleCondition.Heat) != 0)
             {
                 return default;
             }
@@ -124,7 +137,7 @@ public sealed partial class Ff9Battle
             // Keep the remaining party available for a finishing blow.
             return ChooseItem(feather, enemy);
         }
-        if (enemy != null && OpeningTent(enemy) is FieldInput opening)
+        if (allowTent && enemy != null && OpeningTent(enemy) is FieldInput opening)
         {
             return opening;
         }
@@ -136,11 +149,12 @@ public sealed partial class Ff9Battle
         {
             return projectile;
         }
-        // In solo combat the final actor cannot rely on another healer or a revival.
-        // Keep the full restore for the last third of HP after potions run out.
-        if (actor.Hp * 3 <= actor.MaxHp && !actor.Has(BattleCondition.Zombie | BattleCondition.Petrify) &&
-            !Units.Any(unit => unit.IsPlayer && unit != actor && unit.Active && unit.EnteredAlive) &&
-            !RestorativePending(actor) && FindItem(69) < 0)
+        // The last actor cannot rely on someone else to heal or revive.
+        // A potion may be insufficient after a devastating party-wide hit
+        // or a command that leaves a single hit point.
+        if (actor.Hp * 2 <= actor.MaxHp && !actor.Has(BattleCondition.Zombie | BattleCondition.Petrify) &&
+            !Units.Any(unit => unit.IsPlayer && unit != actor && unit.Active && unit.Alive) &&
+            !RestorativePending(actor) && (FindItem(69) < 0 || _actions.LastOrDefault() is { Program: 18 or 22 or 25 or 27 or 100, Kind: BattleActionKind.EnemyCommand }))
         {
             int elixir = FindItem(71);
             if (elixir >= 0)
@@ -153,6 +167,11 @@ public sealed partial class Ff9Battle
             return PressMenu(Ff9Session.CancelButton);
         }
         int spell = FindSpell(actor, enemy);
+        if (enemy != null && spell >= 0 && !actor.Has(BattleCondition.Trance) && !enemy.Has(BattleCondition.Vanish) &&
+            ReserveMagic(actor, enemy, spell))
+        {
+            spell = -1;
+        }
         bool exploitsWeakness = enemy != null && ExploitsWeakness(spell, enemy);
         bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
         bool canDelegate = (exploitsWeakness || tranceSkill) && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
@@ -161,7 +180,8 @@ public sealed partial class Ff9Battle
         // for support when a lethal attack is already on its way.
         if (enemy != null && !actor.Has(BattleCondition.Blind) && !enemy.Has(BattleCondition.Vanish) &&
             _actions.Any(action => action.Kind == BattleActionKind.Item && action.Program == 72) &&
-            !Units.Any(unit => unit != enemy && IsEnemyTarget(unit)) && PendingHits(enemy) < enemy.Hp)
+            (!Units.Any(unit => unit != enemy && IsEnemyTarget(unit)) || !Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct)) &&
+            PendingHits(enemy) < enemy.Hp)
         {
             if (ExpectedDamage(actor, enemy, null) >= enemy.Hp)
             {
@@ -223,10 +243,9 @@ public sealed partial class Ff9Battle
                 return Aim(captive.Slot, -1);
             }
 
-            // After a party-wide HP reduction, a second potion on the same
-            // ally costs a turn and its healing is lost to the next reduction.
-            // Recover from critical HP before resuming the attack.
-            bool reduced = enemy != null && _actions.Any(action => action.Slot == enemy.Slot && action.Program == 93 && !action.Miss);
+            // A second potion on the same ally loses much of its healing to
+            // the next proportional hit. Recover from critical HP first.
+            bool reduced = enemy != null && _actions.Any(action => action.Slot == enemy.Slot && action.Program is 91 or 93 && !action.Miss);
             BattleUnit? injured = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable && !IsUndead(unit) &&
                 (reduced ? unit.Has(BattleCondition.LowHp) : unit.Hp * 2 <= unit.MaxHp) && !RestorativePending(unit))
                 .OrderBy(unit => (double)unit.Hp / unit.MaxHp).FirstOrDefault();
@@ -272,6 +291,46 @@ public sealed partial class Ff9Battle
         }
 
         return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
+    }
+
+    private bool ReserveMagic(BattleUnit actor, BattleUnit enemy, int spell)
+    {
+        BattleAttack ability = _catalog.Abilities[spell];
+        if (ability.Program is not (9 or 63))
+        {
+            return false;
+        }
+        // With no MP recovery left, preserve a reserve for the next encounter
+        // when there is only one weaker opponent and another attacker.
+        if (ability.Program == 9 && actor.Mp - SpellCost(actor, ability) < actor.MaxMp / 2 &&
+            FindItem(70) < 0 && FindItem(71) < 0 && !Units.Any(unit => !unit.IsPlayer && unit != enemy) &&
+            Units.Any(unit => unit.IsPlayer && unit != actor && unit.CanAct && unit.Strength > actor.Strength) &&
+            enemy.MaxHp < Units.Where(unit => unit.IsPlayer && unit.CanAct).Sum(unit => unit.MaxHp))
+        {
+            return true;
+        }
+        return ability.Element != 0 && ExpectedDamage(actor, enemy, ability, spell) < enemy.Hp && RepeatedElementHurtsParty(enemy, ability.Element);
+    }
+
+    private bool RepeatedElementHurtsParty(BattleUnit enemy, int element)
+    {
+        // A retaliation can be queued behind other actions. Look for an earlier
+        // strike of the same element against this enemy before changing tactics.
+        bool used = false;
+        foreach (BattleAction action in _actions)
+        {
+            if (action.Kind == BattleActionKind.Spell && action.Program is 9 or 63 && (action.TargetMask & enemy.Mask) != 0 &&
+                (_catalog.Abilities[action.Ability].Element & element) != 0)
+            {
+                used = true;
+            }
+            if (used && action.Kind == BattleActionKind.Counter && action.Slot == enemy.Slot && action.Damage > 0 &&
+                System.Numerics.BitOperations.PopCount((uint)action.TargetMask & 15) > 1 && (Resources.Scene.Attacks[action.Ability].Element & element) != 0)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private FieldInput? PlanThrow(BattleUnit actor, BattleUnit enemy)
@@ -396,7 +455,14 @@ public sealed partial class Ff9Battle
             // Keep the item shortcut when a Phoenix Down is available.
             // Otherwise a caster can still rescue a fallen ally from the menu.
             bool revive = !patient.Alive && !patient.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.AutoLife) && FindItem(72) < 0;
-            uint ailments = patient.Status & ~patient.PermanentStatuses & (revive ? (uint)BattleCondition.Death : incapacitating);
+            uint curable = incapacitating;
+            if (patient.Strength > patient.Magic && !patient.HealsWithWeapon)
+            {
+                // Mini reduces a weapon hit to one damage multiplier. Keep
+                // remedies for the party members who rely on those hits.
+                curable |= (uint)BattleCondition.Mini;
+            }
+            uint ailments = patient.Status & ~patient.PermanentStatuses & (revive ? (uint)BattleCondition.Death : curable);
             if (ailments == 0 || !patient.Alive && !revive)
             {
                 continue;
@@ -548,7 +614,9 @@ public sealed partial class Ff9Battle
             return true;
         }
 
-        return _commands.Any(command => IsRestorative(command.Kind, command.Ability, command.Slot) && (command.TargetMask & unit.Mask) != 0);
+        // A petrified healer keeps the item reservation, but cannot take
+        // their turn until an ally cures them.
+        return _commands.Any(command => IsRestorative(command.Kind, command.Ability, command.Slot) && (command.TargetMask & unit.Mask) != 0 && !CommandBlocked(command));
 
         bool IsRestorative(BattleActionKind kind, int ability, int slot)
         {
