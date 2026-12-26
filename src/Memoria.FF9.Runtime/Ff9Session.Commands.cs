@@ -5,12 +5,30 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Session
 {
+    private FieldOverlay GetOverlay(int index)
+    {
+        if (Field.Background is not { } scene || (uint)index >= scene.Overlays.Count)
+        {
+            throw new InvalidDataException($"Missing overlay {index} on field {Field.Id}.");
+        }
+        return scene.Overlays[index];
+    }
+
     EventResult IEventHost.Execute(EventObject actor, int opcode, EventArguments args)
     {
         Executing?.Invoke(actor.Id, actor.ProgramCounter - 1, opcode);
         FieldActor owner = Actor(actor.Id);
         switch (opcode)
         {
+            case 0xb6:
+                nextMap = args.UInt16();
+                return EventResult.Stop;
+            case 0x57 when World != null:
+                Progress.World!.SetEncounterRate(args.Byte());
+                break;
+            case 0xc4 when World != null:
+                SetWorldParameter(args.Byte(), args.Int16());
+                break;
             case 0x1d:
             case 0xbf:
                 Place(opcode == 0xbf ? Actor(args.ObjectId()) : owner, args.Int16(), args.Int16());
@@ -87,8 +105,18 @@ public sealed partial class Ff9Session
                 owner.FocusTarget = args.Byte();
                 break;
             case 0x8f:
-                Actor(args.ObjectId()).Color = [args.Byte(), args.Byte(), args.Byte()];
+            {
+                FieldActor target = Actor(args.ObjectId());
+                int[] color = [(byte)args.Byte(), (byte)args.Byte(), (byte)args.Byte()];
+                if ((target.Attributes & FieldActor.ColorPending) == 0)
+                {
+                    target.Color = color;
+                    target.Attributes |= FieldActor.ColorActive | FieldActor.ColorPending;
+                    return EventResult.Retry;
+                }
+                target.Attributes &= ~FieldActor.ColorPending;
                 break;
+            }
             case 0x90:
                 State.SleepDisabled = true;
                 break;
@@ -224,10 +252,10 @@ public sealed partial class Ff9Session
             case 0x24:
             {
                 FieldActor target = Actor(args.ObjectId());
-                return Walk(owner, target.Position.X, target.Position.Z);
+                return Walk(owner, target.Position.X, target.Position.Z, target);
             }
             case 0x25:
-                owner.LastDistance = float.MaxValue;
+                BeginWalk(owner);
                 break;
             case 0x26:
                 owner.Speed = args.Byte();
@@ -237,7 +265,7 @@ public sealed partial class Ff9Session
                 owner.Animation.Last = args.Byte();
                 break;
             case 0x3e:
-                owner.Animation.Speed = args.Byte();
+                owner.Animation.DefaultSpeed = args.Byte();
                 break;
             case 0x3f:
                 owner.Animation.Mode = args.Byte() & 7;
@@ -343,21 +371,20 @@ public sealed partial class Ff9Session
                 Turn(owner, args.Byte(), owner.TurnSpeed);
                 break;
             case 0x6f:
-                State.Scroll = new CameraScroll(State.Frame, args.Int16(), args.Int16(), args.Byte(), args.Byte(), false);
+                PanCamera(args.Int16(), args.Int16(), args.Byte(), args.Byte(), false);
                 break;
             case 0x70:
-                State.Scroll = new CameraScroll(State.Frame, 0, 0, args.Byte(), args.Byte(), true);
+                PanCamera(0, 0, args.Byte(), args.Byte(), true);
                 break;
             case 0x71:
-                State.CameraActive = args.Byte() != 0;
-                State.Scroll = new CameraScroll(State.Frame, State.ScreenX, State.ScreenY, args.Byte(), args.Byte(), State.CameraActive);
+                SetCameraActive(args.Byte() != 0, args.Byte(), args.Byte());
                 break;
             case 0x72:
                 State.AimHeight = args.Int16();
                 break;
             case 0x73:
             case 0x74:
-                State.CameraLocked = opcode == 0x73;
+                State.CameraUnlocked = opcode == 0x74;
                 break;
             case 0x51:
             {
@@ -380,6 +407,281 @@ public sealed partial class Ff9Session
                 State.Naming = Progress.Party.Find(index)?.Slot ?? throw new InvalidDataException($"Unknown name entry {index}.");
                 return EventResult.Stop;
             }
+            case 0x5f:
+                State.Animations[args.Byte()].SetFrame(args.Byte());
+                break;
+            case 0x60:
+                State.Animations[args.Byte()].Enable(args.Byte() != 0);
+                break;
+            case 0x61:
+                State.Animations[args.Byte()].Rate = args.Int16();
+                break;
+            case 0x63:
+                State.Animations[args.Byte()].Wait[args.Byte()] = (sbyte)args.Byte();
+                break;
+            case 0x64:
+                State.Animations[args.Byte()].Flags |= args.Byte() & 48;
+                break;
+            case 0x65:
+                State.Animations[args.Byte()].SetRange(args.Byte(), args.Byte());
+                break;
+            case 0xca:
+            {
+                int animation = args.Byte();
+                State.Animations[animation].Reset(State, Field.Background!.Animations[animation], args.Byte() != 0);
+                break;
+            }
+            case 0x7e:
+            {
+                int camera = args.Byte();
+                if (Field.Background == null || (uint)camera >= Field.Background.Cameras.Count)
+                {
+                    throw new InvalidDataException($"Missing camera {camera} on field {Field.Id}.");
+                }
+                State.Camera = camera;
+                break;
+            }
+            case 0x98:
+                owner.Animation.Repeats = args.Byte();
+                break;
+            case 0x9e:
+                StartExit();
+                break;
+            case 0xa0:
+                return Walk(owner, Progress.ExitX, Progress.ExitZ);
+            case 0xa2:
+            case 0xe8:
+            {
+                int x = args.Int16();
+                int y = args.Int16();
+                return Walk(owner, x, args.Int16(), slide: opcode == 0xe8, y: y);
+            }
+            case 0xa4:
+                CalculateExit(owner);
+                break;
+            case 0xa5:
+                return Walk(owner, args.Int16(), args.Int16(), slide: true);
+            case 0xa8:
+                SetPathing(owner, args.Byte() != 0);
+                break;
+            case 0x2a:
+            {
+                int options = args.Byte();
+                int encounter = args.UInt16();
+                Progress.BattleOptions = options;
+                Progress.BattleFlags = encounter & 0x8000;
+                Progress.LastBattle = encounter & 0x7fff;
+                Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals);
+                return EventResult.Stop;
+            }
+            case 0x9c:
+            case 0x9d:
+                owner.Animation.Mode = opcode == 0x9c ? 1 : 0;
+                owner.Animation.First = opcode == 0x9c ? 0 : (byte)(owner.JumpEnd + 1);
+                owner.Animation.Last = opcode == 0x9c ? (byte)(owner.JumpStart - 1) : 255;
+                owner.Animation.Start(owner.Jump, resources.ReadAnimation(owner.Jump).FrameCount);
+                if (opcode == 0x9d)
+                {
+                    owner.ShadowDisabled = false;
+                }
+                break;
+            case 0xe2:
+                owner.JumpFrom = owner.Position;
+                owner.JumpTo = new(args.Int16(), args.Int16(), args.Int16());
+                owner.JumpDuration = args.Byte();
+                if (owner.JumpDuration == 0)
+                {
+                    owner.JumpDuration = 8;
+                }
+                owner.JumpTick = 0;
+                owner.Pathing = false;
+                owner.ShadowDisabled = true;
+                owner.Animation.First = owner.JumpStart;
+                owner.Animation.Last = owner.JumpEnd;
+                owner.Animation.Start(owner.Jump, resources.ReadAnimation(owner.Jump).FrameCount);
+                owner.Animation.Speed = (byte)((owner.JumpEnd - owner.JumpStart) * 16 / owner.JumpDuration);
+                break;
+            case 0xdc:
+                return AdvanceJump(owner);
+            case 0xf7:
+                State.VibrationEnabled = args.Byte() != 0;
+                break;
+            case 0xf8:
+            case 0xf9:
+            {
+                int track = args.Byte();
+                int sample = args.Byte();
+                State.VibrationTracks[opcode << 16 | track << 8 | sample] = args.Byte() != 0;
+                break;
+            }
+            case 0x55:
+                owner.WalkTurnSpeed = args.Byte();
+                if (owner.WalkTurnSpeed == 0)
+                {
+                    owner.WalkTurnSpeed = 255;
+                }
+                break;
+            case 0xfd:
+                // The field preload hint has no effect on script state.
+                _ = args.Byte();
+                _ = args.Int16();
+                break;
+            case 0x5a:
+            {
+                int index = args.Byte();
+                FieldOverlay overlay = GetOverlay(index);
+                OverlayPosition origin = State.OverlayPositions.GetValueOrDefault(index, overlay.Origin);
+                int x = Math.Clamp((int)(short)(origin.X + args.Int16()), overlay.MinX, overlay.MaxX);
+                int y = Math.Clamp((int)(short)(origin.Y + args.Int16()), overlay.MinY, overlay.MaxY);
+                State.OverlayPositions[index] = new OverlayPosition(x, y, (ushort)(origin.Depth + args.Int16()));
+                break;
+            }
+            case 0x4c:
+            {
+                FieldActor child = Actor(args.ObjectId());
+                child.ParentId = args.ObjectId();
+                child.ParentBone = args.Byte();
+                child.ParentOffset = Actor(child.ParentId.Value).ParentOffset;
+                break;
+            }
+            case 0x4d:
+            {
+                int id = args.ObjectId();
+                if (State.Actors.TryGetValue(id, out FieldActor? child))
+                {
+                    child.ParentId = null;
+                }
+                break;
+            }
+            case 0xd4:
+                owner.ParentOffset = new(-args.Int16(), -args.Int16(), -args.Int16());
+                break;
+            case 0x5c:
+            case 0x5d:
+            {
+                int index = args.Byte();
+                bool enabled = args.Byte() != 0;
+                int x = args.Int16();
+                int y = args.Int16();
+                FieldOverlay overlay = GetOverlay(index);
+                OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(overlay));
+                int flag = opcode == 0x5c ? 4 : 8;
+                State.OverlayMotions[index] = new OverlayMotion(enabled ? motion.Flags | flag : motion.Flags & ~flag, x, y, State.Frame);
+                break;
+            }
+            case 0x5e:
+            {
+                int index = args.Byte();
+                OverlayPosition origin = State.OverlayPositions.GetValueOrDefault(index, GetOverlay(index).Origin);
+                State.OverlayPositions[index] = new OverlayPosition(args.Int16(), args.Int16(), origin.Depth);
+                break;
+            }
+            case 0x48:
+                Progress.AddItem(args.Int16(), args.Byte());
+                break;
+            case 0x49:
+                Progress.RemoveItem(args.Int16(), args.Byte());
+                break;
+            case 0xce:
+                Progress.ChangeGil(args.Int24());
+                break;
+            case 0xcf:
+                Progress.ChangeGil(-args.Int24());
+                break;
+            case 0xc0:
+            case 0xc1:
+            case 0xc2:
+            {
+                FieldActor target = Actor(args.ObjectId());
+                int index = args.Byte();
+                if (opcode == 0xc2)
+                {
+                    target.TextureAnimations.Remove(index);
+                }
+                else
+                {
+                    target.TextureAnimations[index] = new TexturePlayback(State.Frame, opcode == 0xc0);
+                }
+                break;
+            }
+            case 0x91:
+                owner.AutoTurn = args.Byte() != 0;
+                break;
+            case 0x1e:
+            {
+                int index = args.Byte();
+                FieldCamera camera = Field.Background?.Cameras[index] ?? throw new InvalidDataException("A camera viewport requires a background.");
+                int minX = Math.Min(args.Int16() + 160, camera.Width - 160);
+                int maxX = Math.Max(args.Int16() - 160, 160);
+                int minY = Math.Min(args.Int16() + 112, camera.Height - 112);
+                int maxY = Math.Max(args.Int16() - 112, 112);
+                State.Viewports[index] = new CameraBounds(minX, maxX, minY, maxY);
+                break;
+            }
+            case 0xea:
+            {
+                var center = CameraCenter();
+                State.ScreenX = (int)center.X;
+                State.ScreenY = (int)center.Y;
+                break;
+            }
+            case 0xeb:
+                State.Dialogs.Clear();
+                State.DialogWaits.Clear();
+                break;
+            case 0xee:
+                State.SleepDisabled = false;
+                break;
+            case 0xf0:
+                State.DashEnabled = true;
+                break;
+            case 0x7c:
+            {
+                int mask = args.Int16();
+                int position = args.Byte();
+                State.ChoiceMask = mask;
+                int index = -1;
+                while (position-- >= 0 && mask > 0)
+                {
+                    index += mask & 1;
+                    mask >>= 1;
+                }
+                State.InitialChoice = Math.Max(0, index);
+                break;
+            }
+            case 0xcc:
+                owner.Attributes |= args.Int16();
+                break;
+            case 0xcd:
+                owner.Attributes &= ~args.Int16();
+                break;
+            case 0xd5:
+            case 0xd6:
+                foreach (EventObject item in Machine.Objects)
+                {
+                    if (item.Kind != EventObjectKind.Actor)
+                    {
+                        continue;
+                    }
+                    FieldActor model = Actor(item.Id);
+                    if (opcode == 0xd6)
+                    {
+                        model.Flags = (model.Flags & ~1) | model.SavedVisibility;
+                    }
+                    else
+                    {
+                        model.SavedVisibility = model.Flags & 1;
+                        if ((model.Flags & 32) == 0)
+                        {
+                            model.Flags &= ~1;
+                        }
+                    }
+                }
+                break;
+            case 0x37:
+                owner.Pitch = args.Byte() & 255;
+                owner.Roll = args.Byte() & 255;
+                break;
             default:
                 throw new NotSupportedException($"Unsupported field command 0x{opcode:X2} on map {Field.Id}.");
         }

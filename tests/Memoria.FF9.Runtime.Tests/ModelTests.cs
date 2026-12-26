@@ -135,6 +135,19 @@ public static class ModelTests
         IReadOnlyList<UnityModelPart> first = model.Pose(clip);
         IReadOnlyList<UnityModelPart> middle = model.Pose(clip, clip.DurationSeconds / 2);
         Require(first.Zip(middle).Any(pair => !pair.First.Vertices.AsSpan().SequenceEqual(pair.Second.Vertices)), "Animated skin deformation");
+
+        int root = model.FindNode("bone000");
+        int joint = model.FindNode("bone013");
+        Require(root >= 0 && joint >= 0 && model.FindNode("missing") < 0, "attachment nodes resolve by name");
+        Matrix4x4[] anchored = model.Transforms(clip, 0, root);
+        Require(anchored[root] == Matrix4x4.Identity, "a carried object's root is relative to its attachment point");
+        IReadOnlyList<UnityModelPart> mounted = model.Skin(anchored);
+        Matrix4x4[] initial = model.Transforms(clip);
+        Require(Matrix4x4.Invert(initial[root], out Matrix4x4 inverseRoot), "invertible attachment root");
+        Vector3 relative = Vector3.Transform(first[0].Vertices[0], inverseRoot);
+        Require(Vector3.Distance(relative, mounted[0].Vertices[0]) < 0.001f, "skinning uses the rebased hierarchy");
+        Matrix4x4[] moving = model.Transforms(clip, clip.DurationSeconds / 2);
+        Require(initial[joint] != moving[joint], "attachment transform follows the carrier's animation");
     }
 
     private static void RejectInvalid(Action action)

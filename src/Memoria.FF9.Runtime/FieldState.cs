@@ -8,11 +8,34 @@ public readonly record struct FieldInput(int Buttons, int X = 0, int Z = 0);
 public readonly record struct FieldSound(int Command, int Id, int Parameter, int Value, int Balance);
 public readonly record struct ModelEffect(int Operation, int A, int B, int C);
 public readonly record struct ScreenFade(int Mode, int Frames, int Delay, int Red, int Green, int Blue);
-public readonly record struct CameraScroll(int StartFrame, int X, int Y, int Duration, int Interpolation, bool Follow);
 public readonly record struct OverlayAttachment(int Index, int X, int Y, int SurroundMode, int Red, int Green, int Blue);
+
+public readonly record struct TexturePlayback(int StartFrame, bool Loop);
 
 public sealed class FieldActor
 {
+    internal const int ColorActive = 1024;
+    internal const int ColorPending = 2048;
+
+    public int Pitch { get; set; }
+    public int Roll { get; set; }
+    public int Attributes { get; set; }
+    public int SavedVisibility { get; set; }
+    public bool AutoTurn { get; set; }
+    public Dictionary<int, TexturePlayback> TextureAnimations { get; set; } = [];
+    public int? ParentId { get; set; }
+    public int ParentBone { get; set; }
+    public Vector3 ParentOffset { get; set; }
+    public bool WalkApproaching { get; set; }
+    public bool WalkDirectionLocked { get; set; }
+    public int WalkPitch { get; set; }
+    public int WalkRemainder { get; set; }
+    public int WalkTurnSpeed { get; set; } = 16;
+    public Vector3 JumpFrom { get; set; }
+    public Vector3 JumpTo { get; set; }
+    public int JumpDuration { get; set; }
+    public int JumpTick { get; set; }
+    public bool Pathing { get; set; } = true;
     public int TurnSpeed { get; set; } = 16;
     public int TurnRemaining { get; set; }
     public int TurnTarget { get; set; }
@@ -39,8 +62,8 @@ public sealed class FieldActor
     public int Direction { get; set; }
     public int Flags { get; set; }
     public int Size { get; set; }
-    public int CollisionRadius { get; set; }
-    public int TalkRadius { get; set; }
+    public int CollisionRadius { get; set; } = 16;
+    public int TalkRadius { get; set; } = 16;
     public int Idle { get; set; }
     public int Walk { get; set; }
     public int Run { get; set; }
@@ -74,12 +97,24 @@ public sealed class MovieState
     public bool Ended => Frame == Timing.FrameCount;
 }
 
+public readonly record struct CameraBounds(int MinX, int MaxX, int MinY, int MaxY);
+
 public sealed class FieldState
 {
+    public int ChoiceMask { get; set; } = -1;
+    public int InitialChoice { get; set; }
+    public Dictionary<int, CameraBounds> Viewports { get; set; } = [];
+    public Dictionary<int, OverlayMotion> OverlayMotions { get; set; } = [];
+    public Dictionary<int, OverlayPosition> OverlayPositions { get; set; } = [];
+    public bool VibrationEnabled { get; set; }
+    public Dictionary<int, bool> VibrationTracks { get; set; } = [];
+    public bool ReturningFromBattle { get; set; }
+    public OverlayAnimation[] Animations { get; set; } = [];
     public int? Naming { get; set; }
     public CameraScroll? Scroll { get; set; }
     public bool CameraActive { get; set; } = true;
-    public bool CameraLocked { get; set; }
+    public bool CameraUnlocked { get; set; }
+    public CameraPause? PausedCamera { get; set; }
     public int AimHeight { get; set; } = 324;
     public Dictionary<int, bool> ActiveTriangles { get; set; } = [];
     public Dictionary<int, ModelEffect> Sprites { get; set; } = [];
@@ -94,6 +129,7 @@ public sealed class FieldState
     public int Camera { get; set; }
     public Dictionary<int, FieldActor> Actors { get; set; } = new() { [0] = new() };
     public bool UserControl { get; set; }
+    public bool WalkingToExit { get; set; }
     public bool MenuEnabled { get; set; }
     public bool DashEnabled { get; set; } = true;
     public bool SleepDisabled { get; set; }
@@ -112,8 +148,13 @@ public sealed class FieldState
     public Dictionary<int, OverlayAttachment> Attachments { get; set; } = [];
 }
 
-public sealed class GameProgress
+public sealed partial class GameProgress
 {
+    public List<int> Cards { get; set; } = [];
+    public int BattleOptions { get; set; }
+    public int BattleFlags { get; set; }
+    public int LastBattle { get; set; }
+    public int BattleResult { get; set; }
     public GameplayRandom Random { get; set; } = new();
     public Dictionary<int, string> Names { get; set; } = [];
     public PartyState Party { get; set; } = new();

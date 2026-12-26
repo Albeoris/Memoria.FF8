@@ -205,7 +205,7 @@ internal sealed class PartyTableReader(PEReader pe)
         int count = ArrayLength(type);
         if (Next(Dup) && code.Length - index >= 2 && code[index + 1] == (byte)Ldtoken)
         {
-            return Blob(count, type switch { "Byte" => 1, "Int32" => 4, "UInt64" => 8, _ => throw Invalid() });
+            return Blob(count, type switch { "Byte" => 1, "Int32" or "UInt32" => 4, "UInt64" => 8, _ => throw Invalid() });
         }
         int[] values = new int[count];
         while (Next(Dup))
@@ -217,9 +217,19 @@ internal sealed class PartyTableReader(PEReader pe)
                 throw Invalid();
             }
             values[position] = Number();
-            Expect(type == "Byte" ? Stelem_i1 : Stelem_i2);
+            Expect(type switch { "Byte" => Stelem_i1, "Int32" or "UInt32" => Stelem_i4, _ => Stelem_i2 });
         }
         return values;
+    }
+
+    public int[] ByteMatrix(int rows, int columns)
+    {
+        if (Count() != rows || Count() != columns)
+        {
+            throw Invalid();
+        }
+        Method(Newobj, ".ctor");
+        return Blob(checked(rows * columns), 1);
     }
 
     private int[] Blob(int count, int width)

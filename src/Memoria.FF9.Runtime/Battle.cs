@@ -14,8 +14,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private const int NormalAtbRate = 10;
 
     private readonly GameProgress _progress;
+    private readonly PartyCatalog _catalog;
     private readonly EventProgram _program;
-    private readonly Random _random;
+    private readonly GameplayRandom _random;
     private readonly BattleUnit?[] _slots = new BattleUnit?[8];
     private readonly Queue<Command> _commands = [];
     private readonly List<BattleAction> _actions = [];
@@ -25,6 +26,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private bool _inResult;
     private int? _pendingResult;
     private int? _messageOwner;
+    private Command? _currentCommand;
+    private BattleSequenceSignal? _sequence;
+    private int _sequenceStart;
+    private bool _initialized;
 
     private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability);
 
@@ -32,18 +37,37 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     {
         Resources = resources;
         _progress = progress;
+        _catalog = catalog;
         _program = EventProgram.Parse(resources.Script);
-        _random = new Random(seed ?? unchecked((int)progress.Ticks));
+        _random = progress.Random;
+        if (seed is int initial)
+        {
+            _random.State = (uint)initial;
+        }
+
         _machine = new EventMachine(_program, this, globals, this);
-        Phase = resources.Scene.Flags.HasFlag(BattleSceneFlags.SpecialStart) ? ScriptPhase : ActivePhase;
+        BattleSceneFlags flags = resources.Scene.Flags;
+        Phase = flags.HasFlag(BattleSceneFlags.SpecialStart) ? ScriptPhase : ActivePhase;
         PatternIndex = ChoosePattern(resources.Scene.Patterns);
+        bool ambush = flags.HasFlag(BattleSceneFlags.BackAttack);
+        bool preemptive = false;
+        if (Phase == ActivePhase && !ambush)
+        {
+            ambush = _random.Byte() < 24;
+            preemptive = _random.Byte() < 16;
+        }
+
         BattlePattern formation = resources.Scene.Patterns[PatternIndex];
+        Rewards.AbilityPoints = checked((int)formation.AbilityPoints);
 
         if (progress.Party.Slots.Length != 4)
         {
             throw new InvalidDataException("A battle party must declare four slots.");
         }
 
+        // A sparse field roster is packed into contiguous battle IDs.
+        // The script's line number retains the original party position.
+        int nextSlot = 0;
         for (int i = 0; i < 4; i++)
         {
             int member = progress.Party.Slots[i];
@@ -57,10 +81,11 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 throw new InvalidDataException($"Missing party member {member}.");
             }
 
-            _slots[i] = new BattleUnit(i, progress.Party.Members[member], catalog);
+            _slots[nextSlot] = new BattleUnit(nextSlot, i, progress.Party.Members[member], catalog, ambush);
+            nextSlot++;
         }
 
-        if (!_slots.Any(unit => unit != null))
+        if (nextSlot == 0)
         {
             throw new InvalidDataException("Battle requires at least one party member.");
         }
@@ -73,24 +98,42 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         Units = Array.AsReadOnly(_slots.OfType<BattleUnit>().ToArray());
         Actions = _actions.AsReadOnly();
-        foreach (BattleUnit unit in Units)
+        // The enemy formation consumes its initial gauge rolls before the party.
+        foreach (BattleUnit unit in Units.OrderBy(unit => unit.IsPlayer))
         {
             if (unit.MaxAtb <= 0)
             {
                 throw new InvalidDataException($"Invalid ATB capacity in slot {unit.Slot}.");
             }
 
-            unit.Atb = RandomWord() % unit.MaxAtb;
+            if (unit.IsPlayer && (ambush || preemptive))
+            {
+                unit.Atb = ambush ? 0 : unit.MaxAtb - 1;
+            }
+            else
+            {
+                unit.Atb = _random.Word() % unit.MaxAtb;
+                if (!unit.IsPlayer && preemptive && !ambush)
+                {
+                    unit.Atb = 0;
+                }
+            }
         }
 
-        ActiveMask = Units.Sum(unit => unit.Mask);
     }
 
     public BattleResources Resources { get; }
     public int PatternIndex { get; }
+    public BattleRewards Rewards { get; } = new();
+    public int Camera { get; private set; }
+    public bool SequencePlaying => _sequence != null || _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence);
+    public string? BattleMessage { get; private set; }
+    public Dictionary<int, int> MessageValues { get; } = [];
+    private int _messageDuration;
     public IReadOnlyList<BattleUnit> Units { get; }
     public IReadOnlyList<BattleAction> Actions { get; }
-    public int ActiveMask { get; }
+    public int ActiveMask => Units.Where(unit => unit.Active).Sum(unit => unit.Mask);
+    public BattleActionKind SelectedAction { get; private set; } = BattleActionKind.Attack;
     public int Frame { get; private set; }
     public int Phase { get; private set; }
     public int Result { get; private set; }
@@ -103,12 +146,17 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     public FieldInput AutoPlayInput()
     {
-        if ((Message != null || ReadySlot != null) && (_previousButtons & Ff9Session.ConfirmButton) == 0)
+        if ((_previousButtons & Ff9Session.ConfirmButton) != 0)
+        {
+            return default;
+        }
+
+        if (Message != null)
         {
             return new FieldInput(Ff9Session.ConfirmButton);
         }
 
-        return default;
+        return ReadySlot is int slot ? PlanCommand(Unit(slot)) : default;
     }
 
     public void Tick(FieldInput input = default)
@@ -116,6 +164,11 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         if (Finished)
         {
             return;
+        }
+
+        if (_messageDuration > 0 && --_messageDuration == 0)
+        {
+            BattleMessage = null;
         }
 
         int pressed = input.Buttons & ~_previousButtons;
@@ -129,23 +182,44 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
         else if (ReadySlot is int slot)
         {
-            SelectCommand(Unit(slot), pressed, Math.Sign(input.X));
+            SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z));
         }
 
         _previousButtons = input.Buttons;
         _previousX = Math.Sign(input.X);
 
-        if (_commands.TryDequeue(out Command command))
+        _currentCommand = null;
+        if (_sequence == null && _commands.TryDequeue(out Command command))
         {
             Resolve(command);
         }
 
-        if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && unit.Alive))
+        TickSequence();
+
+        if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && unit.CanFight))
         {
             Phase = DefeatPhase;
         }
 
         _machine.Tick();
+        if (!_initialized)
+        {
+            // Publish the loaded formation only after its actor initializers
+            // have run. The root script can now inspect the actor masks.
+            int initialized = 0;
+            foreach (EventObject actor in _machine.Objects)
+            {
+                if (actor.BattleSlot >= 4 && actor.Tag != 0)
+                {
+                    initialized |= actor.ActorMask;
+                }
+            }
+
+            _initialized = (initialized & ActiveMask & 240) == (ActiveMask & 240);
+            Frame++;
+            return;
+        }
+
         if (!_inResult && _pendingResult is int result)
         {
             StartResult(result);
@@ -156,10 +230,70 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
         else if (Phase == ActivePhase)
         {
-            AdvanceGauges();
+            CheckDefeatedEnemies();
+            if (Phase == ActivePhase)
+            {
+                AdvanceGauges();
+            }
         }
 
         Frame++;
+    }
+
+    private void TickSequence()
+    {
+        if (_sequence is not BattleSequenceSignal signal)
+        {
+            return;
+        }
+
+        int frame = Frame - _sequenceStart;
+        if (frame == signal.TriggerFrame)
+        {
+            switch (signal.Callback)
+            {
+                case 112:
+                    _machine.Globals[199] |= 16;
+                    break;
+                default:
+                    throw new NotSupportedException($"Unsupported battle sequence callback {signal.Callback}.");
+            }
+        }
+
+        if (frame >= signal.FinishFrame)
+        {
+            _sequence = null;
+        }
+    }
+
+    private void CheckDefeatedEnemies()
+    {
+        bool defeated = true;
+        foreach (BattleUnit enemy in Units.Where(unit => !unit.IsPlayer))
+        {
+            if (enemy.Alive || _machine.Objects.Any(actor => actor.BattleSlot == enemy.Slot && actor.Level <= 2) ||
+                _commands.Any(command => command.Slot == enemy.Slot && command.Kind == BattleActionKind.Death))
+            {
+                defeated = false;
+                continue;
+            }
+
+            RegisterBonus(enemy);
+        }
+
+        if (defeated)
+        {
+            StartResult(1);
+        }
+    }
+
+    private void RegisterBonus(BattleUnit enemy)
+    {
+        if (!enemy.BonusRegistered && enemy.Monster != null)
+        {
+            Rewards.Register(enemy.Monster, _random);
+            enemy.BonusRegistered = true;
+        }
     }
 
     private void StartResult(int result)
@@ -167,8 +301,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         Result = result == 2 ? 1 : result;
         Phase = ClosePhase;
         _pendingResult = null;
-        _commands.Clear();
-        ReadySlot = null;
+        CancelCommands();
         foreach (BattleUnit unit in Units)
         {
             unit.Commit();
@@ -181,7 +314,23 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
         else
         {
+            if (Result == 1)
+            {
+                Rewards.Pay(_progress, _catalog, Units, _machine.Globals);
+            }
+
             Finished = true;
+        }
+    }
+
+    private void CancelCommands()
+    {
+        _commands.Clear();
+        ReadySlot = null;
+        SelectedTarget = -1;
+        foreach (BattleUnit unit in Units)
+        {
+            unit.Queued = false;
         }
     }
 
@@ -194,13 +343,19 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         foreach (BattleUnit unit in Units)
         {
-            if (!unit.CanAct || unit.Queued)
+            int rate = unit.Has(BattleCondition.Haste) ? NormalAtbRate * 3 / 2 : unit.Has(BattleCondition.Slow) ? NormalAtbRate * 2 / 3 : NormalAtbRate;
+            if (unit.Has(BattleCondition.Sleep) && unit.Charging && (unit.SleepTime -= rate) < 0)
+            {
+                unit.Status &= ~(uint)BattleCondition.Sleep;
+            }
+
+            if (!unit.Charging || unit.Queued)
             {
                 continue;
             }
 
-            unit.Atb = Math.Min(unit.Atb + NormalAtbRate, unit.MaxAtb);
-            if (unit.Atb < unit.MaxAtb)
+            unit.Atb = Math.Min(unit.Atb + rate * 4, unit.MaxAtb);
+            if (unit.Atb < unit.MaxAtb || !unit.CanAct)
             {
                 continue;
             }
@@ -212,16 +367,37 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             else if (ReadySlot == null)
             {
                 ReadySlot = unit.Slot;
-                SelectedTarget = Units.FirstOrDefault(IsEnemyTarget)?.Slot ?? -1;
+                SelectedAction = BattleActionKind.Attack;
+                SelectedTarget = -1;
             }
+        }
+
+        if (ReadySlot == null)
+        {
+            SelectedTarget = -1;
+        }
+        else if (SelectedTarget < 0 || !IsSelectable(Unit(SelectedTarget)))
+        {
+            SelectedTarget = Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
         }
     }
 
-    private void SelectCommand(BattleUnit unit, int pressed, int direction)
+    private void SelectCommand(BattleUnit unit, int pressed, int direction, int vertical)
     {
+        SelectedAction = vertical switch
+        {
+            < 0 => BattleActionKind.Item,
+            > 0 => BattleActionKind.Spell,
+            _ => BattleActionKind.Attack
+        };
+        if (SelectedTarget < 0 || !IsSelectable(Unit(SelectedTarget)))
+        {
+            SelectedTarget = Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
+        }
+
         if (direction != 0 && direction != _previousX)
         {
-            int[] targets = Units.Where(IsEnemyTarget).Select(candidate => candidate.Slot).ToArray();
+            int[] targets = Units.Where(IsSelectable).Select(candidate => candidate.Slot).ToArray();
             if (targets.Length > 0)
             {
                 int index = Array.IndexOf(targets, SelectedTarget);
@@ -231,24 +407,42 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         if ((pressed & Ff9Session.CancelButton) != 0)
         {
-            _commands.Enqueue(new Command(BattleActionKind.Defend, unit.Slot, unit.Mask, 0));
+            _commands.Enqueue(new Command(BattleActionKind.Defend, unit.Slot, unit.Mask, _catalog.Commands[4].Ability));
         }
-        else if ((pressed & Ff9Session.ConfirmButton) != 0 && SelectedTarget >= 0 && IsEnemyTarget(Unit(SelectedTarget)))
+        else if ((pressed & Ff9Session.ConfirmButton) != 0 && SelectedTarget >= 0 && IsSelectable(Unit(SelectedTarget)))
         {
-            _commands.Enqueue(new Command(BattleActionKind.Attack, unit.Slot, 1 << SelectedTarget, unit.Member!.Equipment[0]));
+            int ability = SelectedAction switch
+            {
+                BattleActionKind.Item => FindPotion(),
+                BattleActionKind.Spell => FindSpell(unit),
+                _ => _catalog.Commands[1].Ability
+            };
+            if (ability < 0)
+            {
+                return;
+            }
+
+            _commands.Enqueue(new Command(SelectedAction, unit.Slot, 1 << SelectedTarget, ability));
         }
         else
         {
             return;
         }
 
+        unit.Status &= ~(uint)BattleCondition.Defend;
         unit.Queued = true;
         ReadySlot = null;
     }
 
+    private bool IsSelectable(BattleUnit candidate)
+    {
+        return SelectedAction == BattleActionKind.Item ? candidate.Active && candidate.Targetable && candidate.Alive : IsEnemyTarget(candidate);
+    }
+
     private static bool IsEnemyTarget(BattleUnit candidate)
     {
-        return !candidate.IsPlayer && candidate.Targetable && candidate.Alive && !candidate.Hidden;
+        // Visibility and targetability are independent script properties.
+        return candidate.Active && !candidate.IsPlayer && candidate.Targetable && candidate.Alive;
     }
 
     private BattleUnit Unit(int slot)
@@ -261,16 +455,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         return unit;
     }
 
-    private int RandomWord() => _random.Next(65536);
-
     private int ChoosePattern(IReadOnlyList<BattlePattern> patterns)
     {
-        if (patterns.Count == 1)
-        {
-            return 0;
-        }
-
-        int roll = _random.Next(100);
+        int roll = _random.Range(100);
         for (int i = 0; i < patterns.Count; i++)
         {
             roll -= patterns[i].Rate;

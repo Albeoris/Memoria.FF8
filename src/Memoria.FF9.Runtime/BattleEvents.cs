@@ -10,17 +10,46 @@ public sealed partial class Ff9Battle
     {
         return index switch
         {
-            0 => _random.Next(256),
+            0 => _random.Byte(),
             6 or 33 => _progress.Gil,
             24 => Resources.Id,
-            25 => _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence) ? 1 : 0,
+            25 => SequencePlaying ? 1 : 0,
             26 => _inResult ? 1 : 0,
             27 => Result,
+            28 or 36 or 37 => ReadAction(index),
+            29 => _currentCommand?.Ability ?? 0,
+            41 => Rewards.Experience,
+            44 => Rewards.AbilityPoints,
             30 or 34 => Phase,
             31 => PatternIndex,
-            // Both the scene and formation have been fully loaded before execution starts.
-            40 => 8 | 16,
+            40 => _initialized ? 1 | 8 | 16 : 1,
             _ => throw new NotSupportedException($"Unsupported battle system variable {index}.")
+        };
+    }
+
+    private int ReadAction(int index)
+    {
+        if (_currentCommand is not Command current)
+        {
+            return 0;
+        }
+
+        return index switch
+        {
+            36 => 1 << current.Slot,
+            37 => current.TargetMask,
+            _ => current.Kind switch
+            {
+                BattleActionKind.Attack => 1,
+                BattleActionKind.Defend => 4,
+                BattleActionKind.Item => 14,
+                BattleActionKind.Spell => Unit(current.Slot).Member!.Commands.First(id => _catalog.Commands[id].Abilities.Contains(current.Ability)),
+                BattleActionKind.EnemyCommand => 47,
+                BattleActionKind.Counter => 53,
+                BattleActionKind.Death => 54,
+                BattleActionKind.Trance => 59,
+                _ => 0
+            }
         };
     }
 
@@ -34,7 +63,7 @@ public sealed partial class Ff9Battle
     {
         return operation switch
         {
-            100 => _progress.Inventory.GetValueOrDefault(operands[0]),
+            100 => _progress.ItemCount(operands[0]),
             107 => _progress.Party.Contains(operands[0]) ? 1 : 0,
             _ => throw new NotSupportedException($"Unsupported battle expression {operation}.")
         };
@@ -59,8 +88,11 @@ public sealed partial class Ff9Battle
             57 => unit.Monster?.ModelId ?? throw new NotSupportedException("Party battle model identifier required."),
             58 => unit.HiddenMeshes,
             64 => unit.Row,
-            65 => slot,
+            65 => unit.Position,
             66 => unit.Member?.SerialId ?? throw new NotSupportedException("Player serial requested for an enemy."),
+            67 => unit.Member?.Category ?? throw new NotSupportedException("Player category requested for an enemy."),
+            68 => unit.Monster?.Category ?? throw new NotSupportedException("Enemy class requested for a player."),
+            69 => unit.StandAnimation,
             70 => unit.Member?.Slot ?? slot - 4,
             72 => unit.Strength,
             73 => unit.Magic,
@@ -77,6 +109,27 @@ public sealed partial class Ff9Battle
         BattleUnit unit = Unit(slot);
         switch (property)
         {
+            case 32:
+                unit.Active = true;
+                break;
+            case 33:
+                unit.Active = false;
+                goto case 34;
+            case 34:
+                for (int i = _commands.Count; i > 0; i--)
+                {
+                    Command command = _commands.Dequeue();
+                    if (command.Slot != slot || command.Kind is BattleActionKind.ScriptSequence or BattleActionKind.Death)
+                    {
+                        _commands.Enqueue(command);
+                    }
+                }
+
+                unit.Queued = false;
+                break;
+            case 35:
+                unit.MaxHp = (ushort)value;
+                break;
             case 36:
                 unit.Hp = Math.Clamp(value, 0, unit.MaxHp);
                 unit.UpdateHealth();
@@ -96,11 +149,30 @@ public sealed partial class Ff9Battle
             case 54:
                 unit.ShadowVisible = value != 0;
                 break;
+            case 55:
+                unit.Scale = value;
+                break;
+            case 56:
+                unit.Scale = 4096;
+                break;
             case 59:
                 unit.HiddenMeshes |= (ushort)value;
                 break;
             case 60:
                 unit.HiddenMeshes &= ~(ushort)value;
+                break;
+            case 61:
+            case 63:
+                unit.TextureAnimations.Add(value);
+                break;
+            case 62:
+                unit.TextureAnimations.Remove(value);
+                break;
+            case 69:
+                unit.StandAnimation = value;
+                break;
+            case 71:
+                RegisterBonus(unit);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle member write {property}.");
@@ -111,6 +183,9 @@ public sealed partial class Ff9Battle
     {
         switch (opcode)
         {
+            case 0x1B:
+                _progress.BattleFlags = args.Byte() == 0 ? _progress.BattleFlags & ~8 : _progress.BattleFlags | 8;
+                break;
             case 0x1F:
             case 0x20:
             {
@@ -135,12 +210,38 @@ public sealed partial class Ff9Battle
                     throw new InvalidDataException($"Invalid battle action {ability} by event {actor.Id}.");
                 }
 
-                BattleActionKind kind = opcode == 0x38 ? BattleActionKind.EnemyCommand : BattleActionKind.ScriptSequence;
+                BattleActionKind kind = opcode == 0xE5 ? BattleActionKind.ScriptSequence : actor.Level switch
+                {
+                    0 => BattleActionKind.Death,
+                    1 => BattleActionKind.Counter,
+                    3 => BattleActionKind.EnemyCommand,
+                    _ => throw new InvalidDataException($"Invalid battle command priority {actor.Level}.")
+                };
                 _commands.Enqueue(new Command(kind, actor.BattleSlot, _machine.TargetMask, ability));
                 break;
             }
             case 0x4A:
                 return Control(args.Byte(), args.Int16());
+            case 0x4C:
+            {
+                BattleUnit target = Unit(ActorSlot(args.Byte()));
+                target.AttachedTo = ActorSlot(args.Byte());
+                target.AttachmentBone = args.Byte();
+                break;
+            }
+            case 0x4D:
+                Unit(ActorSlot(args.Byte())).AttachedTo = null;
+                break;
+            case 0x66:
+                MessageValues[args.Byte()] = args.Int16();
+                break;
+            case 0xD0:
+            {
+                int id = args.UInt16();
+                BattleMessage = Resources.Messages.TryGetValue(id, out string? text) ? text : throw new InvalidDataException($"Missing battle message {id}.");
+                _messageDuration = 60;
+                break;
+            }
             case 0xE1:
                 if (!_inResult)
                 {
@@ -163,19 +264,37 @@ public sealed partial class Ff9Battle
         return EventResult.Continue;
     }
 
+    private static int ActorSlot(int id)
+    {
+        return id switch
+        {
+            >= 0 and < 8 => id,
+            >= 128 and < 132 => id - 124,
+            >= 251 and < 255 => id - 251,
+            _ => throw new InvalidDataException($"Unsupported battle actor ID {id}.")
+        };
+    }
+
     private EventResult Control(int code, int value)
     {
         switch (code)
         {
             case 32:
-                _commands.Clear();
-                ReadySlot = null;
+                CancelCommands();
                 Phase = ScriptPhase;
                 break;
             case 33:
                 if (Phase == ScriptPhase)
                 {
                     _pendingResult = value;
+                    return EventResult.Stop;
+                }
+
+                break;
+            case 34:
+                if (Phase == ScriptPhase)
+                {
+                    Phase = DefeatPhase;
                     return EventResult.Stop;
                 }
 
@@ -187,11 +306,18 @@ public sealed partial class Ff9Battle
                 }
 
                 break;
+            case 36:
+                if (Phase == ScriptPhase)
+                {
+                    Camera = value;
+                }
+
+                break;
             case 37:
                 NextMap = value;
                 break;
             case 38:
-                _progress.Gil = Math.Clamp(_progress.Gil + value, 0, 9999999);
+                _progress.ChangeGil(value);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle control {code}.");

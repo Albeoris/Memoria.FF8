@@ -6,16 +6,22 @@ namespace Memoria.FF8;
 
 internal static class Ff9Command
 {
-    internal static int Play(string[] args)
+    internal static int Play(string[] args, bool headless)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         string language = "US";
         string? resume = null;
         string? output = null;
+        bool autoPlay = headless;
         long steps = long.MaxValue;
         for (int i = 0; i < args.Length; i++)
         {
             string key = args[i];
+            if (!headless && key == "--auto-play")
+            {
+                autoPlay = true;
+                continue;
+            }
             if (++i == args.Length)
             {
                 throw new ArgumentException($"Missing value for {key}.");
@@ -36,7 +42,7 @@ internal static class Ff9Command
                 case "--output":
                     output = Path.GetFullPath(value);
                     break;
-                case "--max-steps":
+                case "--max-steps" when headless:
                     steps = long.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture);
                     ArgumentOutOfRangeException.ThrowIfLessThan(steps, 1);
                     break;
@@ -56,23 +62,33 @@ internal static class Ff9Command
 
         using Ff9Resources resources = new(root, language);
         Ff9Session session = resume == null ? Ff9Session.NewGame(resources) : Ff9Session.Restore(resources, File.ReadAllBytes(resume));
+        if (!headless)
+        {
+            using Ff9Game game = new(resources, session, MediaToolsInstallation.ResolveDirectory(null), output, autoPlay);
+            game.Run();
+            return 0;
+        }
+
         Ff9AutoPlayController controller = new(session);
         long start = session.Progress.Ticks;
         int previous = -1;
         bool hadControl = false;
+        bool wasInBattle = false;
         try
         {
             while (session.Progress.Ticks - start < steps)
             {
-                if (previous != session.Field.Id || !hadControl && session.State.UserControl)
+                bool inBattle = session.Battle != null;
+                if (previous != session.Field.Id || !hadControl && session.State.UserControl || wasInBattle != inBattle)
                 {
                     Report(session);
-                    if (output != null)
+                    if (output != null && !inBattle)
                     {
                         session.Save(output);
                     }
                 }
                 previous = session.Field.Id;
+                wasInBattle = inBattle;
                 hadControl = session.State.UserControl;
                 session.Tick(controller.NextInput());
             }
@@ -83,7 +99,7 @@ internal static class Ff9Command
             Console.Error.WriteLine(error.Message);
             return 2;
         }
-        if (output != null)
+        if (output != null && session.Battle == null)
         {
             session.Save(output);
         }
@@ -93,6 +109,6 @@ internal static class Ff9Command
 
     private static void Report(Ff9Session session)
     {
-        Console.WriteLine($"FFIX tick={session.Progress.Ticks} map={session.Field.Id} field={session.Field.Name} frame={session.State.Frame} control={session.State.UserControl}");
+        Console.WriteLine($"FFIX tick={session.Progress.Ticks} map={session.Field.Id} field={session.Field.Name} frame={session.State.Frame} control={session.State.UserControl} battle={session.Battle?.Resources.Id} result={session.Progress.BattleResult}");
     }
 }

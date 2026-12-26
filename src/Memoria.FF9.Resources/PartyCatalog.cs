@@ -8,6 +8,7 @@ public sealed record PartyProfile(int Slot, int SerialId, int Row, int VictoryPo
 public sealed record PartyBaseStats(int Dexterity, int Strength, int Magic, int Spirit, int Capacity);
 public sealed record PartyLevel(int HpFactor, int MpFactor);
 public sealed record PartyAbility(int Id, int MaxAp);
+public sealed record BattleStatusData(int Priority, int Interval, int Duration, uint Clear, uint Block);
 public sealed record PartySupport(int Category, int Cost, int Name, int Help, int HelpSize);
 public sealed record PartyCommand(int Type, int Count, int Ability, int[] Abilities);
 public sealed record ItemData(int Name, int Help, int Price, int EquipMask, int Shape, int Color, int Level, int Bonus, int[] Abilities, int Type, int Sort);
@@ -40,6 +41,8 @@ public sealed class PartyCatalog
     public PartyAbility[][] Learnable { get; }
     public PartySupport[] Support { get; }
     public BattleAttack[] Abilities { get; }
+    public uint[] AddedStatuses { get; }
+    public BattleStatusData[] Statuses { get; }
     public PartyCommand[] Commands { get; }
     public int[][] Menus { get; }
     public int[][] TranceMenus { get; }
@@ -159,6 +162,11 @@ public sealed class PartyCatalog
             return new BattleAttack(command, program, power, element, rate, Byte(reader), Byte(reader), Byte(reader), Byte(reader), reader.Number(), reader.Number());
         });
         reader.Field(Stsfld, "aa_data");
+
+        Statuses = reader.Rows("STAT_DATA", () => new BattleStatusData(reader.Number(), reader.Number(), reader.Number(), unchecked((uint)reader.Number()), unchecked((uint)reader.Number())));
+        reader.Field(Stsfld, "status_data");
+        AddedStatuses = Array.ConvertAll(reader.Values("UInt32"), value => unchecked((uint)value));
+        reader.Field(Stsfld, "add_status");
 
         reader.Open("ff9com");
         int tranceNone = reader.Number();

@@ -10,8 +10,28 @@ public sealed class DialogState
     public int TextId { get; set; }
     public int Flags { get; set; }
     public int ChoiceCount { get; set; }
+    public int CancelChoice { get; set; } = -1;
     public int Selection { get; set; }
     public int Timer { get; set; }
+    public int ChoiceMask { get; set; } = -1;
+
+    public bool Available(int index)
+    {
+        return (uint)index < ChoiceCount && (ChoiceMask == -1 || (ChoiceMask & (1 << index)) != 0);
+    }
+
+    public int NextChoice(int index, int direction)
+    {
+        for (int i = 0; i < ChoiceCount; i++)
+        {
+            index = (index + direction + ChoiceCount) % ChoiceCount;
+            if (Available(index))
+            {
+                return index;
+            }
+        }
+        throw new InvalidDataException($"No available choice in message {TextId}.");
+    }
 }
 
 public sealed partial class Ff9Session
@@ -26,6 +46,11 @@ public sealed partial class Ff9Session
             throw new InvalidDataException($"Missing field message {textId} on map {Field.Id}.");
         }
         DialogState dialog = new() { Owner = owner.Id, TextId = textId, Flags = flags };
+        int initial = (flags & 1) != 0 ? State.Choice : State.InitialChoice;
+        if ((flags & 1) == 0)
+        {
+            State.InitialChoice = 0;
+        }
         foreach (string part in text.Split('[').Skip(1))
         {
             int end = part.IndexOf(']');
@@ -41,8 +66,12 @@ public sealed partial class Ff9Session
                     dialog.Timer = Number(tag[1]);
                     break;
                 case "PCHC":
+                case "PCHM":
                     dialog.ChoiceCount = Number(tag[1]);
-                    dialog.Selection = Math.Clamp(State.Choice, 0, dialog.ChoiceCount - 1);
+                    dialog.ChoiceMask = tag[0] == "PCHM" ? State.ChoiceMask : -1;
+                    int cancel = tag.Length > 2 ? Number(tag[2]) : -1;
+                    dialog.CancelChoice = dialog.Available(cancel) ? cancel : dialog.NextChoice(0, -1);
+                    dialog.Selection = dialog.Available(initial) ? initial : dialog.NextChoice(-1, 1);
                     break;
                 case "SIGL":
                     State.Signal = Number(tag[1]);
@@ -64,6 +93,10 @@ public sealed partial class Ff9Session
 
     bool IEventHost.IsWaiting(EventObject thread)
     {
+        if (State.ReturningFromBattle && thread.Id != 0)
+        {
+            return true;
+        }
         if (State.DialogWaits.Count == 0)
         {
             return false;
@@ -98,13 +131,14 @@ public sealed partial class Ff9Session
                 if (dialog.ChoiceCount > 0 && (triggered & 0x50) != 0)
                 {
                     int delta = (triggered & 0x10) != 0 ? -1 : 1;
-                    dialog.Selection = (dialog.Selection + delta + dialog.ChoiceCount) % dialog.ChoiceCount;
+                    dialog.Selection = dialog.NextChoice(dialog.Selection, delta);
                 }
-                if ((triggered & ConfirmButton) != 0)
+                bool cancel = (triggered & CancelButton) != 0 && dialog.CancelChoice >= 0;
+                if (cancel || (triggered & ConfirmButton) != 0)
                 {
                     if (dialog.ChoiceCount > 0)
                     {
-                        State.Choice = dialog.Selection;
+                        State.Choice = cancel ? dialog.CancelChoice : dialog.Selection;
                     }
                     State.Dialogs.Remove(window);
                     triggered = 0;

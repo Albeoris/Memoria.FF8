@@ -23,7 +23,7 @@ public sealed partial class Ff9Session : IEventHost
         this.resources = resources;
         Progress = progress;
         State = state;
-        Field = resources.LoadField(state.Map);
+        Field = LoadScene(state.Map, globals);
         RestoreWalkmesh();
         Machine = new EventMachine(EventProgram.Parse(Field.Script), this, globals);
     }
@@ -33,8 +33,14 @@ public sealed partial class Ff9Session : IEventHost
     public FieldWalkmesh? Walkmesh { get; private set; }
     public EventMachine Machine { get; private set; }
     public FieldState State { get; private set; }
+    public Ff9Battle? Battle { get; private set; }
     public event Action<FieldSound>? Sound;
     public event Action<int, int, int>? Executing;
+
+    public Vector2 CameraCenter()
+    {
+        return CurrentView().Center;
+    }
 
     public void SkipMovie()
     {
@@ -63,6 +69,28 @@ public sealed partial class Ff9Session : IEventHost
 
         failed = true;
         input = controls;
+        if (Battle != null)
+        {
+            Battle.Tick(controls);
+            Progress.Ticks++;
+            if (Battle.Finished)
+            {
+                Progress.BattleResult = Battle.Result;
+                nextMap = Battle.NextMap;
+                Battle = null;
+                if (nextMap == null)
+                {
+                    Progress.World?.ResetEncounter();
+                    State.ReturningFromBattle = Machine.Request(0, 10, 0);
+                }
+                else
+                {
+                    ChangeField(nextMap.Value);
+                }
+            }
+            failed = false;
+            return;
+        }
         if (State.Naming.HasValue)
         {
             if ((input.Buttons & ~State.LastButtons & ConfirmButton) != 0)
@@ -74,9 +102,24 @@ public sealed partial class Ff9Session : IEventHost
             failed = false;
             return;
         }
+        if (World != null && !AdvanceWorldClock())
+        {
+            Progress.Ticks++;
+            failed = false;
+            return;
+        }
         bool blockedByDialog = State.DialogWaits.Count > 0;
+        float worldDistance = 0;
         UpdateDialogs();
-        if (State.UserControl && !blockedByDialog)
+        if (World != null)
+        {
+            worldDistance = UpdateWorld(World, State.UserControl && !blockedByDialog && !State.ReturningFromBattle);
+        }
+        else if (State.WalkingToExit)
+        {
+            State.WalkingToExit = Walk(Actor(Machine.ControlId), Progress.ExitX, Progress.ExitZ) == EventResult.Retry;
+        }
+        else if (State.UserControl && !blockedByDialog)
         {
             UpdatePlayer();
         }
@@ -98,31 +141,51 @@ public sealed partial class Ff9Session : IEventHost
             movie.Ticks++;
         }
         Machine.Tick();
-        State.LastButtons = controls.Buttons;
+        if (worldDistance > 0 && World != null && nextMap == null && Battle == null)
+        {
+            CheckWorldEncounter(World, worldDistance);
+        }
+        if (State.ReturningFromBattle && Machine.Find(0)?.Level != 0)
+        {
+            State.ReturningFromBattle = false;
+        }
+        if (Field.Background is { } background)
+        {
+            for (int i = 0; i < State.Animations.Length; i++)
+            {
+                State.Animations[i].Advance(State, background.Animations[i]);
+            }
+        }
+        State.LastButtons = input.Buttons;
         State.Frame++;
         Progress.Ticks++;
 
         if (nextMap is int map)
         {
-            FieldResources field = resources.LoadField(map);
-            EventMachine machine = new(EventProgram.Parse(field.Script), this, Machine.Globals);
-            machine.BindParty(Progress.Party.Slots);
-            if (State.Actors.TryGetValue(Machine.ControlId, out FieldActor? player))
-            {
-                Progress.ExitX = (int)player.Position.X;
-                Progress.ExitZ = (int)player.Position.Z;
-            }
-            State = new FieldState { Map = map };
-            Field = field;
-            RestoreWalkmesh();
-            Machine = machine;
-            nextMap = null;
+            ChangeField(map);
         }
         failed = false;
     }
 
+    private void ChangeField(int map)
+    {
+        Progress.World = null;
+        FieldResources field = LoadScene(map, Machine.Globals);
+        EventMachine machine = new(EventProgram.Parse(field.Script), this, Machine.Globals);
+        machine.BindParty(Progress.Party.Slots);
+        State = new FieldState { Map = map };
+        Field = field;
+        RestoreWalkmesh();
+        Machine = machine;
+        nextMap = null;
+    }
+
     public byte[] Capture()
     {
+        if (Battle != null)
+        {
+            throw new InvalidOperationException("Field saves are unavailable in battle.");
+        }
         if (failed)
         {
             throw new InvalidOperationException("A standalone save requires a completed event tick.");
@@ -143,7 +206,7 @@ public sealed partial class Ff9Session : IEventHost
             throw new InvalidDataException("Invalid FFIX session state.");
         }
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
-        Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, new byte[2048]);
+        Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);
         session.Machine.Restore(snapshot.Machine);
         foreach (EventObject actor in session.Machine.Objects)
         {
@@ -196,9 +259,17 @@ public sealed partial class Ff9Session : IEventHost
 
     private void Place(FieldActor actor, int x, int z, int? y = null)
     {
-        if (Walkmesh is { } mesh && mesh.TryLocate(x, z, out FieldLocation location, y ?? actor.Position.Y, State.AttributeMask, false))
+        ResetWalk(actor);
+        actor.WalkRemainder = 0;
+        actor.Pathing = !y.HasValue;
+        if (World != null && actor.Index == 1 && y.HasValue && World.TryLand(new WorldEntry(x, y.Value, z, (byte)actor.Direction), out WorldLocation landing))
         {
-            actor.Place(new Vector3(x, y ?? location.Position.Y, z), location);
+            x = (int)(landing.Position.X * WorldGrid.FixedPointScale);
+            z = (int)(landing.Position.Z * WorldGrid.FixedPointScale);
+        }
+        if (actor.Pathing && Walkmesh is { } mesh && mesh.TryLocate(x, z, out FieldLocation location, actor.Position.Y, State.AttributeMask, IsPlayer(actor)))
+        {
+            actor.Place(location.Position, location);
         }
         else
         {

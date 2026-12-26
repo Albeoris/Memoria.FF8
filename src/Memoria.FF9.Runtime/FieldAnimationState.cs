@@ -8,15 +8,20 @@ public sealed class FieldAnimationState
     public int First { get; set; }
     public int Last { get; set; } = 255;
     public int Speed { get; set; } = 16;
+    public int DefaultSpeed { get; set; } = 16;
     public int Mode { get; set; }
     public int Repeats { get; set; }
     public bool Executing { get; set; }
+    public bool? Reversed { get; set; }
+    public int FrameCount { get; set; }
 
     internal void Start(int clip, int frames)
     {
         Clip = clip;
+        Speed = DefaultSpeed;
         Frame = First;
-        Last = Math.Min(Last, frames - 1);
+        FrameCount = frames;
+        Reversed = First > Last;
         Executing = true;
         Fraction = 0;
     }
@@ -24,6 +29,7 @@ public sealed class FieldAnimationState
     internal void Stop()
     {
         Executing = false;
+        Reversed = null;
         First = 0;
         Last = 255;
         if ((Mode & 1) == 0)
@@ -39,30 +45,32 @@ public sealed class FieldAnimationState
         {
             return;
         }
-        Fraction += Speed;
-        while (Fraction >= 16)
+        // The script may update the endpoints during playback. Only starting a
+        // clip or reflecting at a palindrome boundary changes the direction.
+        bool reverse = Reversed ??= First > Last;
+        int elapsed = Fraction + Speed;
+        Fraction = elapsed & 15;
+        int next = Frame + (reverse ? -1 : 1) * (elapsed >> 4);
+        int end = !reverse && FrameCount > 0 ? Math.Min(Last, FrameCount - 1) : Last;
+        if (reverse ? next >= end : next <= end)
         {
-            Fraction -= 16;
-            if (Frame != Last)
-            {
-                Frame += Math.Sign(Last - First);
-                continue;
-            }
-
-            if ((Mode & 6) == 0 || (Repeats > 0 && --Repeats == 0))
-            {
-                Stop();
-                break;
-            }
-            if ((Mode & 4) != 0)
-            {
-                (First, Last) = (Last, First);
-                Frame = First + Math.Sign(Last - First);
-            }
-            else
-            {
-                Frame = First;
-            }
+            Frame = next;
+            return;
+        }
+        if ((Mode & 6) == 0 || (Repeats > 0 && --Repeats == 0))
+        {
+            Stop();
+            return;
+        }
+        if ((Mode & 4) != 0)
+        {
+            (First, Last) = (end, First);
+            Reversed = !reverse;
+            Frame = next + (reverse ? 2 : -2);
+        }
+        else
+        {
+            Frame = First;
         }
     }
 }

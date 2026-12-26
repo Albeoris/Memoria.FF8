@@ -1,0 +1,174 @@
+using System.ComponentModel;
+using Memoria.FF8.Media;
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Rendering;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace Memoria.FF8;
+
+internal sealed partial class Ff9Scene : IDisposable
+{
+    private readonly GraphicsDevice device;
+    private readonly PcmAudioOutput audio;
+    private readonly Ff9Resources resources;
+    private readonly string mediaToolsDirectory;
+    private readonly Ff9FieldRenderer field;
+    private readonly GpuTriangleRenderer triangles;
+    private readonly SpriteBatch batch;
+    private readonly SystemTextRenderer text;
+    private readonly Texture2D pixel;
+    private MovieState? playing;
+    private MoviePresentation? movie;
+    private string? movieError;
+    private bool suspended;
+    private long renderedTick = -1;
+    private Rectangle renderedBounds;
+    private string? notice;
+    private double noticeSeconds;
+
+    public Ff9Scene(GraphicsDevice device, PcmAudioOutput audio, Ff9Resources resources, string mediaToolsDirectory, UiPreferences preferences)
+    {
+        this.device = device;
+        this.audio = audio;
+        this.resources = resources;
+        this.mediaToolsDirectory = mediaToolsDirectory;
+        field = new Ff9FieldRenderer(resources);
+        triangles = new GpuTriangleRenderer(device);
+        batch = new SpriteBatch(device);
+        text = new SystemTextRenderer(device) { FontFamily = preferences.DialogueFontFamily };
+        pixel = new Texture2D(device, 1, 1);
+        pixel.SetData([Color.White]);
+    }
+
+    public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
+
+    public void UpdateMovie(Ff9Session session, bool pause)
+    {
+        if (session.State.Movie is not { Playing: true, Ended: false } current)
+        {
+            CloseMovie();
+            return;
+        }
+
+        if (!ReferenceEquals(current, playing))
+        {
+            CloseMovie();
+            playing = current;
+            try
+            {
+                string path = resources.MoviePath(current.Id);
+                double position = current.Ticks / (double)Ff9Session.FieldTicksPerSecond;
+                MovieInformation information = ReadMovieInformation(path, current.Timing);
+                // The installed movie is a silent video stream. FFIX keeps its soundtrack separately.
+                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, audioEnabled: false);
+            }
+            catch (Exception ex) when (ex is IOException or Win32Exception or InvalidDataException)
+            {
+                movieError = ex.Message;
+            }
+        }
+
+        if (movie == null)
+        {
+            return;
+        }
+
+        if (pause != suspended)
+        {
+            suspended = pause;
+            if (pause)
+            {
+                movie.Suspend();
+            }
+            else
+            {
+                movie.Resume();
+            }
+        }
+
+        movie.Update();
+        if (!string.IsNullOrWhiteSpace(movie.Error))
+        {
+            movieError = movie.Error;
+            movie.Dispose();
+            movie = null;
+        }
+    }
+
+    public void CloseMovie()
+    {
+        movie?.Dispose();
+        movie = null;
+        playing = null;
+        movieError = null;
+        suspended = false;
+    }
+
+    public void Notice(string message)
+    {
+        notice = message;
+        noticeSeconds = 3;
+    }
+
+    public void Invalidate()
+    {
+        renderedTick = -1;
+        triangles.InvalidatePresentation();
+    }
+
+    public void Draw(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic, TimeSpan elapsed)
+    {
+        if (bounds.Width < 1 || bounds.Height < 1)
+        {
+            return;
+        }
+
+        bool showMovie = session.State.Movie is { Playing: true, Ended: false };
+        bool showField = !showMovie && session.Battle == null && session.Field.Background != null;
+        if (showField && (session.Progress.Ticks != renderedTick || renderedBounds != bounds))
+        {
+            field.Draw(triangles, session, bounds.Width, bounds.Height);
+            renderedTick = session.Progress.Ticks;
+            renderedBounds = bounds;
+        }
+
+        device.Clear(Color.Black);
+        text.BeginFrame();
+        batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
+        try
+        {
+            if (showMovie)
+            {
+                movie?.Draw(batch, bounds);
+            }
+            else if (showField)
+            {
+                batch.Draw(triangles.Target, bounds, Color.White);
+            }
+
+            DrawInterface(session, keyboard, bounds, paused, automatic);
+        }
+        finally
+        {
+            batch.End();
+        }
+
+        noticeSeconds -= elapsed.TotalSeconds;
+        if (noticeSeconds <= 0)
+        {
+            notice = null;
+        }
+    }
+
+    public void Dispose()
+    {
+        CloseMovie();
+        pixel.Dispose();
+        text.Dispose();
+        batch.Dispose();
+        triangles.Dispose();
+    }
+}

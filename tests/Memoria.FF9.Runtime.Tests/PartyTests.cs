@@ -12,6 +12,7 @@ public static class PartyTests
         {
             using Ff9Resources resources = new(gameRoot);
             TestInstalled(resources.Party);
+            PartyStateTests.Run(resources);
         }
     }
 

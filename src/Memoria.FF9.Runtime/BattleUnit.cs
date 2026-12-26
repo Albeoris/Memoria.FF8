@@ -3,23 +3,57 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
+[Flags]
+internal enum BattleCondition : uint
+{
+    Petrify = 1,
+    Venom = 1 << 1,
+    Virus = 1 << 2,
+    Silence = 1 << 3,
+    Blind = 1 << 4,
+    Zombie = 1 << 6,
+    EasyKill = 1 << 7,
+    Death = 1 << 8,
+    LowHp = 1 << 9,
+    Confuse = 1 << 10,
+    Berserk = 1 << 11,
+    Stop = 1 << 12,
+    Trance = 1 << 14,
+    Defend = 1 << 15,
+    Sleep = 1 << 17,
+    Haste = 1 << 19,
+    Slow = 1 << 20,
+    Shell = 1 << 22,
+    Protect = 1 << 23,
+    Freeze = 1 << 25,
+    Vanish = 1 << 26,
+    Mini = 1 << 28,
+    Jump = 1 << 30
+}
+
 public sealed class BattleUnit
 {
-    internal const uint Death = 1u << 8;
-    internal const uint LowHp = 1u << 9;
-    internal const uint Defend = 1u << 15;
-
-    internal BattleUnit(int slot, PartyMember member, PartyCatalog catalog)
+    internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack)
     {
         Slot = slot;
+        Position = position;
         Member = member;
-        Row = member.Row;
+        Row = backAttack ? member.Row ^ 1 : member.Row;
+        Heading = 180;
         Level = member.Level;
         MaxHp = member.MaxHp;
         MaxMp = member.MaxMp;
         Hp = member.Hp;
         Mp = member.Mp;
         Status = (uint)member.Status;
+        Trance = member.Trance;
+        Elements = new BattleElementDefense(0, 0, 0, 0);
+        foreach (int item in member.Equipment.Where(item => item != byte.MaxValue))
+        {
+            ItemBonus bonus = catalog.Bonuses[catalog.Items[item].Bonus];
+            Elements = new BattleElementDefense((byte)(Elements.Immune | bonus.Elements.Immune), (byte)(Elements.Absorb | bonus.Elements.Absorb), (byte)(Elements.Half | bonus.Elements.Half), (byte)(Elements.Weak | bonus.Elements.Weak));
+            ElementBoost |= bonus.ElementBoost;
+        }
         Dexterity = member.Dexterity;
         Strength = member.Strength;
         Magic = member.Magic;
@@ -41,12 +75,16 @@ public sealed class BattleUnit
     internal BattleUnit(int slot, BattleSpawn spawn, BattleMonster monster)
     {
         Slot = slot;
+        Position = slot;
+        Heading = (spawn.Rotation & 4095) % 360;
         Monster = monster;
         Row = 2;
         Level = monster.Level;
         MaxHp = Hp = monster.MaxHp;
         MaxMp = Mp = monster.MaxMp;
         Status = monster.InitialStatuses | monster.PermanentStatuses;
+        Elements = monster.Elements;
+        ImmuneStatuses = monster.ImmuneStatuses;
         Dexterity = monster.Dexterity;
         Strength = monster.Strength;
         Magic = monster.Magic;
@@ -61,18 +99,26 @@ public sealed class BattleUnit
     }
 
     public int Slot { get; }
+    public int Position { get; }
+    public int Heading { get; }
     public int Mask => 1 << Slot;
     public PartyMember? Member { get; }
     public BattleMonster? Monster { get; }
     public ItemWeapon? Weapon { get; }
     public bool IsPlayer => Member != null;
+    public bool Active { get; internal set; } = true;
     public int Row { get; }
     public int Level { get; }
-    public int MaxHp { get; }
+    public int MaxHp { get; internal set; }
     public int MaxMp { get; }
     public int Hp { get; internal set; }
     public int Mp { get; internal set; }
     public uint Status { get; internal set; }
+    public int Trance { get; internal set; }
+    public BattleElementDefense Elements { get; }
+    public int ElementBoost { get; }
+    public uint ImmuneStatuses { get; }
+    internal int SleepTime { get; set; }
     public int Dexterity { get; }
     public int Strength { get; }
     public int Magic { get; }
@@ -86,22 +132,33 @@ public sealed class BattleUnit
     public bool Targetable { get; internal set; }
     public bool Hidden { get; internal set; }
     public bool ShadowVisible { get; internal set; } = true;
+    public int Scale { get; internal set; } = 4096;
+    public int StandAnimation { get; internal set; }
+    public HashSet<int> TextureAnimations { get; } = [];
+    public int? AttachedTo { get; internal set; }
+    public int AttachmentBone { get; internal set; }
+    internal bool BonusRegistered { get; set; }
     public int HiddenMeshes { get; internal set; }
-    public bool Alive => Hp > 0 && (Status & Death) == 0;
-    public bool CanAct => Alive && Targetable && !Hidden && (Status & ((1u << 0) | (1u << 1) | (1u << 12) | (1u << 17))) == 0;
+    public bool Alive => Hp > 0 && !Has(BattleCondition.Death);
+    public bool CanAct => Charging && !Has(BattleCondition.Venom | BattleCondition.Sleep | BattleCondition.Freeze);
+    internal bool Charging => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Stop | BattleCondition.Jump);
+    internal bool CanFight => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop);
+    internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
+
+    internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
 
     internal void UpdateHealth()
     {
-        Status &= ~(Death | LowHp);
+        Status &= ~(uint)(BattleCondition.Death | BattleCondition.LowHp);
         if (Hp == 0)
         {
-            Status |= Death;
+            Status |= (uint)BattleCondition.Death;
             Atb = 0;
         }
         else if (IsPlayer && Hp * 6 <= MaxHp)
         {
-            Status |= LowHp;
+            Status |= (uint)BattleCondition.LowHp;
         }
     }
 
@@ -112,6 +169,7 @@ public sealed class BattleUnit
             Member.Hp = Hp;
             Member.Mp = Mp;
             Member.Status = (int)(Status & 127);
+            Member.Trance = Has(BattleCondition.Trance) ? 0 : Trance;
         }
     }
 }
@@ -121,7 +179,12 @@ public enum BattleActionKind
     Attack,
     Defend,
     EnemyCommand,
-    ScriptSequence
+    ScriptSequence,
+    Counter,
+    Death,
+    Trance,
+    Item,
+    Spell
 }
 
 public sealed record BattleAction(int Frame, BattleActionKind Kind, int Slot, int TargetMask, int Ability, int Program, int Damage, bool Miss, bool Critical);

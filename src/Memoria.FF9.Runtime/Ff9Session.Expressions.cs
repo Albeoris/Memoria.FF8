@@ -24,8 +24,13 @@ public sealed partial class Ff9Session
             13 => State.ScreenY,
             14 => State.Movie?.Frame ?? 0,
             15 => State.Movie == null ? 16 : State.Movie.Ended ? 1 : 0,
+            19 => Progress.Cards.Count,
             20 => (int)Math.Min(8388607, Progress.Ticks / FieldTicksPerSecond),
+            24 => Progress.LastBattle,
+            26 => 0,
+            27 => Progress.BattleResult,
             191 => Field.Id,
+            >= 192 when World != null => ReadWorldParameter(World, index),
             _ => throw new NotSupportedException($"Unsupported system variable {index}.")
         };
     }
@@ -40,6 +45,8 @@ public sealed partial class Ff9Session
             2 => (int)actor.Position.Z,
             3 => actor.Direction,
             4 => actor.Flags,
+            5 => id,
+            6 => Machine.Find(id)?.Level ?? 0,
             7 => actor.Animation.Frame,
             _ => throw new NotSupportedException($"Unsupported field object property {property}.")
         };
@@ -60,8 +67,9 @@ public sealed partial class Ff9Session
             94 => Distance(value - position.X, operands[1] - position.Z),
             96 => Angle(Actor(value).Position.X - position.X, Actor(value).Position.Z - position.Z) >> 4,
             97 => Distance(Actor(value).Position.X - position.X, Actor(value).Position.Z - position.Z),
-            100 => Progress.Inventory.GetValueOrDefault(value),
+            100 => Progress.ItemCount(value),
             102 => Angle(value, operands[1]) >> 4,
+            106 => resources.ReadAnimation(value).FrameCount,
             107 => Progress.Party.Contains(value) ? 1 : 0,
             109 => AddPartyMember(value),
             110 => Progress.Party.Find(value)?.Mp ?? 0,

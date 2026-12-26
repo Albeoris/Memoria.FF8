@@ -71,6 +71,7 @@ public sealed partial class Ff9FieldRenderer
         }
 
         Vector4 clip = view.Clip;
+        Vector2 cameraOrigin = new((view.Camera.MinX + view.Camera.MaxX) / 2, (view.Camera.MinY + view.Camera.MaxY) / 2);
         for (int i = 0; i < scene.Overlays.Count; i++)
         {
             FieldOverlay overlay = scene.Overlays[i];
@@ -79,8 +80,11 @@ public sealed partial class Ff9FieldRenderer
                 continue;
             }
 
-            Vector2 origin = new(scene.X + overlay.X, scene.Y + overlay.Y);
-            int depth = scene.Depth + overlay.Depth;
+            OverlayPosition position = state.OverlayPositions.GetValueOrDefault(i, new OverlayPosition(overlay.X, overlay.Y, overlay.Depth));
+            Vector2 origin = new(scene.X + position.X, scene.Y + position.Y);
+            OverlayMotion motion = state.OverlayMotions.GetValueOrDefault(i, OverlayMotion.Initial(overlay));
+            origin += motion.Offset(overlay, view.Center - cameraOrigin, state.Frame);
+            int depth = scene.Depth + position.Depth;
             Vector4 color = Shade(state.OverlayColors.GetValueOrDefault(i));
             if (state.Attachments.TryGetValue(i, out OverlayAttachment attachment))
             {

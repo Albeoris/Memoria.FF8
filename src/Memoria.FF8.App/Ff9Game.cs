@@ -1,0 +1,179 @@
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Platform;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
+using InputFrame = Memoria.FF8.Runtime.InputFrame;
+using SceneKind = Memoria.FF8.Runtime.SceneKind;
+
+namespace Memoria.FF8;
+
+internal sealed class Ff9Game : GamePresentationHost
+{
+    private readonly Ff9Resources resources;
+    private readonly Ff9Session session;
+    private readonly string mediaToolsDirectory;
+    private readonly string savePath;
+    private readonly Ff9AutoPlayController? automatic;
+    private readonly HostPhysicalInput physicalInput;
+    private readonly KeyboardInput keyboard = new();
+    private readonly GameplayClock clock = new();
+    private readonly Ff9GameInput controls = new();
+    private UiPreferences preferences;
+    private ControllerDevice? controller;
+    private Ff9Scene scene = null!;
+    private long tickUnits;
+    private bool paused;
+
+    public Ff9Game(Ff9Resources resources, Ff9Session session, string mediaToolsDirectory, string? savePath, bool autoPlay)
+    {
+        this.resources = resources;
+        this.session = session;
+        this.mediaToolsDirectory = mediaToolsDirectory;
+        this.savePath = savePath ?? Path.Combine(ApplicationPaths.Current.Saves, "ff9", "quick.ffsave");
+        automatic = autoPlay ? new Ff9AutoPlayController(session) : null;
+        GlobalSettingsPaths paths = new();
+        preferences = UiPreferences.Load(paths.UiPreferencesPath);
+        keyboard.Profile = ControlsProfile.Load(paths.ControlsPreferencesPath);
+        keyboard.RecoveryNavigationEnabled = true;
+        physicalInput = new HostPhysicalInput(true, () => IsActive, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
+        clock.Configure(preferences.FastForwardMultiplier, preferences.BattleSpeedPercent);
+        ConfigurePresentation(preferences, null, () => preferences, "Memoria - Final Fantasy IX", maximize: false);
+    }
+
+    protected override void LoadGameContent()
+    {
+        controller = new ControllerDevice();
+        scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences));
+    }
+
+    protected override void OnDeactivated(object sender, EventArgs args)
+    {
+        physicalInput.LoseFocus();
+        controls.Clear();
+        keyboard.Read(default, default, false);
+        base.OnDeactivated(sender, args);
+    }
+
+    protected override void Update(GameTime gameTime)
+    {
+        BeginPresentationUpdate();
+        physicalInput.BeginFrame();
+        WindowShortcut? shortcut = WindowHotkeys.Read(physicalInput);
+        if (shortcut == WindowShortcut.Close)
+        {
+            Exit();
+            return;
+        }
+        if (shortcut == WindowShortcut.ToggleMode)
+        {
+            preferences = preferences with { BorderlessWindow = !preferences.BorderlessWindow };
+        }
+
+        GamePadState pad = physicalInput.ReadController();
+        keyboard.ControllerGeneration = controller!.Generation;
+        keyboard.ControllerPresentation = controller.Presentation;
+        InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
+        bool movie = session.State.Movie is { Playing: true, Ended: false };
+        if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
+        {
+            session.SkipMovie();
+            scene.CloseMovie();
+            keyboard.SuppressHeldUiInput();
+            controls.Clear();
+        }
+        else if (keyboard.PauseRequested)
+        {
+            paused = !paused;
+            controls.Clear();
+        }
+
+        if (keyboard.SpeedToggleRequested)
+        {
+            clock.ToggleSpeed();
+            scene.Notice($"Game speed ×{clock.SpeedMultiplier}");
+        }
+        if (input.Save)
+        {
+            QuickSave();
+        }
+
+        bool suspended = paused || !IsActive && preferences.PauseOnFocusLoss;
+        scene.UpdateMovie(session, suspended);
+        if (!suspended)
+        {
+            if (!movie && automatic == null)
+            {
+                controls.Sample(input, keyboard.HeldControlButtons);
+            }
+            Advance(gameTime.ElapsedGameTime);
+        }
+
+        int limit = session.Battle != null ? preferences.BattleFps : preferences.FieldFps;
+        ApplyPresentationSettings(preferences, limit, scene.Invalidate);
+        base.Update(gameTime);
+    }
+
+    private void Advance(TimeSpan elapsed)
+    {
+        if (session.State.Movie is { Playing: true, Ended: false } movie)
+        {
+            // The decoder's clock starts on its first frame and also resumes at a restored seek.
+            tickUnits = 0;
+            int due = scene.MovieTicks;
+            while (movie.Ticks < due && !movie.Ended && movie.Playing && ReferenceEquals(session.State.Movie, movie))
+            {
+                session.Tick();
+            }
+            return;
+        }
+
+        TimeSpan delta = clock.Advance(elapsed, SceneKind.Field, battle: session.Battle != null);
+        tickUnits += delta.Ticks * Ff9Session.FieldTicksPerSecond;
+        while (tickUnits >= TimeSpan.TicksPerSecond)
+        {
+            tickUnits -= TimeSpan.TicksPerSecond;
+            FieldInput input = automatic?.NextInput() ?? controls.Take();
+            session.Tick(input);
+            if (session.State.Movie is { Playing: true, Ended: false })
+            {
+                controls.Clear();
+                tickUnits = 0;
+                break;
+            }
+        }
+    }
+
+    private void QuickSave()
+    {
+        if (session.Battle != null)
+        {
+            scene.Notice("Save after the battle ends.");
+            return;
+        }
+
+        try
+        {
+            session.Save(savePath);
+            scene.Notice($"Saved  ·  {Path.GetFileName(savePath)}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            scene.Notice($"Save failed. {ex.Message}");
+        }
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        scene.Draw(session, keyboard, BackBufferBounds, paused, automatic != null, gameTime.ElapsedGameTime);
+        base.Draw(gameTime);
+    }
+
+    protected override void UnloadContent()
+    {
+        controller?.Dispose();
+        scene?.Dispose();
+        base.UnloadContent();
+    }
+}

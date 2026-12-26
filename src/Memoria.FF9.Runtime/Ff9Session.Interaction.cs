@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Runtime;
 
@@ -10,78 +11,166 @@ public sealed partial class Ff9Session
     private void UpdatePlayer()
     {
         FieldActor player = Actor(Machine.ControlId);
-        Vector2 direction = new(input.X, input.Z);
-        if (direction != Vector2.Zero)
+        Vector2 inputDirection = new(input.X, input.Z);
+        if (inputDirection != Vector2.Zero)
         {
-            int speed = State.DashEnabled && (input.Buttons & CancelButton) != 0 ? 60 : 30;
-            Vector2 delta = Vector2.Normalize(direction) * speed;
-            player.Direction = (Angle(delta.X, delta.Y) >> 4) & 255;
-            player.Speed = speed;
-            if (Move(player, delta, true))
+            Vector2 direction = Vector2.Normalize(inputDirection);
+            bool dash = State.DashEnabled && (input.Buttons & CancelButton) != 0;
+            player.Speed = dash ? 60 : 30;
+            bool moved = false;
+            for (int step = 0; step < (dash ? 2 : 1); step++)
+            {
+                int facing = player.Direction * 16 + player.WalkRemainder;
+                int turn = SignedAngle(Angle(direction.X, direction.Y) - facing);
+                SetFacing(player, facing + (int)Math.Round(turn * 0.4f));
+                Vector3 target = player.Position + new Vector3(direction.X * 30, 0, direction.Y * 30);
+                moved |= MovePlayer(player, target);
+            }
+            if (moved)
             {
                 Progress.Steps++;
             }
         }
 
-        Vector2 position = new(player.Position.X, player.Position.Z);
         bool confirmed = (input.Buttons & ~State.LastButtons & ConfirmButton) != 0;
-        if (confirmed && TryInteract(position, player, 3))
+        FieldActor? talk = FindContact(player, player.Position, 3, out int talkId);
+        if (talk != null)
         {
-            return;
+            Vector3 offset = talk.Position - player.Position;
+            int angle = SignedAngle(Angle(offset.X, offset.Z) - player.Direction * 16 - player.WalkRemainder);
+            State.CollisionAngle = angle;
+            if (confirmed && Math.Abs(angle) < 1024 && Interact(talkId, 3))
+            {
+                return;
+            }
         }
-        TryInteract(position, player, 2);
+        if (FindContact(player, player.Position, 2, out int contactId) is not null)
+        {
+            Interact(contactId, 2);
+        }
+
+        Vector2 position = MovementGeometry.Horizontal(player.Position);
+        if (!confirmed || !TriggerRegion(position, 3))
+        {
+            TriggerRegion(position, 2);
+        }
     }
 
-    private bool TryInteract(Vector2 position, FieldActor player, int tag)
+    internal bool TryPlayerLocation(FieldActor actor, out FieldLocation location)
     {
-        EventObject? contact = null;
-        EventObject? region = null;
-        float nearest = float.MaxValue;
+        location = new FieldLocation(actor.Triangle, actor.Floor, actor.Position);
+        if (!actor.Pathing || Walkmesh == null)
+        {
+            return false;
+        }
+        return actor.Triangle >= 0 || Walkmesh.TryLocate(actor.Position.X, actor.Position.Z, out location, actor.Position.Y, State.AttributeMask);
+    }
+
+    private bool MovePlayer(FieldActor actor, Vector3 target)
+    {
+        if (!TryPlayerLocation(actor, out FieldLocation from))
+        {
+            return ResolveContacts(actor, actor.Position, ref target) && Move(actor, target);
+        }
+        target.Y = from.Position.Y;
+        if (!TryPlayerStep(actor, from, target, out FieldLocation location))
+        {
+            return false;
+        }
+        actor.Place(location.Position, location);
+        return true;
+    }
+
+    internal bool TryPlayerStep(FieldActor actor, FieldLocation from, Vector3 target, out FieldLocation location)
+    {
+        location = from;
+        if (Walkmesh == null || !ResolveContacts(actor, from.Position, ref target))
+        {
+            return false;
+        }
+        Vector2 delta = MovementGeometry.Horizontal(target - from.Position);
+        return MovementGeometry.TryMove(Walkmesh, from, delta, actor.Size * 4, out location, State.AttributeMask) && location.Position != from.Position;
+    }
+
+    private bool ResolveContacts(FieldActor actor, Vector3 start, ref Vector3 target)
+    {
+        FieldActor? other = FindContact(actor, target, 0, out _);
+        if (other != null)
+        {
+            Vector2 separation = MovementGeometry.Horizontal(target - other.Position);
+            if (separation == Vector2.Zero)
+            {
+                return false;
+            }
+            Vector2 previous = MovementGeometry.Horizontal(start - other.Position);
+            if (separation.LengthSquared() < previous.LengthSquared())
+            {
+                Vector2 outward = Vector2.Normalize(separation) * (4 * (actor.Size + other.CollisionRadius));
+                target = new Vector3(other.Position.X + outward.X, target.Y, other.Position.Z + outward.Y);
+                if (FindContact(actor, target, 0, out _) != null)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private FieldActor? FindContact(FieldActor mover, Vector3 position, int tag, out int targetId)
+    {
+        bool player = IsPlayer(mover);
+        bool talk = tag == 3;
+        float best = 0;
+        FieldActor? contact = null;
+        targetId = -1;
         foreach (EventObject item in Machine.Objects)
         {
-            if (item.Id == Machine.ControlId || !item.HasTag(tag) || item.Kind is not (EventObjectKind.Region or EventObjectKind.Actor))
+            if (item.Kind != EventObjectKind.Actor || tag != 0 && !item.HasTag(tag))
             {
                 continue;
             }
 
             FieldActor other = Actor(item.Id);
-            if (item.Kind == EventObjectKind.Region)
-            {
-                if (region == null && InRegion(other.Region, position))
-                {
-                    region = item;
-                }
-                continue;
-            }
-
-            if ((other.Flags & (tag == 3 ? 8 : 2)) != 0)
+            if (other == mover || (talk ? (other.Flags & 8) != 0 : !MovementGeometry.CanCollide(mover, player, other, item.Id == Machine.ControlId)))
             {
                 continue;
             }
-            int range = tag == 3 ? player.TalkRadius + other.TalkRadius : player.CollisionRadius + other.CollisionRadius;
-            Vector3 offset = other.Position - player.Position;
-            float distance = offset.Length();
-            if (distance >= nearest || distance >= 4 * range + other.Speed + 60)
+            int range = 4 * (talk ? mover.TalkRadius + other.TalkRadius : mover.CollisionRadius + other.CollisionRadius);
+            if (tag != 0)
             {
-                continue;
+                range += other.Speed + 60;
             }
-            int bearing = ((Angle(offset.X, offset.Z) - player.Direction * 16 + 2048) & 4095) - 2048;
-            if (tag == 3 && Math.Abs(bearing) >= 1024)
+            float distance = MovementGeometry.ContactDistanceSquared(position, other.Position, range);
+            if (distance < best - 1)
             {
-                continue;
+                best = distance;
+                targetId = item.Id;
+                contact = other;
             }
-            State.CollisionAngle = bearing;
-            nearest = distance;
-            contact = item;
         }
+        return contact;
+    }
 
-        EventObject? target = contact ?? region;
-        if (target != null && Machine.Request(target.Id, tag))
+    private bool TriggerRegion(Vector2 position, int tag)
+    {
+        foreach (EventObject item in Machine.Objects)
         {
-            Interaction?.Invoke(target.Id, tag);
-            return true;
+            if (item.Kind == EventObjectKind.Region && item.HasTag(tag) && InRegion(Actor(item.Id).Region, position))
+            {
+                return Interact(item.Id, tag);
+            }
         }
         return false;
+    }
+
+    private bool Interact(int id, int tag)
+    {
+        if (!Machine.Request(id, tag))
+        {
+            return false;
+        }
+        Interaction?.Invoke(id, tag);
+        return true;
     }
 
     internal static bool InRegion(Vector2[] vertices, Vector2 point)

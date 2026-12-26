@@ -9,9 +9,11 @@ if (string.IsNullOrWhiteSpace(root))
 UnityTests.Run(root);
 EventTests.Run(root);
 FieldTests.Run(root);
+WorldTests.Run(root);
 ModelTests.Run(root);
 PartyTests.Run(root);
 BattleTests.Run(root);
 BattleRuntimeTests.Run(root);
+MovementTests.Run(root);
 SessionTests.Run(root);
 Console.WriteLine(root == null ? "FFIX synthetic checks passed. Installed-resource checks skipped." : "FFIX synthetic and installed-resource checks passed.");

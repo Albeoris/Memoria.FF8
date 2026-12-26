@@ -4,10 +4,13 @@ using Memoria.Unity.Formats;
 namespace Memoria.FF9.Resources;
 
 public sealed record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages);
-public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, IReadOnlyDictionary<int, string> Messages);
+public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, IReadOnlyDictionary<int, string> Messages)
+{
+    public IReadOnlyDictionary<int, BattleSequenceSignal> SequenceSignals { get; init; } = new Dictionary<int, BattleSequenceSignal>();
+}
 
 /// <summary>Resolves game identifiers against one installation. Only archive indices and requested assets are read.</summary>
-public sealed class Ff9Resources : IDisposable
+public sealed partial class Ff9Resources : IDisposable
 {
     private readonly string streaming;
     private readonly string data;
@@ -85,7 +88,26 @@ public sealed class Ff9Resources : IDisposable
         string prefix = $"assets/resources/battlemap/battlescene/{name}";
         BattleScene scene = BattleScene.Read(ReadBytes(Bundle(2), $"{prefix}/dbfile0000.raw16.bytes"));
         byte[] text = ReadBytes(Archive(Path.Combine(data, "resources.assets")), $"embeddedasset/text/{Language}/battle/{id}.mes");
-        return new BattleResources(id, script, scene, FieldMessages.Parse(text));
+        Dictionary<int, BattleSequenceSignal> signals = [];
+        for (int i = 0; i < scene.Attacks.Count; i++)
+        {
+            if (scene.Attacks[i].VisualId != BattleSequenceSignal.MoonlightSlash)
+            {
+                continue;
+            }
+
+            byte[] sequences = ReadBytes(Bundle(2), $"{prefix}/{id:D3}.raw17.bytes");
+            int effect = BattleSequenceSignal.ReadInitialEffect(sequences, i);
+            if (effect != scene.Attacks[i].VisualId)
+            {
+                throw new InvalidDataException($"Battle {id} has inconsistent effect references for sequence {i}.");
+            }
+
+            byte[] program = ReadBytes(Archive(Path.Combine(data, "resources.assets")), $"specialeffects/ef{effect:D3}");
+            signals.Add(i, BattleSequenceSignal.Read(effect, program));
+        }
+
+        return new BattleResources(id, script, scene, FieldMessages.Parse(text)) { SequenceSignals = signals };
     }
 
     // The formation number is stored in the sequence filename, independent of the event database key.
@@ -212,7 +234,7 @@ public sealed class Ff9Resources : IDisposable
         return source.ReadTextAsset(Find(source, key));
     }
 
-    private UnityArchive Bundle(int id)
+    internal UnityArchive Bundle(int id)
     {
         return Archive(Path.Combine(streaming, $"p0data{id}.bin"));
     }

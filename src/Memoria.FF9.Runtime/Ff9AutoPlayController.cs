@@ -16,6 +16,7 @@ public sealed class Ff9AutoPlayController
     private string? pending;
     private int confirmations;
     private Vector3? lastPosition;
+    private readonly Dictionary<(int Field, int Scenario, int Owner, int Message), int> answers = [];
 
     public Ff9AutoPlayController(Ff9Session session)
     {
@@ -29,9 +30,32 @@ public sealed class Ff9AutoPlayController
 
     public FieldInput NextInput()
     {
+        if (session.Battle != null)
+        {
+            return session.Battle.AutoPlayInput();
+        }
         FieldState field = session.State;
         bool canConfirm = (field.LastButtons & Ff9Session.ConfirmButton) == 0;
         FieldInput confirm = canConfirm ? new FieldInput(Ff9Session.ConfirmButton) : default;
+        int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
+        if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.ChoiceCount > 0) is { } choice)
+        {
+            var key = (field.Map, scenario, choice.Owner, choice.TextId);
+            int desired = answers.GetValueOrDefault(key, choice.Selection);
+            if (!choice.Available(desired))
+            {
+                desired = choice.NextChoice(desired, 1);
+            }
+            if (choice.Selection != desired)
+            {
+                return (field.LastButtons & 0x40) == 0 ? new FieldInput(0x40) : default;
+            }
+            if (canConfirm)
+            {
+                answers[key] = choice.NextChoice(desired, 1);
+            }
+            return confirm;
+        }
         if (field.DialogWaits.Count > 0 || field.Naming.HasValue)
         {
             return confirm;
@@ -39,12 +63,16 @@ public sealed class Ff9AutoPlayController
 
         if (!field.UserControl)
         {
+            if (path.Count > 0)
+            {
+                // A cutscene interrupted the walk before we reached the planned interaction.
+                pending = null;
+            }
             path.Clear();
             lastPosition = null;
-            return default;
+            return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (field.Bubble != 0 ? confirm : default);
         }
 
-        int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
         string current = $"{field.Map}/{scenario}";
         FieldActor player = field.Actors[session.Machine.ControlId];
         if (visitKey != current || lastPosition == player.Position && path.Count > 0)
@@ -82,13 +110,24 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0)
         {
-            Plan(current, player);
+            if (Ff9AutoPlayRoute.Leader(field.Map, scenario) is int leader && field.Actors.TryGetValue(leader, out FieldActor? guide))
+            {
+                FindRoute(player, guide, 2);
+                if (path.Count == 0)
+                {
+                    return default;
+                }
+            }
+            else
+            {
+                Plan(current, player, Ff9AutoPlayRoute.Objective(field.Map, scenario));
+            }
         }
         lastPosition = player.Position;
         return path.TryDequeue(out FieldInput step) ? step : confirm;
     }
 
-    private void Plan(string key, FieldActor player)
+    private void Plan(string key, FieldActor player, string? objective)
     {
         Dictionary<string, (FieldActor Actor, int Tag)> targets = [];
         List<AutoPlayEvent> candidates = [];
@@ -118,7 +157,7 @@ public sealed class Ff9AutoPlayController
         planner.Observe(new AutoPlayVisit(key, session.Field.Name), candidates);
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
-            AutoPlayPlanStep? step = planner.Plan(key);
+            AutoPlayPlanStep? step = planner.Plan(key, frontierPriority: (visit, item) => visit.Key == key && item.Id == objective ? -1 : 0);
             if (step == null || !targets.TryGetValue(step.Event.Id, out var target))
             {
                 break;
@@ -153,19 +192,21 @@ public sealed class Ff9AutoPlayController
 
     private bool FindRoute(FieldActor player, FieldActor target, int tag)
     {
-        if (session.Walkmesh is not { } mesh || player.Triangle < 0)
+        if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
             return false;
         }
         Vector2 center = Center(target);
         int radius = 4 * (tag == 3 ? player.TalkRadius + target.TalkRadius : player.CollisionRadius + target.CollisionRadius);
         PriorityQueue<Step, float> queue = new();
-        HashSet<(int Floor, int X, int Z)> seen = [];
-        queue.Enqueue(new Step(new FieldLocation(player.Triangle, player.Floor, player.Position), default, null, 0), 0);
+        HashSet<(int Triangle, int X, int Z)> seen = [];
+        const float stride = 30;
+        float cell = stride / MathF.Sqrt(2);
+        queue.Enqueue(new Step(from, default, null, 0), 0);
         while (queue.TryDequeue(out Step? node, out _) && seen.Count < 16384)
         {
             Vector2 point = new(node.Position.Position.X, node.Position.Position.Z);
-            if (!seen.Add((node.Position.FloorIndex, (int)MathF.Round(point.X / 10), (int)MathF.Round(point.Y / 10))))
+            if (!seen.Add((node.Position.TriangleIndex, (int)MathF.Round(point.X / cell), (int)MathF.Round(point.Y / cell))))
             {
                 continue;
             }
@@ -188,11 +229,12 @@ public sealed class Ff9AutoPlayController
 
             foreach (FieldInput input in Directions)
             {
-                Vector2 next = point + 30 * Vector2.Normalize(new Vector2(input.X, input.Z));
-                if (mesh.TryMove(node.Position, next.X, next.Y, out FieldLocation location, session.State.AttributeMask))
+                Vector2 next = point + stride * Vector2.Normalize(new Vector2(input.X, input.Z));
+                if (session.TryPlayerStep(player, node.Position, new Vector3(next.X, node.Position.Position.Y, next.Y), out FieldLocation location))
                 {
                     int cost = node.Count + 1;
-                    queue.Enqueue(new Step(location, input, node, cost), cost + Vector2.Distance(next, center) / 30);
+                    float distance = Vector2.Distance(MovementGeometry.Horizontal(location.Position), center);
+                    queue.Enqueue(new Step(location, input, node, cost), cost + distance / stride);
                 }
             }
         }

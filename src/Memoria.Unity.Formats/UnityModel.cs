@@ -189,11 +189,23 @@ public sealed class UnityModel
         return new UnityModelMaterial(name, null, Vector2.One, Vector2.Zero);
     }
 
-    public Matrix4x4[] Transforms(UnityAnimationClip? clip = null, float timeSeconds = 0)
+    public int FindNode(string name)
+    {
+        return nodes.FindIndex(node => node.Name == name);
+    }
+
+    /// <summary>Samples the hierarchy. For a mounted model the anchor node defines its local origin.</summary>
+    public Matrix4x4[] Transforms(UnityAnimationClip? clip = null, float timeSeconds = 0, int anchor = -1)
     {
         Matrix4x4[] transforms = new Matrix4x4[nodes.Count];
         for (int i = 0; i < transforms.Length; i++)
         {
+            if (i == anchor)
+            {
+                transforms[i] = Matrix4x4.Identity;
+                continue;
+            }
+
             UnityModelNode node = nodes[i];
             UnityLocalTransform local = clip?.Sample(node.Path, timeSeconds, node.Rest) ?? node.Rest;
             transforms[i] = node.ParentIndex < 0 ? local.Matrix : local.Matrix * transforms[node.ParentIndex];
@@ -204,7 +216,16 @@ public sealed class UnityModel
 
     public IReadOnlyList<UnityModelPart> Pose(UnityAnimationClip? clip = null, float timeSeconds = 0)
     {
-        Matrix4x4[] transforms = Transforms(clip, timeSeconds);
+        return Skin(Transforms(clip, timeSeconds));
+    }
+
+    public IReadOnlyList<UnityModelPart> Skin(ReadOnlySpan<Matrix4x4> transforms)
+    {
+        if (transforms.Length != nodes.Count)
+        {
+            throw new ArgumentException("Expected one transform for each model node.", nameof(transforms));
+        }
+
         List<UnityModelPart> parts = [];
         foreach (UnityModelRenderer renderer in renderers)
         {

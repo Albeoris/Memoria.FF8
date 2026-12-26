@@ -128,7 +128,16 @@ public sealed partial class EventMachine
         }
 
         bool unary = operation is 8 or 9 or 10 or 11 or 15 or 43 or 46 or 67 or 68 or 69 or 75 or 76;
-        int argument = unary ? 0 : Read(Pop(stack));
+        int argument = 0;
+        if (!unary)
+        {
+            // A second mask/property pair can supply the comparison value.
+            // Read its first selected member before filtering the outer mask.
+            argument = stack.TryPeek(out Operand right) && right.Format == Operand.Member
+                ? ApplyMembers(43, stack)
+                : Read(Pop(stack));
+        }
+
         Operand member = Pop(stack);
         if (member.Format != Operand.Member)
         {

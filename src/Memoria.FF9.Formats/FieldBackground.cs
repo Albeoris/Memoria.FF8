@@ -31,8 +31,15 @@ public enum FieldBlend
 
 public readonly record struct FieldSprite(int AtlasIndex, int X, int Y, int Depth, FieldBlend Blend, uint TexturePage, uint TextureRegion);
 
+public readonly record struct OverlayPosition(int X, int Y, int Depth);
+
 public sealed record FieldOverlay(int CameraIndex, int Flags, int Width, int Height, int X, int Y, int Depth, int ScrollX, int ScrollY, int Viewport, IReadOnlyList<FieldSprite> Sprites)
 {
+    public OverlayPosition Origin { get; init; } = new(X, Y, Depth);
+    public int MinX { get; init; } = short.MinValue;
+    public int MaxX { get; init; } = short.MaxValue;
+    public int MinY { get; init; } = short.MinValue;
+    public int MaxY { get; init; } = short.MaxValue;
     public bool IsVisible => (Flags & 2) != 0;
 }
 
@@ -106,7 +113,14 @@ public sealed record FieldBackground(int X, int Y, int Depth, int DepthShift, IR
                 sprites[j] = new FieldSprite(atlasIndex++, position >>> 22, position >> 12 & 1023, position & 4095, blend, page, region);
             }
 
-            overlays[i] = new FieldOverlay(camera, overlay[0], overlay.U16(4), overlay.U16(6), overlay.I16(12), overlay.I16(14), overlay.U16(1) & 4095, overlay.I16(28), overlay.I16(30), overlay[37] >> 1, sprites);
+            overlays[i] = new FieldOverlay(camera, overlay[0], overlay.U16(4), overlay.U16(6), overlay.I16(12), overlay.I16(14), overlay.U16(1) & 4095, overlay.I16(28), overlay.I16(30), overlay[37] >> 1, sprites)
+            {
+                Origin = new OverlayPosition(overlay.I16(8), overlay.I16(10), overlay.U16(2) >> 4),
+                MinX = overlay.I16(16),
+                MaxX = overlay.I16(18),
+                MinY = overlay.I16(20),
+                MaxY = overlay.I16(22)
+            };
         }
 
         return overlays;

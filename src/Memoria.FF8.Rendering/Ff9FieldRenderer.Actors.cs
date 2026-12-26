@@ -9,8 +9,13 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
+    private sealed record ActorPose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World);
+
+    private readonly Dictionary<int, ActorPose?> poses = [];
+
     private void DrawActors(ITriangleRenderer target, FieldState state, FieldBackground scene, View view)
     {
+        poses.Clear();
         foreach ((int id, FieldActor actor) in state.Actors)
         {
             if (actor.Model < 0 || (actor.Flags & 1) == 0)
@@ -18,20 +23,12 @@ public sealed partial class Ff9FieldRenderer
                 continue;
             }
 
-            if (!models.TryGetValue(actor.Model, out UnityModel? model))
-            {
-                models.Add(actor.Model, model = resources.ReadModel(actor.Model));
-            }
-
-            // Field models have a reflected local X axis. Their local Y is already positive
-            // down, like the native walkmesh coordinates consumed by the camera.
-            Vector3 scale = new(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
-            Matrix4x4 world = Matrix4x4.CreateScale(scale / 64f) * Matrix4x4.CreateRotationY(actor.Direction * MathF.Tau / 256) * Matrix4x4.CreateTranslation(actor.Position);
-            Matrix4x4 camera = world * view.Camera.WorldToCamera;
+            ActorPose pose = ResolvePose(state, id);
+            Matrix4x4 camera = pose.World * view.Camera.WorldToCamera;
             Vector4 color = Shade(actor.Color);
-            foreach (UnityModelPart part in Pose(model, id, actor, state.Frame))
+            foreach (UnityModelPart part in pose.Model.Skin(pose.Transforms))
             {
-                UnityModelNode node = model.Nodes[part.NodeIndex];
+                UnityModelNode node = pose.Model.Nodes[part.NodeIndex];
                 if (node.Path == "battle_model" || node.Path.StartsWith("battle_model/", StringComparison.Ordinal))
                 {
                     continue;
@@ -54,7 +51,52 @@ public sealed partial class Ff9FieldRenderer
         }
     }
 
-    private IReadOnlyList<UnityModelPart> Pose(UnityModel model, int id, FieldActor actor, int frame)
+    private ActorPose ResolvePose(FieldState state, int id)
+    {
+        if (poses.TryGetValue(id, out ActorPose? existing))
+        {
+            return existing ?? throw new InvalidDataException($"Cyclic field actor attachment at object {id}.");
+        }
+        poses.Add(id, null);
+
+        FieldActor actor = state.Actors[id];
+        if (!models.TryGetValue(actor.Model, out UnityModel? model))
+        {
+            models.Add(actor.Model, model = resources.ReadModel(actor.Model));
+        }
+
+        // A carried object replaces its root transform with the animated
+        // attachment point. Resolve the parent even when its meshes are hidden.
+        int anchor = -1;
+        Matrix4x4 world;
+        if (actor.ParentId is int parentId && state.Actors.TryGetValue(parentId, out FieldActor? parent) && parent.Model >= 0)
+        {
+            ActorPose carrier = ResolvePose(state, parentId);
+            int bone = carrier.Model.FindNode("bone" + actor.ParentBone.ToString("D3", CultureInfo.InvariantCulture));
+            anchor = model.FindNode("bone000");
+            if (bone < 0 || anchor < 0)
+            {
+                throw new InvalidDataException($"Cannot attach actor {id} to bone {actor.ParentBone} of actor {parentId}.");
+            }
+
+            world = Matrix4x4.CreateTranslation(actor.ParentOffset) * carrier.Transforms[bone] * carrier.World;
+        }
+        else
+        {
+            // Models reflect local X. Their Y is already positive down, like the walkmesh.
+            Vector3 scale = new(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
+            float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
+            Matrix4x4 rotation = Matrix4x4.CreateFromYawPitchRoll(heading, actor.Pitch * MathF.Tau / 256, actor.Roll * MathF.Tau / 256);
+            world = Matrix4x4.CreateScale(scale / 64f) * rotation * Matrix4x4.CreateTranslation(actor.Position);
+        }
+
+        Matrix4x4[] transforms = SampleActor(model, id, actor, state.Frame, anchor);
+        ActorPose pose = new(model, transforms, world);
+        poses[id] = pose;
+        return pose;
+    }
+
+    private Matrix4x4[] SampleActor(UnityModel model, int id, FieldActor actor, int frame, int anchor)
     {
         FieldAnimationState animation = actor.Animation;
         int clipId = animation.Clip;
@@ -68,7 +110,7 @@ public sealed partial class Ff9FieldRenderer
 
             if (clipId <= 0)
             {
-                return model.Pose();
+                return model.Transforms(anchor: anchor);
             }
         }
 
@@ -78,7 +120,7 @@ public sealed partial class Ff9FieldRenderer
         }
 
         int sample = animation.Clip >= 0 ? animation.Frame : frame % clip.FrameCount;
-        return model.Pose(clip, sample * clip.DurationSeconds / clip.FrameCount);
+        return model.Transforms(clip, sample / clip.SampleRate, anchor);
     }
 
     private static void DrawPart(ITriangleRenderer target, View view, int depthShift, UnityModelPart part, Matrix4x4 camera, Vector4 color, TriangleMaterial material)

@@ -13,7 +13,6 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 {
     private const float ViewWidth = 320;
     private const float ViewHeight = 224;
-    private const float AimHeight = 324;
     private readonly Dictionary<int, UnityModel> models = [];
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
     private readonly Dictionary<UnityTexture2D, PixelImage> textures = new(ReferenceEqualityComparer.Instance);
@@ -58,16 +57,10 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
         TrackMovement(state);
         FieldCamera camera = scene.Cameras[state.Camera];
-        Vector2 focus = new((camera.MinX + camera.MaxX) * 0.5f, (camera.MinY + camera.MaxY) * 0.5f);
-        if (state.Actors.TryGetValue(session.Machine.ControlId, out FieldActor? player) && player.Model >= 0 && camera.TryProject(player.Position - Vector3.UnitY * AimHeight, out Vector3 projected))
-        {
-            focus = new Vector2(projected.X, projected.Y);
-        }
-
-        Vector2 center = Vector2.Clamp(focus, new Vector2(camera.MinX, camera.MinY), new Vector2(camera.MaxX, camera.MaxY));
+        FieldCameraView viewport = session.CurrentView();
         float scale = Math.Min(width / ViewWidth, height / ViewHeight);
-        View view = new(camera, center, new Vector2(width * 0.5f, height * 0.5f), scale);
-        PrepareTiles(scene, state, focus, view);
+        View view = new(camera, viewport.Center, new Vector2(width * 0.5f, height * 0.5f), scale);
+        PrepareTiles(scene, state, viewport.Focus, view);
         DrawTiles(target, view, atlas, transparent: false);
         DrawActors(target, state, scene, view);
         DrawTiles(target, view, atlas, transparent: true);

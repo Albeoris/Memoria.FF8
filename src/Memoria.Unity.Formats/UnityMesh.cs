@@ -34,6 +34,7 @@ public sealed class UnityMesh
     public string Name { get; }
     public Vector3[] Vertices { get; }
     public Vector3[] Normals { get; }
+    public Vector4[] Tangents { get; }
     public Vector2[] Uvs { get; }
     public IReadOnlyList<int[]> Submeshes { get; }
     public IReadOnlyList<Matrix4x4> BindPoses { get; }
@@ -141,20 +142,37 @@ public sealed class UnityMesh
 
         Vertices = new Vector3[vertexCount];
         Normals = new Vector3[vertexCount];
+        Tangents = channels.Length > 7 && channels[7].Components == 4 ? new Vector4[vertexCount] : [];
         Uvs = new Vector2[vertexCount];
         for (int i = 0; i < vertexCount; i++)
         {
             Vertices[i] = ReadVector(channels[0], i);
             Normals[i] = ReadVector(channels[1], i);
+            if (Tangents.Length != 0)
+            {
+                Channel tangent = channels[7];
+                int offset = ChannelOffset(tangent, i);
+                float w = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 12));
+                if (!float.IsFinite(w))
+                {
+                    throw new InvalidDataException("Invalid Unity tangent channel value.");
+                }
+                Tangents[i] = new Vector4(ReadVector(tangent, i), w);
+            }
             Vector3 uv = ReadVector(channels[3], i);
             Uvs[i] = new Vector2(uv.X, uv.Y);
         }
 
         Submeshes = ReadIndices(ranges, indexData, vertexCount);
 
+        int ChannelOffset(Channel channel, int i)
+        {
+            return offsets[channel.Stream] + i * strides[channel.Stream] + channel.Offset;
+        }
+
         Vector3 ReadVector(Channel channel, int i)
         {
-            int offset = offsets[channel.Stream] + i * strides[channel.Stream] + channel.Offset;
+            int offset = ChannelOffset(channel, i);
             float x = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset));
             float y = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 4));
             float z = channel.Components > 2 ? BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 8)) : 0;
