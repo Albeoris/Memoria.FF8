@@ -1,0 +1,238 @@
+using System.Buffers.Binary;
+using System.Numerics;
+
+namespace Memoria.Unity.Formats;
+
+public readonly record struct UnityBoneWeight(Vector4 Weights, int A, int B, int C, int D)
+{
+    internal Vector3 Skin(Vector3 point, Matrix4x4[] matrices)
+    {
+        Vector3 result = Vector3.Zero;
+        if (Weights.X != 0)
+        {
+            result += Vector3.Transform(point, matrices[A]) * Weights.X;
+        }
+        if (Weights.Y != 0)
+        {
+            result += Vector3.Transform(point, matrices[B]) * Weights.Y;
+        }
+        if (Weights.Z != 0)
+        {
+            result += Vector3.Transform(point, matrices[C]) * Weights.Z;
+        }
+        if (Weights.W != 0)
+        {
+            result += Vector3.Transform(point, matrices[D]) * Weights.W;
+        }
+        return result;
+    }
+}
+
+/// <summary>Unity 5.2 uncompressed, indexed triangle geometry in mesh-local coordinates.</summary>
+public sealed class UnityMesh
+{
+    public string Name { get; }
+    public Vector3[] Vertices { get; }
+    public Vector3[] Normals { get; }
+    public Vector2[] Uvs { get; }
+    public IReadOnlyList<int[]> Submeshes { get; }
+    public IReadOnlyList<Matrix4x4> BindPoses { get; }
+    public IReadOnlyList<UnityBoneWeight> BoneWeights { get; }
+
+    public static UnityMesh Read(UnityArchive archive, UnityObject asset)
+    {
+        return new UnityMesh(UnityModelData.Open(archive, asset, 43));
+    }
+
+    public static UnityMesh Parse(byte[] data)
+    {
+        return new UnityMesh(UnityModelData.Reader(data));
+    }
+
+    private UnityMesh(UnityReader reader)
+    {
+        Name = reader.AlignedString();
+        IndexRange[] ranges = new IndexRange[reader.Count(44)];
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            ranges[i] = new IndexRange(reader.Int32(), reader.Int32());
+            if (reader.Int32() != 0)
+            {
+                throw new NotSupportedException("Expected a triangle-list mesh.");
+            }
+
+            reader.Skip(8 + 24); // Vertex range and local bounds.
+        }
+
+        for (int i = 0; i < 4; i++)
+        {
+            if (reader.Int32() != 0)
+            {
+                throw new NotSupportedException("Unity blend shapes are not supported.");
+            }
+        }
+
+        Matrix4x4[] poses = new Matrix4x4[reader.Count(64)];
+        for (int i = 0; i < poses.Length; i++)
+        {
+            Matrix4x4 source = new(
+                reader.Number(), reader.Number(), reader.Number(), reader.Number(),
+                reader.Number(), reader.Number(), reader.Number(), reader.Number(),
+                reader.Number(), reader.Number(), reader.Number(), reader.Number(),
+                reader.Number(), reader.Number(), reader.Number(), reader.Number());
+            poses[i] = Matrix4x4.Transpose(source);
+        }
+        BindPoses = poses;
+
+        reader.Skip(reader.Count(4) * 4L + 4); // Bone path hashes and root hash.
+        if (reader.Byte() != 0)
+        {
+            throw new NotSupportedException("Compressed Unity mesh data is not supported.");
+        }
+
+        reader.Skip(3);
+        byte[] indexData = reader.Bytes(reader.Int32());
+        reader.Align();
+        UnityBoneWeight[] weights = new UnityBoneWeight[reader.Count(32)];
+        for (int i = 0; i < weights.Length; i++)
+        {
+            Vector4 w = new(reader.Number(), reader.Number(), reader.Number(), reader.Number());
+            int a = ReadBone(reader, w.X, poses.Length);
+            int b = ReadBone(reader, w.Y, poses.Length);
+            int c = ReadBone(reader, w.Z, poses.Length);
+            int d = ReadBone(reader, w.W, poses.Length);
+            weights[i] = new UnityBoneWeight(w, a, b, c, d);
+        }
+        BoneWeights = weights;
+
+        reader.Skip(4); // Enabled channel mask.
+        int vertexCount = reader.Int32();
+        if (vertexCount < 1 || (weights.Length > 0 && weights.Length != vertexCount))
+        {
+            throw new InvalidDataException("Invalid Unity mesh vertex or skin count.");
+        }
+
+        Channel[] channels = ReadChannels(reader);
+        byte[] bytes = reader.Bytes(reader.Int32());
+        int[] strides = new int[256];
+        foreach (Channel channel in channels)
+        {
+            strides[channel.Stream] = Math.Max(strides[channel.Stream], channel.Offset + channel.Components * 4);
+        }
+
+        // Every stream begins at a 16-byte boundary relative to the vertex payload.
+        int[] offsets = new int[strides.Length];
+        long position = 0;
+        for (int i = 0; i < strides.Length; i++)
+        {
+            if (strides[i] == 0)
+            {
+                continue;
+            }
+
+            position = (position + 15) & ~15L;
+            offsets[i] = (int)position;
+            position += (long)strides[i] * vertexCount;
+            if (position > bytes.Length)
+            {
+                throw new InvalidDataException("Truncated Unity vertex stream.");
+            }
+        }
+
+        Vertices = new Vector3[vertexCount];
+        Normals = new Vector3[vertexCount];
+        Uvs = new Vector2[vertexCount];
+        for (int i = 0; i < vertexCount; i++)
+        {
+            Vertices[i] = ReadVector(channels[0], i);
+            Normals[i] = ReadVector(channels[1], i);
+            Vector3 uv = ReadVector(channels[3], i);
+            Uvs[i] = new Vector2(uv.X, uv.Y);
+        }
+
+        Submeshes = ReadIndices(ranges, indexData, vertexCount);
+
+        Vector3 ReadVector(Channel channel, int i)
+        {
+            int offset = offsets[channel.Stream] + i * strides[channel.Stream] + channel.Offset;
+            float x = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset));
+            float y = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 4));
+            float z = channel.Components > 2 ? BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(offset + 8)) : 0;
+            if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(z))
+            {
+                throw new InvalidDataException("Invalid Unity vertex channel value.");
+            }
+
+            return new Vector3(x, y, z);
+        }
+    }
+
+    private static int ReadBone(UnityReader reader, float weight, int count)
+    {
+        int index = reader.Int32();
+        if (weight < 0 || weight > 1 || (weight > 0 && (uint)index >= count))
+        {
+            throw new InvalidDataException("Invalid Unity bone influence.");
+        }
+
+        return index;
+    }
+
+    private static Channel[] ReadChannels(UnityReader reader)
+    {
+        Channel[] channels = new Channel[reader.Count(4)];
+        for (int i = 0; i < channels.Length; i++)
+        {
+            int stream = reader.Byte();
+            int offset = reader.Byte();
+            int format = reader.Byte();
+            int components = reader.Byte();
+            if (components > 4 || (components != 0 && format != 0))
+            {
+                throw new NotSupportedException("Expected float32 Unity vertex channels.");
+            }
+
+            channels[i] = new Channel(stream, offset, components);
+        }
+
+        if (channels.Length < 4 || channels[0].Components != 3 || channels[1].Components != 3 || channels[3].Components < 2)
+        {
+            throw new InvalidDataException("Missing position, normal, or UV channel.");
+        }
+
+        return channels;
+    }
+
+    private static int[][] ReadIndices(IndexRange[] ranges, byte[] bytes, int vertexCount)
+    {
+        int[][] parts = new int[ranges.Length][];
+        int remaining = bytes.Length / 2;
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            IndexRange range = ranges[i];
+            if (range.Offset < 0 || range.Offset % 2 != 0 || (uint)range.Count > remaining || range.Count % 3 != 0 || range.Offset > bytes.Length - range.Count * 2)
+            {
+                throw new InvalidDataException("Invalid Unity submesh index range.");
+            }
+
+            remaining -= range.Count;
+            int[] indices = new int[range.Count];
+            for (int j = 0; j < indices.Length; j++)
+            {
+                int index = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(range.Offset + j * 2));
+                if (index >= vertexCount)
+                {
+                    throw new InvalidDataException("Unity mesh index exceeds vertex count.");
+                }
+
+                indices[j] = index;
+            }
+            parts[i] = indices;
+        }
+
+        return parts;
+    }
+
+    private readonly record struct Channel(int Stream, int Offset, int Components);
+    private readonly record struct IndexRange(int Offset, int Count);
+}

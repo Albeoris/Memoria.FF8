@@ -1,0 +1,158 @@
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed class PartyMember
+{
+    public int Slot { get; set; }
+    public int CharacterId { get; set; }
+    public int MenuType { get; set; }
+    public int SerialId { get; set; }
+    public int Category { get; set; }
+    public bool Available { get; set; }
+    public int Row { get; set; }
+    public int Level { get; set; } = 1;
+    public int Experience { get; set; }
+    public int Hp { get; set; }
+    public int Mp { get; set; }
+    public int MaxHp { get; set; }
+    public int MaxMp { get; set; }
+    public int Capacity { get; set; }
+    public int MaxCapacity { get; set; }
+    public int Status { get; set; }
+    public int Trance { get; set; }
+    public int Dexterity { get; set; }
+    public int Strength { get; set; }
+    public int Magic { get; set; }
+    public int Spirit { get; set; }
+    public int Attack { get; set; }
+    public int Defense { get; set; }
+    public int Evasion { get; set; }
+    public int MagicDefense { get; set; }
+    public int MagicEvasion { get; set; }
+    public int[] Equipment { get; set; } = [];
+    public int[] Commands { get; set; } = [];
+    public int[] Abilities { get; set; } = [];
+    public int[] AbilityPoints { get; set; } = [];
+    public int BaseCharacterId { get; set; }
+
+    internal void Validate(PartyCatalog catalog)
+    {
+        if ((uint)MenuType >= catalog.CharacterIds.Length || CharacterId != catalog.CharacterIds[MenuType] || SerialId is < 0 or > 18 || Category is < 0 or > 255 || Row is < 0 or > 1)
+        {
+            throw new InvalidDataException($"Invalid character identity or row for party member {Slot}.");
+        }
+        if (Level < 1 || Level > catalog.Levels.Length || Experience < 0 || Status is < 0 or > 255 || Trance is < 0 or > 255)
+        {
+            throw new InvalidDataException($"Invalid level, experience or status for party member {Slot}.");
+        }
+        if (MaxHp is < 1 or > 9999 || (uint)Hp > MaxHp || MaxMp is < 0 or > 999 || (uint)Mp > MaxMp || MaxCapacity is < 0 or > 99 || (uint)Capacity > MaxCapacity)
+        {
+            throw new InvalidDataException($"Invalid health, magic or capacity for party member {Slot}.");
+        }
+        if ((uint)Dexterity > catalog.StatLimits[0] || (uint)Strength > catalog.StatLimits[1] || (uint)Magic > catalog.StatLimits[2] || (uint)Spirit > catalog.StatLimits[3])
+        {
+            throw new InvalidDataException($"Invalid base stats for party member {Slot}.");
+        }
+        if (Attack is < 0 or > 999 || Defense is < 0 or > 999 || Evasion is < 0 or > 999 || MagicDefense is < 0 or > 999 || MagicEvasion is < 0 or > 999)
+        {
+            throw new InvalidDataException($"Invalid equipment stats for party member {Slot}.");
+        }
+        ReadOnlySpan<int> parts = [128, 32, 64, 16, 8];
+        if (Equipment is null || Equipment.Length != parts.Length)
+        {
+            throw new InvalidDataException($"Invalid equipment slot count for party member {Slot}.");
+        }
+        for (int i = 0; i < Equipment.Length; i++)
+        {
+            int id = Equipment[i];
+            if (id != 255 && ((uint)id >= catalog.Items.Length || (catalog.Items[id].Type & parts[i]) == 0 || i == 0 && id >= catalog.Weapons.Length))
+            {
+                throw new InvalidDataException($"Invalid item {id} in equipment slot {i} for party member {Slot}.");
+            }
+        }
+        if (Commands is not { Length: 4 } || Commands.Any(id => (uint)id >= catalog.Commands.Length) || Abilities is null || Abilities.Any(id => id <= 0 || id >= catalog.Abilities.Length + catalog.Support.Length))
+        {
+            throw new InvalidDataException($"Invalid command or ability for party member {Slot}.");
+        }
+        int abilityCount = catalog.Learnable[catalog.Profiles[Slot].MenuType].Length;
+        if (AbilityPoints is null || AbilityPoints.Length != 0 && (AbilityPoints.Length != abilityCount || AbilityPoints.Any(ap => (uint)ap > byte.MaxValue) || (uint)BaseCharacterId >= catalog.BaseStats.Length))
+        {
+            throw new InvalidDataException($"Invalid ability progress or base character for party member {Slot}.");
+        }
+    }
+
+    internal void Update(PartyCatalog catalog, bool initialize, bool rebuild, int scenario)
+    {
+        CharacterId = catalog.CharacterIds[MenuType];
+        if (rebuild)
+        {
+            BaseCharacterId = CharacterId;
+        }
+        PartyBaseStats stats = catalog.BaseStats[BaseCharacterId];
+        PartyLevel growth = catalog.Levels[Level - 1];
+        Dexterity = stats.Dexterity + Level / 10;
+        Strength = stats.Strength + Level * 3 / 10;
+        Magic = stats.Magic + Level * 3 / 10;
+        Spirit = stats.Spirit + Level * 3 / 20;
+        if (rebuild)
+        {
+            int used = MaxCapacity - Capacity;
+            MaxCapacity = Math.Min(99, stats.Capacity + Level * 4 / 10);
+            Capacity = Math.Max(0, MaxCapacity - used);
+            MaxHp = Math.Min(9999, growth.HpFactor * Math.Min(Strength, catalog.StatLimits[1]) / 50);
+            MaxMp = Math.Min(999, growth.MpFactor * Math.Min(Magic, catalog.StatLimits[2]) / 100);
+            Hp = initialize ? MaxHp : Math.Min(Hp, MaxHp);
+            Mp = initialize ? MaxMp : Math.Min(Mp, MaxMp);
+        }
+        int weapon = Equipment[0];
+        Attack = weapon == 255 ? 0 : catalog.Weapons[weapon].Power;
+        Defense = 0;
+        Evasion = 0;
+        MagicDefense = 0;
+        MagicEvasion = 0;
+        HashSet<int> abilities = [];
+        foreach (int id in Equipment)
+        {
+            if (id == 255)
+            {
+                continue;
+            }
+            int armor = id - catalog.Weapons.Length;
+            if ((uint)armor < catalog.Armor.Length)
+            {
+                ItemArmor protection = catalog.Armor[armor];
+                Defense += protection.Defense;
+                Evasion += protection.Evasion;
+                MagicDefense += protection.MagicDefense;
+                MagicEvasion += protection.MagicEvasion;
+            }
+            ItemData item = catalog.Items[id];
+            ItemBonus bonus = catalog.Bonuses[item.Bonus];
+            Dexterity += bonus.Dexterity;
+            Strength += bonus.Strength;
+            Magic += bonus.Magic;
+            Spirit += bonus.Spirit;
+            abilities.UnionWith(item.Abilities);
+        }
+        Dexterity = Math.Min(Dexterity, catalog.StatLimits[0]);
+        Strength = Math.Min(Strength, catalog.StatLimits[1]);
+        Magic = Math.Min(Magic, catalog.StatLimits[2]);
+        Spirit = Math.Min(Spirit, catalog.StatLimits[3]);
+        Commands = [1, ..catalog.Menus[MenuType], 14];
+        Abilities = MenuType < catalog.Learnable.Length
+            ? catalog.Learnable[MenuType].Where((row, i) => row.Id != 0 && (abilities.Contains(row.Id) || row.MaxAp > 0 && AbilityPoints[i] >= row.MaxAp)).Select(row => row.Id).ToArray()
+            : [];
+        int shape = catalog.Items[weapon].Shape;
+        SerialId = catalog.SlotCharacters[Slot][(Category >> 4) & 1] switch
+        {
+            0 => shape == 1 ? 0 : 1,
+            2 => (scenario >= 10300 ? 5 : 3) + (shape == 7 ? 1 : 0),
+            5 => 9,
+            6 => shape == 7 ? 11 : 10,
+            7 => 13,
+            10 when scenario is >= 1500 and < 1600 => 17,
+            _ => catalog.Profiles[Slot].SerialId
+        };
+    }
+}

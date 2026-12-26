@@ -1,0 +1,245 @@
+using System.Numerics;
+using System.Text.Json;
+using Memoria.AutoPlay;
+using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class Ff9Session : IEventHost
+{
+    public const int FieldTicksPerSecond = 30;
+    private const int OpeningField = 70;
+    private static readonly JsonSerializerOptions SaveOptions = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
+
+    private readonly Ff9Resources resources;
+    private int? nextMap;
+    private FieldInput input;
+    private bool failed;
+
+    private Ff9Session(Ff9Resources resources, GameProgress progress, FieldState state, byte[] globals)
+    {
+        this.resources = resources;
+        Progress = progress;
+        State = state;
+        Field = resources.LoadField(state.Map);
+        RestoreWalkmesh();
+        Machine = new EventMachine(EventProgram.Parse(Field.Script), this, globals);
+    }
+
+    public GameProgress Progress { get; }
+    public FieldResources Field { get; private set; }
+    public FieldWalkmesh? Walkmesh { get; private set; }
+    public EventMachine Machine { get; private set; }
+    public FieldState State { get; private set; }
+    public event Action<FieldSound>? Sound;
+    public event Action<int, int, int>? Executing;
+
+    public void SkipMovie()
+    {
+        if (State.Movie is { Playing: true } movie)
+        {
+            long total = (long)movie.Timing.FrameCount * FieldTicksPerSecond * movie.Timing.RateDenominator;
+            movie.Ticks = checked((int)((total + movie.Timing.RateNumerator - 1) / movie.Timing.RateNumerator));
+        }
+    }
+
+    public static Ff9Session NewGame(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        Ff9Session game = new(resources, progress, new FieldState { Map = OpeningField }, new byte[2048]);
+        game.Machine.BindParty(progress.Party.Slots);
+        return game;
+    }
+
+    public void Tick(FieldInput controls = default)
+    {
+        if (failed)
+        {
+            throw new InvalidOperationException("The last event tick did not complete. Restore a checkpoint before continuing.");
+        }
+
+        failed = true;
+        input = controls;
+        if (State.Naming.HasValue)
+        {
+            if ((input.Buttons & ~State.LastButtons & ConfirmButton) != 0)
+            {
+                State.Naming = null;
+            }
+            Progress.Ticks++;
+            State.LastButtons = controls.Buttons;
+            failed = false;
+            return;
+        }
+        bool blockedByDialog = State.DialogWaits.Count > 0;
+        UpdateDialogs();
+        if (State.UserControl && !blockedByDialog)
+        {
+            UpdatePlayer();
+        }
+        foreach (FieldActor actor in State.Actors.Values)
+        {
+            actor.Animation.Advance();
+            if (actor.TurnRemaining > 0)
+            {
+                actor.TurnRemaining--;
+                actor.Direction = (actor.TurnTarget - actor.TurnDelta * actor.TurnRemaining / actor.TurnDuration) & 255;
+                if (actor.TurnRemaining == 0)
+                {
+                    actor.Flags &= ~128;
+                }
+            }
+        }
+        if (State.Movie is { Playing: true, Ended: false } movie)
+        {
+            movie.Ticks++;
+        }
+        Machine.Tick();
+        State.LastButtons = controls.Buttons;
+        State.Frame++;
+        Progress.Ticks++;
+
+        if (nextMap is int map)
+        {
+            FieldResources field = resources.LoadField(map);
+            EventMachine machine = new(EventProgram.Parse(field.Script), this, Machine.Globals);
+            machine.BindParty(Progress.Party.Slots);
+            if (State.Actors.TryGetValue(Machine.ControlId, out FieldActor? player))
+            {
+                Progress.ExitX = (int)player.Position.X;
+                Progress.ExitZ = (int)player.Position.Z;
+            }
+            State = new FieldState { Map = map };
+            Field = field;
+            RestoreWalkmesh();
+            Machine = machine;
+            nextMap = null;
+        }
+        failed = false;
+    }
+
+    public byte[] Capture()
+    {
+        if (failed)
+        {
+            throw new InvalidOperationException("A standalone save requires a completed event tick.");
+        }
+        Snapshot save = new(1, resources.Language, Progress, State, Machine.Capture());
+        return JsonSerializer.SerializeToUtf8Bytes(save, SaveOptions);
+    }
+
+    public static Ff9Session Restore(Ff9Resources resources, ReadOnlySpan<byte> bytes)
+    {
+        Snapshot snapshot = JsonSerializer.Deserialize<Snapshot>(bytes, SaveOptions) ?? throw new InvalidDataException("Empty FFIX save.");
+        if (snapshot.Version != 1 || snapshot.Language != resources.Language)
+        {
+            throw new InvalidDataException("Unsupported FFIX save version or event language.");
+        }
+        if (snapshot.Progress == null || snapshot.Field == null || snapshot.Machine == null || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame)
+        {
+            throw new InvalidDataException("Invalid FFIX session state.");
+        }
+        snapshot.Progress.Party.ValidateAndRestore(resources.Party);
+        Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, new byte[2048]);
+        session.Machine.Restore(snapshot.Machine);
+        foreach (EventObject actor in session.Machine.Objects)
+        {
+            if (actor.Kind != EventObjectKind.Sequence && !session.State.Actors.ContainsKey(actor.Id))
+            {
+                throw new InvalidDataException($"Missing field object {actor.Id}.");
+            }
+        }
+        return session;
+    }
+
+    public void Save(string path)
+    {
+        AutoPlayCheckpoint.Save(Path.GetFullPath(path), Capture, static (target, bytes) =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            string staging = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllBytes(staging, bytes);
+                File.Move(staging, target, true);
+            }
+            finally
+            {
+                File.Delete(staging);
+            }
+        });
+    }
+
+    private sealed record Snapshot(int Version, string Language, GameProgress Progress, FieldState Field, EventSnapshot Machine);
+
+    void IEventHost.OnCreated(EventObject actor)
+    {
+        if (actor.Kind != EventObjectKind.Sequence)
+        {
+            State.Actors.Add(actor.Id, new FieldActor { Flags = actor.Kind == EventObjectKind.Actor ? 4 : 0 });
+        }
+    }
+
+    void IEventHost.OnDeleted(EventObject actor)
+    {
+        State.Actors.Remove(actor.Id);
+        State.DialogWaits.RemoveAll(wait => wait.Actor == actor.Id);
+    }
+
+    private FieldActor Actor(int id)
+    {
+        return State.Actors.TryGetValue(id, out FieldActor? actor) ? actor : throw new InvalidDataException($"Missing field object {id}.");
+    }
+
+    private void Place(FieldActor actor, int x, int z, int? y = null)
+    {
+        if (Walkmesh is { } mesh && mesh.TryLocate(x, z, out FieldLocation location, y ?? actor.Position.Y, State.AttributeMask, false))
+        {
+            actor.Place(new Vector3(x, y ?? location.Position.Y, z), location);
+        }
+        else
+        {
+            actor.Place(new Vector3(x, y ?? actor.Position.Y, z));
+        }
+    }
+
+    private void Project(int id)
+    {
+        if (Field.Background is { } scene && State.Actors.TryGetValue(id, out FieldActor? actor) && scene.Cameras[State.Camera].TryProject(actor.Position, out Vector3 projected))
+        {
+            State.ScreenX = (int)projected.X;
+            State.ScreenY = (int)projected.Y;
+        }
+    }
+
+    private void DispatchMovie(int operation, int id, int depth)
+    {
+        switch (operation & 15)
+        {
+            case 0:
+                using (FileStream stream = File.OpenRead(resources.MoviePath(id)))
+                {
+                    State.Movie = new MovieState { Id = id, Depth = depth, Timing = MovieTiming.Read(stream) };
+                }
+                break;
+            case 1:
+                State.Movie = null;
+                break;
+            case 2:
+                MovieState movie = State.Movie ?? throw new InvalidDataException("Movie playback requires a prepared movie.");
+                movie.Playing = true;
+                break;
+            case 5:
+                if (State.Movie != null)
+                {
+                    State.Movie.Depth = id;
+                }
+                break;
+            default:
+                throw new NotSupportedException($"Unsupported movie operation {operation}.");
+        }
+    }
+}

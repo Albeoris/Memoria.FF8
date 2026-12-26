@@ -79,6 +79,10 @@ internal static partial class Program
                 AutoPlayCheckpointStore.ExportIndexedSnapshot(sourceManifest, destination, maxBytes);
                 return 0;
             }
+            if (args is ["--auto-play", "--ff9", ..])
+            {
+                return Ff9Command.Play(args[2..]);
+            }
             SystemFontCatalog.PrepareAsync().GetAwaiter().GetResult();
             if (args.Length > 0 && args[0] == "--auto-play")
             {

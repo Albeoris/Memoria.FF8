@@ -1,0 +1,161 @@
+using System.Numerics;
+using Memoria.Unity.Formats;
+
+namespace Memoria.FF9.Runtime.Tests;
+
+public static class ModelTests
+{
+    public static void Run(string? gameRoot)
+    {
+        TransformCurves();
+        VertexStreams();
+        if (gameRoot is not null)
+        {
+            InstalledModel(gameRoot);
+        }
+    }
+
+    private static void TransformCurves()
+    {
+        using MemoryStream data = new();
+        using BinaryWriter writer = new(data);
+        writer.Write(0); // Empty clip name.
+        writer.Write(1); // Legacy, uncompressed.
+        writer.Write(0); // Rotation curves.
+        writer.Write(0); // Packed rotations.
+        writer.Write(1); // One translation curve with two keys.
+        writer.Write(2);
+        WritePositionKey(writer, 0, 0, 4);
+        WritePositionKey(writer, 2, 8, 0);
+        writer.Write(0L);
+        writer.Write(4);
+        writer.Write("bone"u8);
+        writer.Write(0); // Scales.
+        writer.Write(0); // Property curves.
+        writer.Write(0); // Object references.
+        writer.Write(30f);
+        writer.Write(new byte[32]);
+
+        byte[] bytes = data.ToArray();
+        UnityAnimationClip clip = UnityAnimationClip.Parse(bytes);
+        Require(clip.DurationSeconds == 2 && clip.SampleRate == 30 && clip.FrameCount == 61, "Inclusive clip frame count");
+        UnityLocalTransform rest = new(new Vector3(3, 0, 0), Quaternion.Identity, Vector3.One);
+        Require(clip.Sample("bone", 1, rest).Position.X == 5, "Hermite translation and tangent scaling");
+        Require(clip.Sample("bone", 3, rest).Position.X == 8, "Last animation key");
+        Require(clip.Sample("other", 1, rest) == rest, "Untargeted transform");
+        RejectInvalid(() => UnityAnimationClip.Parse(bytes[..^1]));
+        RejectInvalid(() => UnityAnimationClip.Parse(bytes[..48]));
+    }
+
+    private static void WritePositionKey(BinaryWriter writer, float time, float x, float outgoing)
+    {
+        writer.Write(time);
+        writer.Write(x);
+        writer.Write(new byte[20]);
+        writer.Write(outgoing);
+        writer.Write(0L);
+    }
+
+    private static void VertexStreams()
+    {
+        using MemoryStream data = new();
+        using BinaryWriter writer = new(data);
+        writer.Write(0); // Empty mesh name.
+        writer.Write(1);
+        writer.Write(0);
+        writer.Write(3);
+        writer.Write(0);
+        writer.Write(0);
+        writer.Write(3);
+        writer.Write(new byte[24 + 16 + 4 + 8 + 4]); // Bounds, blend shapes, bind poses, hashes and flags.
+        writer.Write(6);
+        long firstIndex = data.Position;
+        writer.Write((ushort)0);
+        writer.Write((ushort)1);
+        writer.Write((ushort)2);
+        writer.Write((ushort)0);
+        writer.Write(0); // No skin.
+        writer.Write(11);
+        writer.Write(3);
+        writer.Write(4);
+        writer.Write(new byte[] { 0, 0, 0, 3, 0, 12, 0, 3, 0, 0, 0, 0, 1, 0, 0, 2 });
+        writer.Write(104);
+        for (int i = 0; i < 3; i++)
+        {
+            writer.Write((float)i);
+            writer.Write((float)(i % 2));
+            writer.Write(new byte[12]);
+            writer.Write(1f);
+        }
+
+        writer.Write(new byte[8]); // Second vertex stream starts on a 16-byte boundary.
+        for (int i = 0; i < 3; i++)
+        {
+            writer.Write(i * 0.5f);
+            writer.Write(1f);
+        }
+
+        byte[] bytes = data.ToArray();
+        UnityMesh mesh = UnityMesh.Parse(bytes);
+        Require(mesh.Vertices[1] == new Vector3(1, 1, 0) && mesh.Normals[2] == Vector3.UnitZ, "Interleaved position and normal");
+        Require(mesh.Uvs[1] == new Vector2(0.5f, 1) && mesh.Submeshes[0][2] == 2, "Aligned UV stream and indices");
+        RejectInvalid(() => UnityMesh.Parse(bytes[..^1]));
+        bytes[firstIndex] = 3;
+        RejectInvalid(() => UnityMesh.Parse(bytes));
+    }
+
+    private static void InstalledModel(string gameRoot)
+    {
+        using UnityArchive models = UnityArchive.Open(Path.Combine(gameRoot, "StreamingAssets", "p0data4.bin"));
+        using UnityArchive animations = UnityArchive.Open(Path.Combine(gameRoot, "StreamingAssets", "p0data5.bin"));
+        UnityModel model = UnityModel.Read(models, models.Assets["assets/resources/models/2/98/98.fbx"]);
+        UnityAnimationClip clip = UnityAnimationClip.Read(animations, animations.Assets["assets/resources/animations/98/10198.anim"]);
+        Require(model.Nodes.Count == 33 && model.Meshes.Count == 4 && model.Textures.Count == 2, "Installed model graph");
+        Require(clip.FrameCount == 38 && clip.SampleRate == 30, "Installed animation timing");
+        Require(clip.Paths.All(path => model.Nodes.Any(node => node.Path == path)), "Animation paths bind to model bones");
+        Matrix4x4[] rest = model.Transforms();
+        IReadOnlyList<UnityModelPart> parts = model.Pose();
+        Require(parts.Count == 4, "Installed skinned geometry");
+        foreach (UnityModelPart part in parts)
+        {
+            UnityModelRenderer renderer = model.Renderers.Single(r => r.NodeIndex == part.NodeIndex);
+            Require(part.Texture is not null && part.Indices.Length > 0 && part.Vertices.Length == part.Uvs.Length, "Installed material and vertex attributes");
+            for (int i = 0; i < part.Vertices.Length; i++)
+            {
+                Vector3 expected = Vector3.Transform(renderer.Mesh.Vertices[i], rest[part.NodeIndex]);
+                Require(Vector3.Distance(expected, part.Vertices[i]) < 0.001f, "Bind poses reproduce mesh transform");
+            }
+        }
+
+        foreach (UnityTexture2D texture in model.Textures)
+        {
+            Require(texture.DecodeRgba32().Length == 4 * texture.Width * texture.Height, "Installed model texture");
+        }
+
+        IReadOnlyList<UnityModelPart> first = model.Pose(clip);
+        IReadOnlyList<UnityModelPart> middle = model.Pose(clip, clip.DurationSeconds / 2);
+        Require(first.Zip(middle).Any(pair => !pair.First.Vertices.AsSpan().SequenceEqual(pair.Second.Vertices)), "Animated skin deformation");
+    }
+
+    private static void RejectInvalid(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Accepted malformed Unity model data.");
+    }
+
+    private static void Require(bool condition, string description)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException($"Failed model check: {description}.");
+        }
+    }
+}

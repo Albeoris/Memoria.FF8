@@ -1,0 +1,241 @@
+using Memoria.FF9.Formats;
+using Memoria.Unity.Formats;
+
+namespace Memoria.FF9.Resources;
+
+public sealed record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages);
+public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, IReadOnlyDictionary<int, string> Messages);
+
+/// <summary>Resolves game identifiers against one installation. Only archive indices and requested assets are read.</summary>
+public sealed class Ff9Resources : IDisposable
+{
+    private readonly string streaming;
+    private readonly string data;
+    private readonly Dictionary<string, UnityArchive> archives = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, UnityArchive> fieldArchives = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, UnityObject>? animations;
+    private Dictionary<int, string>? battleScenes;
+    private int nextFieldBundle = 1;
+    private bool disposed;
+
+    public Ff9Resources(string root, string language = "US")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        string installation = Path.GetFullPath(root);
+        streaming = Path.Combine(installation, "StreamingAssets");
+        data = Path.Combine(installation, "x64", "FF9_Data");
+        if (!Directory.Exists(data))
+        {
+            data = Path.Combine(installation, "x86", "FF9_Data");
+        }
+
+        Language = language.ToUpperInvariant();
+        if (Language is not ("US" or "UK" or "JP" or "FR" or "GR" or "IT" or "ES"))
+        {
+            throw new ArgumentException($"Unsupported event language {language}.", nameof(language));
+        }
+
+        using FileStream assembly = File.OpenRead(Path.Combine(data, "Managed", "Assembly-CSharp.dll"));
+        Catalog = InstalledCatalog.Read(assembly);
+        assembly.Position = 0;
+        Party = PartyCatalog.Read(assembly);
+    }
+
+    public string Language { get; }
+    public InstalledCatalog Catalog { get; }
+    public PartyCatalog Party { get; }
+
+    public FieldResources LoadField(int id)
+    {
+        if (!Catalog.Backgrounds.TryGetValue(id, out string? background) || !Catalog.Locations.TryGetValue(id, out int location))
+        {
+            throw new InvalidDataException($"No field resources for map {id}.");
+        }
+
+        byte[] script = ReadEvent("field", id);
+        FieldBackground? scene = null;
+        FieldWalkmesh? mesh = null;
+        if (background == "invalidFieldMapID")
+        {
+            background = null;
+        }
+        else
+        {
+            UnityArchive source = FieldArchive(background);
+            string prefix = $"assets/resources/fieldmaps/{background}/{background}";
+            scene = FieldBackground.Parse(ReadBytes(source, $"{prefix}.bgs.bytes"));
+            if (source.Assets.TryGetValue($"{prefix}.bgi.bytes", out UnityObject? geometry))
+            {
+                mesh = FieldWalkmesh.Parse(source.ReadTextAsset(geometry));
+            }
+        }
+
+        string path = $"embeddedasset/text/{Language}/field/{location}.mes";
+        UnityArchive embedded = Archive(Path.Combine(data, "resources.assets"));
+        IReadOnlyDictionary<int, string> messages = embedded.Assets.TryGetValue(path, out UnityObject? asset)
+            ? FieldMessages.Parse(embedded.ReadTextAsset(asset))
+            : new Dictionary<int, string>();
+        return new FieldResources(id, Catalog.Events[id], script, background, scene, mesh, messages);
+    }
+
+    public BattleResources LoadBattle(int id)
+    {
+        string name = BattleName(id);
+        byte[] script = ReadEvent("battle", name);
+        string prefix = $"assets/resources/battlemap/battlescene/{name}";
+        BattleScene scene = BattleScene.Read(ReadBytes(Bundle(2), $"{prefix}/dbfile0000.raw16.bytes"));
+        byte[] text = ReadBytes(Archive(Path.Combine(data, "resources.assets")), $"embeddedasset/text/{Language}/battle/{id}.mes");
+        return new BattleResources(id, script, scene, FieldMessages.Parse(text));
+    }
+
+    // The formation number is stored in the sequence filename, independent of the event database key.
+    private string BattleName(int id)
+    {
+        const string prefix = "assets/resources/battlemap/battlescene/";
+        const string suffix = ".raw17.bytes";
+        if (battleScenes == null)
+        {
+            Dictionary<int, string> scenes = [];
+            foreach (string path in Bundle(2).Assets.Keys)
+            {
+                if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                int slash = path.LastIndexOf('/');
+                if (slash < prefix.Length || !int.TryParse(path.AsSpan()[(slash + 1)..^suffix.Length], out int number) || !scenes.TryAdd(number, path[prefix.Length..slash]))
+                {
+                    throw new InvalidDataException($"Invalid or duplicate battle sequence {path}.");
+                }
+            }
+            battleScenes = scenes;
+        }
+        return battleScenes.TryGetValue(id, out string? name) ? name : throw new InvalidDataException($"Unknown battle scene {id}.");
+    }
+
+    public byte[] ReadEvent(string category, int id)
+    {
+        if (category.Equals("battle", StringComparison.OrdinalIgnoreCase))
+        {
+            return ReadEvent("battle", BattleName(id));
+        }
+        if (!Catalog.Events.TryGetValue(id, out string? name))
+        {
+            throw new InvalidDataException($"Unknown {category} event {id}.");
+        }
+        return ReadEvent(category, name);
+    }
+
+    private byte[] ReadEvent(string category, string name)
+    {
+        return ReadBytes(Bundle(7), $"assets/resources/commonasset/eventengine/eventbinary/{category}/{Language}/{name}.eb.bytes");
+    }
+
+    public UnityTexture2D ReadAtlas(string background)
+    {
+        UnityArchive source = FieldArchive(background);
+        string path = $"assets/resources/fieldmaps/{background}/atlas.png";
+        return source.ReadTexture2D(Find(source, path));
+    }
+
+    public UnityModel ReadModel(int id)
+    {
+        UnityArchive source = Bundle(4);
+        string suffix = $"/{id}/{id}.fbx";
+        foreach ((string path, UnityObject asset) in source.Assets)
+        {
+            if (path.StartsWith("assets/resources/models/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return UnityModel.Read(source, asset);
+            }
+        }
+        throw new FileNotFoundException($"Missing model {id}.");
+    }
+
+    public UnityAnimationClip ReadAnimation(int id)
+    {
+        UnityArchive source = Bundle(5);
+        if (animations == null)
+        {
+            Dictionary<string, UnityObject> index = new(StringComparer.OrdinalIgnoreCase);
+            foreach ((string path, UnityObject asset) in source.Assets)
+            {
+                if (asset.ClassId == 74 && int.TryParse(Path.GetFileNameWithoutExtension(path), out int key) && Catalog.Animations.TryGetValue(key, out string? name))
+                {
+                    index.TryAdd(name, asset);
+                }
+            }
+            animations = index;
+        }
+
+        if (!Catalog.Animations.TryGetValue(id, out string? clip) || !animations.TryGetValue(clip, out UnityObject? entry))
+        {
+            throw new FileNotFoundException($"Missing animation {id} ({clip}).");
+        }
+        return UnityAnimationClip.Read(source, entry);
+    }
+
+    public string MoviePath(int id)
+    {
+        if (!Catalog.Movies.TryGetValue(id, out string? name) || name.Length == 0 || !name.All(char.IsAsciiLetterOrDigit))
+        {
+            throw new NotSupportedException($"No installed movie mapping for disc {id >> 8}, movie {id & 255}.");
+        }
+        return Path.Combine(streaming, "ma", name + ".bytes");
+    }
+
+    private UnityArchive FieldArchive(string name)
+    {
+        const string suffix = ".bgs.bytes";
+        while (!fieldArchives.ContainsKey(name) && nextFieldBundle <= 9)
+        {
+            UnityArchive archive = Bundle(10 + nextFieldBundle);
+            nextFieldBundle++;
+            foreach (string key in archive.Assets.Keys)
+            {
+                if (key.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    fieldArchives.Add(key[(key.LastIndexOf('/') + 1)..^suffix.Length], archive);
+                }
+            }
+        }
+        return fieldArchives.TryGetValue(name, out UnityArchive? found) ? found : throw new FileNotFoundException($"Missing field background {name}.");
+    }
+
+    private static UnityObject Find(UnityArchive source, string key)
+    {
+        return source.Assets.TryGetValue(key, out UnityObject? asset) ? asset : throw new FileNotFoundException($"Missing Unity asset {key}.");
+    }
+
+    private static byte[] ReadBytes(UnityArchive source, string key)
+    {
+        return source.ReadTextAsset(Find(source, key));
+    }
+
+    private UnityArchive Bundle(int id)
+    {
+        return Archive(Path.Combine(streaming, $"p0data{id}.bin"));
+    }
+
+    private UnityArchive Archive(string path)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (!archives.TryGetValue(path, out UnityArchive? archive))
+        {
+            archive = UnityArchive.Open(path);
+            archives.Add(path, archive);
+        }
+        return archive;
+    }
+
+    public void Dispose()
+    {
+        foreach (UnityArchive archive in archives.Values)
+        {
+            archive.Dispose();
+        }
+        archives.Clear();
+        fieldArchives.Clear();
+        disposed = true;
+    }
+}

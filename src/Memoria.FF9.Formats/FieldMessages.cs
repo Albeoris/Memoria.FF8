@@ -1,0 +1,70 @@
+using System.Globalization;
+using System.Text;
+
+namespace Memoria.FF9.Formats;
+
+/// <summary>Message numbers advance at each STRT marker. TXID selects a new base in sparse banks.</summary>
+public static class FieldMessages
+{
+    public static string PlainText(string text)
+    {
+        StringBuilder builder = new(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '[' && text.IndexOf(']', i + 1) is int end && end >= 0)
+            {
+                i = end;
+                continue;
+            }
+            builder.Append(text[i]);
+        }
+        return builder.ToString();
+    }
+
+    public static IReadOnlyDictionary<int, string> Parse(ReadOnlySpan<byte> bytes)
+    {
+        ReadOnlySpan<char> source = Encoding.UTF8.GetString(bytes);
+        Dictionary<int, string> result = [];
+        int index = 0;
+        int start = -1;
+        for (int position = 0; position < source.Length; position++)
+        {
+            if (source[position] != '[')
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> tag = source[position..];
+            bool begins = tag.StartsWith("[STRT=", StringComparison.Ordinal);
+            bool reset = tag.StartsWith("[TXID=", StringComparison.Ordinal);
+            if (!begins && !reset && !tag.StartsWith("[ENDN]", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (start >= 0)
+            {
+                result[index++] = source[start..position].ToString();
+                start = -1;
+            }
+
+            if (begins)
+            {
+                start = position;
+            }
+            else if (reset)
+            {
+                int end = tag.IndexOf(']');
+                if (end < 7 || !int.TryParse(tag[6..end], NumberStyles.None, CultureInfo.InvariantCulture, out index) || index > ushort.MaxValue)
+                {
+                    throw new InvalidDataException("Invalid field message index.");
+                }
+            }
+        }
+
+        if (start >= 0)
+        {
+            result[index] = source[start..].ToString();
+        }
+        return result;
+    }
+}

@@ -1,0 +1,348 @@
+using System.Buffers.Binary;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using static System.Reflection.Metadata.ILOpCode;
+
+namespace Memoria.FF9.Resources;
+
+/// <summary>Recognizes the literal table layouts in the installed player's managed metadata.
+/// Constructor references mark record boundaries. No game code or constructors are invoked.</summary>
+internal sealed class PartyTableReader(PEReader pe)
+{
+    private readonly MetadataReader metadata = pe.GetMetadataReader();
+    private byte[] code = [];
+    private int index;
+    private string method = "";
+
+    public void Open(string type, string name = ".cctor", string? afterField = null)
+    {
+        method = type + "." + name;
+        TypeDefinition definition = FindType(type);
+        MethodDefinitionHandle handle = definition.GetMethods().Single(m => metadata.StringComparer.Equals(metadata.GetMethodDefinition(m).Name, name));
+        code = pe.GetMethodBody(metadata.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes() ?? throw Invalid();
+        index = 0;
+        if (afterField is not null)
+        {
+            FieldDefinitionHandle field = definition.GetFields().Single(f => metadata.StringComparer.Equals(metadata.GetFieldDefinition(f).Name, afterField));
+            Span<byte> marker = stackalloc byte[5];
+            marker[0] = (byte)Stsfld;
+            BinaryPrimitives.WriteInt32LittleEndian(marker[1..], MetadataTokens.GetToken(field));
+            int position = code.AsSpan().IndexOf(marker);
+            if (position < 0)
+            {
+                throw Invalid();
+            }
+            index = position + marker.Length;
+        }
+    }
+
+    private TypeDefinition FindType(string name)
+    {
+        foreach (TypeDefinitionHandle handle in metadata.TypeDefinitions)
+        {
+            TypeDefinition type = metadata.GetTypeDefinition(handle);
+            if (metadata.StringComparer.Equals(type.Name, name))
+            {
+                return type;
+            }
+        }
+        throw Invalid();
+    }
+
+    private InvalidDataException Invalid()
+    {
+        return new InvalidDataException($"Unsupported party table in {method} at IL offset {index:X}.");
+    }
+
+    private ReadOnlySpan<byte> Take(int size)
+    {
+        if (size < 0 || index < 0 || size > code.Length - index)
+        {
+            throw Invalid();
+        }
+        int start = index;
+        index += size;
+        return code.AsSpan(start, size);
+    }
+
+    private int Word() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+
+    private bool Next(ILOpCode op) => index < code.Length && code[index] == (byte)op;
+
+    public void Expect(params ILOpCode[] ops)
+    {
+        foreach (ILOpCode op in ops)
+        {
+            if (Take(1)[0] != (byte)op)
+            {
+                throw Invalid();
+            }
+        }
+    }
+
+    public void ExpectLocal(byte slot)
+    {
+        if (Take(1)[0] != slot)
+        {
+            throw Invalid();
+        }
+    }
+
+    public int Number()
+    {
+        ILOpCode opcode = (ILOpCode)Take(1)[0];
+        return opcode switch
+        {
+            >= Ldc_i4_m1 and <= Ldc_i4_8 => (int)opcode - (int)Ldc_i4_0,
+            Ldc_i4_s => (sbyte)Take(1)[0],
+            Ldc_i4 => Word(),
+            _ => throw Invalid()
+        };
+    }
+
+    public string? Text()
+    {
+        if (Next(Ldnull))
+        {
+            Expect(Ldnull);
+            return null;
+        }
+        Expect(Ldstr);
+        int token = Word();
+        if ((token >>> 24) != 0x70)
+        {
+            throw Invalid();
+        }
+        return metadata.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF));
+    }
+
+    private EntityHandle Token(ILOpCode op)
+    {
+        Expect(op);
+        return MetadataTokens.EntityHandle(Word());
+    }
+
+    public void Field(ILOpCode op, string name)
+    {
+        EntityHandle token = Token(op);
+        if (token.Kind != HandleKind.FieldDefinition || !metadata.StringComparer.Equals(metadata.GetFieldDefinition((FieldDefinitionHandle)token).Name, name))
+        {
+            throw Invalid();
+        }
+    }
+
+    public void Method(ILOpCode op, string name, string? owner = null)
+    {
+        EntityHandle token = Token(op);
+        if (token.Kind == HandleKind.MethodDefinition)
+        {
+            MethodDefinition member = metadata.GetMethodDefinition((MethodDefinitionHandle)token);
+            TypeDefinition type = metadata.GetTypeDefinition(member.GetDeclaringType());
+            if (metadata.StringComparer.Equals(member.Name, name) && (owner is null || metadata.StringComparer.Equals(type.Name, owner)))
+            {
+                return;
+            }
+        }
+        else if (token.Kind == HandleKind.MemberReference && owner is null && metadata.StringComparer.Equals(metadata.GetMemberReference((MemberReferenceHandle)token).Name, name))
+        {
+            return;
+        }
+        throw Invalid();
+    }
+
+    public void Constructor(string type)
+    {
+        Method(Newobj, ".ctor", type);
+    }
+
+    private int Count()
+    {
+        int count = Number();
+        if (count < 0 || count > code.Length)
+        {
+            throw Invalid();
+        }
+        return count;
+    }
+
+    private int ArrayLength(string? type)
+    {
+        int count = Count();
+        EntityHandle token = Token(Newarr);
+        bool match = token.Kind switch
+        {
+            HandleKind.TypeDefinition => type is not null && metadata.StringComparer.Equals(metadata.GetTypeDefinition((TypeDefinitionHandle)token).Name, type),
+            HandleKind.TypeReference => type is not null && metadata.StringComparer.Equals(metadata.GetTypeReference((TypeReferenceHandle)token).Name, type),
+            HandleKind.TypeSpecification => type is null,
+            _ => false
+        };
+        return match ? count : throw Invalid();
+    }
+
+    public T[] Rows<T>(string? type, Func<T> read)
+    {
+        T[] result = new T[ArrayLength(type)];
+        for (int i = 0; i < result.Length; i++)
+        {
+            Expect(Dup);
+            if (Number() != i)
+            {
+                throw Invalid();
+            }
+            result[i] = read();
+            if (type is not null)
+            {
+                Constructor(type);
+            }
+            Expect(Stelem_ref);
+        }
+        return result;
+    }
+
+    public int[] Values(string type = "Byte")
+    {
+        int count = ArrayLength(type);
+        if (Next(Dup) && code.Length - index >= 2 && code[index + 1] == (byte)Ldtoken)
+        {
+            return Blob(count, type switch { "Byte" => 1, "Int32" => 4, "UInt64" => 8, _ => throw Invalid() });
+        }
+        int[] values = new int[count];
+        while (Next(Dup))
+        {
+            Expect(Dup);
+            int position = Number();
+            if ((uint)position >= count)
+            {
+                throw Invalid();
+            }
+            values[position] = Number();
+            Expect(type == "Byte" ? Stelem_i1 : Stelem_i2);
+        }
+        return values;
+    }
+
+    private int[] Blob(int count, int width)
+    {
+        Expect(Dup);
+        EntityHandle handle = Token(Ldtoken);
+        if (handle.Kind != HandleKind.FieldDefinition)
+        {
+            throw Invalid();
+        }
+        int rva = metadata.GetFieldDefinition((FieldDefinitionHandle)handle).GetRelativeVirtualAddress();
+        if (rva == 0)
+        {
+            throw Invalid();
+        }
+        Method(Call, "InitializeArray");
+        BlobReader raw = pe.GetSectionData(rva).GetReader(0, checked(count * width));
+        int[] values = new int[count];
+        for (int i = 0; i < values.Length; i++)
+        {
+            values[i] = width switch { 1 => raw.ReadByte(), 4 => raw.ReadInt32(), 8 => checked((int)raw.ReadUInt64()), _ => throw Invalid() };
+        }
+        return values;
+    }
+
+    public int[][] Menu(int tranceNone)
+    {
+        int rows = Count();
+        int columns = Count();
+        if (rows != 20 || columns is not (2 or 3))
+        {
+            throw Invalid();
+        }
+        Method(Newobj, ".ctor");
+        int[] values = columns == 3 ? Blob(rows * columns, 1) : new int[rows * columns];
+        while (Next(Dup))
+        {
+            Expect(Dup);
+            int row = Number();
+            int column = Number();
+            if ((uint)row >= rows || (uint)column >= columns)
+            {
+                throw Invalid();
+            }
+            int value;
+            if (Next(Ldsfld))
+            {
+                Field(Ldsfld, "FF9COMMAND_TRANCE_NONE");
+                value = tranceNone;
+            }
+            else
+            {
+                value = Number();
+            }
+            Method(Call, "Set");
+            values[row * columns + column] = value;
+        }
+        return values.Chunk(columns).ToArray();
+    }
+
+    public int[] CharacterIds()
+    {
+        Open("ff9play", "FF9Play_GetCharID");
+        Expect(Ldarg_0, Stloc_0, Ldloc_0, Switch);
+        int count = Word();
+        ReadOnlySpan<byte> offsets = Take(checked(count * 4));
+        int origin = index;
+        int[] characterIds = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            index = checked(origin + BinaryPrimitives.ReadInt32LittleEndian(offsets[(i * 4)..]));
+            characterIds[i] = Number();
+            Expect(Ret);
+        }
+        return characterIds;
+    }
+
+    public void PartySetup(bool[] available, int[] slots, out int gil)
+    {
+        Open("ff9play", "FF9Play_Init");
+        Method(Call, "get_Common");
+        Field(Ldfld, "FF9");
+        Expect(Stloc_1, Ldloc_1);
+        Field(Ldfld, "party");
+        Expect(Stloc_2, Ldc_i4_0);
+        Method(Call, "FF9Play_SetFaceDirty");
+        Expect(Ldc_i4_0, Stloc_0, Br);
+        Word();
+        Expect(Ldloc_0);
+        Method(Call, "FF9Play_New");
+        Expect(Ldloc_0, Ldc_i4_1, Add, Stloc_0, Ldloc_0);
+        if (Number() != available.Length)
+        {
+            throw Invalid();
+        }
+        Expect(Blt);
+        Word();
+        while (!Next(Ldloc_1))
+        {
+            int value = Number();
+            if (Next(Call))
+            {
+                Method(Call, "FF9Play_Add");
+                if ((uint)value >= available.Length)
+                {
+                    throw Invalid();
+                }
+                available[value] = true;
+            }
+            else
+            {
+                int slot = Number();
+                Method(Call, "FF9Play_SetParty");
+                if ((uint)value >= slots.Length || (uint)slot >= available.Length)
+                {
+                    throw Invalid();
+                }
+                slots[value] = slot;
+            }
+        }
+        Expect(Ldloc_1);
+        Field(Ldfld, "party");
+        gil = Number();
+        Field(Stfld, "gil");
+    }
+}

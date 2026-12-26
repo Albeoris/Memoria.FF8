@@ -1,0 +1,215 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using Memoria.FF9.Formats;
+using Memoria.Unity.Formats;
+
+namespace Memoria.FF9.Runtime.Tests;
+
+public static class FieldTests
+{
+    public static void Run(string? gameRoot)
+    {
+        BackgroundTables();
+        WalkmeshQueries();
+        if (gameRoot is not null)
+        {
+            InstalledField(gameRoot);
+        }
+    }
+
+    private static void BackgroundTables()
+    {
+        byte[] data = new byte[328];
+        Write16(data, 0, data.Length);
+        Write16(data, 4, 1);
+        Write16(data, 6, 3);
+        Write16(data, 10, 1);
+        Write32(data, 12, 52);
+        Write32(data, 16, 68);
+        Write32(data, 24, 236);
+        Write32(data, 52, (2 << 8) | 1);
+        Write16(data, 60, 256);
+        Write32(data, 64, 288);
+        data[289] = 1;
+        data[290] = 1;
+        data[291] = 1;
+        for (int i = 0; i < 3; i++)
+        {
+            int overlay = 68 + 56 * i;
+            Write32(data, overlay, (i == 2 ? 80 : 30) << 8 | 2);
+            Write16(data, overlay + 4, 16);
+            Write16(data, overlay + 6, 16);
+            Write16(data, overlay + 12, i == 2 ? 0 : -8);
+            Write16(data, overlay + 38, 1);
+            Write32(data, overlay + 40, 292 + i * 4);
+            Write32(data, overlay + 44, 304 + i * 8);
+        }
+
+        Write32(data, 296, 4 << 22 | 3 << 12 | 2);
+        Write32(data, 312, 1 << 22);
+        Write32(data, 316, 1 << 28);
+        Write16(data, 236, 100);
+        Write16(data, 238, 4096);
+        Write16(data, 246, 4096);
+        Write16(data, 254, 4096);
+        Write32(data, 264, 100);
+        Write16(data, 272, 16);
+        Write16(data, 274, 16);
+
+        FieldBackground background = FieldBackground.Parse(data);
+        FieldCamera camera = background.Cameras.Single();
+        Require(camera.TryProject(new Vector3(3, -2, 0), out Vector3 pixel) && pixel == new Vector3(11, 6, 100), "Camera projection");
+        Require(!camera.TryProject(new Vector3(0, 0, -100), out _), "Zero-depth camera rejection");
+        FieldSprite second = background.Overlays[1].Sprites.Single();
+        Require(second is { AtlasIndex: 1, X: 4, Y: 3, Depth: 2, Blend: FieldBlend.Add }, "Packed sprite data");
+
+        byte[] atlas = new byte[108 * 36 * 4];
+        for (int tile = 0; tile < 3; tile++)
+        {
+            for (int y = 2; y < 34; y++)
+            {
+                for (int x = 2; x < 34; x++)
+                {
+                    int offset = ((y * 108) + tile * 36 + x) * 4;
+                    atlas[offset + tile] = 255;
+                    atlas[offset + 3] = 255;
+                }
+            }
+        }
+
+        FieldFrame first = FieldRenderer.Render(background, 108, 36, atlas);
+        Require(first.Width == 32 && first.Height == 32, "Atlas scaling");
+        Require(first.Rgba.AsSpan(0, 4).SequenceEqual<byte>([255, 0, 0, 255]), "Clipped front sprite");
+        Require(first.Rgba.AsSpan(16 * 4, 4).SequenceEqual<byte>([0, 0, 255, 255]), "Depth-sorted backdrop");
+        FieldFrame next = FieldRenderer.Render(background, 108, 36, atlas, frame: 1);
+        Require(next.Rgba.AsSpan(0, 4).SequenceEqual<byte>([0, 0, 255, 255]), "Animation hides previous sprite");
+        Require(next.Rgba.AsSpan(6 * 32 * 4, 4).SequenceEqual<byte>([0, 255, 255, 255]), "Animation position and additive blend");
+        FieldOverlayPose[] poses = [new(true, 8, 0, 0), default, new(true, 0, 0, 80)];
+        FieldFrame moved = FieldRenderer.Compose(background, 108, 36, atlas, 0, poses);
+        Require(moved.Rgba.AsSpan(0, 4).SequenceEqual<byte>([0, 0, 255, 255]) && moved.Rgba.AsSpan(16 * 4, 4).SequenceEqual<byte>([255, 0, 0, 255]), "Runtime overlay placement");
+        RejectInvalid(() => FieldRenderer.Render(background, 36, 36, new byte[36 * 36 * 4]));
+        RejectInvalid(() => FieldBackground.Parse(data.AsSpan(0, data.Length - 1)));
+        data[290] = 3;
+        RejectInvalid(() => FieldBackground.Parse(data));
+        data[290] = 1;
+        Write32(data, 68 + 40, 52);
+        RejectInvalid(() => FieldBackground.Parse(data));
+        Write32(data, 68 + 40, int.MaxValue);
+        RejectInvalid(() => FieldBackground.Parse(data));
+    }
+
+    private static void WalkmeshQueries()
+    {
+        byte[] data = new byte[232];
+        Write32(data, 0, unchecked((int)0xacdcdead));
+        Span<byte> block = data.AsSpan(4);
+        Write16(block, 0, block.Length);
+        Write16(block, 8, 20);
+        Write16(block, 36, 2);
+        Write16(block, 38, 60);
+        Write16(block, 40, 6);
+        Write16(block, 42, 140);
+        Write16(block, 48, 1);
+        Write16(block, 50, 164);
+        Write16(block, 56, 4);
+        Write16(block, 58, 196);
+        Write16(block, 164 + 10, -20);
+        Write16(block, 164 + 28, 2);
+        Write16(block, 164 + 30, 220);
+        Write32(block, 224, 1);
+        Write16(block, 202, 10);
+        Write16(block, 210, 10);
+        Write16(block, 212, 10);
+        Write16(block, 214, 10);
+        Write16(block, 216, 10);
+        Write16(block, 218, 10);
+        for (int i = 0; i < 2; i++)
+        {
+            int triangle = 60 + i * 40;
+            Write16(block, triangle, 1);
+            Write16(block, triangle + 6, -1);
+            Write16(block, triangle + 12, i);
+            Write16(block, triangle + 14, i == 0 ? 1 : 3);
+            Write16(block, triangle + 16, 2);
+            for (int edge = 0; edge < 3; edge++)
+            {
+                Write16(block, triangle + 18 + 2 * edge, i * 3 + edge);
+                Write16(block, triangle + 24 + 2 * edge, -1);
+            }
+        }
+
+        Write16(block, 60 + 28, 1);
+        Write16(block, 100 + 24, 0);
+        FieldWalkmesh mesh = FieldWalkmesh.Parse(data);
+        Require(mesh.TryLocate(2, 2, out FieldLocation start) && start.Position == new Vector3(2, 2, 2), "Floor origins and interpolated height");
+        Require(mesh.TryMove(start, 8, 8, out FieldLocation next) && next.TriangleIndex == 1 && next.Position.Y == 8, "Cross a shared edge");
+        Require(!mesh.TryMove(next, 15, 8, out FieldLocation stopped) && stopped == next, "Stop at boundary");
+        Write16(block, 100, 0x8001);
+        mesh = FieldWalkmesh.Parse(data);
+        Require(!mesh.TryMove(start, 8, 8, out _) && mesh.TryMove(start, 8, 8, out _, player: false), "Player-specific movement mask");
+        Require(mesh.TryLocate(8, 8, out _, attributeMask: 0), "Disabled movement mask");
+        Write16(block, 100, 1);
+        Write16(block, 60 + 28, -1);
+        mesh = FieldWalkmesh.Parse(data);
+        Require(mesh.TryLocate(8, 8, out _) && !mesh.TryMove(start, 8, 8, out _), "Disconnected geometry");
+        Write16(block, 60 + 12, 4);
+        RejectInvalid(() => FieldWalkmesh.Parse(data));
+        RejectInvalid(() => FieldWalkmesh.Parse([]));
+    }
+
+    private static void InstalledField(string gameRoot)
+    {
+        using UnityArchive archive = UnityArchive.Open(Path.Combine(gameRoot, "StreamingAssets", "p0data11.bin"));
+        string key = archive.Assets.Keys.Where(path => path.EndsWith(".bgs.bytes", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).First();
+        string folder = key[..key.LastIndexOf('/')];
+        FieldBackground background = FieldBackground.Parse(archive.ReadTextAsset(archive.Assets[key]));
+        FieldWalkmesh mesh = FieldWalkmesh.Parse(archive.ReadTextAsset(archive.Assets[key.Replace(".bgs.", ".bgi.", StringComparison.OrdinalIgnoreCase)]));
+        Require(mesh.TryLocate(mesh.StartPosition.X, mesh.StartPosition.Z, out FieldLocation start, mesh.StartPosition.Y), "Installed field start");
+        Require(background.Cameras[0].TryProject(start.Position, out Vector3 projected) && projected.X >= 0 && projected.Y >= 0 && projected.X < background.Cameras[0].Width && projected.Y < background.Cameras[0].Height, "Installed camera projection");
+        UnityTexture2D atlas = archive.ReadTexture2D(archive.Assets[folder + "/atlas.png"]);
+        byte[] rgba = atlas.DecodeRgba32();
+        for (int cameraIndex = 0; cameraIndex < background.Cameras.Count; cameraIndex++)
+        {
+            FieldFrame image = FieldRenderer.Render(background, atlas.Width, atlas.Height, rgba, cameraIndex);
+            Require(image.Width == background.Cameras[cameraIndex].Width * FieldRenderer.Scale && image.Height == background.Cameras[cameraIndex].Height * FieldRenderer.Scale, "Installed camera dimensions");
+            Require(image.Rgba.Any(value => value is > 0 and < 255), "Installed field color data");
+            if (cameraIndex == 0)
+            {
+                FieldFrame second = FieldRenderer.Render(background, atlas.Width, atlas.Height, rgba, frame: 1);
+                Require(!image.Rgba.AsSpan().SequenceEqual(second.Rgba), "Installed background animation");
+            }
+        }
+    }
+
+    private static void Write16(Span<byte> data, int offset, int value)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(data[offset..], (ushort)value);
+    }
+
+    private static void Write32(Span<byte> data, int offset, int value)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(data[offset..], value);
+    }
+
+    private static void RejectInvalid(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException("Accepted malformed field resource.");
+    }
+
+    private static void Require(bool condition, string description)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException($"Failed field check: {description}.");
+        }
+    }
+}
