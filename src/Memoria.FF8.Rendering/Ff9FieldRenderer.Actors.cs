@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Numerics;
-using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
@@ -62,6 +61,9 @@ public sealed partial class Ff9FieldRenderer
             }
             textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
             float depthOffset = !masked && blend < 0 ? resources.FieldActors.DepthOffset(state.Map, id) : 0;
+            // Field space already reflects X. An odd number of negative
+            // model axes cancels that reflection and reverses the winding.
+            bool reflected = pose.World.GetDeterminant() > 0;
             int previousNode = -1;
             foreach (UnityModelPart part in skins.Update(pose.Model, pose.Transforms))
             {
@@ -76,18 +78,16 @@ public sealed partial class Ff9FieldRenderer
                     continue;
                 }
 
-                PixelImage? image = textures.Image(part);
-                TriangleSampler sampler = part.Texture?.Sampler() ?? pass.Material.Sampler;
+                TriangleMaterial material = textures.Bind(part, pass.Material) with { ClipRectangle = view.Clip };
                 if (drawActor)
                 {
-                    TriangleMaterial material = pass.Material with { Texture = image, Sampler = sampler, ClipRectangle = view.Clip };
-                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, pass.Cull, slice, depthOffset: part.NodeIndex == previousNode ? 0 : depthOffset);
+                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, pass.Cull, slice, reflected, depthOffset: part.NodeIndex == previousNode ? 0 : depthOffset);
                     previousNode = part.NodeIndex;
                 }
                 if (reflection is { } mirrored)
                 {
                     Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? ActorTint(new Vector3((byte)mirror.A, (byte)mirror.B, (byte)mirror.C)) : Vector4.One;
-                    TriangleMaterial mirrorMaterial = passes.Actor[0].Material with { Texture = image, Sampler = sampler, ClipRectangle = view.Clip };
+                    TriangleMaterial mirrorMaterial = passes.Actor[0].Material with { Texture = material.Texture, Sampler = material.Sampler, ClipRectangle = view.Clip };
                     DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, mirrored, tint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
                 }
             }

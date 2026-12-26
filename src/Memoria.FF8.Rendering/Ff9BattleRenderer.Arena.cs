@@ -161,7 +161,10 @@ public sealed partial class Ff9BattleRenderer
             material = material with { PreserveTargetAlpha = false };
         }
         Vector4 tint = (layer.Part.Material?.Color ?? Vector4.One) * new Vector4(new Vector3(intensity * layer.Brightness), 1);
-        DrawMesh(renderer, view, layer.Part, camera, tint, layer.TextureOffset(frame), layer.State with { Material = material }, layer.Affine);
+        // Continuous scroll wraps beyond the imported page. Frame animation
+        // moves within the atlas and keeps the serialized sampler.
+        bool repeat = layer.Scroll is { Track.Frames.Length: 0 };
+        DrawMesh(renderer, view, layer.Part, camera, tint, layer.TextureOffset(frame), layer.State with { Material = material }, layer.Affine, repeat);
     }
 
     internal static Matrix4x4 ObjectTransform(ArenaMotion track, int frame)

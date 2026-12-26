@@ -141,7 +141,7 @@ public sealed partial class BattleUnit
         MagicDefense = monster.MagicDefense;
         MagicEvasion = monster.MagicEvasion;
         Targetable = spawn.Targetable;
-        HiddenMeshes = monster.Meshes[0];
+        HiddenMeshes = ScriptMeshes = monster.Meshes[0];
         TargetBone = monster.CameraBones[3];
         UpdateHealth();
         StartsPaused = MotionPaused;
@@ -223,7 +223,18 @@ public sealed partial class BattleUnit
     public int AttachmentBone { get; internal set; }
     public byte TargetBone { get; internal set; }
     internal bool BonusRegistered { get; set; }
+
+    // Effects can show or hide a model without writing the mask read by
+    // the event interpreter. A subsequent script command edits both masks.
     public int HiddenMeshes { get; internal set; }
+    internal int ScriptMeshes { get; private set; }
+
+    internal void SetScriptMeshes(int mask, bool hide)
+    {
+        ScriptMeshes = hide ? ScriptMeshes | mask : ScriptMeshes & ~mask;
+        HiddenMeshes = hide ? HiddenMeshes | mask : HiddenMeshes & ~mask;
+    }
+
     internal bool EnteredAlive { get; private set; }
     public bool Expelled { get; internal set; }
     public BattleKnockoutPose? Knockout { get; internal set; }

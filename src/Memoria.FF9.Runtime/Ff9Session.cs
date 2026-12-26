@@ -343,7 +343,8 @@ public sealed partial class Ff9Session : IEventHost
         FieldResources field = LoadScene(map, Machine.Globals);
         EventMachine machine = new(ReadProgram(field), this, Machine.Globals);
         machine.BindParty(Progress.Party.Slots);
-        State = new FieldState { Map = map };
+        ScreenFade? fade = Field.Background != null && field.Background != null ? State.Fade?.OnFieldChange(State.Frame) : null;
+        State = new FieldState { Map = map, Fade = fade };
         Field = field;
         RestoreWalkmesh();
         Machine = machine;

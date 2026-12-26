@@ -49,3 +49,10 @@ The [portable test selection](building-and-testing.md) runs the synthetic FFIX c
 ```powershell
 dotnet run --project tests/Memoria.FF9.Runtime.Tests -c Release -- --synthetic
 ```
+
+For a complete story check on Windows x64, select the game installation and opt in to the long run. The test starts a new US session, waits for the end of the credits, then resumes the completed save and verifies that the state no longer changes. A step limit bounds the run. Reaching the limit before the ending fails the test.
+
+```powershell
+$env:MEMORIA_FF9_TEST_STORY = '1'
+dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-method Memoria.FF8.App.Tests.Ff9CommandTests.InstalledStoryReachesTheEndingAndRemainsCompleteAfterResume
+```

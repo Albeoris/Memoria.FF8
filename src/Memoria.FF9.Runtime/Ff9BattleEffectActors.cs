@@ -256,6 +256,13 @@ internal sealed partial class Ff9BattleEffectNative
 
         // The plugin asks about earlier callbacks while generating the timeline.
         // Only the timeline consumer may alter the live unit.
+        public void SetMeshes(int mask)
+        {
+            Modified = true;
+            meshOverride = true;
+            hiddenMeshes = mask;
+        }
+
         public void ResetStatuses(BattleStatusReset reset)
         {
             if (reset.Initialize)
@@ -372,15 +379,8 @@ internal sealed partial class Ff9BattleEffectNative
                     return Unit.CommandIdle ? 1 : 0;
                 case 22:
                     return Unit.MasterSlot == Unit.Slot ? 0 : 1;
-                case 25 when a is 0 or 1 or 2:
-                    Modified = true;
-                    meshOverride = true;
-                    hiddenMeshes = a switch
-                    {
-                        0 => ushort.MaxValue,
-                        1 => hiddenMeshes | (Unit.Monster?.Meshes[1] ?? 0),
-                        _ => 0
-                    };
+                case 25 when a == 1:
+                    SetMeshes(hiddenMeshes | (Unit.Monster?.Meshes[1] ?? 0));
                     break;
                 case 25 when a == 3:
                     Modified = true;

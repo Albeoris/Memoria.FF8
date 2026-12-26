@@ -36,6 +36,7 @@ internal sealed partial class Ff9BattleEffectNative
     public List<(int Frame, int TargetMask)> Figures { get; } = [];
     public List<int> SignalFrames { get; } = [];
     public List<BattleStatusReset> StatusResets { get; } = [];
+    public List<BattleMeshChange> MeshChanges { get; } = [];
     public List<int> TitleFrames { get; } = [];
     public int StartFrame { get; private set; }
     public int? TranceChangeFrame { get; private set; }
@@ -340,6 +341,14 @@ internal sealed partial class Ff9BattleEffectNative
                     return 0;
                 case 24:
                     Figures.Add((frames.Count, code & 255));
+                    return 0;
+                case 25 when a is 0 or 2:
+                    if (actors.TryGetValue(code & 255, out Actor? model))
+                    {
+                        int mask = a == 0 ? ushort.MaxValue : 0;
+                        model.SetMeshes(mask);
+                        MeshChanges.Add(new BattleMeshChange(frames.Count, model.Unit.Slot, mask));
+                    }
                     return 0;
                 case 29:
                     sounds.Add(new BattleSoundCue(BattleSoundSource.General, cue.Id, 1110));

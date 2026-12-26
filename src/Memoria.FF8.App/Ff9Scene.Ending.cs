@@ -8,18 +8,27 @@ internal sealed partial class Ff9Scene
 {
     private UnitySpriteSheet? endingText;
 
+    internal static float EndingFade(MovieState movie)
+    {
+        // The first movie starts a 60-update fade when fewer than 60 images
+        // remain. Service its first step immediately, including on a restored tick.
+        const int remainingImages = 60;
+        const int fadeTicks = 60;
+        int firstImage = Math.Max(0, movie.Timing.FrameCount - remainingImages + 1);
+        int firstTick = FirstMovieTick(movie.Timing, firstImage);
+        return Math.Clamp((movie.Ticks - firstTick + 1) / (float)fadeTicks, 0, 1);
+    }
+
     private void DrawEnding(EndingState ending, MovieState? playingMovie, Rectangle bounds)
     {
         if (ending.Phase == EndingPhase.Movie)
         {
             if (playingMovie != null)
             {
-                const int fadeFrames = 60;
-                int remaining = playingMovie.Timing.FrameCount - playingMovie.Frame;
-                if (remaining < fadeFrames)
+                float alpha = EndingFade(playingMovie);
+                if (alpha > 0)
                 {
-                    float ticks = (fadeFrames - remaining) * Ff9Session.FieldTicksPerSecond * (float)playingMovie.Timing.RateDenominator / playingMovie.Timing.RateNumerator;
-                    batch.Draw(UiPixel, bounds, Color.Black * Math.Min(1, ticks / fadeFrames));
+                    batch.Draw(UiPixel, bounds, Color.Black * alpha);
                 }
             }
             return;

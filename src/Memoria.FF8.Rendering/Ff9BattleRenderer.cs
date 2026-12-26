@@ -1,5 +1,4 @@
 using System.Numerics;
-using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
@@ -191,10 +190,9 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
 
     private readonly CameraSpaceMesh cameraMesh = new();
 
-    private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera, Vector4 tint, Vector2 uvOffset, UnityRenderState state, bool affine)
+    private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera, Vector4 tint, Vector2 uvOffset, UnityRenderState state, bool affine, bool repeat = false)
     {
-        PixelImage? image = textures.Image(part);
-        TriangleMaterial material = state.Material with { Texture = image };
+        TriangleMaterial material = textures.Bind(part, state.Material, repeat);
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(part.Vertices, part.Uvs, camera, tint, Vector2.One, uvOffset);
 
         int[] indices = part.Indices;

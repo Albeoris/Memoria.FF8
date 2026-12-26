@@ -208,6 +208,214 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void EndingMovieKeepsTheActorMaskAndViewOnTheirOwnCuts()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        Capture capture = new();
+        byte[] image = new byte[48];
+        session.ChangeField(2933);
+        for (int tick = 0; tick < 2000 && session.State.Movie is not { Id: 0x409, Playing: true }; tick++)
+        {
+            bool confirm = session.State.Movie is not { Playing: true, Ended: false } && tick % 4 < 2;
+            session.Tick(new FieldInput(confirm ? Ff9Session.ConfirmButton : 0));
+        }
+
+        Check(42, false);
+        Check(88, false);
+        Check(89, true);
+        Check(391, false);
+        Check(392, false);
+        Check(393, true);
+        Check(980, false);
+        Check(1151, true);
+        Vector2? anchor = renderer.ActorAnchor(session, 1, 640, 480);
+        Assert.NotNull(anchor);
+        session = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        Check(1153, true);
+        Assert.Equal(anchor, renderer.ActorAnchor(session, 1, 640, 480));
+        Check(1154, false);
+        Check(1155, false);
+        Check(1156, true);
+        Assert.NotEqual(anchor, renderer.ActorAnchor(session, 1, 640, 480));
+
+        void Check(int frame, bool visible)
+        {
+            MovieState movie = Assert.IsType<MovieState>(session.State.Movie);
+            Assert.Equal(0x409, movie.Id);
+            for (int tick = 0; tick < movie.TotalTicks && movie.Frame < frame; tick++)
+            {
+                session.Tick();
+            }
+            Assert.Equal(frame, movie.Frame);
+            MovieBackground background = Assert.IsType<MovieBackground>(session.PlayingMovieBackground);
+            renderer.DrawMovie(capture, session.Field, session.State, background, frame, image, 4, 3, new MovieFrameRevision(movie, frame), 640, 480);
+            Assert.Equal(visible, capture.Triangles.Any(item => item.Material.ClipRectangle != null));
+            MovieMask expected = background.Masks[frame is >= 1150 and <= 1154 ? 1148 : frame - 1];
+            Vector4 rectangle = capture.Triangles.First(item => !item.Material.ColorWrite).Vertex.TextureTexelRectangle;
+            Assert.Equal(new Vector4(expected.AtlasX, expected.AtlasY, expected.Width, expected.Height), rectangle);
+        }
+    }
+
+    [Fact]
+    public void EndingFieldsKeepTheFadeWhileSelectingTheNextCamera()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        Capture capture = new();
+        session.ChangeField(3012);
+        for (int tick = 0; tick < 3000 && session.State.Map == 3012; tick++)
+        {
+            session.Tick(new FieldInput(tick % 4 < 2 ? Ff9Session.ConfirmButton : 0));
+        }
+
+        Assert.Equal(3009, session.State.Map);
+        Assert.Equal(0, session.State.Frame);
+        Assert.Equal(0, session.State.Camera);
+        CheckFade(1);
+        session = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        session.Tick();
+        Assert.Equal(2, session.State.Camera);
+        CheckFade(1);
+        for (int tick = 1; tick < 36; tick++)
+        {
+            session.Tick();
+        }
+        CheckFade(0.5f);
+
+        // The last camera cut is still a field scene. It must survive a save,
+        // render its actors and finish the fade before the full-screen movie.
+        for (int tick = 0; tick < 11000 && (session.State.Map != 3011 || session.State.Camera != 1); tick++)
+        {
+            session.Tick(new FieldInput(tick % 4 < 2 ? Ff9Session.ConfirmButton : 0));
+        }
+        Assert.Equal(3011, session.State.Map);
+        Assert.Equal(1, session.State.Camera);
+        Assert.Null(session.State.Ending);
+        renderer.Draw(capture, session, 640, 448);
+        Assert.Contains(capture.Triangles, triangle => triangle.Material.ClipRectangle != null);
+        var original = capture.Triangles.Select(triangle => triangle.Vertex).ToArray();
+        session = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        renderer.Draw(capture, session, 640, 448);
+        Assert.Equal(original, capture.Triangles.Select(triangle => triangle.Vertex).ToArray());
+        for (int tick = 0; tick < 600 && session.State.Ending == null; tick++)
+        {
+            session.Tick(new FieldInput(tick % 4 < 2 ? Ff9Session.ConfirmButton : 0));
+        }
+        Assert.Equal(EndingPhase.Movie, session.State.Ending?.Phase);
+        Assert.Equal(1, session.State.Camera);
+        Assert.Null(session.PlayingMovieBackground);
+        int frame = session.State.Frame;
+        session.Tick();
+        Assert.Equal(frame, session.State.Frame);
+        Assert.Equal(1, session.State.Movie?.Ticks);
+
+        void CheckFade(float intensity)
+        {
+            renderer.Draw(capture, session, 640, 448);
+            Assert.Equal(TriangleBlend.Subtract, capture.Triangles[^1].Material.Blend);
+            Assert.Equal(new Vector4(intensity, intensity, intensity, 1), capture.Triangles[^1].Vertex.Color);
+        }
+    }
+
+    [Theory]
+    [InlineData(3012, 4, 341, 342)]
+    [InlineData(59, 4, 57, 58)]
+    public void EventScaleKeepsTheInstalledHeightIndependentOfDepth(int map, int id, int minimum, int maximum)
+    {
+        ActorFaces probe = CaptureScaledActor(map, id);
+        Assert.InRange(probe.Height, minimum, maximum);
+        Assert.True(probe.Clockwise > 0);
+        Assert.Equal(0, probe.Counterclockwise);
+    }
+
+    [Theory]
+    [InlineData(1818)]
+    [InlineData(2401)]
+    public void InvertedFieldModelsKeepTheirOutwardFaces(int map)
+    {
+        ActorFaces probe = CaptureScaledActor(map, 8);
+        Assert.True(probe.Counterclockwise > 0);
+        Assert.Equal(0, probe.Clockwise);
+    }
+
+    private static ActorFaces CaptureScaledActor(int map, int id)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        session.ChangeField(map);
+        for (int i = 0; i < 8; i++)
+        {
+            session.Tick();
+        }
+
+        // Isolate the installed model from layers which have their own winding.
+        FieldState state = session.State;
+        for (int i = 0; i < session.Field.Background!.Overlays.Count; i++)
+        {
+            state.OverlayVisibility[i] = false;
+        }
+        foreach ((int actorId, FieldActor actor) in state.Actors)
+        {
+            if (actorId != id)
+            {
+                actor.Flags &= ~1;
+            }
+        }
+        state.Sprites.Clear();
+        state.Actors[id].ShadowDisabled = true;
+        ActorFaces probe = new();
+        new Ff9FieldRenderer(resources).Draw(probe, session, 640, 448);
+        return probe;
+    }
+
+    private sealed class ActorFaces : ITriangleRenderer
+    {
+        private float top = float.PositiveInfinity;
+        private float bottom = float.NegativeInfinity;
+        public float Height => bottom - top;
+        public int Clockwise { get; private set; }
+        public int Counterclockwise { get; private set; }
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
+        {
+        }
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            if (material.ClipRectangle == null)
+            {
+                return;
+            }
+            top = Math.Min(top, Math.Min(a.Position.Y, Math.Min(b.Position.Y, c.Position.Y)));
+            bottom = Math.Max(bottom, Math.Max(a.Position.Y, Math.Max(b.Position.Y, c.Position.Y)));
+            Vector2 ab = b.Position - a.Position;
+            Vector2 ac = c.Position - a.Position;
+            float area = ab.X * ac.Y - ab.Y * ac.X;
+            if (area > 0)
+            {
+                Clockwise++;
+            }
+            else if (area < 0)
+            {
+                Counterclockwise++;
+            }
+        }
+
+        public void End()
+        {
+        }
+    }
+
+    [Fact]
     public void WorldCameraProjectsWaterAndTerrainAtTheInstalledClipPlanes()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

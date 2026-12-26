@@ -5,9 +5,9 @@ namespace Memoria.FF8.Rendering;
 internal static class UnityTextureSampling
 {
     // Geometry and field atlases use the first decoded mip level.
-    public static TriangleSampler Sampler(this UnityTexture2D texture)
+    public static TriangleSampler Sampler(this UnityTexture2D texture, bool repeat = false)
     {
-        return (texture.Settings.FilterMode, texture.Settings.WrapMode) switch
+        return (texture.Settings.FilterMode, repeat ? 0 : texture.Settings.WrapMode) switch
         {
             (0, 0) => TriangleSampler.PointWrap,
             (0, 1) => TriangleSampler.PointClamp,

@@ -7,6 +7,33 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff9MovieSeekTests
 {
+    [Fact]
+    public void MovieClockWaitsForTheDecodedCameraBeforeAdvancingTheField()
+    {
+        MovieTiming timing = new(1200, 15, 1);
+        Assert.Equal(176, Ff9Scene.MovieTicksAt(timing, 88, 176 / 30d));
+        Assert.Equal(177, Ff9Scene.MovieTicksAt(timing, 88, 177 / 30d));
+        Assert.Equal(177, Ff9Scene.MovieTicksAt(timing, 88, 179 / 30d));
+        Assert.Equal(179, Ff9Scene.MovieTicksAt(timing, 89, 179 / 30d));
+        Assert.Equal(2397, Ff9Scene.MovieTicksAt(timing, 1198, 80));
+        Assert.Equal(2400, Ff9Scene.MovieTicksAt(timing, 1199, 80));
+    }
+
+    [Fact]
+    public void FinalMovieFadeAdvancesOnBothHalvesOfOneDecodedImage()
+    {
+        MovieState movie = new() { Timing = new MovieTiming(1798, 15, 1), Ticks = 3477 };
+        Assert.Equal(0, Ff9Scene.EndingFade(movie));
+        movie.Ticks++;
+        Assert.Equal(1 / 60f, Ff9Scene.EndingFade(movie));
+        int image = movie.Frame;
+        movie.Ticks++;
+        Assert.Equal(image, movie.Frame);
+        Assert.Equal(2 / 60f, Ff9Scene.EndingFade(movie));
+        movie.Ticks = 3537;
+        Assert.Equal(1, Ff9Scene.EndingFade(movie));
+    }
+
     [Theory]
     [InlineData(0x409)]
     [InlineData(0x413)]

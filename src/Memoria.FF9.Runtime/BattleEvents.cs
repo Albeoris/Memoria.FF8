@@ -180,7 +180,7 @@ public sealed partial class Ff9Battle
             52 => unit.Targetable ? 1 : 0,
             53 => unit.Hidden ? 1 : 0,
             57 => unit.Monster?.ModelId ?? Resources.Assets.Catalog.BattleModels.PlayerModel(unit.Member!.SerialId),
-            58 => unit.HiddenMeshes,
+            58 => unit.ScriptMeshes,
             64 => unit.Row,
             65 => unit.Position,
             66 => unit.Member?.SerialId ?? throw new NotSupportedException("Player serial requested for an enemy."),
@@ -268,10 +268,8 @@ public sealed partial class Ff9Battle
                 unit.SetScale(4096);
                 break;
             case 59:
-                unit.HiddenMeshes |= (ushort)value;
-                break;
             case 60:
-                unit.HiddenMeshes &= ~(ushort)value;
+                unit.SetScriptMeshes((ushort)value, hide: property == 59);
                 break;
             case 61:
             case 63:

@@ -57,7 +57,23 @@ internal sealed partial class Ff9Scene : IDisposable
         general = new UnitySpriteSheet(device, resources.ReadUiAtlas("General Atlas"));
     }
 
-    public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
+    public int MovieTicks => movie is { HasFrame: true } && playing != null ? MovieTicksAt(playing.Timing, movie.MediaFrame, movie.PositionSeconds) : 0;
+
+    internal static int MovieTicksAt(MovieTiming timing, int frame, double seconds)
+    {
+        // The audio clock may have advanced since the last frame was decoded.
+        // Do not run field cuts or finish the movie ahead of the displayed image.
+        int first = FirstMovieTick(timing, frame);
+        int next = FirstMovieTick(timing, frame + 1);
+        int limit = frame + 1 == timing.FrameCount ? next : next - 1;
+        return Math.Clamp((int)(seconds * Ff9Session.FieldTicksPerSecond), Math.Min(first, limit), limit);
+    }
+
+    private static int FirstMovieTick(MovieTiming timing, int frame)
+    {
+        long ticks = frame * (long)Ff9Session.FieldTicksPerSecond * timing.RateDenominator;
+        return checked((int)((ticks + timing.RateNumerator - 1) / timing.RateNumerator));
+    }
 
     public int TickRate(Ff9Session session)
     {
@@ -211,7 +227,7 @@ internal sealed partial class Ff9Scene : IDisposable
         }
         bool showMovie = !cards && !session.GameOver && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
         bool showMap = ShowingResult || !cards && !session.GameOver && session.State.Ending == null && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
-        bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.Track.CameraAt(movie.MediaFrame) != null;
+        bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.CameraAt(movie.MediaFrame) != null;
         if (session.World == null)
         {
             world.Unload();

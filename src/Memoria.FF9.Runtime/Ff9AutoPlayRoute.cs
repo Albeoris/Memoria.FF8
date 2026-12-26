@@ -430,10 +430,21 @@ internal static partial class Ff9AutoPlayRoute
             (1507, 6260) => "8/2",
             (1503, 6260) => "8/2",
             (1504, 6260 or 6270) => "6/2",
+            (1509, 6800) => NeedsDuelSupplies(session) ? "3/3" : "5/2",
+            (1503, 6800) => NeedsDuelSupplies(session) ? "9/2" : "8/2",
+            (1504, 6800) => NeedsDuelSupplies(session) ? "4/2" : "6/2",
+            (1550, 6800) => NeedsDuelSupplies(session) ? "5/2" : "8/2",
+            (1551, 6800) => NeedsDuelSupplies(session) ? "3/2" : "6/2",
+            (1552, 6800) => NeedsDuelSupplies(session) ? "4/2" : "5/2",
+            (1553, 6800) when NeedsDuelSupplies(session) => position.Y < 0 ? "6/3" : "3/2",
+            (1554, 6800) => NeedsDuelSupplies(session) ? "2/2" : "3/2",
+            (1555, 6800) => NeedsDuelSupplies(session) ? "3/2" : "4/2",
+            (1556, 6800) => NeedsDuelSupplies(session) ? "1/2" : "2/2",
+            (1557, 6800) => NeedsDuelSupplies(session) ? "3/2" : "1/2",
             (1551, 6300) => "6/2",
             (1552, 6300) => "5/2",
             (1553, 6300) when NeedsTent(session) => "7/3",
-            (1553, 6300) => position.Y > 0 ? "6/3" : "4/2",
+            (1553, 6300 or 6800) => position.Y > 0 ? "6/3" : "4/2",
             (1554, 6300 or 6305) => "3/2",
             (1555, 6310 or 6795) => "4/2",
             (1556, 6310 or 6795) => "2/2",
@@ -443,6 +454,7 @@ internal static partial class Ff9AutoPlayRoute
             (1557, 6690 or 6890) => "3/2",
             (1600, 6890) => session.Progress.ItemCount(Potion) < 30 && GearPurchase(session, MadainShop) >= 0 ? "133/3" : "8/2",
             (1600, 6620) => "12/3",
+            (1600, 6800) when NeedsDuelSupplies(session) => "8/2",
             (1600, 6610 or 6622 or 6800) => "7/2",
             (1601, 6615 or 6625 or 6800 or 6840) => "15/2",
             (1601, 6620) => "13/2",
@@ -717,14 +729,28 @@ internal static partial class Ff9AutoPlayRoute
             (2718, 10985) => "2/2",
             (2719, 10985 or 10990) => "7/2",
             (2750, 11100 or 11615 or 11765) => "1/3",
+            // Lower the left lift and inspect the hole. Insert the pole, then
+            // use the right lift to reach the weaponsmith on the upper floor.
+            (2800, 11765) when NeedsLiftRepair(session) => "20/2",
             (2800, 11100 or 11615 or 11765) => RestockBeforeMemoria(session) ? "19/2" : "21/2",
-            (2801, 11100 or 11615 or 11765) when RestockBeforeMemoria(session) => position.Y > -700 ? "17/3" : "16/2",
+            (2801, 11100 or 11615 or 11765) when (scenario != 11765 || !NeedsLiftRepair(session)) && RestockBeforeMemoria(session) => position.Y > -700 ? "17/3" : "16/2",
             (2801, 11100 or 11615 or 11765) => position.Y < -700 ? "18/3" : "15/2",
+            (2802, 11765) when NeedsLiftRepair(session) && (session.Machine.Globals[0xb6c >> 3] & 16) != 0 => "27/3",
+            (2802, 11765) when NeedsLiftRepair(session) => session.State.Actors[19].Position.Y >= 1000 ? "25/2" : "26/3",
+            (2802, 11765) when position.Y > -700 => session.State.Actors[17].Position.Y >= 1000 ? "23/2" : "26/3",
+            (2802, 11765) => GearPurchase(session, DaguerreoWeaponShop) >= 0 ? "13/3" : "22/2",
+            (2803, 11765) when NeedsLiftRepair(session) => "24/2",
+            (2803, 11765) when GearPurchase(session, DaguerreoWeaponShop) >= 0 => "25/2",
             (2803, 11100 or 11615 or 11765) => RestockBeforeMemoria(session) ? "17/3" : "24/2",
             (2660, 10995) => "6/2",
             (2659, 10995) => "2/2",
             _ => null
         };
+    }
+
+    private static bool NeedsLiftRepair(Ff9Session session)
+    {
+        return (session.Machine.Globals[0xb6b >> 3] & 8) == 0 && GearPurchase(session, DaguerreoWeaponShop) >= 0;
     }
 
     private static string? Fields2900To9999(Ff9Session session, int scenario, Vector3 position)

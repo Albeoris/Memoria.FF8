@@ -23,6 +23,8 @@ public sealed record Ff9BattleEffectPose(Vector3 Position, float Heading, int Mo
 
 public sealed record BattleCommandTiming(BattleActionKind Kind, int Slot, int Ability, int TargetMask, int Start, int Impact, int End);
 
+internal readonly record struct BattleMeshChange(int Frame, int Slot, int HiddenMeshes);
+
 internal readonly record struct BattleStatusReset(int Frame, int Slot, bool Initialize)
 {
     public const uint Removable = ~(uint)(BattleCondition.EasyKill | BattleCondition.Death | BattleCondition.LowHp | BattleCondition.Stop);
@@ -77,6 +79,7 @@ internal sealed class BattlePerformance
     public bool ItemSpent { get; set; }
     public int? TranceChangeFrame { get; }
     public List<BattleStatusReset> StatusResets { get; } = [];
+    public List<BattleMeshChange> MeshChanges { get; } = [];
     public HashSet<int> EventSignals { get; } = [];
     public HashSet<int> Titles { get; } = [];
     public BattleReflection? Reflection { get; }
@@ -106,6 +109,10 @@ internal sealed class BattlePerformance
 
     private void AddEvents(Ff9BattleEffectNative execution, int start)
     {
+        foreach (BattleMeshChange change in execution.MeshChanges)
+        {
+            MeshChanges.Add(change with { Frame = start + change.Frame });
+        }
         foreach (BattleStatusReset reset in execution.StatusResets)
         {
             StatusResets.Add(reset with { Frame = start + reset.Frame });

@@ -139,6 +139,29 @@ public sealed class Ff9BattleStatusRenderingTests
     }
 
     [Fact]
+    public void InstalledArenaSamplersRespectSkyEdgesAndScrollingGround()
+    {
+        using Ff9Resources resources = Open("MEMORIA_FF9_TEST_ARENA_MATERIALS");
+        using Ff9BattleRenderer renderer = new(resources);
+        Sink sink = new();
+        Check(938, ["image9", "image10"], TriangleSampler.LinearClamp);
+        Check(300, ["image4"], TriangleSampler.LinearWrap);
+
+        void Check(int id, string[] names, TriangleSampler sampler)
+        {
+            Ff9Battle battle = new(resources.LoadBattle(id), Leader(resources), resources.Party, new byte[2048], seed: 26);
+            renderer.Draw(sink, battle, 640, 440);
+            var pages = resources.ReadBattleBackground(id).Pose().Select(part => part.Texture).OfType<Memoria.Unity.Formats.UnityTexture2D>()
+                .Where(texture => names.Contains(texture.Name)).Select(texture => texture.DecodeRgba32()).ToArray();
+            Assert.Equal(names.Length, pages.Length);
+            TriangleMaterial[] visible = sink.Layers.Select(layer => layer.Material)
+                .Where(material => material.Texture != null && pages.Any(bytes => MemoryMarshal.AsBytes(material.Texture.Pixels.AsSpan()).SequenceEqual(bytes))).ToArray();
+            Assert.NotEmpty(visible);
+            Assert.All(visible, material => Assert.Equal(sampler, material.Sampler));
+        }
+    }
+
+    [Fact]
     public void InstalledPetrificationUsesTheDetailTextureOnlyOnTheAffectedUnit()
     {
         using Ff9Resources resources = Open("MEMORIA_FF9_TEST_STATUS_COLORS");

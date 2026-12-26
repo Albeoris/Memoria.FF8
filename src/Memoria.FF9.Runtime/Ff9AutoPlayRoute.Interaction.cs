@@ -81,6 +81,10 @@ internal static partial class Ff9AutoPlayRoute
             // The scene waits for a new button edge after the last line disappears.
             return (session.State.LastButtons & Ff9Session.ConfirmButton) == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default(FieldInput);
         }
+        if (session.State.Map == 1553 && scenario == 6800 && tag == 12 && !session.State.Actors[id].Pathing)
+        {
+            return NeedsDuelSupplies(session) ? new FieldInput(0x40, 0, -1) : new FieldInput(0x10, 0, 1);
+        }
         if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) or (504, 2910 or 2915, 11) or (914, 4470, 31) or (1006, 4660, 12 or 13) or (1017 or 1050, 4660, 11) or (1209, 5030, 13) or (1553, 6300, 12) or (2505, 10510, 16) or (2506, 10510, 20) or (2507, 10510, 1 or 18) or (2505, 10540 or 10580, 18) or (2917, 11710 or 11765, 14) or (2918, 11720 or 11765, 1 or 14 or 15) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x10, 0, 1);
@@ -220,6 +224,7 @@ internal static partial class Ff9AutoPlayRoute
             (1107, 4910, 15, 235) => 1,
             (1254, 5510, 8, 102 or 103 or 104) => StoryChoice(session.Machine.Globals, 104 - dialog.TextId),
             (1254, 5510, 8, 101 or 105 or 224 or 230) => 0,
+            (1509, 6800, 3, _) => 0,
             (1600, 6890, 133, _) => 0,
             (2110, 9330, 8, 109) => 1,
             (2204, 9812, 2, 251) => 2,
@@ -227,6 +232,8 @@ internal static partial class Ff9AutoPlayRoute
             (2204, 9812, 2, 252) => 1,
             (2351, 9950, 15, 239) => 1,
             (2800, 11100 or 11615 or 11765, 24, 111) => 0,
+            (2802, 11765, 29, 131) when NeedsLiftRepair(session) => session.State.Actors[19].Position.Y >= 1000 ? 3 : 2,
+            (2802, 11765, 29, 131) => session.State.Actors[17].Position.Y >= 1000 ? 3 : 0,
             (2750, 11100 or 11615 or 11765, 1, 79) => ChangeCrew(session.Progress.Party) ? 1 : 0,
             (2712, 10980, 16, 348) or (2713, 10980, 6, 348) => 0,
             (2655, 10903, 8, 3) or (2706, 10960, 5, 3) => GearPurchase(session, BranBalShop) >= 0 ? 3 : 6,
@@ -263,8 +270,8 @@ internal static partial class Ff9AutoPlayRoute
         // staircase with a rest point, keeping supplies for the bosses.
         GameProgress progress = session.Progress;
         return TrainingStage(session) &&
-            progress.Party.Find(0) is { Level: < 50 } && progress.ItemCount(Tent) > 4 &&
-            progress.ItemCount(PhoenixDown) > 35 && progress.ItemCount(HiPotion) > 35;
+            progress.Party.Find(0) is { Level: < 62 } && progress.ItemCount(Tent) >= 3 &&
+            progress.ItemCount(PhoenixDown) >= 15 && (progress.ItemCount(HiPotion) >= 15 || progress.Gil < 3000);
     }
 
     private static bool NeedsTent(Ff9Session session)
@@ -362,6 +369,8 @@ internal static partial class Ff9AutoPlayRoute
         FieldState field = session.State;
         return (field.Map, scenario) switch
         {
+            // Walk past the lever prompt to stand on the lift.
+            (2802, 11765) when !NeedsLiftRepair(session) && field.Actors[17].Position.Y >= 1000 && field.Actors[session.Machine.ControlId].Position is { X: > -300, Y: > -700 } => new Vector3(-490, 0, 226),
             (2916, 11765) when TrainAtRestPoint(session) => field.Actors[session.Machine.ControlId].Position.Z < -450 ? new Vector3(671, -1131, 888) : new Vector3(-1220, -442, -2033),
             (116, 1155) => field.Actors.GetValueOrDefault(2)?.Position,
             (153, 1190) when field.Actors.ContainsKey(3) => new Vector3(-1648, -616, 242),
@@ -390,7 +399,7 @@ internal static partial class Ff9AutoPlayRoute
             (1201, 5160) when session.Machine.MapVariables[0x20] == 1 => new Vector3(110, -438, 0),
             (1460, 6208) when session.Machine.Globals[2] == 5 && field.Actors[session.Machine.ControlId].Position.Z < 840 => new Vector3(1720, 95, 1060),
             (1501, 6100) when field.Actors[session.Machine.ControlId].Position.Z < -450 => new Vector3(-960, -90, -180),
-            (1504, 6270) when field.Actors[session.Machine.ControlId].Position.X < 3450 => new Vector3(3720, 1642, 94),
+            (1504, 6270 or 6800) when field.Actors[session.Machine.ControlId].Position.X < 3450 && (scenario == 6270 || !NeedsDuelSupplies(session)) => new Vector3(3720, 1642, 94),
             (1215, 5050) when field.Actors[session.Machine.ControlId].Position.Y > -1600 => new Vector3(0, -1716, -4100),
             (1214, 5050) when field.Actors[session.Machine.ControlId].Position.Y > -1400 => new Vector3(0, -1499, 900),
             (1209, 5030) when field.Actors[session.Machine.ControlId].Position is { Y: > -7000 } and ({ X: > -4800 } or { Z: > 2400 }) => new Vector3(-5340, -4621, 1810),

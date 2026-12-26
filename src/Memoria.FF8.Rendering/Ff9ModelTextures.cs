@@ -25,13 +25,17 @@ internal sealed class Ff9ModelTextures(Ff9Resources resources)
         currentImages.Clear();
     }
 
-    public PixelImage? Image(UnityModelPart part)
+    public TriangleMaterial Bind(UnityModelPart part, TriangleMaterial material, bool repeat = false)
     {
-        if (part.Material is { } binding && currentImages.TryGetValue(binding, out PixelImage? image))
+        if (part.Texture is not { } texture)
         {
-            return image;
+            return material;
         }
-        return part.Texture == null ? null : textures.Get(part.Texture);
+        if (part.Material is { } binding && currentImages.TryGetValue(binding, out PixelImage? frame))
+        {
+            return material with { Texture = frame, Sampler = texture.Sampler(repeat: true) };
+        }
+        return material with { Texture = textures.Get(texture), Sampler = texture.Sampler(repeat) };
     }
 
     public void Animate(int id, int geometry, UnityModel model, int frame, IReadOnlyDictionary<int, TexturePlayback> playbackByTrack, bool blink)

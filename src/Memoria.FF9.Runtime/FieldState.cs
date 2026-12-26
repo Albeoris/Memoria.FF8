@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -29,6 +30,18 @@ public readonly record struct ScreenFade(int Mode, int Frames, int Delay, int Re
             Origin = sameFilter ? color : last.OtherFilter,
             OtherFilter = sameFilter ? last.OtherFilter : color
         };
+    }
+
+    internal ScreenFade OnFieldChange(int frame)
+    {
+        // Both filter colors outlive the field. Rebase the active transition so
+        // the next scene's frame zero picks up at the same interpolation step.
+        if (StartFrame is not int start || Frames <= 0)
+        {
+            return this;
+        }
+        int elapsed = (int)Math.Clamp((long)frame - start, 0, Frames);
+        return this with { StartFrame = -elapsed };
     }
 
     public Vector3 Sample(int frame)
@@ -87,7 +100,18 @@ public sealed partial class FieldActor
     public int Jump { get; set; }
     public int JumpStart { get; set; }
     public int JumpEnd { get; set; }
+
+    [JsonIgnore]
     public Vector3 Scale { get; set; } = new(64);
+
+    // Saved actors store the event's second byte in Z and its third in Y.
+    [JsonInclude, JsonPropertyName("Scale")]
+    private Vector3 StoredScale
+    {
+        get => new(Scale.X, Scale.Z, Scale.Y);
+        set => Scale = new(value.X, value.Z, value.Y);
+    }
+
     public bool ShadowDisabled { get; set; }
     public bool ShadowScaleSpecified { get; set; }
     public int? ShadowDirection { get; set; }

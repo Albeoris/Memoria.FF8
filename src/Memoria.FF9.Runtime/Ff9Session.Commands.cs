@@ -347,11 +347,17 @@ public sealed partial class Ff9Session
             {
                 int id = args.ObjectId();
                 int x = args.Byte();
-                int z = args.Byte();
                 int y = args.Byte();
+                int z = args.Byte();
                 if (State.Actors.TryGetValue(id, out FieldActor? target))
                 {
                     target.Scale = new(x, y, z);
+                    // NG-197. These actors switch texture tracks when their scale is set.
+                    if (State.Map == 576 && id is 4 or >= 8 and <= 11)
+                    {
+                        target.TextureAnimations.Remove(2);
+                        target.TextureAnimations[1] = new TexturePlayback(State.Frame, true);
+                    }
                 }
                 break;
             }

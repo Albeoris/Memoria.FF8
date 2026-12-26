@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Runtime;
@@ -8,7 +9,8 @@ public sealed partial class BattleUnit
     // can subsequently change the very stance, status or target masks it sampled.
     internal readonly record struct Appearance(int Slot, bool Active, int Heading, int Row, int Hp, uint Status, bool TranceModel,
         bool Targetable, bool Hidden, int HiddenMeshes, int Scale, int StandAnimation, int? AttachedTo, byte TargetBone,
-        int? CoveredAlly, bool Covered, bool RunningAway, int EscapeDistance, int AnimationFrame, int? AttachmentBone = null, int? ShadowScale = null, bool StatusesReset = false, BattleStance? Stance = null);
+        int? CoveredAlly, bool Covered, bool RunningAway, int EscapeDistance, int AnimationFrame, int? AttachmentBone = null, int? ShadowScale = null, bool StatusesReset = false, BattleStance? Stance = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ScriptMeshes = null);
 
     internal sealed record Snapshot(Appearance Pose, int? Member, int MaxHp, int MaxMp, int Mp, bool GaugeEnabled, int Trance,
         BattleElementDefense Elements, int[] StatusTime, int[] PulseTime, int Strength, int Magic, int Defense, int Evasion,
@@ -20,7 +22,7 @@ public sealed partial class BattleUnit
     internal Appearance CapturePose()
     {
         return new Appearance(Slot, Active, Heading, Row, Hp, Status, TranceModel, Targetable, Hidden, HiddenMeshes,
-            Scale, StandAnimation, AttachedTo, TargetBone, CoveredAlly?.Slot, Covered, RunningAway, EscapeDistance, AnimationFrame, AttachedTo.HasValue ? AttachmentBone : null, ShadowScale, statusesReset, Stance);
+            Scale, StandAnimation, AttachedTo, TargetBone, CoveredAlly?.Slot, Covered, RunningAway, EscapeDistance, AnimationFrame, AttachedTo.HasValue ? AttachmentBone : null, ShadowScale, statusesReset, Stance, HiddenMeshes == ScriptMeshes ? null : ScriptMeshes);
     }
 
     internal Snapshot Capture()
@@ -36,7 +38,7 @@ public sealed partial class BattleUnit
         if (pose.Slot != Slot || (uint)pose.Row > 2 || pose.Hp < 0 || pose.AnimationFrame < 0 ||
             pose.CoveredAlly is int ally && ((uint)ally >= 4 || slots[ally] == null || ally == Slot) ||
             pose.AttachedTo is int owner && ((uint)owner >= slots.Length || slots[owner] == null || owner == Slot) ||
-            (uint)(pose.AttachmentBone ?? savedJoint) > byte.MaxValue)
+            (uint)(pose.AttachmentBone ?? savedJoint) > byte.MaxValue || pose.ScriptMeshes is < 0 or > ushort.MaxValue)
         {
             throw new InvalidDataException($"Invalid saved battle pose in slot {Slot}.");
         }
@@ -56,6 +58,7 @@ public sealed partial class BattleUnit
         Targetable = pose.Targetable;
         Hidden = pose.Hidden;
         HiddenMeshes = pose.HiddenMeshes;
+        ScriptMeshes = pose.ScriptMeshes ?? pose.HiddenMeshes;
         // Earlier poses applied Mini at draw time and stored no independent shadow transform.
         bool legacyMini = !pose.ShadowScale.HasValue && Has(BattleCondition.Mini);
         Scale = legacyMini ? pose.Scale / 2 : pose.Scale;

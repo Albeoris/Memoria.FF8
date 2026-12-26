@@ -6,6 +6,39 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9CommandTests
 {
     [Fact]
+    public void InstalledStoryReachesTheEndingAndRemainsCompleteAfterResume()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.Is64BitProcess && Directory.Exists(path), "Select installed FFIX resources and the x64 effect plugin.");
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_STORY") == "1", "Enable the full story playthrough.");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        string ending = Path.Combine(directory.FullName, "ending.sav");
+        string resumed = Path.Combine(directory.FullName, "resumed.sav");
+        try
+        {
+            Assert.Equal(0, Ff9Command.Play(["--game-dir", path, "--language", "US", "--max-steps", "2500000", "--output", ending], headless: true));
+            byte[] saved = File.ReadAllBytes(ending);
+            using (Ff9Resources resources = new(path, "US"))
+            {
+                Ff9Session session = Ff9Session.Restore(resources, saved, retainEffectGraphics: false);
+                Assert.True(session.GameCompleted, $"Stopped at tick {session.Progress.Ticks} on field {session.Field.Id}, frame {session.State.Frame}.");
+                Assert.True(session.Finished);
+                Assert.False(session.GameOver);
+                Assert.Null(session.Battle);
+                Assert.Null(session.State.Movie);
+            }
+            Assert.Equal(0, Ff9Command.Play(["--game-dir", path, "--resume", ending, "--max-steps", "1", "--output", resumed], headless: true));
+            Assert.Equal(saved, File.ReadAllBytes(resumed));
+        }
+        finally
+        {
+            File.Delete(ending);
+            File.Delete(resumed);
+            directory.Delete();
+        }
+    }
+
+    [Fact]
     public void BackgroundResumeRetainsTheSavedScriptLanguageAndAdvancesTheSameSession()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

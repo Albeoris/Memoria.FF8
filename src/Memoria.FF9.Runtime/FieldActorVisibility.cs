@@ -47,7 +47,7 @@ public sealed partial class Ff9Session
     {
         carrierPoses.Clear();
         // The movie replaces the field projection and its ordering offset for the late visibility pass.
-        FieldCamera camera = PlayingMovieBackground?.Track.CameraAt(State.Movie!.Frame) ?? background.Cameras[State.Camera];
+        FieldCamera camera = PlayingMovieBackground?.CameraAt(State.Movie!.Frame) ?? background.Cameras[State.Camera];
         FieldActorDisplay profile = resources.FieldActors;
         foreach (EventObject item in Machine.Objects)
         {
@@ -82,6 +82,50 @@ public sealed partial class Ff9Session
             if (restoring)
             {
                 actor.RenderQueue ??= profile.PositionQueue(State.Map, item.Id, actor.Position) ?? profile.InitialQueue(State.Map, item.ScriptId);
+            }
+        }
+        ApplyMovieActorCues();
+    }
+
+    // NG-196. This field applies the movie's actor cues after the event pass.
+    // Flags change script state, while renderer switches leave the next camera latch intact.
+    private void ApplyMovieActorCues()
+    {
+        if (State.Map != 2933 || PlayingMovieBackground == null)
+        {
+            return;
+        }
+
+        int frame = State.Movie!.Frame;
+        if (frame == 42 && State.Actors.TryGetValue(5, out FieldActor? first))
+        {
+            first.Flags = 0;
+        }
+        if (State.Actors.TryGetValue(1, out FieldActor? actor))
+        {
+            switch (frame)
+            {
+                case 366 or 392 or 980:
+                    actor.Flags = 0;
+                    break;
+                case 393:
+                    actor.Flags = 1;
+                    break;
+                case 88 or 391 or 1154 or 1155:
+                    actor.CameraVisible = false;
+                    break;
+                case 89 or >= 629 and <= 635 or 1156:
+                    actor.CameraVisible = true;
+                    break;
+            }
+        }
+        if (frame > 1045 && State.Actors.TryGetValue(4, out FieldActor? last))
+        {
+            // The installed controller's local Y of -30 uses the opposite axis.
+            last.Position = last.Position with { Y = 30 };
+            if (frame == 1154)
+            {
+                last.Flags = 0;
             }
         }
     }

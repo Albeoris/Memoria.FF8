@@ -41,7 +41,7 @@ public sealed partial class Ff9FieldRenderer
         {
             LoadField(field);
         }
-        FieldCamera camera = movie.Track.CameraAt(frame) ?? throw new InvalidDataException($"Missing camera for movie frame {frame}.");
+        FieldCamera camera = movie.CameraAt(frame) ?? throw new InvalidDataException($"Missing camera for movie frame {frame}.");
         FieldBackground background = field.Background ?? throw new InvalidDataException("A movie camera requires a field.");
         movieTexture ??= new MovieFrameTexture();
         PixelImage image = movieTexture.Update(pixels, movieWidth, movieHeight, revision);
@@ -55,7 +55,7 @@ public sealed partial class Ff9FieldRenderer
         {
             TriangleMaterial video = new(image, TriangleBlend.Replace, TriangleDepthComparison.Always, false, 0, TriangleSampler.LinearClamp);
             TrianglePrimitives.Quad(target, origin, size, 1, Vector4.One, video, Vector2.One);
-            bool masked = movie.Masks.TryGetValue(frame, out MovieMask mask);
+            bool masked = movie.TryGetMask(state.Map, frame, out MovieMask mask);
             if (masked)
             {
                 DrawMask(target, movie, mask, origin, size);

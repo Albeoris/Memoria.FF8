@@ -51,6 +51,7 @@ public static class BattleRuntimeTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_132") == "1")
         {
             BattleScriptTests.TestSoloRecovery(resources);
+            BattleProgressTests.TestDuelRoute(resources);
         }
         BattleSkillTests.Selected(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_QUIZ") == "1")
@@ -192,6 +193,10 @@ public static class BattleRuntimeTests
             // The camera request consumes one random byte before the accuracy and strength rolls.
             TestEnemyProgram(resources, 2, 8, 1, 1170);
             TestEnemyProgram(resources, 4, 18, 7, 2625);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_496") == "1")
+        {
+            BattleSignalTests.CheckEntranceVisibility(resources);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_435") == "1")
         {

@@ -1,3 +1,4 @@
+using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -6,6 +7,48 @@ namespace Memoria.FF9.Runtime.Tests;
 /// <summary>Individual battle effects that signal the event interpreter.</summary>
 public static class BattleSignalTests
 {
+    public static void CheckEntranceVisibility(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 938 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(938), progress, resources.Party, globals, seed: 26);
+        while (initial.Frame < 35)
+        {
+            initial.Tick();
+        }
+        Require(initial.Performance?.Effects.Single().EffectId == 496, "the opening runs the installed effect");
+        Require(initial.Units.Take(4).All(unit => unit.HiddenMeshes == 255), "launching the effect must not expose the party early");
+        progress.Ticks = initial.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, initial, progress, globals, out GameProgress resumed, out byte[] vars);
+        initial.Tick();
+        copy.Tick();
+        CheckParty(initial);
+        CheckParty(copy);
+        while (copy.Frame < 309)
+        {
+            copy.Tick();
+        }
+        Require(copy.Performance?.Effects.All(effect => effect.EffectId != 496) != false, "the entrance has ended");
+        resumed.Ticks = copy.Frame;
+        Ff9Battle after = BattleSnapshotTests.Resume(resources, copy, resumed, vars, out _, out _);
+        after.Tick();
+        CheckParty(after);
+        IBattleEventHost host = after;
+        host.WriteMember(0, 59, 2);
+        Require(after.Units[0].HiddenMeshes == 2 && host.ReadMember(0, 58) == 255, "a later hide only changes the selected mesh");
+        host.WriteMember(0, 60, 2);
+        Require(after.Units[0].HiddenMeshes == 0 && host.ReadMember(0, 58) == 253, "a later show updates both masks independently");
+
+        static void CheckParty(Ff9Battle battle)
+        {
+            IBattleEventHost script = battle;
+            Require(battle.Units.Take(4).All(unit => unit.HiddenMeshes == 0 && script.ReadMember(unit.Slot, 58) == 255), "the visible party retains its script mask after the effect shows its meshes");
+            Require(battle.Units.Skip(5).All(unit => unit.HiddenMeshes == 255), "the reveal has no effect on hidden enemy parts");
+        }
+    }
+
     public static void CheckFinalSequence(Ff9Resources resources)
     {
         GameProgress progress = new();

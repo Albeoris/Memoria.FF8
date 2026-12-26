@@ -37,7 +37,7 @@ public sealed partial class Ff9Battle
         {
             BattleUnit actor = Unit(timing.Slot);
             actor.TranceModel = actor.Has(BattleCondition.Trance) && Resources.Assets.Catalog.BattleModels.HasTranceModel(actor.Member!.SerialId);
-            actor.HiddenMeshes = 0;
+            actor.SetScriptMeshes(ushort.MaxValue, hide: false);
             actor.TextureAnimations[2] = new TexturePlayback(actor.TextureFrame, true);
         }
         foreach (BattleStatusReset reset in performance.StatusResets)
@@ -61,6 +61,13 @@ public sealed partial class Ff9Battle
             foreach (BattleVisualStep step in performance.Sequence.ChangesAt(Frame - timing.Start))
             {
                 ApplySequenceChange(timing, step);
+            }
+        }
+        foreach (BattleMeshChange change in performance.MeshChanges)
+        {
+            if (change.Frame == Frame)
+            {
+                Unit(change.Slot).HiddenMeshes = change.HiddenMeshes;
             }
         }
         TickSounds(performance);

@@ -266,6 +266,7 @@ internal static class BattleProgressTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_932") == "1")
         {
             TestHeatAndRevival(resources);
+            TestMemoriaSupplies(resources);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_70") == "1")
         {
@@ -275,6 +276,7 @@ internal static class BattleProgressTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_107") == "1")
         {
             TestCasterSupport(resources);
+            TestPotionChoice(resources);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_116") == "1")
         {
@@ -690,6 +692,34 @@ internal static class BattleProgressTests
         Require(PlanTurn(supplied, 1) is { Kind: BattleActionKind.Spell }, "a restored mage with an Ether available can spend the reserve");
     }
 
+    internal static void TestPotionChoice(Ff9Resources resources)
+    {
+        foreach (bool chemist in new[] { false, true })
+        {
+            GameProgress progress = Party(resources, 0);
+            progress.LastBattle = 107;
+            PartyMember actor = progress.Party.Members[0];
+            actor.Hp = 100;
+            actor.MaxHp = 500;
+            actor.EquippedSupport = chemist ? 1UL << (int)SupportAbility.Chemist : 0;
+            progress.Inventory.Clear();
+            progress.AddItem(236, 1);
+            progress.AddItem(237, 1);
+            byte[] globals = new byte[2048];
+            Ff9Battle battle = new(resources.LoadBattle(107), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+            int item = chemist ? 236 : 237;
+            Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Item, TargetMask: 1 } order && order.Ability == item, "the restorative shortcut accounts for the user's Chemist bonus");
+            progress.Ticks = battle.Frame;
+            Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+            for (int tick = 0; tick < 240 && resumed.ItemCount(item) != 0; tick++)
+            {
+                copy.Units[^1].Atb = 0;
+                copy.Tick();
+            }
+            Require(copy.Units[0].Hp == (chemist ? 400 : 500) && resumed.ItemCount(item) == 0 && resumed.ItemCount(chemist ? 237 : 236) == 1, "the queued potion restores HP once and leaves the other item in stock");
+        }
+    }
+
     internal static void TestCasterSupport(Ff9Resources resources)
     {
         GameProgress progress = new() { LastBattle = 107 };
@@ -877,6 +907,60 @@ internal static class BattleProgressTests
             copy.Tick();
         }
         Require(resumed.ItemCount(85) == 0 && resumed.ItemCount(22) == 1 && copy.Units[^1].Hp < battle.Units[^1].Hp, "a loaded throw consumes one projectile on impact");
+    }
+
+    internal static void TestDuelRoute(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources, false);
+        GameProgress progress = session.Progress;
+        progress.Inventory.Clear();
+        progress.Gil = 5000;
+        BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 6800);
+        session.ChangeField(1600);
+        Require(Ff9AutoPlayRoute.Objective(session, 6800, default) == "8/2", "return to the mountain path when the local shop is closed and the party lacks healing");
+        session.ChangeField(1509);
+        Require(Ff9AutoPlayRoute.Objective(session, 6800, default) == "3/3", "open the item counter in Conde Petie");
+        session.State.Shop = new ShopMenu { Shop = 27 };
+        Ff9AutoPlayController driver = new(session);
+        for (int tick = 0; tick < 600 && session.State.Shop != null; tick++)
+        {
+            session.Tick(driver.NextInput());
+        }
+        Require(session.State.Shop == null && progress.ItemCount(236) == 40 && progress.ItemCount(240) == 15, "stock for the duel and the following battles");
+        Require(progress.Gil == 5000 - 40 * resources.Party.Items[236].Price - 15 * resources.Party.Items[240].Price, "the route pays the selected shop's prices");
+        session.ChangeField(1600);
+        Require(Ff9AutoPlayRoute.Objective(session, 6800, default) == "7/2", "resume the rescue rather than revisiting the shop");
+    }
+
+    internal static void TestMemoriaSupplies(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources, false);
+        session.Progress.Inventory.Clear();
+        session.Progress.AddItem(237, 36);
+        session.Progress.AddItem(240, 71);
+        session.Progress.AddItem(253, 3);
+        session.Progress.AddItem(92, 2);
+        session.Progress.AddItem(154, 1);
+        session.Progress.AddItem(1, 1);
+        session.Progress.Gil = 0;
+        BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 11615);
+        session.ChangeField(2803);
+        session.State.Shop = new ShopMenu { Shop = 30 };
+        Ff9AutoPlayController driver = new(session);
+        bool resumed = false;
+        for (int tick = 0; tick < 600 && session.State.Shop != null; tick++)
+        {
+            session.Tick(driver.NextInput());
+            if (!resumed && session.Progress.ItemCount(1) == 0)
+            {
+                session = Ff9Session.Restore(resources, session.Capture(), false);
+                driver = new Ff9AutoPlayController(session);
+                resumed = true;
+            }
+        }
+        Require(resumed && session.State.Shop == null && session.Progress.ItemCount(240) == 72, "reopen buying after selling the spare weapon for the last revival");
+        Require(session.Progress.ItemCount(92) == 2 && session.Progress.ItemCount(154) == 1, "preserve the spare gear needed by the party switch");
+        Require(session.Progress.Gil == resources.Party.Items[1].Price / 2 - resources.Party.Items[240].Price, "the restored transaction does not sell an item twice");
     }
 
     internal static void TestOeilvertRoute(Ff9Resources resources)

@@ -543,6 +543,12 @@ public sealed partial class Ff9Battle
 
     private FieldInput? OpeningTent(BattleUnit enemy)
     {
+        // Blind and Silence cannot interrupt guaranteed hits, fixed HP or
+        // status rolls that have no magical command flag.
+        if (Resources.Scene.Attacks.All(attack => (attack.Category & 2) == 0 && attack.Program is 11 or 25 or 64 or 100 or 107))
+        {
+            return null;
+        }
         // A Tent heals its target. Try it before damage against a strong lone opponent.
         // Silence alone is worth the cost if it can interrupt a Float and expulsion combo.
         bool canExpel = Resources.Scene.Attacks.Any(attack => attack.Program == 106);
@@ -620,6 +626,13 @@ public sealed partial class Ff9Battle
 
         bool IsRestorative(BattleActionKind kind, int ability, int slot)
         {
+            // A group spell's target mask includes fallen party members.
+            // Only a revival can restore one of them to the turn order.
+            if (!unit.Alive)
+            {
+                return !magic && (kind == BattleActionKind.Item && BattleItem(ability)?.Program == 72 ||
+                    kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 13 or 49);
+            }
             if (kind == BattleActionKind.Item)
             {
                 int? program = BattleItem(ability)?.Program;
@@ -638,7 +651,7 @@ public sealed partial class Ff9Battle
             {
                 return FindItem(62);
             }
-            int potion = FindItem(69);
+            int potion = FindItem(69, patient: target);
             if (target.IsPlayer && target.Has(BattleCondition.Blind) && (potion < 0 || target.Hp * 2 > target.MaxHp))
             {
                 int cure = FindItem(73, (uint)BattleCondition.Blind);
@@ -652,9 +665,10 @@ public sealed partial class Ff9Battle
         return target.IsPlayer && !target.Has(BattleCondition.Zombie | BattleCondition.Petrify) ? FindItem(72) : -1;
     }
 
-    private int FindItem(int program, uint status = 0)
+    private int FindItem(int program, uint status = 0, BattleUnit? patient = null)
     {
         int first = _catalog.Items.Length - _catalog.ItemEffects.Length;
+        int fallback = -1;
         for (int i = 0; i < _catalog.ItemEffects.Length; i++)
         {
             int id = first + i;
@@ -665,11 +679,18 @@ public sealed partial class Ff9Battle
             }
             if (AvailableItemCount(id) > 0)
             {
-                return first + i;
+                // In the restorative shortcut, prefer a stronger potion
+                // when the weaker one would require two or more turns.
+                if (patient is { IsPlayer: true } && ReadySlot is int slot && patient.MaxHp - patient.Hp >= 2 * ItemRecovery(Unit(slot), item))
+                {
+                    fallback = id;
+                    continue;
+                }
+                return id;
             }
         }
 
-        return -1;
+        return fallback;
     }
 
     private BattleUnit? SwordPartner(BattleUnit actor)

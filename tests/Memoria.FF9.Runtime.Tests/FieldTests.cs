@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Text.Json;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.Unity.Formats;
@@ -13,12 +14,25 @@ public static class FieldTests
         BackgroundTables();
         BackgroundCoverage();
         MovieCameraAndMask();
+        FieldFilterTransfer();
         WalkmeshQueries();
         if (gameRoot is not null)
         {
             InstalledField(gameRoot);
             InstalledMovieDepth(gameRoot);
+            InstalledEndingMovie(gameRoot);
+            InstalledFieldScale(gameRoot);
         }
+    }
+
+    private static void FieldFilterTransfer()
+    {
+        ScreenFade tint = new ScreenFade(0, 0, 0, 10, 20, 30).Begin(1, null);
+        ScreenFade fade = new ScreenFade(6, 8, 0, 200, 160, 120).Begin(10, tint);
+        ScreenFade next = fade.OnFieldChange(13);
+        Require(next.Sample(0) == fade.Sample(13) && next.Sample(1) == fade.Sample(14), "field loading preserves the fade phase");
+        Require(next.Sample(5) == fade.Sample(18) && next.OnFieldChange(59).Sample(0) == fade.Sample(18), "a completed fade stays complete");
+        Require(tint.Begin(1, next).Origin == new Vector3(10, 20, 30), "the inactive color channel survives field loading");
     }
 
     private static void MovieCameraAndMask()
@@ -220,6 +234,118 @@ public static class FieldTests
         Write16(block, 60 + 12, 4);
         RejectInvalid(() => FieldWalkmesh.Parse(data));
         RejectInvalid(() => FieldWalkmesh.Parse([]));
+    }
+
+    private static void InstalledFieldScale(string gameRoot)
+    {
+        using Ff9Resources resources = new(gameRoot);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 3160);
+        BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals.AsSpan(2), 100);
+        session.ChangeField(576);
+        session.Tick();
+        session.Tick();
+
+        byte[] save = session.Capture();
+        using JsonDocument json = JsonDocument.Parse(save);
+        JsonElement scale = json.RootElement.GetProperty("Field").GetProperty("Actors").GetProperty("4").GetProperty("Scale");
+        Require(scale.GetProperty("Y").GetSingle() == 30 && scale.GetProperty("Z").GetSingle() == 20, "existing save axis order");
+        session = Ff9Session.Restore(resources, save, retainEffectGraphics: false);
+        session.Tick();
+        for (int id = 4; id <= 11; id++)
+        {
+            FieldActor actor = session.State.Actors[id];
+            Require(actor.Scale == new Vector3(30, 20, 30), $"scale axes on object {id}");
+            if (id is 4 or >= 8)
+            {
+                Require(resources.ReadTextureTracks(actor.Model).Length >= 3, $"texture table for {id}");
+                Require(actor.TextureAnimations[1] == new TexturePlayback(1, true) && !actor.TextureAnimations.ContainsKey(2), $"texture switch on object {id}");
+            }
+            else
+            {
+                Require(actor.TextureAnimations.Count == 0, $"unaffected texture set on object {id}");
+            }
+        }
+    }
+
+    private static void InstalledEndingMovie(string gameRoot)
+    {
+        using Ff9Resources resources = new(gameRoot);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        session.ChangeField(2933);
+        int tick = 0;
+        while (tick < 2000 && session.State.Movie is not { Id: 0x409, Playing: true })
+        {
+            bool confirm = session.State.Movie is not { Playing: true, Ended: false } && tick % 4 < 2;
+            session.Tick(new FieldInput(confirm ? Ff9Session.ConfirmButton : 0));
+            tick++;
+        }
+        Require(session.State.Movie is { Id: 0x409, Playing: true, Frame: 0 }, "full-screen movie leaves the actors ready for the field camera");
+        MovieBackground background = session.PlayingMovieBackground!;
+        Require(!background.TryGetMask(2933, 0, out _), "the first field image precedes the first mask");
+        Require(background.TryGetMask(2933, 89, out MovieMask mask) && mask == background.Masks[88], "late mask numbering");
+        Require(background.TryGetMask(2934, 89, out mask) && mask == background.Masks[89], "ordinary mask numbering");
+        for (int i = 1149; i <= 1156; i++)
+        {
+            int camera = i is >= 1152 and <= 1155 ? 1151 : i;
+            int key = i <= 1154 ? 1148 : i - 1;
+            Require(background.CameraAt(i) == background.Track.CameraAt(camera), $"camera selection at {i}");
+            Require(background.TryGetMask(2933, i, out mask) && mask == background.Masks[key], $"mask selection at {i}");
+        }
+        Require(background.Track.CameraAt(1152) != background.Track.CameraAt(1151), "the original camera rows remain available");
+
+        Advance(42);
+        Require(Actor(5).Flags == 0, "first actor cut");
+        Advance(88);
+        Require((Actor(1).Flags & 1) != 0 && !Actor(1).CameraVisible, "renderer-only hide");
+        Advance(89);
+        Require(Actor(1).CameraVisible, "renderer-only show");
+        Advance(366);
+        Require(Actor(1).Flags == 0, "first scripted flag reset");
+        Advance(391);
+        Require(!Actor(1).CameraVisible, "hide before switching flags");
+        Advance(392);
+        Require(Actor(1).Flags == 0, "flag reset wins over coincident renderer cue");
+        Advance(393);
+        Require(Actor(1).Flags == 1, "explicit flag restore");
+        Advance(628);
+        Actor(1).FrontCamera = false;
+        Advance(629);
+        Require(Actor(1).CameraVisible, "late renderer cue after the visibility pass");
+        Advance(980);
+        Require(Actor(1).Flags == 0, "last scripted flag reset");
+        Advance(1045);
+        Require(Actor(4).Position.Y == 0, "last actor still at event height");
+        Advance(1046);
+        Require(Actor(4).Position.Y == 30, "last actor moved by the camera");
+        Advance(1153);
+        session.Tick();
+        session = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        Require(session.State.Movie?.Frame == 1153 && session.PlayingMovieBackground?.CameraAt(1153) == background.Track.CameraAt(1151), "restore during both holds");
+        Advance(1154);
+        Require(Actor(4).Flags == 0 && !Actor(1).CameraVisible, "late cut after restore");
+        Advance(1155);
+        session = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        Require(!Actor(1).CameraVisible && Actor(4).Position.Y == 30, "actor cue retained through restore");
+        Advance(1156);
+        Require(Actor(1).CameraVisible, "normal rendering resumes");
+        Advance(1199);
+        for (int i = 0; i < 10 && session.State.Map == 2933; i++)
+        {
+            session.Tick();
+        }
+        Require(session.State.Map == 2934 && session.PlayingMovieBackground == null, "following field has no stale movie");
+
+        FieldActor Actor(int id) => session.State.Actors[id];
+
+        void Advance(int frame)
+        {
+            while (session.State.Movie is { Playing: true, Ended: false } movie && movie.Frame < frame)
+            {
+                session.Tick();
+            }
+            Require(session.State.Movie?.Frame == frame, $"field movie reached {frame}");
+        }
     }
 
     private static void InstalledMovieDepth(string gameRoot)

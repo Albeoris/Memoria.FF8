@@ -8,6 +8,10 @@ internal static class BattleItemTests
     internal static void Run(Ff9Resources resources, int id)
     {
         TestUse(resources, id, seed: 1);
+        if (id == 240)
+        {
+            TestGroupCureAndRevival(resources);
+        }
         if (id == 242)
         {
             TestPetrifiedAlly(resources);
@@ -17,6 +21,45 @@ internal static class BattleItemTests
         if (id == 253)
         {
             TestUse(resources, id, seed: 0);
+        }
+    }
+
+    private static void TestGroupCureAndRevival(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 336 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [2, 0, 1, -1];
+        progress.Inventory.Clear();
+        progress.AddItem(240, 1);
+        progress.Party.Members[0].Hp = 30;
+        progress.Party.Members[1].Hp = 0;
+        progress.Party.Members[2].Hp = 30;
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        foreach (BattleUnit unit in battle.Units)
+        {
+            unit.Atb = 0;
+        }
+        battle.Units[0].Atb = battle.Units[0].MaxAtb;
+        while (battle.Frame < 100 && !battle.Units[0].Queued)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        if (!battle.Units[0].Queued)
+        {
+            throw new InvalidOperationException("The healer did not queue a group Cure.");
+        }
+        progress.Ticks = battle.Frame;
+        battle = Ff9Battle.Restore(resources, progress, globals, battle.Capture(randomEncounter: false), retainEffectGraphics: false);
+        battle.Units[1].Atb = battle.Units[1].MaxAtb;
+        while (battle.Frame < 350 && battle.Actions.Count < 2)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        if (battle.Actions is not [{ Kind: BattleActionKind.Spell, Program: 10, TargetMask: 7 }, { Kind: BattleActionKind.Item, Ability: 240, TargetMask: 4 }] ||
+            !battle.Units[2].Alive || progress.ItemCount(240) != 0)
+        {
+            throw new InvalidOperationException("The group Cure includes the fallen ally in its mask but cannot replace Phoenix Down.");
         }
     }
 

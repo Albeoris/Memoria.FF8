@@ -66,6 +66,11 @@ public sealed partial class Ff9Battle
         return true;
     }
 
+    private static int ItemRecovery(BattleUnit actor, ItemEffect item)
+    {
+        return Math.Min(9999, (actor.Supports(SupportAbility.Chemist) ? 30 : 15) * item.Power);
+    }
+
     private void UseItem(Command command)
     {
         ItemEffect item = BattleItem(command.Ability) ?? throw new InvalidDataException($"Unsupported battle item {command.Ability}.");
@@ -87,7 +92,7 @@ public sealed partial class Ff9Battle
                 miss = !target.Alive;
                 if (!miss)
                 {
-                    int amount = target.Has(BattleCondition.Petrify) ? 0 : Math.Min(9999, (Unit(command.Slot).Supports(SupportAbility.Chemist) ? 30 : 15) * item.Power);
+                    int amount = target.Has(BattleCondition.Petrify) ? 0 : ItemRecovery(Unit(command.Slot), item);
                     int damage = undead ? amount : -amount;
                     if (item.Program == 69)
                     {
