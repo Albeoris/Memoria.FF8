@@ -27,9 +27,9 @@ internal sealed partial class PartyTableReader
         return float.IsFinite(value) ? value : throw Invalid();
     }
 
-    private void LocateField(ILOpCode operation, string name)
+    private void LocateField(ILOpCode operation, string name, string owner = "battlebg")
     {
-        TypeDefinition type = FindType("battlebg");
+        TypeDefinition type = FindType(owner);
         FieldDefinitionHandle field = type.GetFields().Single(handle => metadata.StringComparer.Equals(metadata.GetFieldDefinition(handle).Name, name));
         Span<byte> match = stackalloc byte[5];
         match[0] = (byte)operation;

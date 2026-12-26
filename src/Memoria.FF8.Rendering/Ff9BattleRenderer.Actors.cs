@@ -159,8 +159,7 @@ public sealed partial class Ff9BattleRenderer
         int motion = effect?.Motion ?? StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
         int tick = unit.AnimationFrame + (unit.StartsPaused ? 0 : openingFrame) + (unit.MotionPaused ? 0 : victoryFrame.GetValueOrDefault());
-        float seconds = tick / (float)Ff9Session.FieldTicksPerSecond;
-        float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : clip.DurationSeconds > 0 ? seconds % clip.DurationSeconds : 0;
+        float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : IdleSample(tick, clip.FrameCount, clip.DurationSeconds);
         float intensity = 1;
         if (victoryFrame is int elapsedTicks)
         {
@@ -199,6 +198,13 @@ public sealed partial class Ff9BattleRenderer
         Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity);
         actors[unit.Slot] = pose;
         return pose;
+    }
+
+    internal static float IdleSample(int tick, int frameCount, float duration)
+    {
+        // The player samples the terminal frame before resetting and incrementing the counter.
+        int frame = tick <= 0 ? 0 : (tick - 1) % frameCount + 1;
+        return frame / (float)frameCount * duration;
     }
 
     private static int StandMotion(BattleUnit unit)

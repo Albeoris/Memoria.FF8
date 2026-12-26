@@ -73,9 +73,8 @@ internal sealed partial class Ff9Scene
             {
                 DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);
                 string source = dialog.Step is int step ? page.Source[..page.Steps[step].VisibleLength] : page.Source;
-                string message = session.Progress.MessageText(resources, session.Field, source, session.State.MessageValues, code => ButtonLabel(keyboard, code));
-                message = FormatChoices(message, dialog);
-                if (message.Length != 0)
+                IReadOnlyList<MessagePart> message = session.Progress.MessageParts(resources, session.Field, source, session.State.MessageValues, code => ButtonLabel(keyboard, code));
+                if (message.Count != 0)
                 {
                     bottom = DrawDialog(session, dialog, page, message, bounds, bottom, margin, size);
                 }
@@ -176,8 +175,17 @@ internal sealed partial class Ff9Scene
 
         if ((battle.Message ?? battle.BattleMessage) is { } message)
         {
-            string line = session.Progress.MessageText(resources, session.Field, message, battle.MessageValues, code => ButtonLabel(keyboard, code));
-            DrawPanel(line, bounds, bounds.Top + gap, gap, size, Color.White, atTop: true);
+            IReadOnlyList<MessagePart> parts = session.Progress.MessageParts(resources, session.Field, message, battle.MessageValues, code => ButtonLabel(keyboard, code));
+            Ff9MessageLayout layout = MeasureMessage(parts, null, Math.Max(1, bounds.Width - 4 * gap), size);
+            if (layout.Width > 0)
+            {
+                int textWidth = Math.Min((int)MathF.Ceiling(layout.Width), bounds.Width - 4 * gap);
+                Rectangle content = new(bounds.Center.X - textWidth / 2, bounds.Top + 2 * gap, textWidth, (int)MathF.Ceiling(layout.Height));
+                Rectangle window = content;
+                window.Inflate(gap, gap);
+                Panel(window, gap);
+                PaintMessage(layout, content, size);
+            }
         }
         if (battle.Message == null && battle.ReadySlot.HasValue)
         {
@@ -275,7 +283,7 @@ internal sealed partial class Ff9Scene
         return kind switch
         {
             BattleActionKind.Item or BattleActionKind.Throw when ability >= 0 => progress.ItemName(resources, ability),
-            BattleActionKind.Spell or BattleActionKind.Steal when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
+            BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Jump or BattleActionKind.Spear when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
             BattleActionKind.Attack => FieldMessages.PlainText(resources.CommandNames[1]),
             BattleActionKind.Defend => FieldMessages.PlainText(resources.CommandNames[4]),
             _ => "—"

@@ -12,12 +12,17 @@ public sealed class Ff9WorldFogGpuTests
     {
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
-        TriangleFogProfile below = new(16, Vector2.UnitX, -2, 0.1f);
+        TriangleFogProfile below = new(16, Vector3.UnitY, -2, 0.1f);
         TriangleMaterial material = new(null) { FogProfile = below, FogStart = 10, FogEnd = 20 };
         Color[] mist = Draw(material);
         Check(mist, 16, 16, 204);
         Check(mist, 16, 8, 244);
         Check(mist, 16, 24, 127);
+
+        Color[] banked = Draw(material with { FogProfile = below with { VerticalAxis = Vector3.UnitX } });
+        Check(banked, 16, 16, 204);
+        Check(banked, 24, 16, 244);
+        Check(banked, 8, 16, 127);
 
         Color[] above = Draw(material with { FogProfile = below with { CameraHeight = 2 } });
         Check(above, 16, 16, 255);

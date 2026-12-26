@@ -3,9 +3,58 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
 
-/// <summary>Isolated to the battle effect with a script-visible event signal.</summary>
+/// <summary>Individual battle effects that signal the event interpreter.</summary>
 public static class BattleSignalTests
 {
+    public static void CheckFinalSequence(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 9000;
+            member.Level = 70;
+        }
+        byte[] globals = new byte[2048];
+        globals[199] = 0x20;
+        Ff9Battle battle = new(resources.LoadBattle(938), progress, resources.Party, globals, seed: 26);
+        List<int> fades = [];
+        battle.Sound += sound =>
+        {
+            if (sound is { Command: 0x8601, Parameter: 30, Value: 0 })
+            {
+                fades.Add(battle.Frame);
+            }
+        };
+        AdvanceTo(370);
+        ((Memoria.FF9.Events.IBattleEventHost)battle).WriteMember(4, 36, 1);
+        AdvanceTo(805);
+        Require(battle.CurrentTiming is { Kind: BattleActionKind.ScriptSequence, Ability: 4, Start: 675, End: 1506 }, "the final script starts its own sequence");
+        Require(fades.Count == 0 && globals[199] == 0x20 && battle.Fade == null, "precomputation did not advance either event wait");
+        battle.Tick(battle.AutoPlayInput());
+        Require(fades.SequenceEqual([805]) && globals[199] == 0x20, "the first signal fades music and the script clears just the handshake bit");
+        AdvanceTo(1473);
+        Require(battle.Fade == null && globals[199] == 0x20, "the second wait remains active");
+        battle.Tick(battle.AutoPlayInput());
+        Require(battle.Fade is { StartFrame: 1473, Frames: 1, Red: 255, Green: 255, Blue: 255 } && globals[199] == 0x30, "the second signal starts the installed screen fade");
+        AdvanceTo(1506);
+        Require(battle.SequencePlaying && !battle.Finished && battle.Result == 0, "the exit waits for effect completion");
+        battle.Tick(battle.AutoPlayInput());
+        Require(!battle.SequencePlaying && !battle.Finished && battle.Result == 5, "the post-battle event runs before returning to the field");
+        AdvanceTo(1513);
+        Require(battle.Finished && battle.NextMap == 2929 && fades.Count == 1, "the event returns to the selected map after a single music fade");
+
+        void AdvanceTo(int frame)
+        {
+            while (battle.Frame < frame && !battle.Finished)
+            {
+                battle.Tick(battle.AutoPlayInput());
+            }
+            Require(battle.Frame == frame, "the battle did not exit prematurely");
+        }
+    }
+
     public static void Run(string gameRoot)
     {
         using Ff9Resources resources = new(gameRoot);

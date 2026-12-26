@@ -47,6 +47,11 @@ public static partial class WorldTests
         UnityUiAtlas general = resources.ReadUiAtlas("General Atlas");
         string[] markers = ["world_map_full_pointer_location", "world_map_mini_pointer_camera", "world_map_mini_pointer_character", "world_map_mini_pointer_airship", "world_map_mini_pointer_chocobo", "cursor_hand_choice"];
         Require(markers.All(general.Sprites.ContainsKey), "navigation markers");
+        WorldHud hud = resources.WorldHud;
+        Require(hud.Full.Player.Duration == 0.7f && hud.Mini.Player.Duration == 2 && hud.Full.Ship.Size == new Vector2(32) && hud.Mini.Camera.Size == new Vector2(64, 40), "level navigation widgets");
+        Require(hud.Full.Ship.ColorAt(0.5).X == 0 && hud.Full.Ship.ColorAt(1).X == 1 && hud.Mini.Chocobo.ColorAt(1).X == 0.5f, "navigation marker animation");
+        UnityUiAtlas hints = resources.ReadUiAtlas("Chocograph Atlas");
+        Require(hints.Sprites.ContainsKey("chocograph_map_frame") && Enumerable.Range(0, 24).All(index => hints.Sprites.ContainsKey($"chocograph_map_{index:D2}")), "all equipped Chocograph images");
         UnityUiAtlas buttons = resources.ReadUiAtlas("Screen Button Atlas");
         Require(buttons.Sprites.ContainsKey("world_map_mini_mistcontinent") && buttons.Sprites.ContainsKey("world_map_mini_all"), "miniature map images");
 

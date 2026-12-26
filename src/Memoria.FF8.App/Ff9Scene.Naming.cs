@@ -12,7 +12,19 @@ internal sealed partial class Ff9Scene
 {
     private MenuController? namingMenu;
     private MonoGameUiCanvas? namingCanvas;
-    private Texture2D? namingPixel;
+    private Texture2D? uiPixel;
+    private Texture2D UiPixel
+    {
+        get
+        {
+            if (uiPixel == null)
+            {
+                uiPixel = new Texture2D(device, 1, 1);
+                uiPixel.SetData(new[] { Color.White });
+            }
+            return uiPixel;
+        }
+    }
     private readonly MenuTheme namingTheme = new();
 
     public bool IsTypingName => namingMenu?.IsTypingName == true;
@@ -36,9 +48,7 @@ internal sealed partial class Ff9Scene
         {
             if (namingCanvas == null)
             {
-                namingPixel = new Texture2D(device, 1, 1);
-                namingPixel.SetData(new[] { Color.White });
-                namingCanvas = new MonoGameUiCanvas(device, batch, namingPixel, text, resources.RootDirectory)
+                namingCanvas = new MonoGameUiCanvas(device, batch, UiPixel, text, resources.RootDirectory)
                 {
                     HostMenuPointer = new UiImageSource(UiImageKind.HostArtwork, 1)
                 };
@@ -97,6 +107,5 @@ internal sealed partial class Ff9Scene
     private void DisposeNaming()
     {
         namingCanvas?.Dispose();
-        namingPixel?.Dispose();
     }
 }

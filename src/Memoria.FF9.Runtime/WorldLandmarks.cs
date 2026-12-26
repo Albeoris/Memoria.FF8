@@ -63,6 +63,10 @@ public sealed partial class Ff9Session
 
     private void SelectWorldTrack(WorldMotionProfile profile)
     {
+        if (Progress.World!.Parameters.GetValueOrDefault(39) == 3)
+        {
+            return;
+        }
         int track = World!.Landmarks.Track(profile.Music, Progress.World!.Scenario, World.Disc);
         if (track == worldTrack)
         {
@@ -97,6 +101,7 @@ public sealed partial class Ff9Session
     private void LandWorldVehicle()
     {
         WorldState state = Progress.World!;
+        BeginWorldCameraTransition(0, 64);
         state.StopPilot();
         state.CameraTransition = true;
         state.ResetSpeed();
@@ -121,7 +126,13 @@ public sealed partial class Ff9Session
             StopVehicleSounds();
         }
 
-        state.ChangeController(World!, Machine.Globals[190]);
+        int selected = Machine.Globals[190];
+        if (!landed && (uint)selected < World!.Controllers.Count)
+        {
+            bool sameHeightMode = World.Controllers[state.Control].Flying == World.Controllers[selected].Flying;
+            BeginWorldCameraTransition(selected, sameHeightMode ? 512 : 64);
+        }
+        state.ChangeController(World!, selected);
         WorldMotionProfile next = World!.Controllers[state.Control];
         if (landed)
         {

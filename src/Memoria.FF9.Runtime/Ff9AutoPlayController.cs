@@ -136,10 +136,14 @@ public sealed class Ff9AutoPlayController
         }
 
         FieldActor player = field.Actors[session.Machine.ControlId];
+        if (field.Map == 1423 && scenario == 5900)
+        {
+            return Ff9AutoPlayRoute.TrapCorridorInput(session, player.Position);
+        }
         string? objective = Ff9AutoPlayRoute.Objective(session, scenario, player.Position);
         // The script's map index distinguishes different entrances, including lift floors.
         int mapIndex = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals.AsSpan(2));
-        string current = $"{field.Map}/{scenario}/{mapIndex}/{session.Machine.ControlId}/{field.AttributeMask}/{objective}";
+        string current = $"{field.Map}/{scenario}/{mapIndex}/{session.Machine.ControlId}/{field.AttributeMask}/{Ff9AutoPlayRoute.RoutePhase(session)}/{objective}";
         if (visitKey != current || lastPosition == player.Position && path.Count > 0 && field.Contact.Timer == 0)
         {
             if (visitKey != null && pending != null)

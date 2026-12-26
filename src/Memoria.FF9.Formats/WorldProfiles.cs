@@ -30,14 +30,21 @@ public readonly record struct WorldWeather(Vector3 Fog, Vector3 Sky, Vector3 Sky
     public Vector3 Light2 { get; init; }
     public float ShadowFactor { get; init; }
 
+    public Vector3 SurfaceLight => Lighting(new Vector3(0.5f));
+
+    public Vector3 Lighting(Vector3 weights)
+    {
+        float directional = Vector3.Dot(new Vector3(Light0.X, Light1.X, Light2.X), weights) * LightFactor;
+        return Vector3.Clamp(Ambient * 2 + new Vector3(directional), Vector3.Zero, Vector3.One);
+    }
+
     public Vector3 ActorLight
     {
         get
         {
             // The installed world vertex pass uses each light's red channel as
             // an intensity and applies the saturated illumination twice.
-            float directional = (Light0.X + Light1.X + Light2.X) * LightFactor * 0.8f;
-            Vector3 light = Vector3.Clamp(Ambient * 2 + new Vector3(directional), Vector3.Zero, Vector3.One);
+            Vector3 light = Lighting(new Vector3(0.8f));
             return light * light;
         }
     }

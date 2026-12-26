@@ -87,6 +87,10 @@ public sealed partial class Ff9WorldRenderer
             float horizontal = new Vector2(direction.X, direction.Z).Length();
             Vector3 up = horizontal > 0 ? Vector3.UnitY : Vector3.UnitZ;
             Transform = Matrix4x4.CreateLookAtLeftHanded(Eye, pose.Aim, up);
+            if (pose.Roll != 0)
+            {
+                Transform *= Matrix4x4.CreateRotationZ(-pose.Roll);
+            }
             // Fog is clipped in view Z. A square centered on the eye with this radius
             // drops visible terrain at diagonal headings, particularly on wide screens.
             Vector2 origin = new(Eye.X, Eye.Z);
@@ -94,7 +98,7 @@ public sealed partial class Ff9WorldRenderer
             Vector2 half = (Vector2.Abs(new Vector2(Transform.M11, Transform.M31)) * width + Vector2.Abs(new Vector2(Transform.M12, Transform.M32)) * height) * (Radius / (2 * Focal));
             GroundMin = Vector2.Min(origin, center - half);
             GroundMax = Vector2.Max(origin, center + half);
-            Vector2 vertical = new(Transform.M22, Transform.M23);
+            Vector3 vertical = new(Transform.M21, Transform.M22, Transform.M23);
             float density = pose.HasMist ? 0.07f : 0;
             TerrainFog = pose.HasMist ? new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density) : null;
             ActorFog = new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density, new Vector2(pose.FogStart, pose.FogEnd));

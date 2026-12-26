@@ -8,10 +8,14 @@ public readonly record struct WorldCamera(Vector3 Eye, Vector3 Aim, float FieldO
 {
     public Vector3 SkyCenter { get; init; }
     public bool HasMist { get; init; }
+    public float Roll { get; init; }
 }
 
 public sealed partial class WorldState
 {
+    public WorldCameraPose? PreviousCamera { get; set; }
+    public int CameraBlend { get; set; } = 4096;
+    public int CameraBlendSpeed { get; set; }
     public float? CameraEyeHeight { get; set; }
     public float? CameraAimHeight { get; set; }
 
@@ -28,7 +32,24 @@ public sealed partial class WorldState
     private WorldCamera CameraPose(WorldResources world, Vector3 focus, WorldTerrain terrain, bool advance, bool steering, Vector3? eventEye = null, Vector3? eventAim = null)
     {
         WorldMotionProfile profile = world.Controllers[CameraTransition ? 0 : Control];
-        WorldCameraPose pose = world.Cameras.Select(profile.Camera, terrain.AreaId, focus.Y * WorldGrid.FixedPointScale, CameraRaise / 4096f);
+        if (advance)
+        {
+            CameraRaise = Math.Clamp(CameraRaise + CameraRaiseRate, 0, 4096);
+            if (CameraRaise is 0 or 4096)
+            {
+                CameraRaiseRate = 0;
+            }
+        }
+        if (advance && PreviousCamera != null)
+        {
+            CameraBlend = Math.Min(4096, CameraBlend + CameraBlendSpeed);
+            if (CameraBlend == 4096)
+            {
+                PreviousCamera = null;
+                CameraBlendSpeed = 0;
+            }
+        }
+        WorldCameraPose pose = CameraSettings(world, terrain, focus.Y);
         float degrees = profile.Kind switch
         {
             WorldMotionKind.Ship => pose.Perspective / 9.5f,
@@ -82,8 +103,21 @@ public sealed partial class WorldState
         return new WorldCamera(eye, aim, degrees, fogStart, fogEnd, weather)
         {
             SkyCenter = new Vector3(focus.X, 20, focus.Z),
-            HasMist = HasMist
+            HasMist = HasMist,
+            Roll = CameraBank * MathF.Tau / 4096
         };
+    }
+
+    internal WorldCameraPose CameraSettings(WorldResources world, WorldTerrain terrain, float height)
+    {
+        int group = world.Controllers[CameraTransition ? 0 : Control].Camera;
+        float raised = CameraRaise / 4096f;
+        if (PreviousCamera == null)
+        {
+            raised = MathF.Sin(raised * (MathF.PI / 2));
+        }
+        WorldCameraPose target = world.Cameras.Select(group, terrain.AreaId, height * WorldGrid.FixedPointScale, raised);
+        return PreviousCamera is WorldCameraPose source ? WorldCameraPose.Interpolate(source, target, CameraBlend / 4096f) : target;
     }
 
     // The local exclusion dome has a negative X origin in the camera's wrapped coordinate frame.
@@ -161,5 +195,24 @@ public sealed partial class WorldState
             step = amount / (32 * speed);
         }
         return Math.Abs(step) > minimum ? current.Value + step : current.Value;
+    }
+}
+
+public sealed partial class Ff9Session
+{
+    private void BeginWorldCameraTransition(int target, int speed)
+    {
+        if (State.Frame < WorldStartupFrames || WorldPlayer is not Vector3 focus || WorldPosition is not WorldLocation surface)
+        {
+            return;
+        }
+        WorldState state = Progress.World!;
+        state.PreviousCamera = state.CameraSettings(World!, surface.Terrain, focus.Y);
+        state.CameraBlend = 0;
+        state.CameraBlendSpeed = speed;
+        if (World!.Controllers[target].Sound != 0 && state.CameraRaise > 0)
+        {
+            state.CameraRaiseRate = -128;
+        }
     }
 }

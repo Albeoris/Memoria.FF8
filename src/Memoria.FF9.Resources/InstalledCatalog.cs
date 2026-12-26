@@ -13,6 +13,9 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
     public GeometryCatalog Geometry { get; private init; } = null!;
     public IReadOnlyList<string> CharacterNames { get; private init; } = [];
     public IReadOnlyList<string> Portraits { get; private init; } = [];
+    public IReadOnlyDictionary<int, string> Icons { get; private init; } = new Dictionary<int, string>();
+    public IReadOnlyDictionary<int, string> TutorialIcons { get; private init; } = new Dictionary<int, string>();
+    public IReadOnlyDictionary<string, string> LocalizedIcons { get; private init; } = new Dictionary<string, string>();
 
     public static InstalledCatalog Read(Stream stream, string language = "US")
     {
@@ -23,6 +26,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         Initializer movies = new(pe, metadata, "MBG");
         Initializer battle = new(pe, metadata, "FF9BattleDB");
         Initializer models = new(pe, metadata, "ModelFactory");
+        Initializer interfaceData = new(pe, metadata, "FF9UIDataTool", "Assets.Sources.Scripts.UI.Common");
         GeometryCatalog geometry = new(battle.Strings("GEO"), models.Names("upscaleTable"), models.Names("revertUpscaleTable"));
         PartyTableReader party = new(pe);
         return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
@@ -31,6 +35,9 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
             BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), geometry, battle.Strings("Animation")),
             CharacterNames = party.CharacterNames(language),
             Portraits = party.Portraits(),
+            Icons = interfaceData.Strings("IconSpriteName"),
+            TutorialIcons = interfaceData.Strings("TutorialIconSpriteName"),
+            LocalizedIcons = interfaceData.Names("iconLocalizeList"),
             ExpressionGuard = party.ReadFieldExpressionGuard(),
             PositionCopies = party.ReadPositionCopies()
         };
@@ -42,13 +49,13 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         private readonly TypeDefinition type;
         private readonly byte[] code;
 
-        public Initializer(PEReader pe, MetadataReader metadata, string name)
+        public Initializer(PEReader pe, MetadataReader metadata, string name, string typeNamespace = "")
         {
             this.metadata = metadata;
             foreach (TypeDefinitionHandle handle in metadata.TypeDefinitions)
             {
                 TypeDefinition candidate = metadata.GetTypeDefinition(handle);
-                if (!metadata.StringComparer.Equals(candidate.Name, name) || !candidate.Namespace.IsNil)
+                if (!metadata.StringComparer.Equals(candidate.Name, name) || !metadata.StringComparer.Equals(candidate.Namespace, typeNamespace))
                 {
                     continue;
                 }

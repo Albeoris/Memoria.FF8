@@ -1,5 +1,6 @@
 using Memoria.FF8.Audio;
 using Memoria.FF8.GameUi;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
@@ -10,6 +11,62 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff9MenuRenderingTests
 {
+    [Fact]
+    public void ChoicesKeepTheirSourceIndexAndRespectColorAndInlineGeometry()
+    {
+        DialogState state = new() { ChoiceCount = 3, ChoiceMask = 5, Selection = 2 };
+        MessagePart[] message =
+        [
+            new(MessagePartKind.Color, "", 0x68C0D8),
+            new(MessagePartKind.Text, "XY"),
+            new(MessagePartKind.Icon, "", 20),
+            new(MessagePartKind.Choice, ""),
+            new(MessagePartKind.Text, "A\nB\nC")
+        ];
+        Ff9MessageLayout layout = Ff9MessageLayout.Create(message, state, 90, 1, 10, value => value.Length * 5, _ => 18);
+        Assert.Equal(30, layout.Height);
+        Assert.Equal(28, layout.Width);
+        Assert.Equal([-1, 0, 2], layout.Lines.Select(row => row.Line.SourceLineIndex));
+        Assert.Equal(new Color(104, 192, 216), layout.Lines[0].Line.Runs[0].Run.Color);
+        Assert.Equal(10, layout.Lines[0].Line.Runs[1].X);
+        Assert.Equal("C", Assert.Single(layout.Lines[2].Line.Runs).Run.Text);
+    }
+
+    [Fact]
+    public void FieldDialogDrawsItsInlineAtlasAndChoicePointer()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX dialog resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        IDictionary<int, string> messages = Assert.IsAssignableFrom<IDictionary<int, string>>(session.Field.Messages);
+        messages.Add(65530, "[STRT=100,3][68C0D8]Panel[ICON=131][DBTN=CIRCLE][CHOO]First\nLast");
+        messages.Add(65531, "[STRT=100,3][68C0D8]Panel[ICON=132][DBTN=CIRCLE][CHOO]First\nLast");
+        DialogState dialog = new() { TextId = 65530, ChoiceCount = 2 };
+        session.State.Dialogs[0] = dialog;
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Color[] first = Draw();
+        dialog.Selection = 1;
+        Color[] second = Draw();
+        Assert.False(first.AsSpan().SequenceEqual(second));
+        dialog.TextId++;
+        Assert.False(second.AsSpan().SequenceEqual(Draw()));
+        dialog.Selection = 0;
+        dialog.TextId--;
+        Assert.True(first.AsSpan().SequenceEqual(Draw()));
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
     [Fact]
     public void SupportStoneSelectionSurvivesRestoreAndHighlightsTheEquippedSkill()
     {

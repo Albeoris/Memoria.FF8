@@ -130,7 +130,7 @@ public sealed partial class BattleUnit
 
     public int Slot { get; }
     public int Position { get; }
-    public int Heading { get; private set; }
+    public int Heading { get; internal set; }
     internal void FaceOpponent() => Heading = IsPlayer ? 180 : 0;
     public int Mask => 1 << Slot;
     public PartyMember? Member { get; }
@@ -256,7 +256,9 @@ public enum BattleActionKind
     Item,
     Spell,
     Steal,
-    Throw
+    Throw,
+    Jump,
+    Spear
 }
 
 public sealed record BattleAction(int Frame, BattleActionKind Kind, int Slot, int TargetMask, int Ability, int Program, int Damage, bool Miss, bool Critical);

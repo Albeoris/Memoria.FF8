@@ -75,6 +75,11 @@ public static class BattleTests
     private static void TestModel(string root)
     {
         using Ff9Resources resources = new(root);
+        ReadOnlySpan<BattleEffectStyle> styles = resources.BattleEffectStyles;
+        Require(styles.Length == 511 && resources.BattleEffectAlpha.SequenceEqual([63, 127, 127, 31]), "installed blend settings");
+        Require(styles[1] == new BattleEffectStyle(2, 0.0295f, false, 2), "default effect style");
+        Require(styles[86].Threshold == 0.05f && styles[381] is { Intensity: 1.5f, SubtractOrder: 0 }, "effect coverage and intensity");
+        Require(styles[490] is { AddFirst: true, SubtractOrder: 1 }, "combination of independent render-order flags");
         const string name = "GEO_MON_B3_196";
         PsgModel model = resources.ReadEffectModel(name);
         Require(model.Meshes.Sum(mesh => mesh.Vertices.Length) == 399, "PSG vertex groups");

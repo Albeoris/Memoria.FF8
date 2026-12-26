@@ -126,8 +126,75 @@ internal static class BattleProgressTests
         Require(battle.Actions.Last() is { Slot: < 4, TargetMask: 32, Damage: > 0 } && battle.BattleMessage == neutralized, "the attack reached the recipient and triggered the enemy script's interruption");
     }
 
+    internal static void TestGuardedStance(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 600;
+            member.Mp = member.MaxMp = 84;
+            member.Level = 12;
+        }
+        progress.Party.Members[1].Abilities = [25, 30];
+        progress.Party.Members[2].Abilities = [1];
+        Ff9Battle battle = new(resources.LoadBattle(75), progress, resources.Party, new byte[2048], 1);
+        bool readyWhileGuarded = false;
+        for (int tick = 0; tick < 4000 && !battle.Finished; tick++)
+        {
+            readyWhileGuarded |= battle.ReadySlot != null && battle.Units[3].Defense == 255;
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(readyWhileGuarded && battle.Result == 1, "the party retains its turn until the temporary defense drops and wins");
+        Require(!battle.Actions.Any(action => action is { Slot: 4, Ability: 3 }), "no attacks triggered the guarded earthquake counter");
+    }
+
+    internal static void TestMotionCounter(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 5];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 8000;
+            member.Level = 15;
+            member.Abilities = [];
+        }
+        Ff9Battle battle = new(resources.LoadBattle(83), progress, resources.Party, new byte[2048], 1);
+        BattleUnit enemy = battle.Units.Single(unit => !unit.IsPlayer);
+        for (int tick = 0; tick < 1400 && !battle.Finished; tick++)
+        {
+            int before = enemy.Hp;
+            battle.Tick(battle.AutoPlayInput());
+            if (battle.CurrentTiming is not { Kind: BattleActionKind.Counter, Ability: 2 } counter)
+            {
+                continue;
+            }
+
+            Require(battle.Actions.Last() is { Program: 8, Damage: 0 } && battle.BattleMessage != null, "the counter announces its message without invoking the physical program");
+            while (battle.Frame < counter.End && !battle.Finished)
+            {
+                battle.Tick();
+            }
+            Require(enemy.Hp == before && counter.End - counter.Start == 54, "the motion plays to completion without a self-hit");
+            battle.Tick();
+            Require(battle.CurrentTiming != counter, "the actor leaves the motion-only sequence");
+            return;
+        }
+        throw new InvalidOperationException("The scripted motion counter did not trigger.");
+    }
+
     internal static void TestInstalled(Ff9Resources resources)
     {
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_83") == "1")
+        {
+            TestMotionCounter(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_75") == "1")
+        {
+            TestGuardedStance(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_74") == "1")
         {
             TestInterrupt(resources);

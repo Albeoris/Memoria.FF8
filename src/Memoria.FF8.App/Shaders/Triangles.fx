@@ -9,8 +9,8 @@ float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
 float4 FogParameters; // start, end, perspective depth, optional inverse focal length
-float4 FogHeight; // world up in camera YZ, eye height above plane, half density
-float2 FogRadial;
+float4 FogHeight; // world up in camera XYZ, eye height above plane
+float3 FogRadial; // fade start, fade end, half height density
 float4 DetailUv; // scale and offset relative to the primary texture
 float4 DetailParameters; // projected range, strength, near brightness, luminance mode
 float4 TextureFilters0;
@@ -664,14 +664,14 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bo
             float2 offset = (input.Position.xy - ViewportSize * 0.5) * FogParameters.w;
             float3 ray = float3(offset.x, -offset.y, 1) * distanceFog;
             float radialDistance = length(ray);
-            float heightChange = dot(ray.yz, FogHeight.xy);
-            float eye = FogHeight.z;
+            float heightChange = dot(ray, FogHeight.xyz);
+            float eye = FogHeight.w;
             float surface = eye + heightChange;
             // Integrate the part of the ray below the plane. Crossing rays only
             // traverse the triangular section at the submerged endpoint.
             float immersed = max(0, -min(eye, surface));
             float column = max(eye, surface) <= 0 ? -eye - surface : immersed * immersed / max(abs(heightChange), 1e-5);
-            distanceFog += radialDistance * FogHeight.w * column;
+            distanceFog += radialDistance * FogRadial.z * column;
             if (FogRadial.y > FogRadial.x)
             {
                 radialFog = saturate((radialDistance - FogRadial.x) / (FogRadial.y - FogRadial.x));

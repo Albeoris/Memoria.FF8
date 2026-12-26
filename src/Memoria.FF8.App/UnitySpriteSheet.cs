@@ -47,6 +47,12 @@ internal sealed class UnitySpriteSheet : IDisposable
         return (int)MathF.Round(height * (float)sprite.Width / sprite.Height);
     }
 
+    public Vector2 Size(string name)
+    {
+        UnityUiSprite sprite = sprites[name];
+        return new Vector2(sprite.Width, sprite.Height) * pixelSize;
+    }
+
     public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1)
     {
         UnityUiSprite sprite = sprites[name];
@@ -61,13 +67,13 @@ internal sealed class UnitySpriteSheet : IDisposable
         batch.Draw(texture, bounds, source, Color.White);
     }
 
-    public void DrawRotated(SpriteBatch batch, string name, Vector2 position, Vector2 size, float angle, bool pivotLeft, float opacity = 1)
+    public void DrawRotated(SpriteBatch batch, string name, Vector2 position, Vector2 size, float angle, bool pivotLeft, float opacity = 1, Color? tint = null)
     {
         UnityUiSprite sprite = sprites[name];
         Rectangle source = new(sprite.X, sprite.Y, sprite.Width, sprite.Height);
         Vector2 origin = new(pivotLeft ? 0 : sprite.Width * 0.5f, sprite.Height * 0.5f);
         Vector2 scale = new(size.X / sprite.Width, size.Y / sprite.Height);
-        batch.Draw(texture, position, source, Color.White * opacity, angle, origin, scale, SpriteEffects.None, 0);
+        batch.Draw(texture, position, source, (tint ?? Color.White) * opacity, angle, origin, scale, SpriteEffects.None, 0);
     }
 
     public void DrawSliced(SpriteBatch batch, string name, Rectangle bounds, float scale)

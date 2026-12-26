@@ -10,7 +10,7 @@ public sealed partial class Ff9WorldRenderer
 
     private TriangleDetail? Detail(WorldMaterial surface)
     {
-        if (surface.Detail is not UnityTexture2D detail || surface.Shader != "WorldMap/Terrain")
+        if (surface.Detail is not UnityTexture2D detail || surface.Shader is not ("WorldMap/Terrain" or "WorldMap/TerrainQuicksand"))
         {
             return null;
         }

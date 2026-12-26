@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -103,6 +104,22 @@ public static class PartyTests
         Dictionary<int, int> values = new() { [0] = 236, [1] = 1, [2] = 512, [3] = 256 };
         string line = progress.MessageText(resources, field, "[ZDNE] [PTY2] [ITEM=0] [NUMB=1] [TEXT=0,1] [DBTN=CIRCLE] [CBTN=CROSS]", values, code => code == "CIRCLE" ? "OK" : "Back");
         Require(line == $"A B {progress.ItemName(resources, 236)} 1 Two [OK] [Back]", "message tables, party aliases, items and bindings");
+        Require(resources.Catalog.Icons.Count == 293 && resources.Catalog.TutorialIcons.Count == 2, "installed inline sprite banks");
+        progress.Names[0] = "[ICON=0]";
+        IReadOnlyList<MessagePart> parts = progress.MessageParts(resources, field, "[CENT=16,14,0][68C0D8][ZDNE][ICON=27][XTAB=9][YSUB=2][ICON=159][CHOO][DBTN=CIRCLE]", values, _ => "OK");
+        Require(parts is
+        [
+            { Kind: MessagePartKind.Center, Value: 16 },
+            { Kind: MessagePartKind.Color, Value: 0x68C0D8 },
+            { Kind: MessagePartKind.Text, Text: "[ICON=0]" },
+            { Kind: MessagePartKind.Icon, Value: 27 },
+            { Kind: MessagePartKind.Tab, Value: 9 },
+            { Kind: MessagePartKind.Vertical, Value: -2 },
+            { Kind: MessagePartKind.Icon, Value: 159 },
+            { Kind: MessagePartKind.Choice },
+            { Kind: MessagePartKind.Button, Text: "OK" }
+        ], "dialog format order and literal user names");
+        Require(parts[6].Text == resources.InterfaceText["Miss"], "localized tutorial battle caption");
         string card = progress.ItemName(resources, 512);
         string key = progress.ItemName(resources, 256);
         Require(card.Length > 0 && key.Length > 0 && progress.MessageText(resources, field, "[ITEM=2] [ITEM=3]", values) == $"{card} {key}", "card and important item banks");

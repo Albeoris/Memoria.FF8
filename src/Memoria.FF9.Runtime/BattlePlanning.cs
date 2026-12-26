@@ -91,6 +91,14 @@ public sealed partial class Ff9Battle
             return default;
         }
 
+        // A self-directed reaction can raise both defenses before a queued
+        // attack lands. Keep the turn ready until the guarded stance ends.
+        if (enemy.Defense == byte.MaxValue && enemy.MagicDefense == byte.MaxValue && enemy.Monster!.Defense != byte.MaxValue ||
+            CurrentTiming is { Kind: BattleActionKind.Counter } stance && stance.Slot == enemy.Slot && stance.TargetMask == enemy.Mask ||
+            _commands.Any(command => command.Kind == BattleActionKind.Counter && command.Slot == enemy.Slot && command.TargetMask == enemy.Mask))
+        {
+            return default;
+        }
         if (spell >= 0 && !healingSpell && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness || ExpectedDamage(actor, enemy, _catalog.Abilities[spell]) > ExpectedDamage(actor, enemy, null)))
         {
             return Aim(enemy.Slot, 1);

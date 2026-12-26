@@ -19,6 +19,7 @@ public sealed partial class Ff9Battle
             case 18:
             case 21:
             case 23:
+            case 85:
                 return MagicDamage(actor, target, ability);
             case 11:
             case 14:
@@ -44,6 +45,8 @@ public sealed partial class Ff9Battle
                 uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~target.PermanentStatuses;
                 target.Status &= ~remove;
                 return remove == 0 ? null : 0;
+            case 13:
+                return Revive(actor, target, ability);
             case 17:
             case 91:
             {
@@ -77,10 +80,16 @@ public sealed partial class Ff9Battle
 
                 return damage;
             }
+            case 20:
+            case 32:
+            case 39:
+                return WeaponSkill(actor, target, ability, out mpDamage);
             case 22:
             case 25:
                 bool eligible = ability.Program == 22 ? ability.Rate > 0 && target.Level % ability.Rate == 0 : !target.Has(BattleCondition.EasyKill);
                 return eligible && !target.Has(BattleCondition.Petrify | BattleCondition.Death) ? target.Hp - ability.Power : null;
+            case 24:
+                return ReduceDefenses(target, ability);
             case 26:
             case 28:
                 return ability.Program == 26 || actor.Hp == 1 ? ability.Power * 100 + ability.Rate : null;
@@ -91,15 +100,19 @@ public sealed partial class Ff9Battle
             case 30:
                 return (target.Has(BattleCondition.Zombie) ? actor.MaxHp : -actor.MaxHp) / 3;
             case 31:
-                if (target.Mp > 0)
-                {
-                    target.Mp -= Math.Min(9999, _random.Word() % target.Mp);
-                }
+                mpDamage = target.Mp > 0 ? Math.Min(9999, _random.Word() % target.Mp) : 0;
                 return 0;
+            case 33:
+            case 34:
+            case 35:
+            case 36:
+                return BreakStat(actor, target, ability);
             case 37:
                 int divisor = actor.Supports(SupportAbility.PowerUp) ? 50 : 100;
                 mpDamage = -(target.MaxMp * ability.Power / divisor);
                 return -(target.MaxHp * ability.Power / divisor);
+            case 38:
+                return SpareChange(actor, ability);
             case 43:
                 if (ability.Power == 0)
                 {
@@ -118,6 +131,17 @@ public sealed partial class Ff9Battle
                     return null;
                 }
                 return AlterStatus(target, effect) ? 0 : null;
+            case 48:
+            case 83:
+                return SpearDamage(actor, target, ability);
+            case 49:
+                return target.IsPlayer ? Revive(actor, target, _catalog.Abilities[73]) : MagicDamage(actor, target, ability with { Program = 9 });
+            case 50:
+                return SixDragons(target);
+            case 51:
+                return Curse(target, _currentCommand is { CurseElement: > 0 } command ? command.CurseElement : ability.Element);
+            case 52:
+                return AngelsSnack(target, ability.Power);
             case 53:
                 if (actor.Hp % 10 != 7)
                 {
@@ -130,6 +154,8 @@ public sealed partial class Ff9Battle
                     2 => 777,
                     _ => 7777
                 };
+            case 54:
+                return Distract(actor, target);
             case 59:
                 if (target.Has(BattleCondition.EasyKill))
                 {
@@ -158,8 +184,23 @@ public sealed partial class Ff9Battle
             }
             case 64:
                 return 0;
+            case 66:
+                return _progress.FrogCount == 0 ? 1 : Math.Min(9999, actor.Level * _progress.FrogCount);
             case 67:
                 return Math.Min(9999, _progress.StealCount * actor.Dexterity / 2);
+            case 68:
+                return Math.Min(9999, _progress.DragonCount * _progress.DragonCount);
+            case 84:
+                if (!MagicHits(actor, target, ability))
+                {
+                    return null;
+                }
+                _progress.AddItem(254, 1);
+                return 0;
+            case 86:
+                return Atomos(actor, target, ability);
+            case 87:
+                return Odin(actor, target, ability);
             case 88:
                 BattlePerformance source = Performance ?? throw new InvalidOperationException("Self-destruct requires an active command.");
                 source.Sacrifice ??= actor.Hp;
@@ -213,7 +254,12 @@ public sealed partial class Ff9Battle
                 }
                 return stolenHit;
             case 103:
-                return AlterStatus(target, ability) ? 0 : null;
+                uint status = _catalog.AddedStatuses[ability.AddedStatus];
+                if (_currentCommand is { CommandId: 20, ShortSummon: false })
+                {
+                    status |= (uint)BattleCondition.Protect;
+                }
+                return AlterStatus(target, status) ? 0 : null;
             case 104:
                 int count = _machine.Globals[192];
                 return count == 0 ? 0 : count > 13 ? 9999 : 1 << (count - 1);
@@ -269,7 +315,7 @@ public sealed partial class Ff9Battle
     private bool MagicHits(BattleUnit actor, BattleUnit target, BattleAttack ability)
     {
         int chance = Math.Clamp(ability.Rate + actor.Magic / 4 + actor.Level - target.Level, 1, 100);
-        if (ability.Program != 14 && target.Has(BattleCondition.Shell))
+        if (ability.Program is not (13 or 14) && target.Has(BattleCondition.Shell))
         {
             chance /= 2;
         }
@@ -374,7 +420,7 @@ public sealed partial class Ff9Battle
         }
 
         bool recovery = drain && undead;
-        if (ability.Program is 9 or 18 or 23)
+        if (ability.Program is 9 or 18 or 23 or 85)
         {
             if (ability.Program != 23 && SplitCast(ability))
             {
@@ -385,7 +431,7 @@ public sealed partial class Ff9Battle
                 return null;
             }
 
-            if (ability.Program == 9 && ability.Rate > _random.Word() % 100)
+            if (ability.Program is 9 or 85 && ability.Rate > _random.Word() % 100)
             {
                 AlterStatus(target, ability);
             }
@@ -396,7 +442,8 @@ public sealed partial class Ff9Battle
             return 0;
         }
 
-        int raw = Math.Max(1, multiplier) * Math.Max(1, ability.Power - defense);
+        int power = ability.Power + (ability.Program == 85 ? SummonBonus(actor, _currentCommand!.Value.Ability) : 0);
+        int raw = Math.Max(1, multiplier) * Math.Max(1, power - defense);
         if (ability.Program == 15)
         {
             int mana = Math.Min(Math.Min(9999, raw / 4), recovery ? actor.Mp : target.Mp);
@@ -408,7 +455,7 @@ public sealed partial class Ff9Battle
             target.Mp = Math.Clamp(target.Mp - mana, 0, target.MaxMp);
             return 0;
         }
-        int amount = Math.Min(9999, raw);
+        int amount = CapMagicDamage(raw);
         if (drain)
         {
             amount = Math.Min(amount, recovery ? actor.Hp : target.Hp);

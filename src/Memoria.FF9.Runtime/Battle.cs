@@ -36,15 +36,16 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private int? _pendingResult;
     private int? _messageOwner;
     private Command? _currentCommand;
-    private BattleSequenceSignal? _sequence;
-    private int _sequenceStart;
     private bool _initialized;
     private int _messageDuration;
 
-    private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int SpellCommand = 0)
+    internal readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int CommandId = 0, bool ShortSummon = false)
     {
-        public bool Reaction => SpellCommand is 49 or 50 or 51;
-        public bool ReturnMagic => SpellCommand == 50;
+        public byte CurseElement { get; init; }
+        public bool Reaction => CommandId is 49 or 50 or 51;
+        public bool ReturnMagic => CommandId == 50;
+        public bool PlayerOrder => Kind is BattleActionKind.Attack or BattleActionKind.Defend or BattleActionKind.Item or BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Jump or BattleActionKind.Spear;
+        public bool UsesAbility => Kind is not (BattleActionKind.Item or BattleActionKind.Defend or BattleActionKind.Trance or BattleActionKind.ScriptSequence);
     }
 
     public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1)
@@ -157,7 +158,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     internal Ff9BattleEffectRig Rig { get; }
     internal BattlePerformance? Performance { get; private set; }
     public BattleCommandTiming? CurrentTiming => Performance?.Timing;
-    public bool SequencePlaying => _sequence != null || CurrentTiming?.Kind == BattleActionKind.ScriptSequence || _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence);
+    public bool SequencePlaying => CurrentTiming?.Kind == BattleActionKind.ScriptSequence || _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence);
     public string? BattleMessage { get; private set; }
     public int? ScannedSlot { get; private set; }
     public Dictionary<int, int> MessageValues { get; } = [];
@@ -287,27 +288,11 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private void TickSequence()
     {
-        if (_sequence is not BattleSequenceSignal signal)
+        // A single effect can signal more than once. The event script owns
+        // clearing this bit between waits, independently of renderer updates.
+        if (Performance?.EventSignals.Contains(Frame) == true)
         {
-            return;
-        }
-
-        int frame = Frame - _sequenceStart;
-        if (frame == signal.TriggerFrame)
-        {
-            switch (signal.Callback)
-            {
-                case 112:
-                    _machine.Globals[199] |= 16;
-                    break;
-                default:
-                    throw new NotSupportedException($"Unsupported battle sequence callback {signal.Callback}.");
-            }
-        }
-
-        if (frame >= signal.FinishFrame)
-        {
-            _sequence = null;
+            _machine.Globals[199] |= 16;
         }
     }
 
@@ -352,6 +337,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         CancelCommands();
         foreach (BattleUnit unit in Units)
         {
+            if (unit.Has(BattleCondition.Jump))
+            {
+                Land(unit);
+            }
             if (VictoryPose && unit.IsPlayer && unit.CanFight)
             {
                 unit.FaceOpponent();

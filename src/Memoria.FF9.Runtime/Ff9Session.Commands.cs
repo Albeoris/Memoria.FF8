@@ -20,6 +20,12 @@ public sealed partial class Ff9Session
         FieldActor owner = Actor(actor.Id);
         switch (opcode)
         {
+            case 0xe0:
+                if (Progress.FrogCount < short.MaxValue)
+                {
+                    Progress.FrogCount++;
+                }
+                break;
             case 0xae:
                 State.QuadMist = QuadMistMatch.Open(Progress, resources.CardRules, (ushort)args.UInt16());
                 return EventResult.Stop;

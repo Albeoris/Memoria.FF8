@@ -10,6 +10,8 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
     private readonly Ff9BattleEffectPose?[] poses = new Ff9BattleEffectPose?[8];
     private readonly Func<ITriangleRenderer>? captureFactory = createRenderer;
     private Ff9Battle? current;
+    private readonly Dictionary<int, IReadOnlyDictionary<EffectPageKey, EffectTexture>?> pageBindings = [];
+    private readonly UnityTextureCache boundTextures = new();
     private bool statusTextureInUse;
     private bool disposed;
 
@@ -28,7 +30,12 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
             throw new InvalidOperationException("Battle and renderer must share the selected installation.");
         }
 
-        current = battle;
+        if (battle != current)
+        {
+            pageBindings.Clear();
+            boundTextures.Clear();
+            current = battle;
+        }
         if (battle.Performance != targetOwner)
         {
             targets.Clear();
@@ -107,7 +114,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
             {
                 throw new InvalidOperationException("The selected battle effect requires an offscreen pass before drawing the scene.");
             }
-            DrawPackets(renderer, frame, origin, scale, state, writing: false);
+            DrawPackets(renderer, effect.EffectId, frame, origin, scale, state, writing: false);
         }
         KeepScreen(renderer, battle, performance, width, height);
     }

@@ -248,6 +248,7 @@ public sealed partial class GameProgress
     public long Ticks { get; set; }
     public int Gil { get; set; }
     public int Steps { get; set; }
+    public short FrogCount { get; set; }
     public int ExitX { get; set; }
     public int ExitZ { get; set; }
     public Dictionary<int, int> Inventory { get; set; } = [];

@@ -16,6 +16,7 @@ public sealed partial class WorldState
     public Vector2 MapPointer { get; set; }
     public int Destination { get; set; } = -1;
     public bool MapMarkersHidden { get; set; }
+    public bool MapPointerVisible => Parameters.GetValueOrDefault(27, 1) == 1;
     public WorldMapMode MapMode => (WorldMapMode)Parameters.GetValueOrDefault(4, 1);
     public bool MiniMapVisible => MapMode == WorldMapMode.Mini && Parameters.GetValueOrDefault(2, 1) == 1;
     public bool CanChangeMap(int frame) => Parameters.GetValueOrDefault(2, 1) == 1 && (Title < 0 || frame >= TitleStart + 180);
@@ -34,7 +35,7 @@ public sealed partial class WorldState
     internal void Browse(WorldResources world, ulong flags, FieldInput controls, int pressed)
     {
         MapMarkersHidden = (controls.Buttons & Ff9Session.CancelButton) != 0;
-        if (MapMarkersHidden)
+        if (MapMarkersHidden || !MapPointerVisible)
         {
             return;
         }
@@ -112,7 +113,7 @@ public sealed partial class Ff9Session
                 SetNavigationMode(WorldMapMode.Hidden);
                 State.UserControl = true;
             }
-            else if (confirm && state.Destination >= 0 && !state.MapMarkersHidden && state.Control is 8 or 9 && Actor(Machine.ControlId).Index is 9 or 10)
+            else if (confirm && state.Destination >= 0 && !state.MapMarkersHidden && state.MapPointerVisible && state.Control is 8 or 9 && Actor(Machine.ControlId).Index is 9 or 10)
             {
                 state.ConfirmDestination = true;
                 state.AcceptDestination = true;

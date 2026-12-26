@@ -14,7 +14,6 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
     private readonly UnitySkinCache skins = new();
     private readonly Dictionary<int, UnityModel> models = [];
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
-    private readonly Dictionary<int, WorldPose?> poses = [];
     private WorldResources? loaded;
     private int chocoboModel;
     private int shadowModel;
@@ -105,18 +104,32 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 
                 WorldBlock block = world.Block(Wrap(column, WorldGrid.Columns), Wrap(row, WorldGrid.Rows));
                 Matrix4x4 matrix = Matrix4x4.CreateTranslation(origin) * view.Transform;
+                IReadOnlyList<WorldScenery> scenery = world.Scenery(block);
+                bool replaceObject = false;
+                foreach (WorldScenery addition in scenery)
+                {
+                    DrawScenery(target, view, matrix, addition, frame);
+                    replaceObject |= addition.ReplaceObject;
+                }
                 foreach (WorldMesh layer in world.Layers(block))
                 {
                     WorldMaterial material = world.Material(layer);
+                    if (replaceObject && material.Name == "Object")
+                    {
+                        continue;
+                    }
+                    if (material.Shader == "WorldMap/ScrollTexture")
+                    {
+                        DrawStream(target, view, matrix, layer, material, frame);
+                        continue;
+                    }
                     PixelImage texture = textures.Get(material.TextureAt(frame));
                     Vector2 scale = material.Properties.Textures["_MainTex"].Scale;
                     Vector2 offset = material.OffsetAt(frame);
-                    float cutoff = material.Properties.Floats.GetValueOrDefault("_Cutoff");
-                    Vector4 color = material.Shader == "WorldMap/Terrain" ? Vector4.One : material.Properties.Colors.GetValueOrDefault("_Color", Vector4.One);
                     TriangleDetail? detail = Detail(material);
                     float brightness = detail == null ? material.Properties.Floats.GetValueOrDefault("_Brightness", 1) : 1;
-                    color *= new Vector4(brightness, brightness, brightness, 1);
-                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, cutoff, scale, offset, detail: detail);
+                    Vector4 color = new(view.Weather.SurfaceLight * brightness, 1);
+                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, 0, scale, offset, detail: detail, blend: TriangleBlend.Replace);
                 }
             }
         }
@@ -128,7 +141,6 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
     {
         PromptAnchor = null;
         PlayerPosition = null;
-        poses.Clear();
         foreach ((int id, FieldActor actor) in session.State.Actors)
         {
             if (actor.Model < 0 || (actor.Flags & 1) == 0)
@@ -137,7 +149,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             }
 
             Vector3 position = Nearest(actor, view);
-            if (actor.ParentId == null && Vector3.DistanceSquared(position, view.Eye) > view.Radius * view.Radius)
+            if (actor.ParentId == null && !view.Visible(position))
             {
                 continue;
             }
@@ -203,43 +215,24 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 
     private WorldPose Pose(Ff9Session session, int id, FieldActor actor, View view)
     {
-        if (poses.TryGetValue(id, out WorldPose? cached))
-        {
-            return cached ?? throw new InvalidDataException($"Cyclic world attachment at actor {id}.");
-        }
-        poses.Add(id, null);
 
         int modelId = actor.Index is >= 3 and <= 7 ? chocoboModel : actor.Model;
         if (!models.TryGetValue(modelId, out UnityModel? model))
         {
             models.Add(modelId, model = resources.ReadModel(modelId));
         }
-        int anchor = -1;
-        Matrix4x4 root;
-        if (actor.ParentId is int parentId && session.State.Actors.TryGetValue(parentId, out FieldActor? carrier) && carrier.Model >= 0)
+        int orientationId = actor.ParentId ?? id;
+        FieldActor orientation = session.State.Actors.GetValueOrDefault(orientationId, actor);
+        Vector3 position = Nearest(actor, view);
+        Vector3 scale = new(-(sbyte)actor.Scale.X, -(sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
+        float heading = (orientation.Direction * 16 + orientation.WalkRemainder) * MathF.Tau / 4096;
+        float bank = session.Machine.ControlId == orientationId ? session.Progress.World!.Bank : 0;
+        Matrix4x4 rotation = Matrix4x4.CreateFromYawPitchRoll(heading, orientation.Pitch * MathF.Tau / 256, (orientation.Roll * 16 + bank) * MathF.Tau / 4096);
+        if (actor.Index == 8)
         {
-            WorldPose parent = Pose(session, parentId, carrier, view);
-            int bone = parent.Model.FindNode($"bone{actor.ParentBone:D3}");
-            anchor = model.FindNode("bone000");
-            if (bone < 0 || anchor < 0)
-            {
-                throw new InvalidDataException($"Invalid world attachment on bone {actor.ParentBone} of actor {parentId}.");
-            }
-            root = Matrix4x4.CreateTranslation(actor.ParentOffset) * parent.Bones[bone] * parent.Root;
+            position += Vector3.TransformNormal(Vector3.UnitZ, rotation);
         }
-        else
-        {
-            Vector3 position = Nearest(actor, view);
-            Vector3 scale = new(-(sbyte)actor.Scale.X, -(sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
-            float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
-            float bank = session.Machine.ControlId == id ? session.Progress.World!.Bank : 0;
-            Matrix4x4 rotation = Matrix4x4.CreateFromYawPitchRoll(heading, actor.Pitch * MathF.Tau / 256, (actor.Roll * 16 + bank) * MathF.Tau / 4096);
-            if (actor.Index == 8)
-            {
-                position += Vector3.TransformNormal(Vector3.UnitZ, rotation);
-            }
-            root = Matrix4x4.CreateScale(scale / (64 * WorldGrid.FixedPointScale)) * rotation * Matrix4x4.CreateTranslation(position);
-        }
+        Matrix4x4 root = Matrix4x4.CreateScale(scale / (64 * WorldGrid.FixedPointScale)) * rotation * Matrix4x4.CreateTranslation(position);
 
         bool walking = session.Machine.ControlId == id && session.Progress.World!.Moved;
         int clipId = actor.Animation.Clip >= 0 ? actor.Animation.Clip : walking && actor.Walk > 0 ? actor.Walk : actor.Idle;
@@ -251,12 +244,9 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             {
                 clips.Add(clipId, clip = resources.ReadAnimation(clipId));
             }
-            int sample = actor.Animation.Clip >= 0 ? actor.Animation.Frame : session.State.Frame % clip.FrameCount;
-            seconds = sample / clip.SampleRate;
+            seconds = actor.Animation.SampleTime(clip, session.State.Frame);
         }
-        WorldPose pose = new(model, model.Transforms(clip, seconds, anchor), root);
-        poses[id] = pose;
-        return pose;
+        return new WorldPose(model, model.Transforms(clip, seconds), root);
     }
 
     private static Vector3 Nearest(FieldActor actor, View view)

@@ -274,10 +274,12 @@ internal sealed partial class Ff9Scene : IDisposable
         windows.Dispose();
         general.Dispose();
         icons?.Dispose();
+        tutorialIcons?.Dispose();
         faces?.Dispose();
         DisposeWorldInterface();
         DisposeQuadMist();
         text.Dispose();
+        uiPixel?.Dispose();
         batch.Dispose();
         triangles.Dispose();
     }

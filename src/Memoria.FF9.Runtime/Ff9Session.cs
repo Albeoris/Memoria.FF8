@@ -204,6 +204,10 @@ public sealed partial class Ff9Session : IEventHost
             movie.Ticks++;
         }
         Machine.Tick();
+        if (World != null)
+        {
+            UpdateWorldRiders(World);
+        }
         if (distance > 0 && nextMap == null && Battle == null)
         {
             if (World != null)

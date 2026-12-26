@@ -83,7 +83,7 @@ public sealed partial class Ff9Resources
         int[] water = reader.Values("UInt32");
         reader.Field(ILOpCode.Stsfld, "w_movementWaterStatus");
         WorldLiteralReader motion = new(pe);
-        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds(), motion.Destinations(), motion.Landmarks(reader));
+        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds(), motion.Destinations(), motion.Landmarks(reader), motion.Placements(), motion.LandingZones(), motion.Rider(), motion.RayStartOffset());
 
         static ulong Mask(int[] parts)
         {
@@ -94,7 +94,7 @@ public sealed partial class Ff9Resources
 
 public sealed record WorldSound(int Attributes, IReadOnlyList<int> Ids);
 
-internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks);
+internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks, WorldPlacement[] Placements, WorldLandingZone[] LandingZones, WorldRider Rider, float RayStartOffset);
 
 public sealed record WorldBlock(int Column, int Row, bool IsSea, bool Switchable, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
 {
@@ -112,6 +112,8 @@ public sealed partial class WorldResources
     private readonly WorldEncounter[] encounters;
 
     public WorldLandmarks Landmarks => tables.Landmarks;
+    public IReadOnlyList<WorldLandingZone> LandingZones => tables.LandingZones;
+    public WorldRider Rider => tables.Rider;
     public int ActiveForms { get; }
     public bool TwisterActive => Disc == 1 && (ActiveForms & (1 << 5)) == 0;
     public IReadOnlySet<int> AlteredBlocks { get; }
@@ -165,6 +167,7 @@ public sealed partial class WorldResources
     }
 
     public bool IsWater(WorldTerrain terrain) => (tables.Water & (1UL << terrain.Topography)) != 0;
+    public bool IsGround(WorldTerrain terrain) => (tables.Ground & (1UL << terrain.Topography)) != 0;
 
     public bool Traversable(WorldMotionProfile controller, WorldTerrain current, WorldTerrain target)
     {
@@ -238,8 +241,15 @@ public sealed partial class WorldResources
         return blocks[index] ??= ReadBlock(column, row, index);
     }
 
-    public bool TryProject(float x, float z, out WorldLocation location, bool? secondForm = null, bool verifyPlacement = false, bool flying = false)
+    /// <summary>Ordinary motion casts down from the actor's current height plus the installed clearance.
+    /// Omit the height for sky probes such as initial placement, air travel or terrain inspection.</summary>
+    public bool TryProject(float x, float z, out WorldLocation location, bool? secondForm = null, bool verifyPlacement = false, bool flying = false, float? actorHeight = null)
     {
+        if (actorHeight.HasValue && !float.IsFinite(actorHeight.Value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(actorHeight));
+        }
+        float rayOrigin = !flying && actorHeight.HasValue ? actorHeight.Value + tables.RayStartOffset : float.PositiveInfinity;
         Vector2 position = WorldGrid.Wrap(x, z);
         int column = (int)(position.X / WorldGrid.BlockSize);
         int row = (int)(-position.Y / WorldGrid.BlockSize);
@@ -248,7 +258,7 @@ public sealed partial class WorldResources
         for (int i = 0; i < layers.Count; i++)
         {
             WorldMesh mesh = layers[i];
-            if (mesh.TryProject(position.X - block.Origin.X, position.Y - block.Origin.Z, out int triangle, out float height, verifyPlacement, flying))
+            if (mesh.TryProject(position.X - block.Origin.X, position.Y - block.Origin.Z, out int triangle, out float height, verifyPlacement, flying, rayOrigin))
             {
                 location = new WorldLocation(new Vector3(position.X, height, position.Y), mesh.Terrain[triangle], row * WorldGrid.Columns + column, i, triangle);
                 return true;
@@ -298,7 +308,7 @@ public sealed partial class WorldResources
                 {
                     throw new NotSupportedException($"Expected one triangle list in world mesh '{source.Name}'.");
                 }
-                mesh = new WorldMesh(source.Name, source.Vertices, source.Uvs, source.Submeshes[0], source.Tangents);
+                mesh = new WorldMesh(source.Name, source.Vertices, source.Uvs, source.Submeshes[0], source.Tangents) { Normals = source.Normals };
                 meshes.Add(asset.PathId, mesh);
                 meshOwners.Add(mesh, owner);
             }

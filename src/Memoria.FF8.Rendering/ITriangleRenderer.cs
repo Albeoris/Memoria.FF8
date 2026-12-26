@@ -74,8 +74,8 @@ public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 O
 }
 
 /// <summary>Fog density rises linearly below a horizontal plane. The camera height is relative to that plane.
-/// VerticalAxis projects camera-space Y and Z onto world height. A positive radial range adds a second fade.</summary>
-public sealed record TriangleFogProfile(float FocalLength, Vector2 VerticalAxis, float CameraHeight, float HeightDensity, Vector2 RadialRange = default);
+/// VerticalAxis projects a camera-space ray onto world height, including camera roll. A positive radial range adds a second fade.</summary>
+public sealed record TriangleFogProfile(float FocalLength, Vector3 VerticalAxis, float CameraHeight, float HeightDensity, Vector2 RadialRange = default);
 
 public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlend Blend = TriangleBlend.Replace, TriangleDepthComparison DepthComparison = TriangleDepthComparison.LessEqual, bool DepthWrite = true, float MinimumAlpha = 1f / 255, TriangleSampler Sampler = TriangleSampler.PointWrap)
 {

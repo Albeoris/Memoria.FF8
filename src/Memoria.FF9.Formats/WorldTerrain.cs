@@ -58,6 +58,7 @@ public sealed class WorldMesh
 {
     public string Name { get; }
     public Vector3[] Vertices { get; }
+    public Vector3[] Normals { get; init; } = [];
     public Vector2[] Uvs { get; }
     public int[] Indices { get; }
     public WorldTerrain[] Terrain { get; }
@@ -93,7 +94,7 @@ public sealed class WorldMesh
     }
 
     /// <summary>Returns the first downward ray hit in stored order. Actor placement also tests surfaces excluded from ordinary movement.</summary>
-    public bool TryProject(float x, float z, out int triangle, out float height, bool verifyPlacement = false, bool flying = false)
+    public bool TryProject(float x, float z, out int triangle, out float height, bool verifyPlacement = false, bool flying = false, float rayOrigin = float.PositiveInfinity)
     {
         if (!float.IsFinite(x) || !float.IsFinite(z))
         {
@@ -133,13 +134,18 @@ public sealed class WorldMesh
             {
                 continue;
             }
+            float hit = a.Y - (normal.X * dx + normal.Z * dz) / normal.Y;
+            if (hit > rayOrigin)
+            {
+                continue;
+            }
             // This volume blocks the rest of its mesh for non-flying controllers.
             if (!flying && Terrain[i].Code == 12782)
             {
                 break;
             }
             triangle = i;
-            height = a.Y - (normal.X * dx + normal.Z * dz) / normal.Y;
+            height = hit;
             return true;
         }
         triangle = -1;

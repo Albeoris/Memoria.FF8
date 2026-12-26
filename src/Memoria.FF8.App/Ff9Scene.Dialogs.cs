@@ -10,15 +10,15 @@ internal sealed partial class Ff9Scene
     private sealed record FixedAnchor(float X, float Y);
     private readonly ConditionalWeakTable<DialogState, FixedAnchor> fixedAnchors = new();
 
-    private int DrawDialog(Ff9Session session, DialogState dialog, DialogPage page, string message, Rectangle bounds, int edge, int margin, float size)
+    private int DrawDialog(Ff9Session session, DialogState dialog, DialogPage page, IReadOnlyList<MessagePart> message, Rectangle bounds, int edge, int margin, float size)
     {
         bool chat = (dialog.Flags & 128) != 0;
         bool transparent = (dialog.Flags & 16) != 0;
         bool hideTail = (dialog.Flags & 4) != 0;
         int maximumWidth = Math.Max(1, bounds.Width - margin * 4);
-        Vector2 measured = text.MeasureWrapped(message, size, maximumWidth);
-        int width = Math.Min(bounds.Width - margin * 2, (int)MathF.Ceiling(measured.X) + 2 * margin);
-        int height = Math.Min(bounds.Height - margin * 2, (int)MathF.Ceiling(measured.Y) + 2 * margin);
+        Ff9MessageLayout layout = MeasureMessage(message, dialog, maximumWidth, size);
+        int width = Math.Min(bounds.Width - margin * 2, (int)MathF.Ceiling(layout.Width) + 2 * margin);
+        int height = Math.Min(bounds.Height - margin * 2, (int)MathF.Ceiling(layout.Height) + 2 * margin);
         if (width <= 2 * margin || height <= 2 * margin)
         {
             return edge;
@@ -53,7 +53,7 @@ internal sealed partial class Ff9Scene
 
         Rectangle content = panel;
         content.Inflate(-margin, -margin);
-        text.DrawWrappedClipped(batch, message, size, new Vector2(content.X, content.Y), maximumWidth, Color.White, content);
+        PaintMessage(layout, content, size, dialog.Selection);
         return speaker == null && !page.Position.HasValue && page.Tail == DialogTail.Auto ? panel.Top - margin : edge;
     }
 

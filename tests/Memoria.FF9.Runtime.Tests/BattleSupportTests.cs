@@ -35,6 +35,164 @@ internal static class BattleSupportTests
         Require(battle.Finished && leader.Status == 8 && protectedMember.Status == 0, "Guardian Mog clears only the wearer's status on return to the field");
     }
 
+    internal static void CheckJump(Ff9Resources resources, int effect)
+    {
+        bool trance = effect == 389;
+        foreach (bool high in new[] { false, true })
+        {
+            GameProgress progress = Party(resources, 4, 0);
+            PartyMember dragoon = progress.Party.Members[4];
+            dragoon.Abilities = [];
+            dragoon.Spirit = 22;
+            if (trance)
+            {
+                dragoon.Status = 1 << 14;
+                dragoon.Trance = 255;
+            }
+            if (high)
+            {
+                Equip(dragoon, SupportAbility.HighJump);
+            }
+            byte[] globals = new byte[2048];
+            globals[16] = 1;
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, 1, 1);
+            Prepare(battle, progress, 0);
+            IBattleEventHost script = battle;
+            foreach (BattleUnit enemy in battle.Units.Where(unit => !unit.IsPlayer))
+            {
+                script.WriteMember(enemy.Slot, 35, 3200);
+                script.WriteMember(enemy.Slot, 36, 3200);
+            }
+            for (int tick = 0; tick < 20 && battle.ReadySlot == null; tick++)
+            {
+                battle.Tick();
+            }
+            Press(Ff9Session.MenuButton);
+            Press(0x40);
+            Press(0x40);
+            Require(battle.SelectedAction == BattleActionKind.Jump && battle.SelectedAbility == (trance ? 172 : 178), "the dragoon can select the current jump command");
+            Press(Ff9Session.ConfirmButton);
+            Require(battle.SelectedMask == (trance ? 48 : 16), "the target cursor identifies the eventual recipients");
+            Press(Ff9Session.ConfirmButton);
+            BattleCommandTiming launch = battle.CurrentTiming ?? throw new InvalidOperationException("Jump did not start.");
+            Require(launch.Kind == BattleActionKind.Jump && launch.TargetMask == 1 && launch.Impact - launch.Start == 18, "takeoff uses the dragoon's own effect target");
+            BattleUnit actor = battle.Units[0];
+            AdvanceTo(launch.Impact);
+            Require(actor.Targetable && !actor.Hidden, "the actor remains visible before takeoff");
+            AdvanceTo(launch.End + 1);
+            Require(!actor.Targetable && actor.Hidden && (actor.Status & (1u << 30)) != 0 && actor.Atb == actor.MaxAtb, "airborne players do not lose their turn or remain targetable");
+            if (effect == 393)
+            {
+                return;
+            }
+
+            AdvanceTo(launch.Start + 154);
+            BattleCommandTiming landing = battle.CurrentTiming ?? throw new InvalidOperationException("The jump timer did not trigger a landing.");
+            Require(landing is { Kind: BattleActionKind.Spear } && landing.Start == launch.Start + 153 && landing.TargetMask == (trance ? 48 : 16), "the spirit-dependent timer queues the original target mask");
+            AdvanceTo(landing.Impact);
+            progress.Random.State = 49;
+            AdvanceTo(landing.End + 1);
+            int expected = trance ? high ? 176 : 128 : high ? 320 : 240;
+            Require(battle.Actions[1].Damage == expected && battle.Actions[1].Program == (trance ? 83 : 48), "the spear applies the appropriate target split and High Jump multiplier");
+            if (trance)
+            {
+                Require(actor.Trance == 125 && actor.Hidden && !actor.Targetable, "a trance jump spends the gauge on the spear and stays in the air");
+                AdvanceTo(landing.End + 154);
+                Require(battle.CurrentTiming is { Kind: BattleActionKind.Spear, TargetMask: 48 }, "the next spear launches without further input");
+            }
+            else
+            {
+                Require(actor.Targetable && !actor.Hidden && (actor.Status & (1u << 30)) == 0 && actor.Atb < actor.MaxAtb, "the dragoon becomes targetable and begins a new turn after landing");
+            }
+
+            void AdvanceTo(int frame)
+            {
+                while (battle.Frame < frame && !battle.Finished)
+                {
+                    foreach (BattleUnit other in battle.Units.Skip(1))
+                    {
+                        script.WriteMember(other.Slot, 40, 0);
+                    }
+                    battle.Tick();
+                }
+                Require(battle.Frame == frame, "the test battle did not end before landing");
+            }
+
+            void Press(int button)
+            {
+                battle.Tick(new FieldInput(button));
+                battle.Tick();
+            }
+        }
+    }
+
+    internal static void CheckThrow(Ff9Resources resources, int effect)
+    {
+        (int id, int duration) = effect switch
+        {
+            272 => (1, 85),
+            266 => (7, 83),
+            267 => (16, 83),
+            268 => (31, 83),
+            269 => (41, 85),
+            265 => (51, 85),
+            270 => (57, 85),
+            271 => (79, 85),
+            277 => (85, 83),
+            _ => throw new ArgumentOutOfRangeException(nameof(effect))
+        };
+        foreach (bool power in new[] { false, true })
+        {
+            GameProgress progress = Party(resources, 7);
+            progress.Party.Join(resources.Party, 7, false, 7, 0, 7);
+            PartyMember caster = progress.Party.Members[7];
+            caster.Level = 15;
+            caster.Abilities = [];
+            if (power)
+            {
+                Equip(caster, SupportAbility.PowerThrow);
+            }
+            progress.AddItem(0, 1);
+            progress.AddItem(id, 2);
+            int stock = progress.ItemCount(id);
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 3);
+            Prepare(battle, progress, 0);
+            for (int tick = 0; tick < 20 && battle.ReadySlot == null; tick++)
+            {
+                battle.Tick();
+            }
+            Press(Ff9Session.MenuButton);
+            Require(!battle.Choices.Any(choice => choice.Kind == BattleActionKind.Throw && choice.Ability == 0), "unthrowable weapons are excluded");
+            for (int i = 0; i < battle.Choices.Count && battle.SelectedAction != BattleActionKind.Throw; i++)
+            {
+                Press(0x40);
+            }
+            Require(battle.SelectedAction == BattleActionKind.Throw && battle.SelectedAbility == id && battle.Choices[battle.ChoiceIndex].Count == stock, "Throw lists the available inventory");
+            Press(Ff9Session.ConfirmButton);
+            Require(battle.SelectedMask == 16 && !battle.CanGroup, "throw targets one enemy");
+            Press(Ff9Session.ConfirmButton);
+            BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected throw did not start.");
+            Require(timing.Impact - timing.Start == 56 && timing.End - timing.Start == duration, "the selected weapon shape controls projectile timing");
+            Require(((IEventHost)battle).ReadSystem(28) == 15 && ((IEventHost)battle).ReadSystem(29) == id, "the enemy script sees Throw and the selected item ID");
+            while (battle.Frame < timing.Impact && !battle.Finished)
+            {
+                battle.Tick();
+            }
+            Require(progress.ItemCount(id) == stock && battle.AvailableItemCount(id) == stock - 1, "the queued throw reserves one weapon before impact");
+            progress.Random.State = 49;
+            battle.Tick();
+            int expected = (power ? 36 : 24) * (2 * resources.Party.Weapons[id].Power - battle.Units[1].Defense);
+            Require(battle.Actions.Single() is { Kind: BattleActionKind.Throw, Program: 42 } action && action.Damage == expected, "damage uses the projectile and Power Throw");
+            Require(progress.ItemCount(id) == stock - 1 && battle.AvailableItemCount(id) == stock - 1, "impact spends the weapon and releases its reservation");
+
+            void Press(int button)
+            {
+                battle.Tick(new FieldInput(button));
+                battle.Tick();
+            }
+        }
+    }
+
     internal static void CheckChakra(Ff9Resources resources, bool trance)
     {
         foreach (bool power in new[] { false, true })

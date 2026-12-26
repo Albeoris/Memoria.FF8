@@ -1,3 +1,4 @@
+using System.Numerics;
 using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -14,7 +15,7 @@ public sealed partial class Ff9Battle
             Performance = null;
             _currentCommand = null;
         }
-        if (Performance == null && _sequence == null && _pendingResult == null && Phase != DefeatPhase && _commands.TryDequeue(out Command command))
+        if (Performance == null && _pendingResult == null && Phase != DefeatPhase && _commands.TryDequeue(out Command command))
         {
             BeginCommand(command);
         }
@@ -112,18 +113,31 @@ public sealed partial class Ff9Battle
     {
         if (command.Kind == BattleActionKind.Throw)
         {
-            return _catalog.Abilities[_catalog.Commands[command.SpellCommand].Ability];
+            return _catalog.Abilities[_catalog.Commands[command.CommandId].Ability];
         }
-        bool party = !command.ReturnMagic && command.Kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Spell;
-        return party ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
+        return command.PlayerOrder && !command.ReturnMagic ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
     }
 
     private void BeginCommand(Command command)
     {
         BattleUnit actor = Unit(command.Slot);
+        if (command.CommandId == 57)
+        {
+            if (_eidolonOwner != actor.Slot || !actor.Has(BattleCondition.Trance))
+            {
+                return;
+            }
+            command = command with { Ability = _eidolonAbility };
+        }
+
         int program = 0;
         BattleReflection? reflection = null;
-        if (!actor.CanAct && command.Kind is not (BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance))
+        if (command.Kind == BattleActionKind.Spear && (!actor.Has(BattleCondition.Jump) || !actor.Alive || !actor.Active))
+        {
+            ReleaseGauge(command, actor);
+            return;
+        }
+        if (!actor.CanAct && command.Kind is not (BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance or BattleActionKind.Spear))
         {
             ReleaseGauge(command, actor);
             return;
@@ -133,7 +147,7 @@ public sealed partial class Ff9Battle
         {
             actor.FaceOpponent();
         }
-        if (command.Kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Spell or BattleActionKind.EnemyCommand or BattleActionKind.Counter or BattleActionKind.Death)
+        if (command.UsesAbility)
         {
             BattleAttack ability = ResolveAbility(command);
             program = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Program : ability.Program;
@@ -141,13 +155,32 @@ public sealed partial class Ff9Battle
             command = command with { TargetMask = command.Reaction ? SelectTargets(command.TargetMask, false, false) : SelectTargets(command.TargetMask, ability) };
             if (command.TargetMask == 0 || command.Kind == BattleActionKind.Throw && _progress.ItemCount(command.Ability) == 0 || cost > actor.Mp || program == 63 && SwordPartner(actor) == null || actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
             {
+                if (command.Kind == BattleActionKind.Spear)
+                {
+                    Land(actor);
+                }
                 ReleaseGauge(command, actor);
                 return;
             }
 
-            if (command.Kind != BattleActionKind.Attack)
+            if (command.Kind == BattleActionKind.Spell && !command.ReturnMagic && !PrepareSkill(actor, ability, ref command))
+            {
+                ReleaseGauge(command, actor);
+                return;
+            }
+
+            if (command.Kind == BattleActionKind.Jump)
+            {
+                StartJump(actor, command.TargetMask);
+                command = command with { TargetMask = actor.Mask };
+            }
+            else if (command.Kind != BattleActionKind.Attack)
             {
                 command = OfferCover(command, ability);
+                if (command.CommandId is 16 or 18 or 20)
+                {
+                    command = command with { ShortSummon = UseShortSummon(actor, command.Ability, ability) };
+                }
                 actor.Mp -= cost;
                 if (!actor.Supports(SupportAbility.ReflectNull))
                 {
@@ -170,7 +203,7 @@ public sealed partial class Ff9Battle
 
         _currentCommand = command;
         BattleAction scheduled = new(Frame, command.Kind, command.Slot, command.TargetMask, command.Ability, program, 0, false, false);
-        Performance = new BattlePerformance(this, scheduled, reflection, command.ReturnMagic);
+        Performance = new BattlePerformance(this, scheduled, reflection, command);
         if (reflection != null)
         {
             _currentCommand = command with { TargetMask = reflection.FirstTargets };
@@ -179,17 +212,23 @@ public sealed partial class Ff9Battle
 
     private void ReleaseGauge(Command command, BattleUnit actor)
     {
-        if (command.Reaction)
+        if (command.Reaction || command.CommandId == 57)
         {
             return;
         }
         BattleActionKind kind = command.Kind;
-        if (kind == BattleActionKind.Spell && _commands.Any(command => command.Kind == BattleActionKind.Spell && command.Slot == actor.Slot))
+        // Jump retains its gauge until landing. The status timer runs
+        // independently as soon as the takeoff command starts.
+        if (kind is BattleActionKind.Jump or BattleActionKind.Spear && actor.Has(BattleCondition.Jump))
+        {
+            return;
+        }
+        if (kind == BattleActionKind.Spell && _commands.Any(command => command.Kind == BattleActionKind.Spell && command.CommandId != 57 && command.Slot == actor.Slot))
         {
             return;
         }
 
-        if (kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Defend or BattleActionKind.EnemyCommand or BattleActionKind.Item or BattleActionKind.Spell)
+        if (command.PlayerOrder || kind == BattleActionKind.EnemyCommand)
         {
             actor.Queued = false;
             actor.Atb = 0;
@@ -208,22 +247,43 @@ public sealed partial class Ff9Battle
             }
         }
         Command current = _currentCommand ?? throw new InvalidOperationException("A completed command requires an owner.");
+        if (current.CommandId == 57)
+        {
+            StartEidolon(actor, current);
+            return;
+        }
         if (current.Reaction)
         {
             return;
         }
         ReleaseGauge(current, actor);
-        if (actor.IsPlayer && timing.Kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Spell or BattleActionKind.Item or BattleActionKind.Defend && actor.Has(BattleCondition.Trance))
+        if (actor.IsPlayer && current.PlayerOrder && timing.Kind != BattleActionKind.Jump && actor.Has(BattleCondition.Trance))
         {
             int cost = (300 - actor.Level) / Math.Max(1, actor.Spirit) * 10;
-            if (_currentCommand?.SpellCommand is 21 or 23)
+            if (current.CommandId is 21 or 23)
             {
                 cost /= 2;
             }
             actor.Trance = Math.Max(0, actor.Trance - cost);
+            if (current.CommandId == 18 && actor.Trance > 0)
+            {
+                StartEidolon(actor, current);
+            }
             if (actor.Trance == 0)
             {
                 ChangeTrance(actor, false);
+            }
+        }
+        if (timing.Kind == BattleActionKind.Spear)
+        {
+            if (actor.Has(BattleCondition.Trance))
+            {
+                StartJump(actor, actor.JumpTargets);
+                LeaveGround(actor);
+            }
+            else
+            {
+                Land(actor);
             }
         }
     }
@@ -242,13 +302,14 @@ public sealed partial class Ff9Battle
         {
             // The sequence instruction does not issue a combat command or apply its damage program.
             BattleAttack sequence = Resources.Scene.Attacks[command.Ability];
-            if (Resources.SequenceSignals.TryGetValue(command.Ability, out BattleSequenceSignal? signal))
-            {
-                _sequence = signal;
-                _sequenceStart = Frame;
-            }
-
             Record(command, sequence.Program);
+            return;
+        }
+
+        if (command.Kind == BattleActionKind.Jump)
+        {
+            LeaveGround(actor);
+            Record(command, 0);
             return;
         }
 
@@ -291,11 +352,29 @@ public sealed partial class Ff9Battle
             program = ability.Program;
             power = ability.Power;
             shortRange = true;
-            if (program == 64 && Performance?.HasCalculation == false)
+            if (Performance is { Sequence: not null, HasCalculation: false })
             {
                 Record(command, program);
                 return;
             }
+        }
+
+        if (program == 45)
+        {
+            Sacrifice(actor, command);
+            return;
+        }
+        if (program == 41)
+        {
+            WhiteDraw(command);
+            return;
+        }
+        int? breath = null;
+        if (program == 40)
+        {
+            BattleUnit source = Unit(BitOperations.TrailingZeroCount((uint)command.TargetMask));
+            breath = Math.Min(9999, source.MaxHp - source.Hp);
+            command = command with { TargetMask = Units.Where(IsEnemyTarget).Sum(unit => unit.Mask) };
         }
 
         int damage = 0;
@@ -311,7 +390,11 @@ public sealed partial class Ff9Battle
             int? result = null;
             int? mpDamage = null;
             bool targetCritical = false;
-            if (command.Kind == BattleActionKind.Steal)
+            if (breath.HasValue)
+            {
+                result = breath;
+            }
+            else if (command.Kind == BattleActionKind.Steal)
             {
                 result = Steal(actor, target, out bool success);
                 missed = !success;
@@ -402,6 +485,10 @@ public sealed partial class Ff9Battle
         }
 
         Performance!.Miss = missed;
+        if (program == 52 && Performance != null)
+        {
+            Performance.ItemSpent = true;
+        }
         Record(command, program, damage, missed, critical);
     }
 
@@ -424,6 +511,10 @@ public sealed partial class Ff9Battle
         if (target.Has(BattleCondition.Trance) == active)
         {
             return;
+        }
+        if (!active && _eidolonOwner == target.Slot)
+        {
+            _eidolonOwner = -1;
         }
         target.Trance = active ? byte.MaxValue : 0;
         target.Status = active ? target.Status | (uint)BattleCondition.Trance : target.Status & ~(uint)BattleCondition.Trance;
@@ -469,7 +560,7 @@ public sealed partial class Ff9Battle
             return valid;
         }
 
-        int index = _random.Byte() * System.Numerics.BitOperations.PopCount((uint)alternatives) >> 8;
+        int index = _random.Byte() * BitOperations.PopCount((uint)alternatives) >> 8;
         for (int i = 0; i < index; i++)
         {
             alternatives &= alternatives - 1;
@@ -509,6 +600,11 @@ public sealed partial class Ff9Battle
         {
             strength += strength / 2;
         }
+        return TargetStatusMultiplier(target, strength);
+    }
+
+    private static int TargetStatusMultiplier(BattleUnit target, int strength)
+    {
         if (target.Has(BattleCondition.Defend | BattleCondition.Protect))
         {
             strength /= 2;

@@ -48,13 +48,13 @@ public sealed partial class Ff9Battle
         {
             36 => 1 << current.Slot,
             37 => current.TargetMask,
-            _ when current.Reaction => current.SpellCommand,
+            _ when current.Reaction => current.CommandId,
             _ => current.Kind switch
             {
                 BattleActionKind.Attack => 1,
                 BattleActionKind.Defend => 4,
                 BattleActionKind.Item => 14,
-                BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw => current.SpellCommand,
+                BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Jump or BattleActionKind.Spear => current.CommandId,
                 BattleActionKind.EnemyCommand => 47,
                 BattleActionKind.Counter => 53,
                 BattleActionKind.Death => 54,
@@ -372,6 +372,12 @@ public sealed partial class Ff9Battle
                 break;
             case 38:
                 _progress.ChangeGil(value);
+                break;
+            case 39:
+                _progress.DragonCount = Math.Min(9999, _progress.DragonCount + 1);
+                break;
+            case 40:
+                Sound?.Invoke(new FieldSound(0x8601, 0, 30, 0, 0));
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle control {code}.");

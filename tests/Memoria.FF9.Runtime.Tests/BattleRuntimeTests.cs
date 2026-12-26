@@ -23,6 +23,7 @@ public static class BattleRuntimeTests
         TestPhysicalTargets(opening, resources.Party);
         TestRevival(opening, resources.Party);
         TestBlindRecovery(opening, resources.Party);
+        BattleSkillTests.Selected(resources);
         foreach (int id in new[] { 236, 238, 239, 240, 242, 244, 253 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_ITEM_{id}") == "1")
@@ -41,6 +42,20 @@ public static class BattleRuntimeTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SUPPORT") == "1")
         {
             BattleSupportTests.Run(resources);
+        }
+        foreach (int effect in new[] { 393, 388, 389 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleSupportTests.CheckJump(resources, effect);
+            }
+        }
+        foreach (int effect in new[] { 265, 266, 267, 268, 269, 270, 271, 272, 277 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleSupportTests.CheckThrow(resources, effect);
+            }
         }
         foreach (int effect in new[] { 85, 86 })
         {
@@ -90,6 +105,10 @@ public static class BattleRuntimeTests
             // The camera request consumes one random byte before the accuracy and strength rolls.
             TestEnemyProgram(resources, 2, 8, 1, 1170);
             TestEnemyProgram(resources, 4, 18, 7, 2625);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_435") == "1")
+        {
+            BattleSignalTests.CheckFinalSequence(resources);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_418") == "1")
         {

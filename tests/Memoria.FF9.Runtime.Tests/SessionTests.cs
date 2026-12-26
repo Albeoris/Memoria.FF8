@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.Json;
+using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -28,6 +29,7 @@ internal static class SessionTests
         TestSceneTransition(resources);
         TestBattleGroup(resources);
         TestClearAbility(resources);
+        TestFrogCount(resources);
         TestScriptMenus(resources);
         TestPartySelection(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
@@ -175,6 +177,18 @@ internal static class SessionTests
         Require(diagonal.WithOffsetScroll(false, 128, 2, true, 12).Offset(overlay, Vector2.Zero, 15) == Vector2.Zero, "disabling diagonal motion stops the scroll");
         Vector4 clip = window.Clip(new Vector2(10, -5), 2, new Vector4(0, 0, 320, 224));
         Require(clip == new Vector4(50, 15, 320, 224), "scroll window is clipped to the rendered viewport");
+    }
+
+    private static void TestFrogCount(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        MovementTests.Commands(game, [0xe0, 0x26, 1, 0x7a, 16, 0x7f, 4]).Tick();
+        Require(game.Progress.FrogCount == 1 && game.State.Actors[0].Speed == 1, "catching a frog takes no operands and updates the next system expression");
+        game = Ff9Session.Restore(resources, game.Capture());
+        Require(((IEventHost)game).ReadSystem(16) == 1, "the frog count is part of saved progress");
+        game.Progress.FrogCount = short.MaxValue - 1;
+        MovementTests.Commands(game, [0xe0, 0xe0, 4]).Tick();
+        Require(game.Progress.FrogCount == short.MaxValue, "the frog counter saturates at the signed 16-bit limit");
     }
 
     private static void TestClearAbility(Ff9Resources resources)

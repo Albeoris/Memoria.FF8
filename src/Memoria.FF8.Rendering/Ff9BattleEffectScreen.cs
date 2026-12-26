@@ -1,5 +1,6 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Runtime;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -88,7 +89,7 @@ public sealed partial class Ff9BattleEffectRenderer
         return new ScreenSample(battle, frame, width, height, image);
     }
 
-    private static bool SamplesScreen(BattlePerformance performance, int frame)
+    private bool SamplesScreen(BattlePerformance performance, int frame)
     {
         foreach (BattlePerformance.Playback effect in performance.Effects)
         {
@@ -99,6 +100,7 @@ public sealed partial class Ff9BattleEffectRenderer
             }
 
             ReadOnlySpan<byte> packets = effect.Frames[index].Packets;
+            EffectScreenPage? redirect = resources.BattleEffectStyles[effect.EffectId].Screen;
             int page = 0;
             while (!packets.IsEmpty)
             {
@@ -108,8 +110,11 @@ public sealed partial class Ff9BattleEffectRenderer
                 if (packet[7] == 0xE1)
                 {
                     page = Word(packet, 4);
+                    continue;
                 }
-                else if (IsScreenPage(TexturePage(packet, page)))
+
+                int texture = TexturePage(packet, page);
+                if (texture >= 0 && (IsScreenPage(texture) || redirect is { } binding && binding.Key == PageKey(texture, Word(packet, 14))))
                 {
                     return true;
                 }
@@ -133,4 +138,6 @@ public sealed partial class Ff9BattleEffectRenderer
     {
         return (page & 0x180) == 0x100 && (page & 15) < 6;
     }
+
+    private static EffectPageKey PageKey(int page, int palette) => new(page & 0x19f, palette & 0x7fff);
 }

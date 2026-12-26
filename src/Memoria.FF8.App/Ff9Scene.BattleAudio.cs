@@ -29,7 +29,7 @@ internal sealed partial class Ff9Scene
         if (battleAudio is { MusicSelected: false } && battleEntry is not { MusicDue: false })
         {
             int? track = resources.ReadEncounterMusic(session.World != null).Track(session.State.Map, battleAudio.Battle.Resources.Id);
-            battleAudio.StartMusic(track, fieldAudio?.MusicId);
+            battleAudio.StartMusic(track, fieldAudio);
         }
         fieldAudio?.Update(elapsed, pause || ShowingResult || battleAudio is { ReplacesMusic: true }, pauseEffects: battleAudio is { MusicSelected: true });
         battleAudio?.Update(elapsed, pause);
@@ -45,26 +45,39 @@ internal sealed partial class Ff9Scene
 internal sealed class Ff9BattleAudio : IDisposable
 {
     private readonly Ff9FieldAudio voices;
+    private Ff9FieldAudio? continuingMusic;
 
     public Ff9Battle Battle { get; }
     public bool MusicSelected { get; private set; }
     public bool ReplacesMusic { get; private set; }
 
-    public void StartMusic(int? track, int? current)
+    public void StartMusic(int? track, Ff9FieldAudio? field)
     {
         MusicSelected = true;
-        if (track.HasValue && track != current)
+        if (track.HasValue && track != field?.MusicId)
         {
             ReplacesMusic = true;
             voices.Dispatch(new FieldSound(0, track.Value, 0, 0, 0));
         }
+        else
+        {
+            continuingMusic = field;
+        }
+    }
+
+    private void Dispatch(FieldSound sound)
+    {
+        // A battle can keep the field track. A scripted fade must reach
+        // its original channel without fading the paused field behind a new track.
+        Ff9FieldAudio owner = sound.Command == 0x8601 && continuingMusic != null ? continuingMusic : voices;
+        owner.Dispatch(sound);
     }
 
     public Ff9BattleAudio(Ff9Battle battle, PcmAudioOutput output, string tools, Action<Exception> report)
     {
         Battle = battle;
         voices = new Ff9FieldAudio(output, battle.Resources.Assets, tools, report);
-        Battle.Sound += voices.Dispatch;
+        Battle.Sound += Dispatch;
     }
 
     public void Update(TimeSpan elapsed, bool pause)
@@ -82,7 +95,7 @@ internal sealed class Ff9BattleAudio : IDisposable
 
     public void Dispose()
     {
-        Battle.Sound -= voices.Dispatch;
+        Battle.Sound -= Dispatch;
         voices.Dispose();
     }
 }

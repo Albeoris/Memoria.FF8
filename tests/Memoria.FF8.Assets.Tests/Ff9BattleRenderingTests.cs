@@ -8,6 +8,18 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff9BattleRenderingTests
 {
+    [Fact]
+    public void BattleIdleSamplesTheEndpointBeforeTheCounterRestarts()
+    {
+        const int frames = 31;
+        Assert.Equal(0, Ff9BattleRenderer.IdleSample(0, frames, 1));
+        Assert.Equal(1f / frames, Ff9BattleRenderer.IdleSample(1, frames, 1));
+        Assert.Equal(30f / frames, Ff9BattleRenderer.IdleSample(30, frames, 1));
+        Assert.Equal(1, Ff9BattleRenderer.IdleSample(31, frames, 1));
+        Assert.Equal(1f / frames, Ff9BattleRenderer.IdleSample(32, frames, 1));
+        Assert.Equal(0, Ff9BattleRenderer.IdleSample(100, 1, 0));
+    }
+
     [Theory]
     [InlineData(336)]
     [InlineData(338)]

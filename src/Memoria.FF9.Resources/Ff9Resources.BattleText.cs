@@ -7,12 +7,17 @@ public sealed partial class Ff9Resources
 
     public IReadOnlyList<string> BattleLibra => battleLibra ??= ReadMenuText("etc/libra");
 
+    public string BattleElementName(int element)
+    {
+        battleFollow ??= ReadMenuText("etc/follow");
+        return battleFollow[element];
+    }
+
     public string BattleWeakness(int element)
     {
         if (Language == "JP")
         {
-            battleFollow ??= ReadMenuText("etc/follow");
-            return battleFollow[element] + BattleLibra[14];
+            return BattleElementName(element) + BattleLibra[14];
         }
         return BattleLibra[14 + element];
     }

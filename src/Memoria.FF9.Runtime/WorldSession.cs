@@ -8,6 +8,7 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class GameProgress
 {
     public WorldState? World { get; set; }
+    public byte Chocograph { get; set; }
 }
 
 public sealed partial class WorldState
@@ -92,7 +93,7 @@ public sealed partial class Ff9Session
             }
 
             Vector3 position = actor.Position / WorldGrid.FixedPointScale;
-            return World.TryProject(position.X, position.Z, out WorldLocation location, flying: World.Controllers[Progress.World!.Control].Flying) ? location : null;
+            return World.TryProject(position.X, position.Z, out WorldLocation location, flying: World.Controllers[Progress.World!.Control].Flying, actorHeight: -position.Y) ? location : null;
         }
     }
 
@@ -163,6 +164,7 @@ public sealed partial class Ff9Session
     private float UpdateWorld(WorldResources world, bool controlled)
     {
         WorldState state = Progress.World!;
+        UpdateFlightCycles(world, state.Control);
         UpdateWorldSprites(world, state);
         if (world.Disc == 4)
         {
@@ -205,6 +207,10 @@ public sealed partial class Ff9Session
                 }
             }
             UpdateWorldTrails(state, profile, start.Terrain, actor, position, speed);
+        }
+        else
+        {
+            state.UpdateBank(profile, 0, 0, 0);
         }
         state.UpdateTrailFade(trailSpeed);
         UpdateWorldLandmarks(world, state, actor, controlled);
@@ -262,13 +268,16 @@ public sealed partial class Ff9Session
                 ChangeWorldVehicle(index == 31);
                 break;
             case >= 20 and <= 23:
-                DispatchWorldSound(index, parameters.GetValueOrDefault(16), parameters.GetValueOrDefault(17), parameters.GetValueOrDefault(18));
+                DispatchWorldSound(index, parameters.GetValueOrDefault(16), parameters.GetValueOrDefault(17), index == 22 ? parameters.GetValueOrDefault(18) : 0);
                 break;
             case 24:
                 Sound?.Invoke(new FieldSound(0x8601, 0, parameters.GetValueOrDefault(18), (byte)parameters.GetValueOrDefault(17), 0));
                 break;
             case 10:
                 Progress.World.RegisterSprite(value);
+                break;
+            case 28:
+                ProbeWorldLanding(parameters);
                 break;
             case 29:
                 RefreshWorldSurfaces();
@@ -291,13 +300,26 @@ public sealed partial class Ff9Session
             case 0:
                 Progress.World.SelectWeather(value);
                 break;
+            case 15:
+                Progress.World.Parameters[0] = value == 1 ? 4 : 5;
+                break;
+            case 39:
+                parameters[39] = 3;
+                break;
+            case 40:
+                parameters.Remove(39);
+                SelectWorldTrack(World!.Controllers[Progress.World.CameraTransition ? 0 : Progress.World.Control]);
+                break;
             case 2:
             case 4:
             case 5:
             case 11:
-            case >= 15 and <= 19:
+            case >= 16 and <= 19:
             case 26:
+            case 27:
             case 32:
+            case 35:
+            case 36:
                 parameters[index] = value;
                 break;
             case 33:
@@ -305,8 +327,12 @@ public sealed partial class Ff9Session
                 parameters[index] = value;
                 break;
             case 3:
+            case 12:
+            case 13:
+            case 25:
             case 41:
-                // The player has no action for 3 or selectors outside its dispatch table.
+                // Unassigned selectors. The player also clears the smoothing mask
+                // unconditionally before testing the request made by selector 25.
                 break;
             case 14:
                 parameters[16] = value;
@@ -363,6 +389,8 @@ public sealed partial class Ff9Session
                 return -parameters.GetValueOrDefault(17);
             case 197:
                 return parameters.GetValueOrDefault(18);
+            case 198:
+                return Progress.Chocograph;
             case 199:
                 return Progress.World.CameraYaw >> 4;
             case 200:

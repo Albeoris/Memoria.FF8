@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
 using Memoria.FF9.Events;
@@ -74,6 +75,73 @@ public sealed class Ff9BattleTargetTests
             }
         }
         Assert.True(capture.Disposed);
+    }
+
+    [Fact]
+    public void InstalledFinalArenaBindsMaterialsAndModelBandsToTheSameEffect()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_435") == "1", "Select the installed FFIX final arena effect.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Level = 70;
+            member.MaxHp = member.Hp = 9000;
+        }
+        Ff9Battle battle = new(resources.LoadBattle(938), progress, resources.Party, new byte[2048], seed: 26);
+        while (battle.Frame < 370)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        ((IBattleEventHost)battle).WriteMember(4, 36, 1);
+        while (battle.Frame < 1500 && battle.CurrentTiming is not { Kind: BattleActionKind.ScriptSequence, Ability: 4 })
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        Assert.Equal(435, resources.ReadBattleEffectCue(938, command.Ability)?.Id);
+        var pages = resources.ReadEffectTextures(938, 435);
+        Assert.NotNull(pages);
+        Assert.Equal(9, pages.Count);
+        Assert.Same(pages[new EffectPageKey(0x82, 0)].Image, pages[new EffectPageKey(0x83, 0)].Image);
+        Assert.Equal(-128, pages[new EffectPageKey(0x82, 0)].OriginY);
+        Assert.Equal(-256, pages[new EffectPageKey(0x83, 0)].OriginY);
+
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer scene = new(resources, () => new GpuTriangleRenderer(device.Device));
+        Display display = new(gpu) { PageYs = new(ReferenceEqualityComparer.Instance) };
+        bool changed = false;
+        foreach (int elapsed in new[] { 232, 320, 420, 510, 590, 625, 740 })
+        {
+            while (battle.Frame <= command.Start + elapsed)
+            {
+                battle.Tick(battle.AutoPlayInput());
+            }
+            scene.Draw(display, battle, 320, 220);
+            if (!changed && elapsed >= 510)
+            {
+                var frame = GpuTestDevice.Read(gpu.Target);
+                display.SuppressFloor = true;
+                scene.Draw(display, battle, 320, 220);
+                changed = !frame.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target));
+                display.SuppressFloor = false;
+            }
+        }
+        Assert.True(changed);
+        foreach (EffectTexture page in pages.Values)
+        {
+            byte[] expected = page.Image.DecodeRgba32();
+            PixelImage image = Assert.Single(display.PageYs.Keys, source => MemoryMarshal.AsBytes(source.Pixels.AsSpan()).SequenceEqual(expected));
+            if (page == pages[new EffectPageKey(0x80, 0)])
+            {
+                Assert.InRange(display.PageYs[image], 0.5f, 1);
+            }
+        }
     }
 
     [Fact]
@@ -166,6 +234,7 @@ public sealed class Ff9BattleTargetTests
         public bool Floor { get; private set; }
         public bool SuppressGenerated { get; set; }
         public bool SuppressFloor { get; set; }
+        public Dictionary<PixelImage, float>? PageYs { get; init; }
         public bool SuppressScreen { get; set; }
         public int Aligned { get; private set; }
         public int Warped { get; private set; }
@@ -199,7 +268,7 @@ public sealed class Ff9BattleTargetTests
                     return;
                 }
             }
-            if (material.DepthComparison == TriangleDepthComparison.Always && material.Sampler == TriangleSampler.PointClamp && material.Texture is { Height: 256 } texture)
+            if (material.DepthComparison == TriangleDepthComparison.Always && material.Sampler is TriangleSampler.PointClamp or TriangleSampler.LinearClamp && material.Texture is { Height: 256 } texture)
             {
                 if (texture.Width == 512)
                 {
@@ -211,6 +280,10 @@ public sealed class Ff9BattleTargetTests
                 }
                 if (texture.Width == 256)
                 {
+                    if (PageYs != null)
+                    {
+                        PageYs[texture] = Math.Min(PageYs.GetValueOrDefault(texture, float.MaxValue), a.Uv.Y);
+                    }
                     Floor = true;
                     if (SuppressFloor)
                     {

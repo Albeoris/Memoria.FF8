@@ -26,8 +26,12 @@ public static partial class WorldTests
             TestNavigationGraphics(resources, gameRoot);
             TestControllers(resources);
             TestVehicleEffects(resources);
+            TestBank(resources);
+            TestRider(resources);
             TestPilot(resources);
             TestLandmarks(resources);
+            TestLanding(resources);
+            TestScenery(resources);
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSpecialEncounterFlags(resources);

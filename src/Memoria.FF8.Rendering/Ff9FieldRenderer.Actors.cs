@@ -138,8 +138,7 @@ public sealed partial class Ff9FieldRenderer
         }
 
         UnityAnimationClip clip = loaded?.Motions?.Read(clipId) ?? resources.ReadAnimation(clipId);
-        int sample = animation.Clip >= 0 ? animation.Frame : frame % clip.FrameCount;
-        return model.Transforms(clip, sample / clip.SampleRate, anchor);
+        return model.Transforms(clip, animation.SampleTime(clip, frame), anchor);
     }
 
     private void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, bool cull, float? slice = null, bool reflected = false)

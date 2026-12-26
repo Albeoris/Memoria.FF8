@@ -34,7 +34,7 @@ internal sealed partial class Ff9BattleEffectNative
     private Ff9BattleScreenCapture? screen;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
-    public int SignalFrame { get; private set; } = -1;
+    public List<int> SignalFrames { get; } = [];
     public int StartFrame { get; private set; }
     public int? TranceChangeFrame { get; private set; }
     public Vector3 Target { get; }
@@ -294,7 +294,7 @@ internal sealed partial class Ff9BattleEffectNative
                     return 0;
                 case 112:
                     // The battle clock owns script state. Rendering must never mutate the event VM.
-                    SignalFrame = frames.Count;
+                    SignalFrames.Add(frames.Count);
                     return 0;
                 case 114:
                     commandFlag = a;

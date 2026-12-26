@@ -16,10 +16,13 @@ public sealed partial class WorldState
     public float ForwardSpeed { get; set; }
     public float VerticalSpeed { get; set; }
     public float Bank { get; set; }
+    public float CameraBank { get; set; }
+    public bool CameraRecentering { get; set; }
+    public float SteeringRemainder { get; set; }
 
     internal void ValidateMotion(WorldResources world)
     {
-        if ((uint)Control >= world.Controllers.Count || CameraYaw is < 0 or >= 4096 || CameraRaise is < 0 or > 4096 || CameraRaiseRate is not (-256 or 0 or 256) || !float.IsFinite(CameraTurn) || Math.Abs(CameraTurn) > 256)
+        if ((uint)Control >= world.Controllers.Count || CameraYaw is < 0 or >= 4096 || CameraRaise is < 0 or > 4096 || CameraRaiseRate is not (-256 or -128 or 0 or 256) || !float.IsFinite(CameraTurn) || Math.Abs(CameraTurn) > 256)
         {
             throw new InvalidDataException("Invalid world controller or camera.");
         }
@@ -27,8 +30,20 @@ public sealed partial class WorldState
         {
             throw new InvalidDataException("Invalid world camera heights.");
         }
+        if (PreviousCamera is WorldCameraPose pose)
+        {
+            if (CameraBlend is < 0 or >= 4096 || CameraBlendSpeed is not (64 or 512) || pose.Perspective <= 0 || pose.Distance <= 0 || !float.IsFinite(pose.Perspective + pose.Distance + pose.Height + pose.Correction + pose.Aim))
+            {
+                throw new InvalidDataException("Invalid world camera transition.");
+            }
+        }
+        else if (CameraBlend != 4096 || CameraBlendSpeed != 0)
+        {
+            throw new InvalidDataException("Missing world camera transition source.");
+        }
         WorldMotionProfile profile = world.Controllers[Control];
-        if (!float.IsFinite(ForwardSpeed) || Math.Abs(ForwardSpeed) > profile.Speed || !float.IsFinite(VerticalSpeed) || Math.Abs(VerticalSpeed) > profile.ClimbSpeed || !float.IsFinite(Bank) || Math.Abs(Bank) > profile.RollSpeed)
+        if (!float.IsFinite(ForwardSpeed) || Math.Abs(ForwardSpeed) > profile.Speed || !float.IsFinite(VerticalSpeed) || Math.Abs(VerticalSpeed) > profile.ClimbSpeed || !float.IsFinite(Bank) || Math.Abs(Bank) > 2 * profile.RollSpeed ||
+            !float.IsFinite(CameraBank) || Math.Abs(CameraBank) > profile.RollSpeed || !float.IsFinite(SteeringRemainder) || Math.Abs(SteeringRemainder) > 0.5f)
         {
             throw new InvalidDataException("Invalid world vehicle speed.");
         }
@@ -45,8 +60,9 @@ public sealed partial class WorldState
         CameraTransition = false;
         ResetSpeed();
         CameraTurn = 0;
+        CameraRecentering = false;
         Moved = false;
-        if (!world.Controllers[index].CanRaiseCamera)
+        if (!world.Controllers[index].CanRaiseCamera && CameraRaiseRate != -128)
         {
             CameraRaise = 0;
             CameraRaiseRate = 0;
@@ -58,6 +74,45 @@ public sealed partial class WorldState
         ForwardSpeed = 0;
         VerticalSpeed = 0;
         Bank = 0;
+        CameraBank = 0;
+        SteeringRemainder = 0;
+    }
+
+    internal void UpdateBank(WorldMotionProfile profile, int stick, float turn, float speed)
+    {
+        if (profile.RollSpeed == 0)
+        {
+            return;
+        }
+
+        // L1/R1 can turn the aircraft but only the stick supplies roll.
+        int limit = profile.RollSpeed;
+        int direction = Math.Sign(turn);
+        if (direction * (CameraBank + stick) > 0)
+        {
+            CameraBank += stick / 8;
+        }
+        if ((int)speed == 0)
+        {
+            CameraBank += stick / 8;
+        }
+        CameraBank = Math.Clamp(CameraBank, -limit, limit);
+        if ((int)turn == 0 || speed < 300)
+        {
+            CameraBank -= Math.Clamp(CameraBank, -10, 10);
+        }
+
+        if (direction * (Bank + stick * 2) > 0)
+        {
+            Bank += stick / 4;
+        }
+        Bank = Math.Clamp(Bank, -2 * limit, 2 * limit);
+        float rest = Control == 6 ? 0 : 14;
+        Bank += Math.Clamp(rest - Bank, -10, 10);
+        if (Math.Abs(Bank - rest) < 10)
+        {
+            Bank = rest;
+        }
     }
 
     /// <summary>Convert a walking direction in world coordinates to the current camera's input axes.</summary>
@@ -117,7 +172,8 @@ public sealed partial class Ff9Session
         }
         else
         {
-            int steering = Math.Sign(input.X);
+            int stick = Math.Sign(input.X) * 128;
+            int steering = stick;
             int shoulders = input.Buttons & 0xC00;
             if (profile.Flying && !state.CameraLocked)
             {
@@ -127,7 +183,7 @@ public sealed partial class Ff9Session
                 }
                 else if (shoulders != 0)
                 {
-                    steering = (shoulders & 0x800) != 0 ? 1 : -1;
+                    steering = (shoulders & 0x800) != 0 ? 127 : -127;
                 }
             }
             int throttle = (input.Buttons & ConfirmButton) != 0 ? 1 : (input.Buttons & SpecialButton) != 0 ? -1 : profile.Flying ? 0 : Math.Sign(input.Z);
@@ -137,8 +193,7 @@ public sealed partial class Ff9Session
             }
             state.ForwardSpeed = Approach(state.ForwardSpeed, throttle * profile.Speed);
             state.VerticalSpeed = Approach(state.VerticalSpeed, -Math.Sign(input.Z) * profile.ClimbSpeed);
-            state.Bank = Approach(state.Bank, steering * profile.RollSpeed);
-            float turn = steering * profile.TurnSpeed;
+            float turn = steering * profile.TurnSpeed >> 7;
             if (profile.Index is 8 or 9)
             {
                 turn *= ((profile.Index == 8 ? 580 : 600) - state.ForwardSpeed / 2) / 256;
@@ -148,7 +203,11 @@ public sealed partial class Ff9Session
             {
                 state.FlyTo(world, actor.Position, facing, ref turn, ref speed);
             }
-            target = facing + (int)MathF.Round(turn);
+            state.UpdateBank(profile, stick, turn, state.PilotDestination >= 0 ? speed : state.ForwardSpeed);
+            turn += state.SteeringRemainder;
+            int whole = (int)MathF.Round(turn);
+            state.SteeringRemainder = turn - whole;
+            target = facing + whole;
             SetFacing(actor, target);
             (float sin, float cos) = MathF.SinCos(target * MathF.Tau / 4096);
             direction = new Vector2(-sin, -cos);
@@ -174,18 +233,16 @@ public sealed partial class Ff9Session
         int pressed = input.Buttons & ~State.LastButtons;
         if ((pressed & 0x100) != 0)
         {
+            if (state.CameraLocked)
+            {
+                state.CameraRecentering = true;
+            }
             state.CameraLocked = !state.CameraLocked;
         }
-        if ((pressed & 0x200) != 0 && profile.CanRaiseCamera && (state.Scenario >= 4990 || area != 12))
+        if ((pressed & 0x200) != 0 && state.CameraRaiseRate != -128 && profile.CanRaiseCamera && (state.Scenario >= 4990 || area != 12))
         {
             state.CameraRaiseRate = state.CameraRaiseRate > 0 || state.CameraRaise == 4096 ? -256 : 256;
         }
-        state.CameraRaise = Math.Clamp(state.CameraRaise + state.CameraRaiseRate, 0, 4096);
-        if (state.CameraRaise is 0 or 4096)
-        {
-            state.CameraRaiseRate = 0;
-        }
-
         int manual = ((input.Buttons & 0x800) >> 11) - ((input.Buttons & 0x400) >> 10);
         if (profile.Flying && !state.CameraLocked)
         {
@@ -198,7 +255,16 @@ public sealed partial class Ff9Session
         }
         else if (profile.Kind != WorldMotionKind.Ground)
         {
-            state.CameraTurn = delta == 0 ? 0 : Math.Sign(delta) * Math.Max(1, Math.Abs(delta) / 16);
+            int divisor = state.CameraRecentering ? Math.Max(1, Math.Abs(delta) / 16) : 16;
+            while (divisor > 1 && Math.Abs(delta) < divisor)
+            {
+                divisor /= 2;
+            }
+            state.CameraTurn = delta / divisor;
+            if (Math.Abs(delta) < 100)
+            {
+                state.CameraRecentering = false;
+            }
         }
         else if (moving)
         {
@@ -266,7 +332,7 @@ public sealed partial class Ff9Session
 
             bool Cast(float distance, out WorldLocation location)
             {
-                return world.TryProject(start.Position.X + distance * dx, start.Position.Z + distance * dz, out location, flying: profile.Flying) && world.Traversable(profile, start.Terrain, location.Terrain);
+                return world.TryProject(start.Position.X + distance * dx, start.Position.Z + distance * dz, out location, flying: profile.Flying, actorHeight: -actor.Position.Y / WorldGrid.FixedPointScale) && world.Traversable(profile, start.Terrain, location.Terrain);
             }
         }
         travelled = 0;

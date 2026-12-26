@@ -54,23 +54,4 @@ internal sealed partial class Ff9Scene
         return action.HasValue ? keyboard.BindingHint(action.Value) : code;
     }
 
-    private static string FormatChoices(string message, DialogState dialog)
-    {
-        if (dialog.ChoiceCount > 0)
-        {
-            string[] lines = message.ReplaceLineEndings("\n").Split('\n');
-            int first = Math.Max(0, lines.Length - dialog.ChoiceCount);
-            List<string> visible = [.. lines[..first]];
-            for (int i = first; i < lines.Length; i++)
-            {
-                if (dialog.Available(i - first))
-                {
-                    visible.Add((i - first == dialog.Selection ? "▶ " : "    ") + lines[i].Trim());
-                }
-            }
-            message = string.Join('\n', visible);
-        }
-
-        return message;
-    }
 }

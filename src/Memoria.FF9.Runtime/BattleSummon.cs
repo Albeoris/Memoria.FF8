@@ -1,0 +1,139 @@
+using Memoria.FF9.Formats;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class GameProgress
+{
+    public HashSet<int> SeenSummons { get; set; } = [];
+}
+
+public sealed partial class Ff9Battle
+{
+    private int _eidolonOwner = -1;
+    private int _eidolonAbility;
+    private int _eidolonTime;
+
+    private static int SummonVariant(PartyMember caster, int ability)
+    {
+        return (ability, caster.Equipment[4]) switch
+        {
+            (66, 222) => 67,
+            (68, 228) => 69,
+            (68, 229) => 70,
+            (68, 227) => 71,
+            _ => ability
+        };
+    }
+
+    private bool UseShortSummon(BattleUnit actor, int ability, BattleAttack attack)
+    {
+        bool first = _progress.SeenSummons.Add(ability);
+        // The wind form of Fenrir uses the opposite history test.
+        bool full = ability == 67 ? !first : first;
+        if (full || actor.Supports(SupportAbility.Boost))
+        {
+            return false;
+        }
+        int threshold = actor.Mp > attack.MpCost * 2 ? 230 : 170;
+        return _random.Byte() < threshold;
+    }
+
+    private int SummonBonus(BattleUnit actor, int ability)
+    {
+        if (ability == 74)
+        {
+            return actor.Level;
+        }
+        if (ability == 64)
+        {
+            return _progress.ItemCount(235);
+        }
+
+        int learned = ability == 67 ? 66 : ability;
+        int gem = Array.FindIndex(_catalog.Items, item => item.Type == 14 && item.Abilities.Contains(learned));
+        return gem < 0 ? 0 : _progress.ItemCount(gem);
+    }
+
+    private int CapMagicDamage(int damage)
+    {
+        if (_currentCommand is { ShortSummon: true })
+        {
+            damage = damage * 2 / 3;
+        }
+        return Math.Min(9999, damage);
+    }
+
+    private int? Atomos(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    {
+        int percent = ability.Power;
+        int defense = 0;
+        bool recovery = false;
+        if (target.Has(BattleCondition.EasyKill) || !ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref recovery))
+        {
+            return null;
+        }
+        percent = Math.Min(100, percent + SummonBonus(actor, _currentCommand!.Value.Ability));
+        int amount = CapMagicDamage(target.MaxHp * percent / 100);
+        return recovery ? -amount : amount;
+    }
+
+    private int? Odin(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    {
+        int ore = _progress.ItemCount(254);
+        int chance = Math.Clamp(ability.Rate + actor.Magic / 4 + actor.Level - target.Level, 1, 100) + ore / 2;
+        if (!target.Has(BattleCondition.EasyKill) && _random.Word() % 100 < chance && _random.Word() % 100 >= target.MagicEvasion && AlterStatus(target, ability))
+        {
+            return 0;
+        }
+        if (!actor.Supports(SupportAbility.OdinsSword))
+        {
+            return null;
+        }
+        int multiplier = actor.Magic + _random.Word() % (1 + ((actor.Level + actor.Magic) >> 3));
+        int power = ability.Power + 100 - ore;
+        return CapMagicDamage(Math.Max(1, multiplier) * Math.Max(1, power - target.MagicDefense));
+    }
+
+    private void StartEidolon(BattleUnit actor, Command command)
+    {
+        if (command.CommandId == 18)
+        {
+            int shortEffect = _catalog.Abilities[command.Ability].SecondaryVisualId;
+            int repeat = Array.FindIndex(_catalog.Abilities, attack => attack.VisualId == shortEffect && attack.MpCost == 0);
+            if (repeat < 0)
+            {
+                throw new InvalidDataException($"Missing follow-up ability for Eidolon {command.Ability}.");
+            }
+            _eidolonOwner = actor.Slot;
+            _eidolonAbility = repeat;
+        }
+        _eidolonTime = Math.Max(0, (60 - actor.Spirit) * 4 * 50);
+    }
+
+    private void TickEidolon(BattleUnit actor, int rate)
+    {
+        if (_eidolonOwner != actor.Slot)
+        {
+            return;
+        }
+        if (!actor.Has(BattleCondition.Trance))
+        {
+            _eidolonOwner = -1;
+            return;
+        }
+        if (_eidolonTime > 0)
+        {
+            _eidolonTime = Math.Max(0, _eidolonTime - rate);
+            return;
+        }
+        if (_eidolonTime == 0)
+        {
+            int targets = Units.Where(IsEnemyTarget).Sum(target => target.Mask);
+            if (targets != 0)
+            {
+                _commands.Enqueue(new Command(BattleActionKind.Spell, actor.Slot, targets, _eidolonAbility, 57));
+                _eidolonTime = -1;
+            }
+        }
+    }
+}

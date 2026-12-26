@@ -39,6 +39,12 @@ public sealed partial class Ff9Battle
             return;
         }
 
+        if (actor.Has(BattleCondition.Jump))
+        {
+            TickJump(actor, rate);
+            return;
+        }
+        TickEidolon(actor, rate);
         for (uint bits = actor.Status; bits != 0; bits &= bits - 1)
         {
             int index = BitOperations.TrailingZeroCount(bits);

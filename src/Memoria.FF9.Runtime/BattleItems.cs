@@ -9,12 +9,29 @@ public sealed partial class Ff9Battle
     /// <summary>Inventory still available to the menu after orders for other party members.</summary>
     public int AvailableItemCount(int id)
     {
-        int count = _progress.ItemCount(id) - _commands.Count(command => command.Kind is BattleActionKind.Item or BattleActionKind.Throw && command.Ability == id);
-        if (Performance is { ItemSpent: false, Timing.Kind: BattleActionKind.Item or BattleActionKind.Throw } active && active.Timing.Ability == id)
+        int count = _progress.ItemCount(id);
+        foreach (Command command in _commands)
         {
-            count--;
+            count -= Reserved(command, id);
+        }
+        if (Performance is { ItemSpent: false } && _currentCommand is Command current)
+        {
+            count -= Reserved(current, id);
         }
         return Math.Max(0, count);
+    }
+
+    private int Reserved(Command command, int item)
+    {
+        if (command.Kind is BattleActionKind.Item or BattleActionKind.Throw)
+        {
+            return command.Ability == item ? 1 : 0;
+        }
+        if (command.CommandId == 24 && _catalog.Abilities[command.Ability] is { Program: 52 } snack && snack.Power == item)
+        {
+            return BitOperations.PopCount((uint)command.TargetMask);
+        }
+        return 0;
     }
 
     public bool CanUseBattleItem(int id, BattleUnit target)
@@ -139,9 +156,7 @@ public sealed partial class Ff9Battle
                 break;
             case 62:
             case 73:
-                uint remove = target.Status & item.Status & ~target.PermanentStatuses;
-                target.Status &= ~remove;
-                miss = remove == 0;
+                miss = !CureStatus(target, item).HasValue;
                 break;
         }
 

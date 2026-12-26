@@ -9,7 +9,7 @@ using static System.Reflection.Metadata.ILOpCode;
 namespace Memoria.FF9.Resources;
 
 /// <summary>Reads world controller and camera descriptors from the installed player's literal initializers.</summary>
-internal sealed class WorldLiteralReader
+internal sealed partial class WorldLiteralReader
 {
     private readonly PEReader pe;
     private readonly MetadataReader metadata;
@@ -105,6 +105,16 @@ internal sealed class WorldLiteralReader
             throw Invalid();
         }
         cursor += delta + marker.Length;
+    }
+
+    public float RayStartOffset()
+    {
+        code = initializer;
+        cursor = 0;
+        Find(Stsfld, Token(world, "rayStartOffsetY"));
+        cursor -= 10;
+        float offset = Float();
+        return offset > 0 ? offset : throw Invalid();
     }
 
     private void StartArray(string type)

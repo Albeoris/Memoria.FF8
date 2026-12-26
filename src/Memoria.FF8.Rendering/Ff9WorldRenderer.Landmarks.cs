@@ -84,7 +84,7 @@ public sealed partial class Ff9WorldRenderer
         UnityModelPart mesh = model.Mesh;
         UnityModelMaterial surface = mesh.Material!;
         UnityRenderState pass = UnityRenderState.From(model.Pass, reciprocalDepth: false);
-        Vector4 tint = Vector4.One;
+        Vector4 tint = effect == WorldEffect.Windmill ? new Vector4(view.Weather.SurfaceLight, 1) : Vector4.One;
         bool twister = surface.ShaderName == "WorldMap/Twister_Abr_1";
         bool radial = twister || surface.ShaderName == "WorldMap/TwisterCore_Abr_0";
         if (surface.ShaderName == "Particles/Alpha Blended")

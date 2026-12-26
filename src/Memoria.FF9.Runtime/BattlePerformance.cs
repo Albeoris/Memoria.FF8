@@ -20,12 +20,13 @@ public sealed record BattleCommandTiming(BattleActionKind Kind, int Slot, int Ab
 /// <summary>One command's visual and combat timeline, shared by interactive and headless simulation.</summary>
 internal sealed class BattlePerformance
 {
-    internal sealed record Playback(int Start, bool Overlay, int TargetSlot, Vector3 Target, IReadOnlyList<Ff9BattleEffectFrame> Frames);
+    internal sealed record Playback(int EffectId, int Start, bool Overlay, int TargetSlot, Vector3 Target, IReadOnlyList<Ff9BattleEffectFrame> Frames);
 
     private readonly Dictionary<int, int> impacts = [];
     public BattleCommandTiming Timing { get; }
     public bool ItemSpent { get; set; }
     public int? TranceChangeFrame { get; }
+    public HashSet<int> EventSignals { get; } = [];
     public BattleReflection? Reflection { get; }
     public Ff9BattleEffectSequence? Sequence { get; }
     public List<Playback> Effects { get; } = [];
@@ -34,7 +35,7 @@ internal sealed class BattlePerformance
     public int? Sacrifice { get; set; }
     public int TargetsAt(int frame) => impacts.GetValueOrDefault(frame);
 
-    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, bool returnMagic)
+    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command)
     {
         Reflection = reflection;
         BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
@@ -84,9 +85,13 @@ internal sealed class BattlePerformance
                 int item = action.Ability - (resources.Party.Items.Length - resources.Party.ItemEffects.Length);
                 cues = [new BattleEffectCue((int)(resources.Party.ItemEffects[item].Command >> 8 & 511), Flags: 2)];
                 break;
+            case BattleActionKind.Jump:
+            case BattleActionKind.Spear:
             case BattleActionKind.Spell:
-                BattleAttack spell = returnMagic ? battle.Resources.Scene.Attacks[action.Ability] : resources.Party.Abilities[action.Ability];
-                cues = [new BattleEffectCue(spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask) ? spell.SecondaryVisualId : spell.VisualId, Flags: (byte)(spell.Program == 63 ? 4 : 0))];
+                BattleAttack spell = command.ReturnMagic ? battle.Resources.Scene.Attacks[action.Ability] : resources.Party.Abilities[action.Ability];
+                bool alternate = command.ShortSummon || command.CommandId is 32 or 33 || spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask);
+                byte flags = command.CommandId == 57 ? (byte)1 : spell.Program == 63 ? (byte)4 : (byte)0;
+                cues = [new BattleEffectCue(alternate ? spell.SecondaryVisualId : spell.VisualId, Flags: flags)];
                 break;
             default:
                 BattleVisualSequence script = BattleVisualSequence.Read(resources.BattleSequence(battle.Resources.Id).Span, action.Ability);
@@ -106,7 +111,7 @@ internal sealed class BattlePerformance
             IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(Sequence, i);
             Sequence?.Finish(i, frames.Count);
             int offset = Sequence?.Timing(i).Request ?? 0;
-            Effects.Add(new Playback(start + offset, execution.Overlay, execution.TargetSlot, execution.Target, frames));
+            Effects.Add(new Playback(cue.Id, start + offset, execution.Overlay, execution.TargetSlot, execution.Target, frames));
             duration = Math.Max(duration, offset + frames.Count);
             if (action.Kind == BattleActionKind.Trance)
             {
@@ -115,12 +120,17 @@ internal sealed class BattlePerformance
 
             if (action.Kind == BattleActionKind.ScriptSequence && battle.Resources.SequenceSignals.TryGetValue(action.Ability, out BattleSequenceSignal? signal) && signal.EffectId == cue.Id)
             {
-                if (execution.SignalFrame - execution.StartFrame != signal.TriggerFrame)
+                if (signal.Callback != 112 || execution.SignalFrames.Count != 1 || execution.SignalFrames[0] - execution.StartFrame != signal.TriggerFrame)
                 {
                     throw new InvalidDataException($"Effect {cue.Id} callback differs from the event schedule.");
                 }
                 signalStart = start + offset + execution.StartFrame;
                 signalFinish = signalStart + signal.FinishFrame;
+            }
+
+            foreach (int signalFrame in execution.SignalFrames)
+            {
+                EventSignals.Add(start + offset + signalFrame);
             }
 
             foreach ((int frame, int mask) in execution.Impacts)
@@ -147,12 +157,17 @@ internal sealed class BattlePerformance
             BattleAction returned = action with { Frame = start + offset, TargetMask = reflection.Destinations };
             Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, returned, new BattleEffectCue(reflection.Effect, Flags: 17));
             IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(null, 0);
-            Effects.Add(new Playback(returned.Frame, execution.Overlay, execution.TargetSlot, execution.Target, frames));
+            Effects.Add(new Playback(reflection.Effect, returned.Frame, execution.Overlay, execution.TargetSlot, execution.Target, frames));
             duration += frames.Count;
             if (execution.Impacts.Count == 0)
             {
                 throw new InvalidDataException("A reflected spell ended before its return impact.");
             }
+            foreach (int signalFrame in execution.SignalFrames)
+            {
+                EventSignals.Add(start + offset + signalFrame);
+            }
+
             foreach ((int frame, int mask) in execution.Impacts)
             {
                 int at = returned.Frame + frame;
@@ -163,7 +178,10 @@ internal sealed class BattlePerformance
         // Scripted sequences issue no combat program. Their start receipt corresponds
         // to the overlay entry after loading, where its event-relative clock begins.
         HasCalculation = impacts.Count != 0;
-        if (action.Kind == BattleActionKind.ScriptSequence || action.Program == 64 && !HasCalculation)
+        // A message or motion alone never invokes the attack program,
+        // even when the sequence has a physical ability record.
+        bool presentation = !HasCalculation && Sequence != null && (cues.Count == 0 || action.Program == 64);
+        if (action.Kind == BattleActionKind.ScriptSequence || presentation)
         {
             impacts.Clear();
             impacts[signalStart ?? start] = action.TargetMask;

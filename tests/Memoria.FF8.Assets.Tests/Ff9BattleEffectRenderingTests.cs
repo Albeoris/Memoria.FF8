@@ -270,6 +270,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
     [Theory]
     [InlineData(338, 293)]
+    [InlineData(45, 274)]
     [InlineData(294, 3)]
     [InlineData(296, 73)]
     public void InstalledScreenAndLineEffectsReadTheBattleScene(int id, int effect)
@@ -284,7 +285,7 @@ public sealed class Ff9BattleEffectRenderingTests
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = id switch
         {
-            294 => [3, 0, 1, 2],
+            45 or 294 => [3, 0, 1, 2],
             296 => [1, 0, 3, -1],
             _ => [0, 5, 6, 7]
         };
@@ -292,7 +293,7 @@ public sealed class Ff9BattleEffectRenderingTests
         {
             foreach (PartyMember member in progress.Party.Members)
             {
-                member.Hp = member.MaxHp = 300;
+                member.Hp = member.MaxHp = id == 45 ? 3000 : 300;
             }
         }
 
@@ -305,7 +306,8 @@ public sealed class Ff9BattleEffectRenderingTests
         BattleCommandTiming? command = null;
         for (int tick = 0; tick < 2400 && !battle.Finished; tick++)
         {
-            battle.Tick(id == 338 && tick < 225 ? default : battle.AutoPlayInput());
+            // Let the enemy finish its rotation before the party can defeat it.
+            battle.Tick(id is 45 or 294 || id == 338 && tick < 225 ? default : battle.AutoPlayInput());
             if (command != null && tick >= command.End)
             {
                 break;
@@ -324,6 +326,11 @@ public sealed class Ff9BattleEffectRenderingTests
             lines += sink.Lines;
             if (sink.Feedback != 0)
             {
+                if (effect == 274 && feedback == sink.Feedback)
+                {
+                    Assert.Equal(185f / 360, sink.Top, 5);
+                    Assert.Equal(359f / 360, sink.Bottom, 5);
+                }
                 Assert.Equal(previous, sink.FeedbackNumber);
                 int after = sink.Captures;
                 effects.Draw(sink, battle, 320, 220, Center);
@@ -339,8 +346,15 @@ public sealed class Ff9BattleEffectRenderingTests
         }
 
         Assert.True(integrated);
-        Assert.True(lighting.Count > 1);
-        if (effect == 293)
+        if (effect == 274)
+        {
+            Assert.Equal(1, Assert.Single(lighting));
+        }
+        else
+        {
+            Assert.True(lighting.Count > 1);
+        }
+        if (effect is 293 or 274)
         {
             Assert.True(feedback > 0 && sink.Captures > 1);
         }
@@ -571,6 +585,8 @@ public sealed class Ff9BattleEffectRenderingTests
     {
         public int Feedback { get; private set; }
         public int FeedbackNumber { get; private set; }
+        public float Top { get; private set; }
+        public float Bottom { get; private set; }
         public int Lines { get; private set; }
         public int Captures { get; private set; }
 
@@ -592,6 +608,8 @@ public sealed class Ff9BattleEffectRenderingTests
             Effects = 0;
             Colored = 0;
             Feedback = 0;
+            Top = float.MaxValue;
+            Bottom = float.MinValue;
             Lines = 0;
         }
 
@@ -613,6 +631,8 @@ public sealed class Ff9BattleEffectRenderingTests
                 Assert.Equal(0x40, sample.Pixels[0].R);
                 Assert.Equal(0xAA, sample.Pixels[0].G);
                 FeedbackNumber = sample.Pixels[0].B;
+                Top = Math.Min(Top, Math.Min(a.Uv.Y, Math.Min(b.Uv.Y, c.Uv.Y)));
+                Bottom = Math.Max(Bottom, Math.Max(a.Uv.Y, Math.Max(b.Uv.Y, c.Uv.Y)));
                 Feedback++;
             }
             if (material.Texture == null && a.Color == b.Color && a.Color != c.Color && MathF.Abs(Vector2.Distance(a.Position, b.Position) - 1) < 0.0001f)

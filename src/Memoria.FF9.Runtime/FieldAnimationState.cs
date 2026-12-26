@@ -1,3 +1,5 @@
+using Memoria.Unity.Formats;
+
 namespace Memoria.FF9.Runtime;
 
 public sealed class FieldAnimationState
@@ -15,6 +17,14 @@ public sealed class FieldAnimationState
     public bool Executing { get; set; }
     public bool? Reversed { get; set; }
     public int FrameCount { get; set; }
+
+    /// <summary>The event frame indexes the full clip duration, including any script-specific frame count.</summary>
+    public float SampleTime(UnityAnimationClip clip, int fallbackFrame)
+    {
+        int frame = Clip >= 0 ? Frame : fallbackFrame % clip.FrameCount;
+        int length = Clip >= 0 && FrameCount > 0 ? FrameCount : clip.FrameCount;
+        return frame / (float)length * clip.DurationSeconds;
+    }
 
     internal void Start(int clip, int frames)
     {

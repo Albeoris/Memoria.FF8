@@ -24,6 +24,7 @@ public sealed partial class Ff9Session
             13 => State.ScreenY,
             14 => State.Movie?.Frame ?? 0,
             15 => State.Movie == null ? 16 : State.Movie.Ended ? 1 : 0,
+            16 => Progress.FrogCount,
             17 => Progress.TimerSeconds,
             18 => (int)Progress.CardCollection.Result,
             19 => Progress.Cards.Count,

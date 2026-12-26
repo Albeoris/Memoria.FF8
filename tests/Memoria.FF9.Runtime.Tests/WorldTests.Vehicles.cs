@@ -50,6 +50,38 @@ public static partial class WorldTests
         }
     }
 
+    private static void TestBank(Ff9Resources resources)
+    {
+        Ff9Session session = Vehicle(resources, 8);
+        WorldState state = session.Progress.World!;
+        FieldActor actor = session.State.Actors[session.Machine.ControlId];
+        actor.Position = new Vector3(1056 * 256, -8500, -32 * 256);
+        state.CameraLocked = true;
+        state.CameraYaw = 1024;
+        for (int i = 0; i < 16; i++)
+        {
+            session.Tick(new FieldInput(Ff9Session.ConfirmButton, 1));
+        }
+        Require(state.CameraYaw == 1024 && state.Bank == 244 && state.CameraBank == 116, "separate aircraft and camera roll limits");
+        Require(session.TryWorldCamera(out WorldCamera view) && view.Roll == 116 * MathF.Tau / 4096, "camera roll during flight");
+        Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
+        for (int i = 0; i < 3; i++)
+        {
+            FieldInput input = new(0x100);
+            resumed.Tick(input);
+            session.Tick(input);
+        }
+        Require(state.CameraRecentering && !state.CameraLocked && state.CameraTurn is >= -17 and <= -16, "soft heading return after unlocking the camera");
+        for (int i = 0; i < 90; i++)
+        {
+            resumed.Tick();
+            session.Tick();
+        }
+        Require(!state.CameraRecentering && state.CameraBank == 0 && state.Bank == 14 && resumed.Capture().AsSpan().SequenceEqual(session.Capture()), "resume through aircraft leveling");
+        state.CameraBank = 128;
+        RejectInvalid(() => Ff9Session.Restore(resources, session.Capture()));
+    }
+
     private static void TestPilot(Ff9Resources resources)
     {
         foreach (byte profile in new byte[] { 8, 9 })

@@ -830,8 +830,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters["FogParameters"].SetValue(new Vector4(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0, fog == null ? 0 : 1 / fog.FocalLength));
         if (fog != null)
         {
-            effect.Parameters["FogHeight"].SetValue(new Vector4(fog.VerticalAxis.X, fog.VerticalAxis.Y, fog.CameraHeight, fog.HeightDensity * 0.5f));
-            effect.Parameters["FogRadial"].SetValue(new Vector2(fog.RadialRange.X, fog.RadialRange.Y));
+            effect.Parameters["FogHeight"].SetValue(new Vector4(fog.VerticalAxis.X, fog.VerticalAxis.Y, fog.VerticalAxis.Z, fog.CameraHeight));
+            effect.Parameters["FogRadial"].SetValue(new Vector3(fog.RadialRange.X, fog.RadialRange.Y, fog.HeightDensity * 0.5f));
         }
         effect.Parameters["DepthScale"].SetValue(material.DepthScale);
         effect.Parameters["CentroidTextureSampling"].SetValue(material.CentroidTextureSampling);

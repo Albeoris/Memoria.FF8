@@ -97,7 +97,7 @@ public sealed partial class Ff9Battle
         int reserved = _firstCast is { } first ? actor.SpellCost(_catalog.Abilities[first.Ability]) : 0;
         foreach (BattleChoice choice in LearnedSpells(actor))
         {
-            if (_firstCast is { } cast && (cast.SpellCommand != choice.CommandId || choice.Cost + reserved > actor.Mp))
+            if (_firstCast is { } cast && (cast.CommandId != choice.CommandId || choice.Cost + reserved > actor.Mp))
             {
                 continue;
             }
@@ -109,6 +109,11 @@ public sealed partial class Ff9Battle
             PartyMember member = actor.Member!;
             int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : _catalog.Menus[member.MenuType];
             ReadOnlySpan<int> active = commands.AsSpan(0, _catalog.Menus[member.MenuType].Length);
+            if (active.Contains(3) || active.Contains(12))
+            {
+                int command = active.Contains(12) ? 12 : 3;
+                _choices.Add(new BattleChoice(BattleActionKind.Jump, command, _catalog.Commands[command].Ability, 0, 0));
+            }
             if (active.Contains(2))
             {
                 int ability = actor.Supports(SupportAbility.Mug) ? 181 : _catalog.Commands[2].Ability;
@@ -259,7 +264,7 @@ public sealed partial class Ff9Battle
     private int TargetMask(int ability, bool group)
     {
         int mask = 1 << SelectedTarget;
-        if (SelectedAction != BattleActionKind.Spell || ability < 0)
+        if (SelectedAction is not (BattleActionKind.Spell or BattleActionKind.Jump) || ability < 0)
         {
             return mask;
         }
@@ -365,7 +370,7 @@ public sealed partial class Ff9Battle
             int[] abilities = _catalog.Commands[current[i]].Abilities;
             for (int j = 0; j < Math.Min(standard.Length, abilities.Length); j++)
             {
-                int ability = abilities[j];
+                int ability = current[i] == 20 ? SummonVariant(member, abilities[j]) : abilities[j];
                 BattleAttack attack = _catalog.Abilities[ability];
                 if (actor.SpellCost(attack) > actor.Mp || actor.Has(BattleCondition.Silence) && (attack.Category & 2) != 0)
                 {
@@ -374,7 +379,7 @@ public sealed partial class Ff9Battle
                 bool learned = current[i] == 31 && attack.Program == 63
                     ? SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true
                     : member.Abilities.Contains(standard[j]);
-                if (learned && attack.Cursor is not (9 or 10 or 11 or 14 or 15) && attack.Program is 9 or 10 or 11 or 12 or 14 or 15 or 16 or 17 or 18 or 19 or 21 or 23 or 37 or 46 or 53 or 59 or 60 or 63 or 67 or 103)
+                if (learned && attack.Cursor is not (9 or 10 or 11 or 14 or 15) && attack.Program is >= 9 and <= 41 or 43 or 45 or 46 or >= 49 and <= 54 or 59 or 60 or 63 or >= 66 and <= 68 or >= 84 and <= 87 or 103 or 108 or 109)
                 {
                     yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, actor.SpellCost(attack), 0);
                 }

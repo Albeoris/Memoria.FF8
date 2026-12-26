@@ -11,6 +11,7 @@ internal sealed partial class Ff9Scene
 {
     private readonly Dictionary<UnityTexture2D, Texture2D> worldImages = [];
     private UnitySpriteSheet? worldButtons;
+    private UnitySpriteSheet? chocographs;
     private WorldTitleGraphic? continentTitle;
     private int continentIndex = -1;
 
@@ -24,6 +25,15 @@ internal sealed partial class Ff9Scene
         if ((state.MapMode == WorldMapMode.Full || state.MiniMapVisible) && session.State.Actors.TryGetValue(session.Machine.ControlId, out FieldActor? player) && session.Machine.ControlId != 0)
         {
             DrawWorldMap(session, map, state, player, bounds, scale);
+        }
+        if (state.MiniMapVisible && session.Progress.Chocograph is >= 1 and <= 24)
+        {
+            WorldHud hud = resources.WorldHud;
+            Vector2 point = new Vector2(bounds.Center.X, bounds.Center.Y) + new Vector2(hud.ChocographCenter.X, -hud.ChocographCenter.Y) * scale;
+            chocographs ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Chocograph Atlas"));
+            string sprite = $"chocograph_map_{session.Progress.Chocograph - 1:D2}";
+            chocographs.DrawRotated(batch, "chocograph_map_frame", point, new Vector2(hud.ChocographFrame.X, hud.ChocographFrame.Y) * scale, 0, false);
+            chocographs.DrawRotated(batch, sprite, point, new Vector2(hud.ChocographSize.X, hud.ChocographSize.Y) * scale, 0, false);
         }
         float opacity = state.TitleAlpha(session.State.Frame);
         if (opacity > 0)
@@ -49,9 +59,9 @@ internal sealed partial class Ff9Scene
     {
         bool full = state.MapMode == WorldMapMode.Full;
         Vector2 center = new(bounds.Center.X, bounds.Center.Y);
-        Vector2 origin = full ? center + new Vector2(-597.7f, 506.9f) * scale : new Vector2(bounds.Right - 500 * scale, bounds.Bottom - 360 * scale);
-        const float miniOpacity = 180f / 255;
-        float opacity = full ? 1 : miniOpacity;
+        WorldHud hud = resources.WorldHud;
+        WorldMapMarkers markers = full ? hud.Full : hud.Mini;
+        Vector2 origin = full ? center + new Vector2(hud.FullOrigin.X, -hud.FullOrigin.Y) * scale : new Vector2(bounds.Right - 500 * scale, bounds.Bottom - 360 * scale);
         Vector2 miniSize = new(470, 390);
         if (full)
         {
@@ -87,16 +97,12 @@ internal sealed partial class Ff9Scene
             {
                 continue;
             }
-            string symbol = actor.Index <= 7 ? "world_map_mini_pointer_chocobo" : "world_map_mini_pointer_airship";
-            float edge = (full ? 32 : 24) * scale;
-            general.DrawRotated(batch, symbol, ActorPoint(actor), new Vector2(edge, edge), 0, false, opacity);
+            DrawMarker(actor.Index <= 7 ? markers.Chocobo : markers.Ship, ActorPoint(actor), 0);
         }
 
         Vector2 playerPoint = ActorPoint(player);
-        Vector2 cone = full ? new Vector2(160, 100) : new Vector2(64, 40);
-        Vector2 arrow = full ? new Vector2(120, 40) : new Vector2(48, 16);
-        general.DrawRotated(batch, "world_map_mini_pointer_camera", playerPoint, cone * scale, Rotation(state.CameraYaw), true, opacity);
-        general.DrawRotated(batch, "world_map_mini_pointer_character", playerPoint, arrow * scale, Rotation(player.Direction * 16 + player.WalkRemainder), false, opacity);
+        DrawMarker(markers.Camera, playerPoint, Rotation(state.CameraYaw), true);
+        DrawMarker(markers.Player, playerPoint, Rotation(player.Direction * 16 + player.WalkRemainder));
 
         if (full)
         {
@@ -112,6 +118,10 @@ internal sealed partial class Ff9Scene
                 DrawPanel(string.Join('\n', lines), bounds, bounds.Center.Y + (int)(128 * scale), Math.Max(4, (int)(24 * scale)), Math.Max(9, 40 * scale), Color.White, dialog: true);
                 return;
             }
+            if (!state.MapPointerVisible)
+            {
+                return;
+            }
             Vector2 hand = Screen(state.PointerPosition(map)) + new Vector2(-57, 31) * scale;
             general.DrawRotated(batch, "cursor_hand_choice", hand, new Vector2(114, 62) * scale, 0, false);
             if (state.Destination >= 0)
@@ -120,6 +130,13 @@ internal sealed partial class Ff9Scene
                 int edge = (int)MathF.Round(center.Y - 490 * scale);
                 DrawPanel(map.DestinationName(state.Destination), bounds, edge, margin, Math.Max(9, 40 * scale), Color.White, atTop: true, dialog: true);
             }
+        }
+
+        void DrawMarker(WorldMarker marker, Vector2 point, float angle, bool pivotLeft = false)
+        {
+            System.Numerics.Vector4 color = marker.ColorAt(session.Progress.Ticks / (double)Ff9Session.FieldTicksPerSecond);
+            Color tint = new(color.X, color.Y, color.Z, 1f);
+            general.DrawRotated(batch, marker.Sprite, point, new Vector2(marker.Size.X, marker.Size.Y) * scale, angle, pivotLeft, color.W, tint);
         }
 
         Vector2 ActorPoint(FieldActor actor)
@@ -160,5 +177,6 @@ internal sealed partial class Ff9Scene
         }
         worldImages.Clear();
         worldButtons?.Dispose();
+        chocographs?.Dispose();
     }
 }

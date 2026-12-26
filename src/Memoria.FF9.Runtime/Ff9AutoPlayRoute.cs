@@ -9,6 +9,10 @@ internal static class Ff9AutoPlayRoute
     {
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
+        if (session.State.Map == 1420 && scenario == 5900 && tag == 26)
+        {
+            return VineInput(session, session.State.Actors[id].Position);
+        }
         if (session.State.Map == 1202 && scenario is 5075 or 5100 or 5120 && tag == 15)
         {
             // Jump off at the chest platform first, then travel to the opposite stairs.
@@ -44,6 +48,72 @@ internal static class Ff9AutoPlayRoute
         return null;
     }
 
+    // The same landings and exits are used in both directions. A switch
+    // change makes the return visit a new objective for the planner.
+    internal static int RoutePhase(Ff9Session session)
+    {
+        return session.State.Map is >= 1400 and <= 1421 ? session.Machine.Globals[0x194] & 0xf0 : 0;
+    }
+
+    private static FieldInput VineInput(Ff9Session session, Vector3 position)
+    {
+        // Reach switch 3 by descending first, then climbing the far right
+        // vine clear of the water jets. Return to the lower landing.
+        bool returning = (RoutePhase(session) & 16) != 0;
+        int landing = session.Machine.MapVariables[0x42];
+        if (landing == (returning ? 4 : 1))
+        {
+            return (session.State.LastButtons & Ff9Session.ConfirmButton) == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default;
+        }
+        int direction;
+        if (returning)
+        {
+            direction = position switch
+            {
+                { X: < 1260, Y: < -3200 } => 0x20,
+                { X: > 1160, Y: > -1300 } => 0x80,
+                _ => 0x40
+            };
+        }
+        else
+        {
+            direction = position switch
+            {
+                { Y: <= -3510 } => 0x80,
+                { X: < 460, Y: < -1750 } => 0x20,
+                { X: < 1100, Y: < -400 } => 0x40,
+                { X: < 1300, Y: >= -400 } => 0x20,
+                _ => 0x10
+            };
+        }
+        return new FieldInput(direction);
+    }
+
+    internal static FieldInput TrapCorridorInput(Ff9Session session, Vector3 position)
+    {
+        // Sprint along the near wall. Each blade covers five running steps.
+        // Start crossing only if it will remain on the far side throughout.
+        const int runStep = 60;
+        const int reach = 150;
+        const int steps = 2 * reach / runStep;
+        byte[] variables = session.Machine.MapVariables;
+        for (int i = 0; i < 3; i++)
+        {
+            Vector3 pivot = session.State.Actors[5 + i].Position;
+            float distance = pivot.X - position.X;
+            if (distance is >= reach and < reach + runStep)
+            {
+                int phase = variables[0x2b + i];
+                int rate = variables[0x26 + i];
+                if (phase < 160 || phase + steps * rate > 224)
+                {
+                    return default;
+                }
+            }
+        }
+        return new FieldInput(Ff9Session.CancelButton, 1, position.Z < 227 ? 1 : 0);
+    }
+
     private const int Potion = 236;
     private const int Ether = 238;
     private const int PhoenixDown = 240;
@@ -51,6 +121,7 @@ internal static class Ff9AutoPlayRoute
     private const int WeaponShop = 0;
     private const int LindblumShop = 1;
     private const int CleyraWeaponShop = 5;
+    private const int OccupiedLindblumShop = 6;
     private const int ItemShop = 25;
     private const int DragonGateShop = 26;
     private const int CleyraItemShop = 27;
@@ -61,6 +132,8 @@ internal static class Ff9AutoPlayRoute
         {
             (ItemShop, Potion) => 15,
             (LindblumShop, 90 or 116) => 3,
+            (OccupiedLindblumShop, 118 or 154) => 3,
+            (OccupiedLindblumShop, 92) => 4,
             (DragonGateShop, Potion) => 45,
             (CleyraItemShop, Potion) => field == 1104 ? 60 : 40,
             (CleyraItemShop, PhoenixDown) => 15,
@@ -71,25 +144,19 @@ internal static class Ff9AutoPlayRoute
         };
     }
 
-    private static int LindblumPurchase(Ff9Session session)
+    private static int GearPurchase(Ff9Session session, int shop)
     {
-        GameProgress progress = session.Progress;
-        // The defensive pieces fit the two current light-armour users and the recruit in the marsh.
-        foreach (int id in new[] { 90, 116, 3, 151 })
+        ReadOnlySpan<int> priorities = shop switch
         {
-            if (session.Catalog.Shops[LindblumShop].Contains(id) && session.Catalog.Items[id].Price <= progress.Gil && MissingStock(progress, LindblumShop, id) > 0)
-            {
-                return id;
-            }
-        }
-        return -1;
-    }
-
-    private static int CleyraPurchase(Ff9Session session)
-    {
-        foreach (int id in new[] { 33, 72, 80 })
+            // Water protection for the two current light-armour users and the marsh recruit.
+            LindblumShop => [90, 116, 3, 151],
+            CleyraWeaponShop => [33, 72, 80],
+            OccupiedLindblumShop => [73, 117, 154, 118, 92],
+            _ => []
+        };
+        foreach (int id in priorities)
         {
-            if (session.Catalog.Shops[CleyraWeaponShop].Contains(id) && session.Catalog.Items[id].Price <= session.Progress.Gil && MissingStock(session.Progress, CleyraWeaponShop, id) > 0)
+            if (session.Catalog.Shops[shop].Contains(id) && session.Catalog.Items[id].Price <= session.Progress.Gil && MissingStock(session.Progress, shop, id) > 0)
             {
                 return id;
             }
@@ -99,7 +166,7 @@ internal static class Ff9AutoPlayRoute
 
     private static int MissingStock(GameProgress progress, int shop, int item, int field = 0)
     {
-        int equipped = shop is LindblumShop or CleyraWeaponShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
+        int equipped = shop is LindblumShop or CleyraWeaponShop or OccupiedLindblumShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
         return StockTarget(shop, item, field) - progress.ItemCount(item) - equipped;
     }
 
@@ -161,9 +228,10 @@ internal static class Ff9AutoPlayRoute
         int item = (field.Map, scenario, menu.Shop) switch
         {
             (354, 2610, WeaponShop) => WeaponPurchase(session),
-            (562, 3700, LindblumShop) => LindblumPurchase(session),
-            (1106, 4860, CleyraWeaponShop) => CleyraPurchase(session),
-            (1104, 4860, CleyraItemShop) => SupplyPurchase(session, menu.Shop),
+            (562, 3700, LindblumShop) => GearPurchase(session, LindblumShop),
+            (1106, 4860, CleyraWeaponShop) => GearPurchase(session, CleyraWeaponShop),
+            (1309, 5670, OccupiedLindblumShop) => GearPurchase(session, menu.Shop),
+            (1104, 4860, CleyraItemShop) or (1307, 5670, CleyraItemShop) => SupplyPurchase(session, menu.Shop),
             (355, 2610, ItemShop) or (602, 3700, DragonGateShop) or (1054, 4700, CleyraItemShop) => SupplyPurchase(session, menu.Shop),
             _ => -1
         };
@@ -202,6 +270,28 @@ internal static class Ff9AutoPlayRoute
             // Supply the unarmoured party member before the group splits up in town.
             gear.Slot = 3;
             return member.Equipment[gear.Slot] == 255 && gear.Choices(session.Catalog, session.Progress).Contains(149) ? (gear.Slot, 149) : null;
+        }
+        if (scenario is >= 5670 and < 6000)
+        {
+            // Vivi keeps Blizzara from the hat while learning Thundara.
+            // Keep the robe which teaches Garnet Cure.
+            ReadOnlySpan<int> outfit = member.CharacterId switch
+            {
+                1 => [73, 117, 92, 154],
+                2 => [255, 118, 92],
+                0 or 5 => [255, 118, 92, 154],
+                _ => []
+            };
+            for (int slot = 0; slot < outfit.Length; slot++)
+            {
+                int item = outfit[slot];
+                gear.Slot = slot;
+                if (item != 255 && member.Equipment[slot] != item && session.Progress.ItemCount(item) > 0 && gear.Choices(session.Catalog, session.Progress).Contains(item))
+                {
+                    return (slot, item);
+                }
+            }
+            return null;
         }
         if (member.CharacterId is 0 or 3 || scenario == 4888)
         {
@@ -244,7 +334,7 @@ internal static class Ff9AutoPlayRoute
             for (int i = 0; i < members.Length; i++)
             {
                 PartyMember member = members[i];
-                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1);
+                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1) or (1414 or 1425, 5900, 1);
                 bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
                 int item = restoreMagic ? Ether : member.Hp == 0 ? PhoenixDown : Potion;
                 if ((member.Status & 0x41) != 0 || (!restoreMagic && member.Hp * 10 >= member.MaxHp * 9) || progress.ItemCount(item) == 0)
@@ -275,7 +365,7 @@ internal static class Ff9AutoPlayRoute
                 break;
             }
         }
-        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 || field.Map == 1017 && scenario == 4660)
+        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and < 6000 || field.Map == 1017 && scenario == 4660)
         {
             GameProgress progress = session.Progress;
             PartyMember[] members = PartyMenu.Members(progress);
@@ -340,17 +430,39 @@ internal static class Ff9AutoPlayRoute
         return new FieldInput(horizontal | vertical, dx, dz);
     }
 
+    // The story choices follow discovery order. Each accepted part is
+    // removed from the list. Both conclusions work after the first three.
+    private static int? StoryChoice(byte[] globals, int part)
+    {
+        int row = 0;
+        for (int i = 0; i < 5; i++)
+        {
+            int fragment = globals[0x10d + i * 2];
+            if (fragment == part)
+            {
+                return row;
+            }
+            if (fragment > part)
+            {
+                row++;
+            }
+        }
+        return null;
+    }
+
     internal static int? Choice(Ff9Session session, int scenario, DialogState dialog)
     {
         return (session.State.Map, scenario, dialog.Owner, dialog.TextId) switch
         {
             (563, 3118, 15, 99) => 2,
-            (601, 3700, 4, 91) => LindblumPurchase(session) >= 0 ? 1 : 2,
+            (601, 3700, 4, 91) => GearPurchase(session, LindblumShop) >= 0 ? 1 : 2,
             (601, 3700, 4, 92) or (551, 3700, 13, 101) => 2,
             (657, 3700, 17, 356) => 1,
             (1103, 4910, 15, 188) => 1,
             (1104, 4910, 23, 214) => 1,
             (1107, 4910, 15, 235) => 1,
+            (1254, 5510, 8, 102 or 103 or 104) => StoryChoice(session.Machine.Globals, 104 - dialog.TextId),
+            (1254, 5510, 8, 101 or 105 or 224 or 230) => 0,
             _ => null
         };
     }
@@ -379,10 +491,12 @@ internal static class Ff9AutoPlayRoute
             (9000, 2411) => (306700, -203720, 0x9895),
             (9011, 2540) => (280448, -206717, 0x9989),
             (9000, 3700) when !session.Progress.Party.Contains(5) => (239319, -241340, 0x9d75),
+            (9000, 5690) => (239319, -241340, 0x9d75),
             (9000, 3700) => (250880, -225024, 0x9b79),
             (9000, 3760) => (247064, -183102, 0x9679),
             (9002, 4390) => (326089, -243870, 0x9d9d),
             (9000, 4600) => (231307, -199773, 0x9871),
+            (9003, 5990) => (231339, -90610, 0x8b71),
             _ => default
         };
         if (goal.Tag == 0)
@@ -432,8 +546,8 @@ internal static class Ff9AutoPlayRoute
             (153, 1190) when field.Actors.ContainsKey(3) => new Vector3(-1648, -616, 242),
             (154, 1190) => new Vector3(0, -5, -4620),
             (164, 1190) => new Vector3(472, -13309, 2170),
-            (552, 3700) when field.Actors[session.Machine.ControlId].Position.Z > 6000 && LindblumPurchase(session) < 0 => new Vector3(-300, -225, 5600),
-            (555, 3700) when field.Actors[session.Machine.ControlId].Position.X < 3000 && LindblumPurchase(session) >= 0 => new Vector3(3250, -350, 4100),
+            (552, 3700) when field.Actors[session.Machine.ControlId].Position.Z > 6000 && GearPurchase(session, LindblumShop) < 0 => new Vector3(-300, -225, 5600),
+            (555, 3700) when field.Actors[session.Machine.ControlId].Position.X < 3000 && GearPurchase(session, LindblumShop) >= 0 => new Vector3(3250, -350, 4100),
             (556, 3175) => (field.Actors.GetValueOrDefault(14) ?? field.Actors.GetValueOrDefault(16))?.Position,
             (559, 3175) when field.Actors.GetValueOrDefault(21)?.Position.Z < 0 => new Vector3(300, 0, -1800),
             (567, 3175) when !field.Actors.ContainsKey(24) => field.Actors.GetValueOrDefault(19)?.Position,
@@ -597,24 +711,47 @@ internal static class Ff9AutoPlayRoute
             (618, 3700) => "14/2",
             (619, 3700) => "8/2",
             (617, 3700) => "11/2",
-            (601, 3700) when session.Machine.Globals[2] == 39 && LindblumPurchase(session) >= 0 => "6/2",
+            (601, 3700) when session.Machine.Globals[2] == 39 && GearPurchase(session, LindblumShop) >= 0 => "6/2",
             (601, 3700) => "5/2",
-            (613, 3700) => LindblumPurchase(session) >= 0 ? "13/2" : "15/2",
-            (614, 3700) => LindblumPurchase(session) >= 0 ? "11/2" : "12/2",
-            (610, 3700) => LindblumPurchase(session) >= 0 ? "7/2" : "5/2",
-            (551, 3700) => LindblumPurchase(session) >= 0 ? "11/2" : "13/2",
-            (552, 3700) => LindblumPurchase(session) >= 0 ? "19/2" : "22/2",
-            (555, 3700) => LindblumPurchase(session) >= 0 ? "19/2" : "22/2",
-            (559, 3700) => LindblumPurchase(session) >= 0 ? "27/2" : "28/2",
-            (562, 3700) => LindblumPurchase(session) >= 0 ? "9/3" : "8/2",
+            (613, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "13/2" : "15/2",
+            (614, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "11/2" : "12/2",
+            (610, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "7/2" : "5/2",
+            (551, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "11/2" : "13/2",
+            (552, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "19/2" : "22/2",
+            (555, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "19/2" : "22/2",
+            (559, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "27/2" : "28/2",
+            (562, 3700) => GearPurchase(session, LindblumShop) >= 0 ? "9/3" : "8/2",
             (603, 3700) => "7/2",
             (602, 3700) when SupplyPurchase(session, DragonGateShop) >= 0 => "6/3",
             (602, 3700) => "7/2",
-            (650, 3700) when !party.Contains(5) => "6/2",
-            (652, 3700) when !party.Contains(5) => "10/2",
-            (655, 3700) when !party.Contains(5) => "3/2",
+            (650, 3700 or 5690) when !party.Contains(5) => "6/2",
+            (652, 3700 or 5690) when !party.Contains(5) => "10/2",
+            (655, 3700 or 5690) when !party.Contains(5) => "3/2",
             (657, 3700) when !party.Contains(5) && (session.Machine.MapVariables[0x4c] & 0x80) == 0 => "4/3",
             (657, 3700) when !party.Contains(5) => "22/3",
+            (657, 5690) when !party.Contains(5) => "22/3",
+            (657, 5690) => "12/2",
+            (660, 5690) => "7/2",
+            (655, 5690) => "6/2",
+            (662, 5690) => "11/2",
+            (663, 5690) => "2/2",
+            (1422, 5900) => "12/2",
+            (1424, 5900) => "10/2",
+            (1411, 5900) => "12/2",
+            (1418, 5900) when position.Y < -900 => FlagSet(0xca7) ? "20/2" : "16/3",
+            (1418, 5900) => FlagSet(0xca7) ? "18/2" : "19/2",
+            (1412, 5900) when FlagSet(0xca6) != FlagSet(0xca7) => (session.Machine.MapVariables[0x27] & 128) == 0 ? "12/3" : "11/3",
+            (1412, 5900) => "15/2",
+            (1419, 5900) when position.Y < -1500 => "12/2",
+            (1419, 5900) when position.Y > 0 => FlagSet(0xca7) ? "9/2" : "10/2",
+            (1419, 5900) => FlagSet(0xca6) != FlagSet(0xca7) ? "7/2" : "5/3",
+            (1410, 5900) when !FlagSet(0xca7) => "15/2",
+            (1406, 5900) when FlagSet(0xca7) => "11/2",
+            (1414, 5900) => "12/2",
+            (1416, 5900) => "13/2",
+            (1420, 5900) when position.Y < -3000 && !FlagSet(0xca4) => "12/3",
+            (1420, 5900) => position.Y < -1000 ? "16/3" : "20/2",
+            (1405 or 1406 or 1407 or 1408 or 1409 or 1410, 5900) => (session.Machine.MapVariables[0x26] & 128) == 0 ? "8/3" : "7/3",
             (660, 3700) => "5/2",
             (657, 3700) => "15/2",
             (655, 3700) => "4/2",
@@ -726,8 +863,8 @@ internal static class Ff9AutoPlayRoute
             (1051, 4725 or 4727) => "13/2",
             (1107, 4860) => "13/2",
             (1104, 4860) => SupplyPurchase(session, CleyraItemShop) >= 0 ? "15/3" : "20/2",
-            (1105, 4860) => CleyraPurchase(session) >= 0 ? "32/2" : "30/2",
-            (1106, 4860) => CleyraPurchase(session) >= 0 ? "4/3" : "17/2",
+            (1105, 4860) => GearPurchase(session, CleyraWeaponShop) >= 0 ? "32/2" : "30/2",
+            (1106, 4860) => GearPurchase(session, CleyraWeaponShop) >= 0 ? "4/3" : "17/2",
             (1101, 4860) => "25/3",
             (1100, 4888) => "3/3",
             (1018, 4888) => "5/2",
@@ -763,6 +900,20 @@ internal static class Ff9AutoPlayRoute
             (1202, 5100) => position.X > 0 ? "15/3" : "18/2",
             (1204, 5160) => "10/2",
             (1201, 5160) => "10/2",
+            (1251, 5510) => FlagSet(0x854) ? "11/2" : "130/2",
+            (1252, 5510) when !FlagSet(0x854) => "15/2",
+            (1252, 5510) when !FlagSet(0x850) => "7/2",
+            (1252, 5510) => FlagSet(0x853) ? "17/2" : "8/2",
+            (1253, 5510) when !FlagSet(0x851) => "6/2",
+            (1253, 5510) => FlagSet(0x852) ? "10/2" : "11/2",
+            (1254, 5510) when !FlagSet(0x852) => "9/2",
+            (1254, 5510) => position.Y > 0 ? "15/2" : "8/2",
+            (1302, 5600) => "11/2",
+            (1305, 5600) => "13/2",
+            (1307, 5670) when SupplyPurchase(session, CleyraItemShop) >= 0 => "10/3",
+            (1307, 5670) => GearPurchase(session, OccupiedLindblumShop) >= 0 ? "12/2" : "4/3",
+            (1309, 5670) => GearPurchase(session, OccupiedLindblumShop) >= 0 ? "3/3" : "5/2",
+            (1352, 5690) => "11/2",
             (615, 3140) => "5/2",
             _ => null
         };

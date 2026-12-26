@@ -88,7 +88,7 @@ public sealed partial class Ff9BattleEffectRenderer
                         {
                             RestoreTarget(renderer, state.Previous);
                         }
-                        DrawPackets(renderer, frame, Vector2.Zero, 1, state, writing: true);
+                        DrawPackets(renderer, effect.EffectId, frame, Vector2.Zero, 1, state, writing: true);
                     }
                     finally
                     {
