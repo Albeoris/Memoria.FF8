@@ -238,7 +238,7 @@ public sealed partial class Ff7BattleSession
     {
         foreach (Ff7BattleActorModelState model in state.ActorModels)
         {
-            if (IsGuestActorPosePaused(model.Slot))
+            if (IsGuestActorPosePaused(model.Slot) || IsFinalHeavenPosePaused())
             {
                 if (model.Pose is null && !model.Reaction)
                 {
@@ -263,7 +263,7 @@ public sealed partial class Ff7BattleSession
         }
         for (int slot = minimum; slot < maximum && slot < Ff7NativeAtb.SlotCount; slot++)
         {
-            if (FindActorModelState(slot) is not { Reaction: true } previous || previous.PendingSince >= PresentationTick || IsGuestActorPosePaused(slot))
+            if (FindActorModelState(slot) is not { Reaction: true } previous || previous.PendingSince >= PresentationTick || IsGuestActorPosePaused(slot) || IsFinalHeavenPosePaused())
             {
                 continue;
             }

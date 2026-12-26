@@ -34,6 +34,10 @@ public static partial class Ff7BattlePrimaryEffects
                 {
                     pass.Allocate(new Ff7BattlePrimaryBeatRushTrail(controller.Source, controller.Age == 1 ? 4 : 6, []) { Owner = controller.Owner });
                 }
+                if (controller.Age is 5 or 12 && context.JointSelector is not null)
+                {
+                    LaunchFootDust(pass, controller.Source);
+                }
                 if (controller.Age == 12)
                 {
                     pass.Contact(controller.Target);

@@ -122,13 +122,14 @@ public sealed partial class Ff7BattleSession
         if (record.AdditionalEffect == 0x10)
         {
             TransformCaitSith(Actor(command.ActorSlot));
-            resolved = resolved with { TargetMask = (ushort)(1 << command.ActorSlot) };
+            resolved = resolved with { TargetMask = (ushort)(1 << command.ActorSlot), TargetlessEffect = true };
             return;
         }
         if (record.AdditionalEffect == 8)
         {
             int toy = random.NextByte() * 7 >> 8;
             record = record with { AttackEffect = checked((byte)(record.AttackEffect + toy)), Power = (byte)((toy + 4) * 8), AdditionalEffect = byte.MaxValue };
+            resolved = resolved with { ToyEffect = record.AttackEffect };
         }
         resolved = resolved with { TargetMask = ResolveQueuedTargets(resolved) };
         Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);

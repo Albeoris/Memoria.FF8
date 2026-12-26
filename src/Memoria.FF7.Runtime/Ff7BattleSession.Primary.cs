@@ -51,7 +51,11 @@ public sealed partial class Ff7BattleSession
             TentacleGround = animations?.ActorResources?.TentacleGround is { } ground ? () => ground.Value : null,
             FinalDissolveFlashes = animations?.ActorResources?.FinalDissolveFlashes is { } flashes ? () => flashes.Value : null,
             ActorRoot = slot => VisualPlacement(slot).Position,
+            ActorHomeYaw = slot => (short)HomePlacement(slot).Yaw,
+            BonePosition = BonePosition,
             JointRotation = CurrentJointRotation,
+            WeaponRotation = CurrentLimitWeaponRotation,
+            SummonPoint = ActiveSummonPoint,
             CurrentCamera = () => RenderCameraOutput,
             SuperNovaProjection = ReadSuperNovaProjection,
             PointPan = SoundPointPan,
@@ -175,7 +179,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleActionState before = action;
-        action = ApplyCidMovement(action, primary);
+        action = ApplyLimitMovement(action, primary);
         if (action.Fire is { Completed: false } fire)
         {
             action = action with { Fire = Ff7BattlePrimaryEffects.ProjectFire(primary, fire) };
@@ -234,7 +238,7 @@ public sealed partial class Ff7BattleSession
         for (int index = 0; index < primary.TargetReactions.Count; index++)
         {
             Ff7BattlePrimaryReactionReceipt reaction = primary.TargetReactions[index];
-            action = PublishTargetReaction(action, reaction.Target, reaction.Row);
+            action = PublishTargetReaction(action, reaction.Target, reaction.Row, reaction.AttackId);
         }
         state = state with { Action = action };
         action = action with { PrimaryCallbacksRunning = primary.HasOwner(0) };

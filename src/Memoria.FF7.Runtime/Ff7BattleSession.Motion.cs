@@ -90,7 +90,7 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleActorState actor = Actor(slot);
         Ff7BattleActorModelState? modelState = FindActorModelState(slot);
-        if (IsGuestActorPosePaused(slot) && modelState?.Render is { } held)
+        if ((IsGuestActorPosePaused(slot) || IsFinalHeavenPosePaused()) && modelState?.Render is { } held)
         {
             return (held.Clip, held.Frame);
         }

@@ -31,9 +31,7 @@ public static partial class Ff7BattlePrimaryEffects
         {
             case Ff7BattlePrimaryMagicHammerController hammer:
                 int scale = Math.Min(age, 8) * hammer.Step;
-                short roll = (short)(-256 * Math.Clamp(age - 10, 0, 4));
-                Ff7BattleSearchScopeBasis basis = roll == 0 ? hammer.Orientation : Ff7BattleEffectMatrix.Compose(Ff7BattleEffectMatrix.RotateYxz(new(0, 0, roll)), hammer.Orientation);
-                pass.Emit(new Ff7BattlePrimaryMagicHammerDraw(hammer.Position, Ff7BattleEffectMatrix.Scale(basis, scale, scale, scale), scale, 0));
+                pass.Emit(new Ff7BattlePrimaryMagicHammerDraw(hammer.Position, HammerBasis(hammer.Orientation, age, scale), scale, 0));
                 if (age == 16)
                 {
                     pass.Contact(hammer.Target);
@@ -56,6 +54,13 @@ public static partial class Ff7BattlePrimaryEffects
             default:
                 throw new InvalidDataException("Unknown FFVII Magic Hammer callback.");
         }
+    }
+
+    private static Ff7BattleSearchScopeBasis HammerBasis(Ff7BattleSearchScopeBasis orientation, int age, int scale)
+    {
+        short roll = (short)(-256 * Math.Clamp(age - 10, 0, 4));
+        Ff7BattleSearchScopeBasis basis = roll == 0 ? orientation : Ff7BattleEffectMatrix.Compose(Ff7BattleEffectMatrix.RotateYxz(new(0, 0, roll)), orientation);
+        return Ff7BattleEffectMatrix.Scale(basis, scale, scale, scale);
     }
 
     private static void EmitHammerSparks(Ff7BattlePrimaryMagicHammerEmitter emitter, PrimaryPass pass)

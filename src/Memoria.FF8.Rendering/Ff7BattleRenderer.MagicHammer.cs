@@ -19,18 +19,17 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
 
-        magicHammerSparks ??= LoadHammerSparks();
+        magicHammerSparks ??= LoadHammerSparks(grenadeTexture ?? throw new InvalidOperationException("FFVII Magic Hammer requires the original shared hitmark texture."), TriangleBlend.Add);
         magicHammerSparks.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f);
     }
 
-    private Ff7BattleBillboardRenderer LoadHammerSparks()
+    private static Ff7BattleBillboardRenderer LoadHammerSparks(PcTexture texture, TriangleBlend blend)
     {
-        PcTexture texture = grenadeTexture ?? throw new InvalidOperationException("FFVII Magic Hammer requires the original shared hitmark texture.");
         IReadOnlyList<BattleBillboardQuad>[] frames = new IReadOnlyList<BattleBillboardQuad>[8];
         for (int i = 0; i < frames.Length; i++)
         {
             frames[i] = [new(0, 0, -16, -16, (short)(i * 32), 0x20, 0x3C, 0x7DC7, 31, 31)];
         }
-        return new(frames, [texture], _ => 0, TriangleBlend.Add);
+        return new(frames, [texture], _ => 0, blend);
     }
 }

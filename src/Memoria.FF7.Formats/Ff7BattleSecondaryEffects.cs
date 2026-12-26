@@ -11,6 +11,8 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattleGunCasingCallback), "GunCasing")]
 [JsonDerivedType(typeof(Ff7BattleGunSparkCallback), "GunSpark")]
 [JsonDerivedType(typeof(Ff7BattleGunDustCallback), "GunDust")]
+[JsonDerivedType(typeof(Ff7BattleFootDustEmitter), "FootDustEmitter")]
+[JsonDerivedType(typeof(Ff7BattleFootDustCallback), "FootDust")]
 [JsonDerivedType(typeof(Ff7BattleDelayedDustCallback), "DelayedDust")]
 [JsonDerivedType(typeof(Ff7BattleHitmarkOwnerCallback), "HitmarkOwner")]
 [JsonDerivedType(typeof(Ff7BattleHitmarkSpriteCallback), "HitmarkSprite")]
@@ -46,6 +48,8 @@ public sealed record Ff7BattleGunMuzzleCallback(int Actor, int Bone, short Offse
 public sealed record Ff7BattleGunCasingCallback(Ff7BattleBraverPoint Position, Ff7BattleBraverPoint Velocity, short Yaw, int Bounces = 0) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleGunSparkCallback(Ff7BattleBraverPoint Position) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleGunDustCallback(Ff7BattleBraverPoint Position, int MinimumScale, int MaximumScale) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattleFootDustEmitter(int Actor, int FirstBone, int SecondBone, int Scale) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattleFootDustCallback(Ff7BattleBraverPoint Position, int Scale) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleDelayedDustCallback(int Actor, Ff7BattleBraverPoint Offset, byte Delay, short ScaleX, short ScaleY) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleHitmarkOwnerCallback(int Target, Ff7BattleHitmarkDefinition Definition, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped, int Scale = 4096) : Ff7BattleSecondaryCallback;
 public sealed record Ff7BattleHitmarkSpriteCallback(int Target, Ff7BattleHitmarkCue Cue, Ff7BattleBraverPoint Anchor, int CollisionRadius, bool Flipped) : Ff7BattleSecondaryCallback
@@ -62,7 +66,7 @@ public sealed record Ff7BattleDelayedActorHitmarkCallback(int Actor, Ff7BattleHi
 public sealed record Ff7BattleGunMuzzle(Ff7BattleBraverPoint Origin, Ff7BattleBraverPoint XAxis, Ff7BattleBraverPoint YAxis, Ff7BattleBraverPoint ZAxis);
 public sealed record Ff7BattleGunCasing(Ff7BattleBraverPoint Position, short Yaw);
 public sealed record Ff7BattleGunSpark(Ff7BattleBraverPoint Position, short Yaw);
-public sealed record Ff7BattleGunDust(Ff7BattleBraverPoint Position, int Frame, int MinimumScale, int MaximumScale);
+public sealed record Ff7BattleGunDust(Ff7BattleBraverPoint Position, int Frame, int MinimumScale, int MaximumScale, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? DepthOffset = null);
 public enum Ff7BattleSecondaryDrawKind
 {
     Muzzle,
@@ -481,6 +485,21 @@ public static partial class Ff7BattleSecondaryEffects
                     Ff7BattleBraverPoint dustPosition = Ff7BattleEffectMatrix.Add(Ff7BattleBraverPoint.At(dustRoot), Ff7BattleEffectMatrix.Transform(sourceDust.Offset, dustBasis));
                     Allocate(new Ff7BattleGunDustCallback(dustPosition, sourceDust.ScaleX, sourceDust.ScaleY));
                     slots[cursor] = null;
+                    break;
+                case Ff7BattleFootDustEmitter feet:
+                    int foot = (feet.Age & 1) == 0 ? feet.FirstBone : feet.SecondBone;
+                    if (foot != byte.MaxValue)
+                    {
+                        var footprint = Ff7BattleBraverPoint.At(actorPoint(feet.Actor, foot, Vector3.Zero)) with { Y = 0 };
+                        Allocate(new Ff7BattleFootDustCallback(footprint, feet.Scale));
+                    }
+                    slots[cursor] = feet.Age == 3 ? null : feet with { Age = feet.Age + 1 };
+                    break;
+                case Ff7BattleFootDustCallback plume:
+                    int plumeScale = (short)(plume.Scale + (plume.Scale * plume.Age >> 3));
+                    drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Dust, dust.Count));
+                    dust.Add(new(plume.Position, plume.Age, plumeScale, plumeScale, -(plume.Scale >> 4)));
+                    slots[cursor] = plume.Age == 7 ? null : plume with { Age = plume.Age + 1 };
                     break;
                 case Ff7BattleGunDustCallback particle:
                     drawOrder.Add(new(Ff7BattleSecondaryDrawKind.Dust, dust.Count));

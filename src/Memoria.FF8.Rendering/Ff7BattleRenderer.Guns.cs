@@ -35,6 +35,9 @@ public sealed partial class Ff7BattleRenderer
             case Ff7BattleBillboardBank.HellBomber:
                 DrawHellBomberSpark(renderer, draw, view);
                 break;
+            case Ff7BattleBillboardBank.CosmoMemory:
+                DrawCosmoMemorySprite(renderer, draw, view);
+                break;
             case Ff7BattleBillboardBank.DiamondFlash:
                 DrawDiamondFlashBurst(renderer, draw, view);
                 break;
@@ -178,7 +181,7 @@ public sealed partial class Ff7BattleRenderer
         {
             gunDust ??= LoadDustBillboard(-32);
             // These two saved scale fields are the signed X and Y diagonal entries.
-            int depthOffset = -dust.MinimumScale >> 4;
+            int depthOffset = dust.DepthOffset ?? (-dust.MinimumScale >> 4);
             Vector3 anchor = OffsetTowardCamera(view.Transform(dust.Position.Position), -depthOffset);
             gunDust.Draw(renderer, dust.Frame, anchor, view.Width, view.Height, view.Focal, dust.MinimumScale / 4096f, verticalScale: dust.MaximumScale / 4096f);
         }

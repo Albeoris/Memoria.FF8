@@ -24,7 +24,7 @@ internal static class NativeBattleDamageTests
         GuestPartialElementDefense();
     }
 
-    private static void DiceRolls()
+    internal static void DiceRolls()
     {
         byte[] kernel = new byte[3988];
         byte[] indices = [0, 16, 32, 48, 64, 80, 96, 112];
@@ -39,7 +39,8 @@ internal static class NativeBattleDamageTests
             Ff7BattleRng random = new(kernel, new(indices));
             Ff7BattleDamageActor stats = new(level, 10, 10, 0, 0, 0, 0, 0, 0);
             Ff7BattleDamageResult hit = Ff7NativeBattleDamage.Resolve(stats, stats, action, random);
-            Check(hit == new Ff7BattleDamageResult(false, false, damage), $"Dice must multiply the face sum by the largest multiplicity at level {level}.");
+            uint faces = 0xFF522210u | (uint.MaxValue << (dice * 4));
+            Check(hit == new Ff7BattleDamageResult(false, false, damage) { DiceFaces = faces }, $"Dice must preserve each face and multiply the sum by the largest multiplicity at level {level}.");
             Ff7BattleRngState after = random.Capture();
             Check(after.WordCounter == 2 && after.Stream == dice + 1 && after.Indices[0] == 4 && after.Indices[1] == 18 && Enumerable.Range(2, 6).All(index => after.Indices[index] == indices[index] + (index <= dice ? 1 : 0)), "Dice must rotate the RNG stream once per face after physical accuracy and critical.");
         }

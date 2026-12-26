@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Memoria.Battle;
 using Memoria.FF7.Formats;
 
@@ -138,7 +139,11 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
 }
 
 /// <summary>A negative damage value restores the targeted HP or MP pool.</summary>
-public readonly record struct Ff7BattleDamageResult(bool Missed, bool Critical, int Damage);
+public readonly record struct Ff7BattleDamageResult(bool Missed, bool Critical, int Damage)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public uint DiceFaces { get; init; }
+}
 
 /// <summary>Resolves the supported native per-target damage calculations against the battle random stream.</summary>
 public static class Ff7NativeBattleDamage
@@ -351,6 +356,7 @@ public static class Ff7NativeBattleDamage
 
         critical |= physical && action.ForceCritical;
         int damage;
+        uint diceFaces = 0;
         if (physical)
         {
             damage = PhysicalDamage(attacker, target, action, critical, fractionBasis!.Value);
@@ -365,7 +371,7 @@ public static class Ff7NativeBattleDamage
         }
         else if (action.Formula == 0x68)
         {
-            damage = RollDice(attacker.Level, random);
+            damage = RollDice(attacker.Level, random, out diceFaces);
         }
         else if (action.Formula == 0x6A)
         {
@@ -399,7 +405,7 @@ public static class Ff7NativeBattleDamage
         }
         if (!hit)
         {
-            return new(true, false, 0);
+            return new(true, false, 0) { DiceFaces = diceFaces };
         }
         if (action.MultiplyAtEqualLevel && attacker.Level == target.Level)
         {
@@ -461,7 +467,7 @@ public static class Ff7NativeBattleDamage
         {
             result = Math.Sign(result) * LuckySevensHitPoints;
         }
-        return new(false, critical && !nullified, result);
+        return new(false, critical && !nullified, result) { DiceFaces = diceFaces };
     }
 
     internal static Ff7BattleDamageAffinity TargetAffinity(Ff7BattleDamageActor target, Ff7BattleDamageAction action)
@@ -517,8 +523,9 @@ public static class Ff7NativeBattleDamage
         _ => damage
     };
 
-    private static int RollDice(ushort level, Ff7BattleRng random)
+    private static int RollDice(ushort level, Ff7BattleRng random, out uint faces)
     {
+        faces = uint.MaxValue;
         int count = Math.Clamp(level / 10, 2, 6);
         Span<int> frequencies = stackalloc int[6];
         frequencies.Clear();
@@ -528,6 +535,8 @@ public static class Ff7NativeBattleDamage
         {
             int face = random.NextByte() * 6 >> 8;
             random.AdvanceStream();
+            int shift = i * 4;
+            faces = (faces & ~(15u << shift)) | ((uint)face << shift);
             sum += face + 1;
             frequencies[face]++;
             largest = Math.Max(largest, frequencies[face]);

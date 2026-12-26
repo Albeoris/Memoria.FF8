@@ -74,7 +74,7 @@ public static class Ff7NativeBattleActorSize
 
     public static void Validate(Ff7BattleSizePresentation state)
     {
-        if (state.Scales.IsDefault || state.Scales.Length != 10 || state.Pending.IsDefault || state.Pending.Any(change => change is null || change.Slot is < 0 or >= 10) || state.ActiveSlot is < 0 or >= 10 || state.Remaining is < 0 or > 16 || state.ActiveSlot is null && (state.Remaining != 0 || state.Delta != 0) || state.PresentedSmallMask > 0x3FF || state.SmallScales.IsDefault || state.SmallScales.Any(callback => callback is null || callback.Slot is < 0 or >= 10 || callback.Delta is not (-128 or 128) || callback.Remaining > 16) || state.PresentedSmallMask is null && !state.SmallScales.IsEmpty)
+        if (state.Scales.IsDefault || state.Scales.Length != 10 || state.Pending.IsDefault || state.Pending.Any(change => change is null || change.Slot is < 0 or >= 10) || state.ActiveSlot is < 0 or >= 10 || state.Remaining is < 0 or > 16 || state.ActiveSlot is null && (state.Remaining != 0 || state.Delta != 0) || state.PresentedSmallMask > 0x3FF || state.SmallScales.IsDefault || state.SmallScales.Any(callback => callback is null || callback.Slot is < 0 or >= 10 || callback.Delta is not (-128 or 128 or 256) || callback.Remaining > 16) || state.PresentedSmallMask is null && !state.SmallScales.IsEmpty)
         {
             throw new InvalidDataException("FFVII saved actor size presentation is invalid.");
         }

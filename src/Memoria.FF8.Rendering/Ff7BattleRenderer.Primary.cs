@@ -695,6 +695,84 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryCatastropheDraw catastrophe:
                     DrawCatastrophe(renderer, catastrophe, view);
                     break;
+                case Ff7BattlePrimaryTifaTrailDraw tifaTrail:
+                    DrawTifa(renderer, tifaTrail, view);
+                    break;
+                case Ff7BattlePrimaryTifaSparkFieldDraw tifaSparkField:
+                    DrawTifa(renderer, tifaSparkField, view);
+                    break;
+                case Ff7BattlePrimaryTifaArcDraw tifaArc:
+                    DrawTifa(renderer, tifaArc, view);
+                    break;
+                case Ff7BattlePrimaryTifaWaveDraw tifaWave:
+                    DrawTifa(renderer, tifaWave, view);
+                    break;
+                case Ff7BattlePrimaryTifaSpriteDraw tifaSprite:
+                    DrawTifa(renderer, tifaSprite, view);
+                    break;
+                case Ff7BattlePrimaryTifaModelDraw tifaModel:
+                    DrawTifa(renderer, tifaModel, view);
+                    break;
+                case Ff7BattlePrimaryStardustRayDraw stardustRay:
+                    DrawStardustRay(renderer, stardustRay, view);
+                    break;
+                case Ff7BattlePrimarySledFangDraw sledFang:
+                    DrawSledFang(renderer, sledFang, view);
+                    break;
+                case Ff7BattlePrimaryLunaticHighDraw lunaticHigh:
+                    DrawLunaticHigh(renderer, lunaticHigh, view);
+                    break;
+                case Ff7BattlePrimaryHowlingMoonDraw howlingMoon:
+                    DrawHowlingMoon(renderer, howlingMoon, view);
+                    break;
+                case Ff7BattlePrimaryTifaDolphinDraw tifaDolphin:
+                    DrawTifa(renderer, tifaDolphin, view);
+                    break;
+                case Ff7BattlePrimaryEarthRaveDraw earthRave:
+                    DrawEarthRave(renderer, earthRave, view);
+                    break;
+                case Ff7BattlePrimaryDiceDraw dice:
+                    DrawDice(renderer, dice, view);
+                    break;
+                case Ff7BattlePrimaryFinishingTouchModelDraw finishingTouchModel:
+                    DrawFinishingTouch(renderer, finishingTouchModel, view);
+                    break;
+                case Ff7BattlePrimaryFinishingTouchWindDraw finishingTouchWind:
+                    DrawFinishingTouch(renderer, finishingTouchWind, view);
+                    break;
+                case Ff7BattlePrimaryFinishingTouchRocksDraw finishingTouchRocks:
+                    DrawFinishingTouch(renderer, finishingTouchRocks, view);
+                    break;
+                case Ff7BattlePrimaryFinishingTouchDustDraw finishingTouchDust:
+                    DrawFinishingTouch(renderer, finishingTouchDust, view);
+                    break;
+                case Ff7BattlePrimaryCosmoMemoryDraw cosmoMemory:
+                    DrawCosmoMemory(renderer, cosmoMemory, view);
+                    break;
+                case Ff7BattlePrimaryToyBoxDraw toyBox:
+                    DrawToyBox(renderer, toyBox, view);
+                    break;
+                case Ff7BattlePrimaryTifaChargeDraw tifaCharge:
+                    DrawTifa(renderer, tifaCharge, view);
+                    break;
+                case Ff7BattlePrimaryTifaStreakDraw tifaStreak:
+                    DrawTifa(renderer, tifaStreak, view);
+                    break;
+                case Ff7BattlePrimaryOmnislashModelDraw omnislashModel:
+                    DrawOmnislash(renderer, omnislashModel, view);
+                    break;
+                case Ff7BattlePrimaryOmnislashLinesDraw omnislashLines:
+                    DrawOmnislash(renderer, omnislashLines, view);
+                    break;
+                case Ff7BattlePrimaryOmnislashSpriteDraw omnislashSprite:
+                    DrawOmnislash(renderer, omnislashSprite, view);
+                    break;
+                case Ff7BattlePrimaryOmnislashColumnDraw omnislashColumn:
+                    DrawOmnislash(renderer, omnislashColumn, view);
+                    break;
+                case Ff7BattlePrimaryLuckyGirlDraw luckyGirl:
+                    DrawLuckyGirl(renderer, luckyGirl, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

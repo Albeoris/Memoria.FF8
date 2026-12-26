@@ -14,7 +14,7 @@ internal static partial class InstalledBattleCatalogTests
         Run(true, attackId, observe, prepare);
     }
 
-    private static void Run(bool techniques, byte? limit = null, Action<Ff7BattleSession>? observe = null, Action<Ff7BattleActorState[]>? prepare = null)
+    private static void Run(bool techniques, byte? limit = null, Action<Ff7BattleSession>? observe = null, Action<Ff7BattleActorState[]>? prepare = null, TifaTest? tifa = null)
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(directory))
@@ -96,7 +96,7 @@ internal static partial class InstalledBattleCatalogTests
                     data.AsSpan(64, 64).Fill(byte.MaxValue);
                     data[14] = level;
                     data[15] = byte.MaxValue;
-                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(34), 0xFFF);
+                    BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(34), character.Id == 2 ? tifa?.LearnedMask ?? 0xFFF : (ushort)0xFFF);
                     Ff7CharacterState caster = character with { NativeRecord = data };
                     progress = original.Progress with
                     {
@@ -220,12 +220,14 @@ internal static partial class InstalledBattleCatalogTests
             int strikes = 0;
             int previousAnimation = -1;
             bool restoredPrimary = false;
+            bool restoredPartialReel = false;
             long allocated = 0;
             long peak = 0;
             for (int tick = 0; tick < 6400; tick++)
             {
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                battle.Advance(waitForCommand: true, confirmLimit: battle.BeatRushSelecting || battle.CaitSlotsSelecting);
+                bool confirm = battle.BeatRushSelecting && (tifa?.Confirm(battle, reel) ?? true) || battle.CaitSlotsSelecting;
+                battle.Advance(waitForCommand: true, confirmLimit: confirm);
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                 allocated += bytes;
                 peak = Math.Max(peak, bytes);
@@ -236,8 +238,9 @@ internal static partial class InstalledBattleCatalogTests
                     restoredPrimary = true;
                 }
                 denied |= battle.EscapeBlocked;
-                if (reels && battle.BeatRushSelecting && battle.TifaReels.Count(row => row.Stopped) == 1)
+                if (reels && !restoredPartialReel && battle.BeatRushSelecting && battle.TifaReels.Count(row => row.Stopped) == 1)
                 {
+                    restoredPartialReel = true;
                     battle = Restore(battle);
                     battle.CancelBeatRush();
                     if (!battle.BeatRushSelecting)
@@ -249,9 +252,13 @@ internal static partial class InstalledBattleCatalogTests
                 {
                     if (action.Animation != previousAnimation)
                     {
-                        if (reels && action.Command.Argument != 0x95 + strikes)
+                        if (reels && action.Command.Argument != (tifa is null ? 0x95 + strikes : tifa.Hits[strikes]))
                         {
                             throw new InvalidOperationException($"Unexpected follow-up technique {action.Command.Argument:X}.");
+                        }
+                        if (tifa is not null)
+                        {
+                            restoredPrimary = false;
                         }
                         strikes++;
                         previousAnimation = action.Animation;
@@ -279,7 +286,7 @@ internal static partial class InstalledBattleCatalogTests
                 {
                     continue;
                 }
-                if (reels && strikes != Math.Min(7, id - 0x95 + 2) || command == Ff7BattleCommand.DoubleCut && strikes != 2 || command == Ff7BattleCommand.FourCut && strikes != 4)
+                if (reels && strikes != (tifa?.Hits.Length ?? Math.Min(7, id - 0x95 + 2)) || command == Ff7BattleCommand.DoubleCut && strikes != 2 || command == Ff7BattleCommand.FourCut && strikes != 4)
                 {
                     throw new InvalidOperationException($"Unexpected number of consecutive strike animations {strikes}.");
                 }

@@ -46,7 +46,7 @@ public static partial class Ff7BattlePrimaryEffects
                 }
                 if (age == 239)
                 {
-                    WriteCidPlacement(pass, controller.Source, new(controller.Origin.X, controller.Origin.Y, controller.Origin.Z), controller.Yaw);
+                    WriteLimitPlacement(pass, controller.Source, new(controller.Origin.X, controller.Origin.Y, controller.Origin.Z), controller.Yaw);
                     pass.ReleaseSound(48, 15);
                     pass.ReleaseSound(346, 15);
                     pass.ReleaseSound(250, 15);
@@ -66,7 +66,7 @@ public static partial class Ff7BattlePrimaryEffects
                     pass.Allocate(new Ff7BattlePrimaryDragonDiveBurst(new((short)point.X, 0, (short)point.Z), strike.Row == 0) { Owner = strike.Owner });
                     pass.PositionedSounds.Add(new(250, strike.Source, 0));
                 }
-                WriteCidPlacement(pass, strike.Source, strike.Position, strike.Yaw);
+                WriteLimitPlacement(pass, strike.Source, strike.Position, strike.Yaw);
                 return age == 27 ? null : strike with { Age = age + 1 };
             case Ff7BattlePrimaryDragonDiveBurst burst:
                 // The shared mesh is drawn before interpolation advances. Later strikes start with the previous end pose.

@@ -44,7 +44,7 @@ public static partial class Ff7BattlePrimaryEffects
                 Vector3 position = root(target);
                 short yaw = (short)(random() & 4095);
                 placement = AddCidParticleStep(new((short)position.X, 0, (short)position.Z), CidParticleStep(yaw, 1500 + context.UnscaledRadius(target)));
-                WriteCidPlacement(pass, controller.Source, placement.Value, yaw);
+                WriteLimitPlacement(pass, controller.Source, placement.Value, yaw);
                 pass.TargetReactions.Add(new(target, false) { Row = row });
                 pass.PositionedSounds.Add(new(346, target, 0));
                 pass.BigBrawlRow++;
@@ -62,10 +62,5 @@ public static partial class Ff7BattlePrimaryEffects
             }
         }
         return age == 79 ? null : controller with { Age = age + 1 };
-    }
-
-    private static void WriteCidPlacement(PrimaryPass pass, int source, Ff7BattleParticlePoint point, short yaw)
-    {
-        pass.WriteActorModel(new(source, WorldX: point.X, WorldY: point.Y, WorldZ: point.Z) { WorldYaw = yaw });
     }
 }

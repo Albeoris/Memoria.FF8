@@ -108,13 +108,18 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
 
     public Vector3 LimitWeaponPosition(string prefix, int clip, int frame, Ff7BattlePlacement placement, ushort limit, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
+        return BattleRigidPose.WeaponPosition(ReadLimitWeaponFrame(prefix, clip, frame, limit), placement.Position, placement.Yaw * MathF.Tau / 4096, localPoint, extra);
+    }
+
+    public BattleClipFrame ReadLimitWeaponFrame(string prefix, int clip, int frame, ushort limit)
+    {
         if (!limitWeaponClips.TryGetValue((prefix, clip, limit), out IReadOnlyList<BattleClipFrame>? frames))
         {
             BattlePackedClip packed = clip >= BattleLimitAnimation.FirstClip ? GetLimit(limit).Weapon[clip - BattleLimitAnimation.FirstClip] : GetModel(prefix).Model.WeaponClips[clip];
             frames = BattleClipDecoder.Decode(packed);
             limitWeaponClips.Add((prefix, clip, limit), frames);
         }
-        return BattleRigidPose.WeaponPosition(frames[frame % frames.Count], placement.Position, placement.Yaw * MathF.Tau / 4096, localPoint, extra);
+        return frames[frame % frames.Count];
     }
 
     public BattleRotationWords JointRotation(string prefix, int clip, int frame, ushort? limit, int joint)

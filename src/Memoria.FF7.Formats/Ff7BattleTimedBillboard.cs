@@ -28,7 +28,8 @@ public enum Ff7BattleBillboardBank
     DragonCannon,
     NorthernCross,
     DarkDragonBreath,
-    BladeBeam
+    BladeBeam,
+    CosmoMemory
 }
 
 public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7BattleBraverPoint Position, int Resource, int Roll = 0) : Ff7BattleSecondaryCallback
@@ -53,6 +54,7 @@ public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7Bat
     {
         (Ff7BattleBillboardBank.DragonFang, 21 or 22) => 28,
         (Ff7BattleBillboardBank.BladeBeam, 1) => 5 - InitialAge,
+        (Ff7BattleBillboardBank.CosmoMemory, 29 or 31) => 8,
         (Ff7BattleBillboardBank.DragonFang, 23 or 24) => 14,
         (Ff7BattleBillboardBank.DarkDragonBreath, >= 18 and <= 24) => 12,
         (Ff7BattleBillboardBank.Fireball, 9 or 10 or 11) => 8,
@@ -106,6 +108,7 @@ public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7Bat
     public int Frame => Bank switch
     {
         Ff7BattleBillboardBank.DragonFang when Age >= 14 => Age - 12,
+        Ff7BattleBillboardBank.CosmoMemory when Resource == 29 => Math.Min(1, Age),
         Ff7BattleBillboardBank.BombBlast or Ff7BattleBillboardBank.BladeBeam => FixedFrame,
         Ff7BattleBillboardBank.IcicleDrop or Ff7BattleBillboardBank.DarkDragonBreath => 0,
         _ => Age

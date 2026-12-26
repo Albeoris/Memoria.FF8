@@ -7,7 +7,11 @@ using Memoria.FF7.Runtime;
 
 internal static class NativeCaitSlotsTests
 {
-    public static void Run()
+    public static void Run() => Run(null, null);
+
+    internal static void CheckPresentations(byte result, Action<Ff7BattleSession> observe) => Run(result, observe);
+
+    private static void Run(byte? selection, Action<Ff7BattleSession>? observe)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
@@ -59,6 +63,21 @@ internal static class NativeCaitSlotsTests
                 Gauge = actor.Actor.Slot == 0 ? ushort.MaxValue : (ushort)0
             }).ToArray()
         };
+        if (selection.HasValue)
+        {
+            if (selection == 0x6F)
+            {
+                for (int toy = 0; toy < 7; toy++)
+                {
+                    CheckResult(0x6F, toy: toy);
+                }
+            }
+            else
+            {
+                CheckResult(selection.Value);
+            }
+            return;
+        }
         Ff7BattleSession cancelled = Open(ready);
         CompareBattleUpdates(Open(ready), Open(ready));
         Begin(cancelled);
@@ -71,22 +90,34 @@ internal static class NativeCaitSlotsTests
         Begin(cancelled);
         Check(cancelled.CaitSlots.First == 9 && cancelled.CaitSlots.Delay == 10, "Reopening Slots must retain the counters and reset the delay.");
 
-        CheckResult(0x69, 32, 64, 88);
-        CheckResult(0x6A, 32, 64, 104);
-        CheckResult(0x6B, 48, 56, 72);
-        CheckResult(0x6C, 64, 88, 120);
-        CheckResult(0x6D, 40, 72, 96);
-        CheckResult(0x6E, 24, 40, 80);
-        CheckResult(0x6F, 24, 48, 88);
-        CheckResult(0, 16, 48, 64);
-        CheckResult(0x6A, 32, 64, 104, mixed: true);
-        CheckResult(0x6C, 64, 88, 120, mixed: true);
-        CheckResult(0x6D, 40, 72, 96, mixed: true);
-        CheckResult(0x6E, 24, 40, 80, mixed: true);
-        CheckResult(0x6E, 24, 40, 80, mixed: true, guestKo: true);
+        CheckResult(0x69);
+        CheckResult(0x6A);
+        CheckResult(0x6B);
+        CheckResult(0x6C);
+        CheckResult(0x6D);
+        CheckResult(0x6E);
+        CheckResult(0x6F);
+        CheckResult(0);
+        CheckResult(0x6A, mixed: true);
+        CheckResult(0x6C, mixed: true);
+        CheckResult(0x6D, mixed: true);
+        CheckResult(0x6E, mixed: true);
+        CheckResult(0x6E, mixed: true, guestKo: true);
 
-        void CheckResult(byte result, int left, int middle, int right, bool mixed = false, bool guestKo = false)
+        void CheckResult(byte result, bool mixed = false, bool guestKo = false, int? toy = null)
         {
+            (int left, int middle, int right) = result switch
+            {
+                0x69 => (32, 64, 88),
+                0x6A => (32, 64, 104),
+                0x6B => (48, 56, 72),
+                0x6C => (64, 88, 120),
+                0x6D => (40, 72, 96),
+                0x6E => (24, 40, 80),
+                0x6F => (24, 48, 88),
+                0 => (16, 48, 64),
+                _ => throw new ArgumentOutOfRangeException(nameof(result))
+            };
             Ff7BattleSession battle = Open(ready);
             battle.ElapsedSeconds = result == 0x6A ? 1u : 0u;
             if (mixed)
@@ -105,7 +136,18 @@ internal static class NativeCaitSlotsTests
                 }
             }
             Check(!battle.CaitSlotsSelecting && battle.CaitSlots.Result == result, $"Unexpected completed Slots result {battle.CaitSlots.Result:X2}, expected {result:X2}.");
-            battle = Open(Cold(battle));
+            Ff7BattleSnapshot queued = Cold(battle);
+            if (toy.HasValue)
+            {
+                int index = Enumerable.Range(0, 256).First(i => kernel[2].Data.Span[0xE1C + i] * 7 >> 8 == toy.Value);
+                Ff7BattleRng preview = new(kernel[2].Data.Span, queued.Random);
+                preview.NextWord();
+                preview.NextWord();
+                Ff7BattleRngState next = preview.Capture();
+                int slot = next.Stream;
+                queued.Random.Indices[slot] = unchecked((byte)(index + queued.Random.Indices[slot] - next.Indices[slot]));
+            }
+            battle = Open(queued);
             for (int frame = 0; frame < 300 && battle.Action is not { Applied: true }; frame++)
             {
                 battle.Advance(waitForCommand: true);
@@ -138,14 +180,21 @@ internal static class NativeCaitSlotsTests
                     Check(!battle.IsActorPresentationReady(1) && !battle.IsActorPresentationReady(2), "The guest and resident renderers still see the actors consumed by Transform.");
                     break;
                 case 0x6F:
+                    Check(!toy.HasValue || command.ToyEffect == 0x46 + toy.Value, $"Expected Toy Box {toy}, got selector {command.ToyEffect:X2}.");
                     Check(battle.Actors.Count(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints < 500) == 1, "Toy Box must strike one random enemy.");
                     break;
             }
             Ff7BattleSession restored = Open(Cold(battle));
+            observe?.Invoke(battle);
             for (int frame = 0; frame < 3600 && battle.Action is not null; frame++)
             {
                 battle.Advance(waitForCommand: true);
                 restored.Advance(waitForCommand: true);
+                if (selection == 0x6E && restored.PrimaryEffects?.Slots.OfType<Ff7BattlePrimaryCountdown>().FirstOrDefault() is { Age: 8 or 30 })
+                {
+                    restored = Open(Cold(restored));
+                }
+                observe?.Invoke(battle);
             }
             Check(battle.Action is null && JsonSerializer.Serialize(battle.Capture()) == JsonSerializer.Serialize(restored.Capture()), $"Slots {result:X2} must finish identically after cold restoration.");
             if (result == 0x6E)

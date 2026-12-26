@@ -93,10 +93,20 @@ public sealed partial class Ff7BattleSession
             {
                 return CameraPoint(live.Position.ToVector());
             }
-            Ff7BattleSummonAnimation resource = animations!.GetSummonAnimation(live.ArchivePrefix);
-            Vector3 position = BattleRigidPose.BonePoint(resource.Model, resource.Frame(live.Clip, live.Frame), live.WorldTransform(), bone, Vector3.Zero);
-            return CameraPoint(position);
+            return CameraPoint(SummonPoint(live, bone, Vector3.Zero));
         }
+    }
+
+    private Vector3 ActiveSummonPoint(int bone, Vector3 local)
+    {
+        Ff7BattleSummonModelDraw model = state.Action?.Summon?.Model ?? throw new InvalidOperationException("FFVII summon joint requires a live model.");
+        return SummonPoint(model, bone, local);
+    }
+
+    private Vector3 SummonPoint(Ff7BattleSummonModelDraw model, int bone, Vector3 local)
+    {
+        Ff7BattleSummonAnimation resource = animations!.GetSummonAnimation(model.ArchivePrefix);
+        return BattleRigidPose.BonePoint(resource.Model, resource.Frame(model.Clip, model.Frame), model.WorldTransform(), bone, local);
     }
 
     private bool IsValidSummonCamera(byte attack, Ff7BattleSummonPresentation summon)

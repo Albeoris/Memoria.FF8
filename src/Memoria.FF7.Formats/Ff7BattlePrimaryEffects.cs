@@ -6,6 +6,50 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLuckyGirlController), "LuckyGirlController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLuckyGirlLayer), "LuckyGirlLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCountdown), "Countdown")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashController), "OmnislashController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashBurst), "OmnislashBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashLayer), "OmnislashLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashSpray), "OmnislashSpray")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashStream), "OmnislashStream")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryToyBoxController), "ToyBoxController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryToyBoxLayer), "ToyBoxLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCosmoMemoryController), "CosmoMemoryController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCosmoMemoryLayer), "CosmoMemoryLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchController), "FinishingTouchController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchLift), "FinishingTouchLift")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchDust), "FinishingTouchDust")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchWind), "FinishingTouchWind")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDiceController), "DiceController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDie), "Die")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEarthRaveController), "EarthRaveController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEarthRaveBurst), "EarthRaveBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEarthRaveShard), "EarthRaveShard")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEarthRaveModel), "EarthRaveModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHowlingMoonController), "HowlingMoonController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHowlingMoonLayer), "HowlingMoonLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLunaticHighController), "LunaticHighController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLunaticHighLayer), "LunaticHighLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySledFangController), "SledFangController")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySledFangTrail), "SledFangTrail")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySledFangLayer), "SledFangLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStardustRayController), "StardustRayController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStardustRayPool), "StardustRayPool")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStardustRayLayer), "StardustRayLayer")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaController), "TifaController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaThrow), "TifaThrow")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaDolphin), "TifaDolphin")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaRock), "TifaRock")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaStreak), "TifaStreak")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaCharge), "TifaCharge")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaTrail), "TifaTrail")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaSparkField), "TifaSparkField")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaArc), "TifaArc")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaWave), "TifaWave")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaSprite), "TifaSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaModel), "TifaModel")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryMeteorainController), "MeteorainController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryMeteorainStrike), "MeteorainStrike")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryMeteorainFlight), "MeteorainFlight")]
@@ -584,6 +628,32 @@ public sealed record Ff7BattlePrimaryResourceRelease : Ff7BattlePrimaryCallback
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLuckyGirlDraw), "LuckyGirl")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashModelDraw), "OmnislashModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashLinesDraw), "OmnislashLines")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashSpriteDraw), "OmnislashSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryOmnislashColumnDraw), "OmnislashColumn")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryToyBoxDraw), "ToyBox")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCosmoMemoryDraw), "CosmoMemory")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaChargeDraw), "TifaCharge")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaStreakDraw), "TifaStreak")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchModelDraw), "FinishingTouchModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchWindDraw), "FinishingTouchWind")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchRocksDraw), "FinishingTouchRocks")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinishingTouchDustDraw), "FinishingTouchDust")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryDiceDraw), "Dice")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryEarthRaveDraw), "EarthRave")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaDolphinDraw), "TifaDolphin")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryHowlingMoonDraw), "HowlingMoon")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLunaticHighDraw), "LunaticHigh")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySledFangDraw), "SledFang")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryStardustRayDraw), "StardustRay")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaTrailDraw), "TifaTrail")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaSparkFieldDraw), "TifaSparkField")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaArcDraw), "TifaArc")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaWaveDraw), "TifaWave")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaSpriteDraw), "TifaSprite")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTifaModelDraw), "TifaModel")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryMeteorainDraw), "Meteorain")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHyperJumpModelDraw), "HyperJumpModel")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHyperJumpBurstDraw), "HyperJumpBurst")]
@@ -888,7 +958,11 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public Func<int, int>? ActorScale { get; init; }
     public Func<int, (ushort X, ushort Z)>? ShadowScale { get; init; }
     public Func<int, Vector3>? ActorRoot { get; init; }
+    public Func<int, short>? ActorHomeYaw { get; init; }
+    public Func<int, int, Vector3>? BonePosition { get; init; }
     public Func<int, int, BattleRotationWords>? JointRotation { get; init; }
+    public Func<int, BattleRotationWords>? WeaponRotation { get; init; }
+    public Func<int, Vector3, Vector3>? SummonPoint { get; init; }
     public Func<SceneCameraPlacement>? CurrentCamera { get; init; }
     public Func<SceneCameraPlacement>? ScriptCamera { get; init; }
     public Func<Vector3, byte>? PointPan { get; init; }
@@ -899,6 +973,9 @@ public sealed record Ff7BattlePrimarySoundRelease(ushort Sound, int QueueBank);
 public sealed record Ff7BattlePrimaryHitmark(int Target, int Style, int Scale = 4096);
 public sealed record Ff7BattlePrimaryReactionReceipt(int Target, bool RespectDeathMask)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ushort? AttackId { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? Row { get; init; }
 }
@@ -915,6 +992,10 @@ public sealed record Ff7BattlePrimaryState
     public Ff7BattleSearchScopeBasis? BeamGunBasis { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public short BreakYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public short TifaLandingHeight { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleVortexField? FinishingVortex { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Ff7BattleSearchScopeBasis? GreatGospelSky { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -1839,6 +1920,63 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryMeteorainLayer:
             case Ff7BattlePrimaryMeteorainBurst:
                 return ExecuteMeteorain(callback, pass);
+            case Ff7BattlePrimaryTifaController:
+            case Ff7BattlePrimaryTifaThrow:
+            case Ff7BattlePrimaryTifaDolphin:
+            case Ff7BattlePrimaryTifaRock:
+            case Ff7BattlePrimaryTifaStreak:
+            case Ff7BattlePrimaryTifaCharge:
+            case Ff7BattlePrimaryTifaTrail:
+            case Ff7BattlePrimaryTifaSparkField:
+            case Ff7BattlePrimaryTifaArc:
+            case Ff7BattlePrimaryTifaWave:
+            case Ff7BattlePrimaryTifaSprite:
+            case Ff7BattlePrimaryTifaModel:
+                return ExecuteTifa(callback, pass);
+            case Ff7BattlePrimaryStardustRayController:
+            case Ff7BattlePrimaryStardustRayPool:
+            case Ff7BattlePrimaryStardustRayLayer:
+                return ExecuteStardustRay(callback, pass);
+            case Ff7BattlePrimarySledFangController:
+            case Ff7BattlePrimarySledFangTrail:
+            case Ff7BattlePrimarySledFangLayer:
+                return ExecuteSledFang(callback, pass);
+            case Ff7BattlePrimaryLunaticHighController:
+            case Ff7BattlePrimaryLunaticHighLayer:
+                return ExecuteLunaticHigh(callback, pass);
+            case Ff7BattlePrimaryHowlingMoonController:
+            case Ff7BattlePrimaryHowlingMoonLayer:
+                return ExecuteHowlingMoon(callback, pass);
+            case Ff7BattlePrimaryEarthRaveController:
+            case Ff7BattlePrimaryEarthRaveBurst:
+            case Ff7BattlePrimaryEarthRaveShard:
+            case Ff7BattlePrimaryEarthRaveModel:
+                return ExecuteEarthRave(callback, pass);
+            case Ff7BattlePrimaryDiceController:
+            case Ff7BattlePrimaryDie:
+                return ExecuteDice(callback, pass);
+            case Ff7BattlePrimaryFinishingTouchController:
+            case Ff7BattlePrimaryFinishingTouchLift:
+            case Ff7BattlePrimaryFinishingTouchDust:
+            case Ff7BattlePrimaryFinishingTouchWind:
+                return ExecuteFinishingTouch(callback, pass);
+            case Ff7BattlePrimaryCosmoMemoryController:
+            case Ff7BattlePrimaryCosmoMemoryLayer:
+                return ExecuteCosmoMemory(callback, pass);
+            case Ff7BattlePrimaryToyBoxController:
+            case Ff7BattlePrimaryToyBoxLayer:
+                return ExecuteToyBox(callback, pass);
+            case Ff7BattlePrimaryOmnislashController:
+            case Ff7BattlePrimaryOmnislashBurst:
+            case Ff7BattlePrimaryOmnislashLayer:
+            case Ff7BattlePrimaryOmnislashSpray:
+            case Ff7BattlePrimaryOmnislashStream:
+                return ExecuteOmnislash(callback, pass);
+            case Ff7BattlePrimaryCountdown countdown:
+                return ExecuteCountdown(countdown);
+            case Ff7BattlePrimaryLuckyGirlController:
+            case Ff7BattlePrimaryLuckyGirlLayer:
+                return ExecuteLuckyGirl(callback, pass);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:
@@ -1991,6 +2129,8 @@ public static partial class Ff7BattlePrimaryEffects
         public Ff7BattleBubblePool Bubbles;
         public Ff7BattleSearchScopeBasis? BeamGunBasis;
         public short BreakYaw;
+        public short TifaLandingHeight;
+        public Ff7BattleVortexField? FinishingVortex;
         public Ff7BattleSearchScopeBasis? GreatGospelSky;
         public Ff7BattleHammerblowOrigin? HammerblowOrigin;
         public byte BigBrawlRow;
@@ -2077,6 +2217,8 @@ public static partial class Ff7BattlePrimaryEffects
             Bubbles = state.Bubbles;
             BeamGunBasis = state.BeamGunBasis;
             BreakYaw = state.BreakYaw;
+            TifaLandingHeight = state.TifaLandingHeight;
+            FinishingVortex = state.FinishingVortex;
             GreatGospelSky = state.GreatGospelSky;
             HammerblowOrigin = state.HammerblowOrigin;
             BigBrawlRow = state.BigBrawlRow;
@@ -2188,6 +2330,8 @@ public static partial class Ff7BattlePrimaryEffects
                 Slots = Slots,
                 BeamGunBasis = BeamGunBasis,
                 BreakYaw = BreakYaw,
+                TifaLandingHeight = TifaLandingHeight,
+                FinishingVortex = FinishingVortex,
                 GreatGospelSky = GreatGospelSky,
                 HammerblowOrigin = HammerblowOrigin,
                 BigBrawlRow = BigBrawlRow,

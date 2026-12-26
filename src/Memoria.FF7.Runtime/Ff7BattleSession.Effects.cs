@@ -77,6 +77,8 @@ public sealed partial class Ff7BattleSession
             0x82 => StartBladeBeam(action),
             0x83 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleClimhazzard(EnsurePrimaryEffects(), command.ActorSlot, targets)),
             0x84 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleMeteorain(EnsurePrimaryEffects(), command.ActorSlot, OrderedReactionTargets(action), PrimaryContext())),
+            0x85 => StartFinishingTouch(action),
+            0x86 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleOmnislash(EnsurePrimaryEffects(), command.ActorSlot, OrderedReactionTargets(action), PrimaryContext())),
             0x87 when action.BigShot is null => StartPrimaryBigShot(action),
             0x88 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGrenadeBomb(EnsurePrimaryEffects(), targets, TargetMaskCenter(targets))),
             0x89 when !action.MindblowStarted => StartPrimaryMindblow(action),
@@ -98,8 +100,33 @@ public sealed partial class Ff7BattleSession
             0xA0 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDragonDive(EnsurePrimaryEffects(), command.ActorSlot, OrderedReactionTargets(action), PrimaryContext())),
             0xA1 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBigBrawl(EnsurePrimaryEffects(), command.ActorSlot, TargetMaskCenter(targets), OrderedReactionTargets(action))),
             0xA2 => StartHighwind(action),
+            0xA3 or 0xA5 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleSledFang(EnsurePrimaryEffects(), command.ActorSlot, targets, blood: command.Argument == 0xA5)),
+            0xA4 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleHowlingMoon(EnsurePrimaryEffects(), command.ActorSlot, targets)),
+            0xA6 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleStardustRay(EnsurePrimaryEffects(), TargetMaskCenter(targets), OrderedReactionTargets(action))),
+            0xA7 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleLunaticHigh(EnsurePrimaryEffects(), targets), 386),
+            0xA8 => StartEarthRave(action),
+            0xA9 => StartCosmoMemory(action),
+            0xAA when action.PendingDisplayHit?.Damage.DiceFaces > 0 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDice(EnsurePrimaryEffects(), command.ActorSlot, targets, action.PendingDisplayHit.Damage.DiceFaces)),
+            0xAC => StartCaitSlots(action),
             _ => action
         };
+    }
+
+    private Ff7BattleActionState StartFinishingTouch(Ff7BattleActionState action)
+    {
+        Ff7BattleQueuedCommand command = action.Command;
+        ushort survivors = action.SecondaryTargets;
+        if (survivors == 0 && action.PendingDamagePopups is { } hits)
+        {
+            foreach (Ff7BattleHit hit in hits)
+            {
+                if (hit.AttackId == 0x78)
+                {
+                    survivors |= (ushort)(1 << hit.Target);
+                }
+            }
+        }
+        return StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleFinishingTouch(EnsurePrimaryEffects(), command.ActorSlot, command.TargetMask, survivors, TargetMaskCenter(command.TargetMask), PrimaryContext()));
     }
 
     private Ff7BattleActionState StartBladeBeam(Ff7BattleActionState action)

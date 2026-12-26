@@ -54,9 +54,15 @@ public sealed partial class Ff7BattleSession
             Ff7BattleReviveFade { Position: not null } => true,
             Ff7BattleFinalDissolveWhite => true,
             Ff7BattleGunDustCallback { Position: not null } => true,
+            Ff7BattleFootDustEmitter feet => IsValidFootDustEmitter(feet),
             Ff7BattleWaveSpark { Position: not null, Napalm: true } => true,
             _ => IsValidTailLaserSecondary(callback) || IsValidElectromagSecondary(callback)
         };
+    }
+
+    private static bool IsValidFootDustEmitter(Ff7BattleFootDustEmitter emitter)
+    {
+        return (uint)emitter.Actor < 10 && (uint)emitter.FirstBone <= byte.MaxValue && (uint)emitter.SecondBone <= byte.MaxValue && (uint)emitter.Age <= 3;
     }
 
     private void ScheduleActionScreenPulse(byte delay)
@@ -241,6 +247,7 @@ public sealed partial class Ff7BattleSession
             {
                 Ff7BattleActorUvAnimationCallback uvCallback => uvCallback.Actor,
                 Ff7BattleGunEmitter emitter => emitter.Actor,
+                Ff7BattleFootDustEmitter feet => feet.Actor,
                 Ff7BattleDelayedDustCallback sourceDust => sourceDust.Actor,
                 Ff7BattleTrailEmitter trail => trail.Actor,
                 Ff7BattleGunMuzzleCallback muzzle => muzzle.Actor,
@@ -252,6 +259,8 @@ public sealed partial class Ff7BattleSession
                 _ => -1
             };
             if (callback.Age is < 0 or int.MaxValue || actor != -1 && snapshot.Actors.All(candidate => candidate.Actor.Slot != actor) ||
+                callback is Ff7BattleFootDustEmitter foot && !IsValidFootDustEmitter(foot) ||
+                callback is Ff7BattleFootDustCallback { Age: > 7 } or Ff7BattleFootDustCallback { Position: null } ||
                 callback is Ff7BattleBossDeathShakeCallback { State.Remaining: < 0 or > 64 } or Ff7BattleLimitPreparationEntry { Bone: < 0 } or Ff7BattleWaveSpark { Age: > 7 } ||
                 callback is Ff7BattleTailLaserSecondary && !IsValidTailLaserSecondary(callback) ||
                 callback is (Ff7BattleElectromagFragment or Ff7BattleElectromagSpinningFragment) && !IsValidElectromagSecondary(callback) ||

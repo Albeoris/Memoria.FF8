@@ -767,7 +767,7 @@ public sealed partial class Ff7BattleSession
             // TODO(TD-024) Bind the remaining original effect callbacks after native asset readiness.
             AdvanceActorReactionModels(actorModelCursor, command.ActorSlot);
             actorModelCursor = command.ActorSlot + 1;
-            BattleActionPoseUpdate update = active.Pose is { } held && command.CommandId == (byte)Ff7BattleCommand.Limit && command.Argument == 0x8D && IsCatastrophePosePaused(command.ActorSlot)
+            BattleActionPoseUpdate update = active.Pose is { } held && command.CommandId == (byte)Ff7BattleCommand.Limit && IsLimitPosePaused(command)
                 ? new(held, [])
                 : sequence.Advance(active.Pose ?? new(), effectReady: true, primaryCallbacksReady: !HasPrimaryPresentationCallbacks, linkedActorReady: LinkedModelReady(command.ActorSlot), enemy: command.ActorSlot >= 4);
             active = active with { Pose = update.State };
@@ -982,6 +982,10 @@ public sealed partial class Ff7BattleSession
                 {
                     active = StartPrimaryBeatRush(active);
                 }
+                else if (instruction.Opcode == 0x9D && command is { CommandId: (byte)Ff7BattleCommand.Limit, Argument: >= 0x96 and <= 0x9B, TargetMask: not 0 } && !active.PrimaryEffectStarted)
+                {
+                    active = StartTifaStrike(active, instruction.Operands.Span[0]);
+                }
             }
             state = state with { Action = active };
             PublishSourceMotion(active);
@@ -1102,9 +1106,13 @@ public sealed partial class Ff7BattleSession
         return active;
     }
 
-    private Ff7BattleActionState PublishTargetReaction(Ff7BattleActionState active, int slot, byte? row = null)
+    private Ff7BattleActionState PublishTargetReaction(Ff7BattleActionState active, int slot, byte? row = null, ushort? attackId = null)
     {
         Ff7BattleHit? hit = active.PendingDisplayHit;
+        if (attackId.HasValue && hit?.AttackId != attackId)
+        {
+            hit = null;
+        }
         if (row is byte index && active.PendingDamagePopups is { } contacts)
         {
             if (index >= contacts.Length || contacts[index].Target != slot)
@@ -1119,7 +1127,7 @@ public sealed partial class Ff7BattleSession
         }
         else
         {
-            active = ReleaseDamagePopups(active, slot);
+            active = ReleaseDamagePopups(active, slot, attackId);
         }
         QueueImpactPresentation(active.Command, slot);
         if (hit is not null && hit.Target == slot)

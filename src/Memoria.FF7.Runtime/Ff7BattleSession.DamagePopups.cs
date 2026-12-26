@@ -108,9 +108,9 @@ public sealed partial class Ff7BattleSession
         PublishDamagePopups(targets.Values, targetMask);
     }
 
-    private Ff7BattleActionState ReleaseDamagePopups(Ff7BattleActionState action, int? target = null)
+    private Ff7BattleActionState ReleaseDamagePopups(Ff7BattleActionState action, int? target = null, ushort? attackId = null)
     {
-        if (action.PendingDamagePopups is not { } pending || target is int slot && !pending.Any(hit => hit.Target == slot))
+        if (action.PendingDamagePopups is not { } pending)
         {
             return action;
         }
@@ -120,13 +120,20 @@ public sealed partial class Ff7BattleSession
         order.Clear();
         foreach (Ff7BattleHit hit in pending)
         {
-            counts[hit.Target]++;
+            if (attackId is null || attackId == hit.AttackId)
+            {
+                counts[hit.Target]++;
+            }
+        }
+        if (target is int slot && counts[slot] == 0)
+        {
+            return action;
         }
         ImmutableArray<Ff7BattleHit>.Builder remaining = ImmutableArray.CreateBuilder<Ff7BattleHit>();
         ImmutableArray<Ff7BattleDamagePopup>.Builder released = ImmutableArray.CreateBuilder<Ff7BattleDamagePopup>();
         foreach (Ff7BattleHit hit in pending)
         {
-            if (target is null || target == hit.Target)
+            if ((target is null || target == hit.Target) && (attackId is null || attackId == hit.AttackId))
             {
                 released.Add(new(hit with { Tick = Tick }, order[hit.Target]++, counts[hit.Target] > 1));
             }

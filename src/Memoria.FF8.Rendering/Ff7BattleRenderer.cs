@@ -243,6 +243,7 @@ public sealed partial class Ff7BattleRenderer
         bool captureEscape = PrepareEscapeCapture(primary);
         PreparePandoraCapture(primary);
         Ff7BattlePrimaryWhirlsandSurfaceDraw? whirlsand = PrepareWhirlsandCapture(renderer, primary);
+        PrepareTifaCapture(renderer, primary);
         PrepareTentacleCapture(renderer, primary);
         PrepareTimeDamageCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
@@ -476,7 +477,7 @@ public sealed partial class Ff7BattleRenderer
         return modelTextures.Get(texture, textureIndex, actorPalette);
     }
 
-    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default, int? effectBlendMode = null)
+    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default, int? effectBlendMode = null, PixelImage? effectTexture = null)
     {
         if (model.Groups.Count != model.RenderStates.Count)
         {
@@ -503,7 +504,7 @@ public sealed partial class Ff7BattleRenderer
                 {
                     throw new InvalidDataException($"FFVII battle P group {index} references absent texture {group.TextureNumber}.");
                 }
-                image = BattleModelTexture(textures[group.TextureNumber], group.TextureNumber, actorPalette);
+                image = effectTexture ?? BattleModelTexture(textures[group.TextureNumber], group.TextureNumber, actorPalette);
             }
             TriangleBlend blendMode = effectBlendMode is null && opacity < 1 ? TriangleBlend.Alpha : material.Blend;
             TriangleMaterial triangleMaterial = new(image, blendMode, material.DepthTest ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always, material.DepthWrite && opacity == 1, material.AlphaReference, material.Sampler) { PreserveTargetAlpha = false, TextureSelectsAlpha = false };

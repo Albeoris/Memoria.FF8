@@ -1204,6 +1204,128 @@ public sealed class Ff7BattleSharedEffectTests
         }
         Verify(bladeBeam, "Blade Beam split rays", draw => draw is Ff7BattlePrimaryBladeBeamDraw { Resource: 4 });
         Verify(Ff7BattlePrimaryEffects.ScheduleBladeBeam(new(), 0, 0x10, 0), "Blade Beam cloud", draw => draw is Ff7BattlePrimaryBladeBeamDraw { Resource: 3, Sparks: not null });
+        SceneCameraPlacement starCamera = new(new(150, -1800, -7000), new(0, -3000, 0));
+        Ff7BattlePrimaryState stardustRay = Ff7BattlePrimaryEffects.ScheduleStardustRay(new(), target, [4, 4, 4, 4, 4, 4, 4, 4, 4, 4]);
+        for (int resource = 0; resource <= 6; resource++)
+        {
+            Verify(stardustRay, $"Stardust Ray {resource}", draw => draw is Ff7BattlePrimaryStardustRayDraw packet && packet.Resource == resource, resource is 1 or 2 or 3 ? starCamera : null);
+        }
+        int kickSample = 0;
+        Ff7BattlePrimaryContext kickContext = context with
+        {
+            ActorPoint = (_, bone, offset) => new Vector3(bone == 23 ? kickSample++ % 10 * 80 - 250 : -300, bone == 23 ? -480 : -260, bone == 23 ? kickSample % 10 * 50 : 0) + offset,
+            TargetMaskCenter = _ => target
+        };
+        Ff7BattlePrimaryState somersault = Ff7BattlePrimaryEffects.ScheduleTifa(new(), 0, 16, 1);
+        Ff7BattlePrimaryState waterkick = Ff7BattlePrimaryEffects.ScheduleTifa(new(), 0, 16, 2);
+        Verify(somersault, "Somersault model", draw => draw is Ff7BattlePrimaryTifaModelDraw { Resource: 5 }, effectContext: kickContext);
+        Verify(somersault, "Somersault impact", draw => draw is Ff7BattlePrimaryTifaSpriteDraw { Resource: 0 }, effectContext: kickContext);
+        Verify(somersault, "Somersault arc", draw => draw is Ff7BattlePrimaryTifaArcDraw, effectContext: kickContext);
+        Verify(somersault, "Somersault trail", draw => draw is Ff7BattlePrimaryTifaTrailDraw, effectContext: kickContext);
+        Verify(waterkick, "Waterkick splash", draw => draw is Ff7BattlePrimaryTifaSpriteDraw { Resource: 1 }, effectContext: kickContext);
+        Verify(waterkick, "Waterkick sparks", draw => draw is Ff7BattlePrimaryTifaSparkFieldDraw, effectContext: kickContext);
+        Verify(waterkick, "Waterkick wave", draw => draw is Ff7BattlePrimaryTifaWaveDraw, overhead, effectContext: kickContext);
+        Verify(waterkick, "Waterkick trail", draw => draw is Ff7BattlePrimaryTifaTrailDraw, effectContext: kickContext);
+        Ff7BattlePrimaryState sled = Ff7BattlePrimaryEffects.ScheduleSledFang(new(), 0, 0x10, false);
+        Ff7BattlePrimaryState blood = Ff7BattlePrimaryEffects.ScheduleSledFang(new(), 0, 0x10, true);
+        for (int resource = 0; resource <= 2; resource++)
+        {
+            Verify(blood, $"Blood Fang {resource}", draw => draw is Ff7BattlePrimarySledFangDraw packet && packet.Resource == resource, overhead);
+            if (resource != 0)
+            {
+                Verify(sled, $"Sled Fang {resource}", draw => draw is Ff7BattlePrimarySledFangDraw packet && packet.Resource == resource, overhead);
+            }
+        }
+        Ff7BattlePrimaryState lunaticHigh = Ff7BattlePrimaryEffects.ScheduleLunaticHigh(new(), 3);
+        for (int resource = 0; resource < 3; resource++)
+        {
+            Verify(lunaticHigh, $"LunaticHigh {resource}", draw => draw is Ff7BattlePrimaryLunaticHighDraw packet && packet.Resource == resource);
+        }
+        Ff7BattlePrimaryState meteodrive = Ff7BattlePrimaryEffects.ScheduleTifa(new(), 0, 16, 3);
+        Ff7BattlePrimaryContext throwContext = kickContext with { BonePosition = (slot, bone) => new(350, -450 - bone, 0), ActorHomeYaw = _ => 0 };
+        Verify(meteodrive, "Meteodrive ring", draw => draw is Ff7BattlePrimaryTifaModelDraw { Resource: 7 }, effectContext: throwContext);
+        Verify(meteodrive, "Meteodrive spray", draw => draw is Ff7BattlePrimaryTifaSpriteDraw { Resource: 1 }, effectContext: throwContext);
+        Ff7BattlePrimaryState howling = Ff7BattlePrimaryEffects.ScheduleHowlingMoon(new(), 0, 1);
+        foreach (int resource in new[] { 1, 0, 3 })
+        {
+            Verify(howling, $"Howling Moon {resource}", draw => draw is Ff7BattlePrimaryHowlingMoonDraw packet && packet.Resource == resource);
+        }
+        Ff7BattlePrimaryState dolphin = Ff7BattlePrimaryEffects.ScheduleTifa(new(), 0, 16, 4);
+        Verify(dolphin, "Dolphin Blow", draw => draw is Ff7BattlePrimaryTifaDolphinDraw, effectContext: throwContext);
+        Verify(dolphin, "Dolphin Blow ring", draw => draw is Ff7BattlePrimaryTifaModelDraw { Resource: 9 }, effectContext: throwContext);
+        Verify(dolphin, "Dolphin Blow splash", draw => draw is Ff7BattlePrimaryTifaModelDraw { Resource: 10 }, effectContext: throwContext);
+        Ff7BattlePrimaryState earthRave = Ff7BattlePrimaryEffects.ScheduleEarthRave(new(), 0, [5, 4, 5, 4, 5], [115, 115, 115, 115, 115]);
+        foreach (int resource in new[] { 0, 1, 2, 6, 10 })
+        {
+            Verify(earthRave, $"Earth Rave {resource}", draw => draw is Ff7BattlePrimaryEarthRaveDraw packet && packet.Resource == resource, effectContext: throwContext);
+        }
+        Ff7BattlePrimaryState meteorStrike = Ff7BattlePrimaryEffects.ScheduleTifa(new(), 0, 16, 5);
+        foreach (int resource in new[] { 4, 6, 7, 8 })
+        {
+            Verify(meteorStrike, $"Meteor Strike {resource}", draw => draw is Ff7BattlePrimaryTifaModelDraw packet && packet.Resource == resource, effectContext: throwContext with { WeaponRotation = _ => default });
+        }
+        Ff7BattlePrimaryState dice = Ff7BattlePrimaryEffects.ScheduleDice(new(), 0, 16, 0xFF543210);
+        foreach (int resource in new[] { 0, 1 })
+        {
+            Verify(dice, $"Dice {resource}", draw => draw is Ff7BattlePrimaryDiceDraw packet && packet.Resource == resource, effectContext: context with { JointPoint = (_, _) => new(100, -800, 300), ActorRotation = _ => new(0, 680, 0) });
+        }
+        Ff7BattlePrimaryState vortex = Ff7BattlePrimaryEffects.ScheduleFinishingTouch(new(), 0, 0x30, 0x10, target, context);
+        Verify(vortex, "Finishing Touch glint", draw => draw is Ff7BattlePrimaryFinishingTouchModelDraw { Resource: 2 });
+        Verify(vortex, "Finishing Touch flash", draw => draw is Ff7BattlePrimaryFinishingTouchModelDraw { Resource: 3 });
+        Verify(vortex, "Finishing Touch wind", draw => draw is Ff7BattlePrimaryFinishingTouchWindDraw { Age: 17 });
+        Verify(vortex, "Finishing Touch rubble", draw => draw is Ff7BattlePrimaryFinishingTouchRocksDraw);
+        Verify(vortex, "Finishing Touch dust", draw => draw is Ff7BattlePrimaryFinishingTouchDustDraw);
+        Ff7BattlePrimaryState cosmoMemory = Ff7BattlePrimaryEffects.ScheduleCosmoMemory(new(), 0, 0x30);
+        foreach (int resource in new[] { 0, 1, 2, 3, 4, 5, 10, 14, 15, 16, 17, 18, 24, 27, 28, 30 })
+        {
+            Verify(cosmoMemory, $"Cosmo Memory {resource}", draw => draw is Ff7BattlePrimaryCosmoMemoryDraw packet && packet.Resource == resource, resource == 4 ? new(new(150, -1100, 3200), new(400, -1100, -2500)) : null, effectContext: context with { JointPoint = (_, _) => new(400, -100, -2500), TargetMaskCenter = _ => new(0, 0, 1800) }, maxTicks: 320);
+        }
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.CosmoMemory, new(0, -450, 0), 29), "Cosmo Memory spark");
+        VerifySecondary(new Ff7BattleTimedBillboard(Ff7BattleBillboardBank.CosmoMemory, new(0, -450, 0), 31), "Cosmo Memory smoke");
+        foreach (byte selector in new byte[] { 0x48, 0x49, 0x4A, 0x4B })
+        {
+            Ff7BattlePrimaryState toyBox = Ff7BattlePrimaryEffects.ScheduleToyBox(new(), 0, 16, selector);
+            int model = selector switch
+            {
+                0x48 => 2,
+                0x49 => 1,
+                0x4A => 3,
+                _ => 4
+            };
+            Verify(toyBox, $"Toy Box {selector:X2}", draw => draw is Ff7BattlePrimaryToyBoxDraw packet && packet.Resource == model);
+            Verify(toyBox, $"Toy Box trail {selector:X2}", draw => draw is Ff7BattlePrimaryToyBoxDraw packet && packet.Resource == (selector == 0x49 ? 5 : 0));
+        }
+        Ff7BattlePrimaryState heaven = Ff7BattlePrimaryEffects.ScheduleTifa(new(), 0, 16, 6);
+        Verify(heaven, "Final Heaven charge", draw => draw is Ff7BattlePrimaryTifaChargeDraw, effectContext: throwContext);
+        Verify(heaven, "Final Heaven streak", draw => draw is Ff7BattlePrimaryTifaStreakDraw, effectContext: throwContext);
+        foreach (int resource in new[] { 11, 12, 13, 14, 15 })
+        {
+            Verify(heaven, $"Final Heaven {resource}", draw => draw is Ff7BattlePrimaryTifaModelDraw packet && !packet.Shadow && packet.Resource == resource, arena: groundRenderer, effectContext: throwContext);
+            if (resource >= 13)
+            {
+                Verify(heaven, $"Final Heaven shadow {resource}", draw => draw is Ff7BattlePrimaryTifaModelDraw packet && packet.Shadow && packet.Resource == resource, overhead, arena: groundRenderer, effectContext: throwContext);
+            }
+        }
+        Ff7BattlePrimaryContext omniContext = context with { ActorRoot = slot => new(125 + slot * 250, 0, slot == 0 ? 2300 : -1250) };
+        Ff7BattlePrimaryState omni = Ff7BattlePrimaryEffects.ScheduleOmnislash(new(), 0, [4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4, 5, 4], omniContext);
+        foreach (int resource in new[] { 0, 1, 4, 5, 6, 7, 8, 9, 10 })
+        {
+            Verify(omni, $"Omnislash model {resource}", draw => draw is Ff7BattlePrimaryOmnislashModelDraw packet && packet.Resource == resource, effectContext: omniContext, maxTicks: 280);
+        }
+        foreach (int resource in new[] { 3, 11 })
+        {
+            Verify(omni, $"Omnislash lines {resource}", draw => draw is Ff7BattlePrimaryOmnislashLinesDraw packet && packet.Resource == resource, effectContext: omniContext, maxTicks: 280);
+        }
+        foreach (int resource in new[] { 12, 13, 14 })
+        {
+            Verify(omni, $"Omnislash sprites {resource}", draw => draw is Ff7BattlePrimaryOmnislashSpriteDraw packet && packet.Resource == resource, effectContext: omniContext, maxTicks: 280);
+        }
+        Verify(omni, "Omnislash column", draw => draw is Ff7BattlePrimaryOmnislashColumnDraw, effectContext: omniContext, maxTicks: 280);
+        Ff7BattlePrimaryState luckyGirl = Ff7BattlePrimaryEffects.ScheduleLuckyGirl(new(), 0, 7);
+        foreach (int resource in new[] { 0, 1, 2 })
+        {
+            Verify(luckyGirl, $"Lucky Girl {resource}", draw => draw is Ff7BattlePrimaryLuckyGirlDraw packet && packet.Resource == resource);
+        }
         VerifyReviveFade();
         Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleCure(new(), 0x10, Ff7BattleCureKind.Howling), "Howling", draw => draw is Ff7BattlePrimaryCureDraw);
@@ -1371,7 +1493,7 @@ public sealed class Ff7BattleSharedEffectTests
             {
                 missingLayers.Add(emitted ? layer : $"{layer} (no draws)");
             }
-            Assert.False(state.HasCallbacks);
+            Assert.False(state.HasCallbacks, $"{layer} still has callbacks after {maxTicks} ticks.");
             state = Ff7BattlePrimaryEffects.Advance(state, context);
             Assert.Empty(state.Draws);
             if (finalFade is not null)
