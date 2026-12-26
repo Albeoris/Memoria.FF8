@@ -27,6 +27,7 @@ internal sealed class Ff9BattleEffectSequence
 
     public int Slot => unit.Slot;
     public List<int> Calculations { get; } = [];
+    public Dictionary<int, BattleVisualStep> Sounds { get; } = [];
     public CueTiming Timing(int effect) => timings[effect];
     public int Count => frames.Count;
     public int Duration => changes.Count == 0 ? Count : Math.Max(Count, changes.Keys.Max() + 1);
@@ -92,6 +93,8 @@ internal sealed class Ff9BattleEffectSequence
         cameras.Clear();
         AnimationEnds.Clear();
         Calculations.Clear();
+        Sounds.Clear();
+        int due = -1;
         CueTiming current = new();
         int animation = -1;
         int animationStart = 0;
@@ -192,6 +195,19 @@ internal sealed class Ff9BattleEffectSequence
                         scale = originalScale + (finalScale - originalScale) * tick / step.X;
                         Change(new BattleVisualStep(BattleVisualOperation.Scale, scale));
                         Advance(1, position);
+                    }
+                    break;
+                case BattleVisualOperation.Sound:
+                    // There is one countdown per sequence. Reassigning it
+                    // before playback replaces the pending sound.
+                    if (due >= frames.Count)
+                    {
+                        Sounds.Remove(due);
+                    }
+                    if (step.X < byte.MaxValue && value != ushort.MaxValue)
+                    {
+                        due = frames.Count + step.X;
+                        Sounds[due] = step;
                     }
                     break;
                 case BattleVisualOperation.Hide:

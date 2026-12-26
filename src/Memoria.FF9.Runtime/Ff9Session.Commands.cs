@@ -452,7 +452,7 @@ public sealed partial class Ff9Session
                 break;
             case 0x50:
             case 0xbc:
-                return (opcode == 0xbc ? Actor(args.ObjectId()) : owner).TurnRemaining > 0 ? EventResult.Retry : EventResult.Continue;
+                return (opcode == 0xbc ? Actor(args.ObjectId()) : owner).TurnRemaining > 0 ? EventResult.Retry : EventResult.Yield;
             case 0x56:
             case 0xbb:
                 Turn(opcode == 0xbb ? Actor(args.ObjectId()) : owner, args.Byte(), args.Byte());
@@ -666,6 +666,35 @@ public sealed partial class Ff9Session
             case 0xd4:
                 owner.ParentOffset = new(-args.Int16(), -args.Int16(), -args.Int16());
                 break;
+            case 0xe6:
+            {
+                int index = args.Byte();
+                bool anchored = args.Byte() != 0;
+                OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(GetOverlay(index)));
+                State.OverlayMotions[index] = motion with { Flags = anchored ? motion.Flags | 1 : motion.Flags & ~1 };
+                break;
+            }
+            case 0xc3:
+            {
+                int index = args.Byte();
+                GetOverlay(index);
+                State.OverlayWindows[index] = args.Byte();
+                break;
+            }
+            case 0xc9:
+            {
+                int id = args.Byte();
+                OverlayWindow window = State.ScrollWindows.GetValueOrDefault(id, OverlayWindow.Default);
+                State.ScrollWindows[id] = window with { X = args.Int16(), Y = args.Int16(), Width = args.Int16(), Height = args.Int16() };
+                break;
+            }
+            case 0xed:
+            {
+                int id = args.Byte();
+                OverlayWindow window = State.ScrollWindows.GetValueOrDefault(id, OverlayWindow.Default);
+                State.ScrollWindows[id] = window with { AlphaX = args.Int16(), AlphaY = args.Int16() };
+                break;
+            }
             case 0x5c:
             case 0x5d:
             {

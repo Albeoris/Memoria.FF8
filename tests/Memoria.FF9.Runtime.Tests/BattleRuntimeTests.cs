@@ -32,6 +32,14 @@ public static class BattleRuntimeTests
         {
             TestOverlappingEffects(resources);
         }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_294") == "1")
+        {
+            BattleProgressTests.TestMagicTeam(resources, 294);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_296") == "1")
+        {
+            BattleProgressTests.TestMagicTeam(resources, 296);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_REFLECTION_73") == "1")
         {
             TestReflection(resources, 1);
@@ -139,9 +147,10 @@ public static class BattleRuntimeTests
         Ff9Battle battle = new(encounter, progress, resources.Party, new byte[2048], 1);
         BattleUnit caster = battle.Units.Single(unit => unit.Slot == 4);
         int mp = caster.Mp;
+        // Use the ordinary attack command for the setup, even when the script grants trance.
         while (battle.Frame < 700 && battle.CurrentTiming?.Ability != 10)
         {
-            battle.Tick(battle.AutoPlayInput());
+            battle.Tick(new FieldInput(battle.AutoPlayInput().Buttons));
         }
         BattleCommandTiming spell = battle.CurrentTiming ?? throw new InvalidOperationException("The reflected spell did not begin.");
         Require(spell is { Kind: BattleActionKind.EnemyCommand, Ability: 10, TargetMask: 7 }, "the group spell starts with the original target list");
@@ -149,7 +158,7 @@ public static class BattleRuntimeTests
         while (battle.Frame < spell.End)
         {
             Require(battle.CurrentTiming == spell, "one command owns the direct and reflected effects");
-            battle.Tick(battle.AutoPlayInput());
+            battle.Tick(new FieldInput(battle.AutoPlayInput().Buttons));
         }
 
         BattleAction[] hits = battle.Actions.Where(action => action.Ability == 10).ToArray();

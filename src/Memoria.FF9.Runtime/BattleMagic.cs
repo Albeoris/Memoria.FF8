@@ -110,6 +110,19 @@ public sealed partial class Ff9Battle
                 ScannedSlot = target.Slot;
                 _messageDuration = 60;
                 return 0;
+            case 63:
+            {
+                int multiplier = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
+                int defense = target.Defense;
+                bool absorbed = false;
+                if (!ApplyElement(actor, target, ability.Element, ref multiplier, ref defense, ref absorbed))
+                {
+                    return null;
+                }
+                int power = actor.Weapon!.Power + ability.Power;
+                int damage = Math.Min(9999, Math.Max(1, power - defense) * Math.Max(1, multiplier));
+                return absorbed ? -damage : damage;
+            }
             case 64:
                 return 0;
             case 88:

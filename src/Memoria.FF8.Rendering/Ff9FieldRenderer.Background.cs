@@ -70,7 +70,6 @@ public sealed partial class Ff9FieldRenderer
             }
         }
 
-        Vector4 clip = view.Clip;
         Vector2 cameraOrigin = new((view.Camera.MinX + view.Camera.MaxX) / 2, (view.Camera.MinY + view.Camera.MaxY) / 2);
         for (int i = 0; i < scene.Overlays.Count; i++)
         {
@@ -83,7 +82,9 @@ public sealed partial class Ff9FieldRenderer
             OverlayPosition position = state.OverlayPositions.GetValueOrDefault(i, new OverlayPosition(overlay.X, overlay.Y, overlay.Depth));
             Vector2 origin = new(scene.X + position.X, scene.Y + position.Y);
             OverlayMotion motion = state.OverlayMotions.GetValueOrDefault(i, OverlayMotion.Initial(overlay));
-            origin += motion.Offset(overlay, view.Center - cameraOrigin, state.Frame);
+            int windowIndex = state.OverlayWindows.GetValueOrDefault(i, overlay.Viewport);
+            OverlayWindow window = state.ScrollWindows.GetValueOrDefault(windowIndex, OverlayWindow.Default);
+            origin += motion.Offset(overlay, view.Center - cameraOrigin, state.Frame, window);
             int depth = scene.Depth + position.Depth;
             Vector4 color = Shade(state.OverlayColors.GetValueOrDefault(i));
             if (state.Attachments.TryGetValue(i, out OverlayAttachment attachment))
@@ -98,6 +99,12 @@ public sealed partial class Ff9FieldRenderer
             }
 
             bool loop = (motion.Flags & 4) != 0;
+            Vector2 anchor = (motion.Flags & 1) != 0 ? view.OutputCenter - view.HalfSize : view.Screen(Vector2.Zero);
+            Vector4 clip = loop ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
+            if (clip.Z <= clip.X || clip.W <= clip.Y)
+            {
+                continue;
+            }
             float repeatX = loop && motion.DeltaX != 0 ? overlay.Width * view.Scale : 0;
             float repeatY = loop && motion.DeltaY != 0 ? overlay.Height * view.Scale : 0;
             float size = view.Scale * 16;
@@ -125,7 +132,7 @@ public sealed partial class Ff9FieldRenderer
                     {
                         if (x + size > clip.X && y + size > clip.Y)
                         {
-                            tiles.Add(new Tile(new Vector2(x, y), sprite, color, depth + sprite.Depth));
+                            tiles.Add(new Tile(new Vector2(x, y), sprite, color, depth + sprite.Depth, clip));
                         }
                     }
                 }
@@ -162,7 +169,7 @@ public sealed partial class Ff9FieldRenderer
             };
             bool depthWrite = sprite.Blend is FieldBlend.Normal or FieldBlend.Alpha;
             float threshold = sprite.Blend == FieldBlend.Add ? 0.01f : 0.1f;
-            TriangleMaterial material = new(atlas, blend, TriangleDepthComparison.LessEqual, depthWrite, threshold, TriangleSampler.PointClamp) { ClipRectangle = view.Clip };
+            TriangleMaterial material = new(atlas, blend, TriangleDepthComparison.LessEqual, depthWrite, threshold, TriangleSampler.PointClamp) { ClipRectangle = tile.Clip };
             Vector2 cell = new(sprite.AtlasIndex % columns * Pitch + Padding, sprite.AtlasIndex / columns * Pitch + Padding);
             Vector2 end = (cell + new Vector2(TileSize)) / extent;
             TrianglePrimitives.Quad(target, tile.Start, size, Depth(tile.Depth), tile.Color, material, end, cell / extent, pointSampleRectangle: true);
@@ -193,6 +200,6 @@ public sealed partial class Ff9FieldRenderer
         }
     }
 
-    private readonly record struct Tile(Vector2 Start, FieldSprite Sprite, Vector4 Color, int Depth);
+    private readonly record struct Tile(Vector2 Start, FieldSprite Sprite, Vector4 Color, int Depth, Vector4 Clip);
     private readonly record struct Border(Vector2 Start, Vector2 End, Vector4 Color);
 }

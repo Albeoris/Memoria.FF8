@@ -1,3 +1,4 @@
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
@@ -21,7 +22,7 @@ public sealed partial class Ff9Battle
         BattleUnit? enemy = Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
         int spell = FindSpell(actor);
         bool exploitsWeakness = enemy != null && spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
-        bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program == 19;
+        bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
         bool canDelegate = (exploitsWeakness || tranceSkill) && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
         // Every ordinary command spends trance. Let an available ally handle
         // restoratives while the stronger skill can still be selected.
@@ -77,7 +78,7 @@ public sealed partial class Ff9Battle
             return default;
         }
 
-        if (spell >= 0 && (_catalog.Abilities[spell].Program == 19 || exploitsWeakness))
+        if (spell >= 0 && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness))
         {
             return Aim(enemy.Slot, 1);
         }
@@ -161,6 +162,12 @@ public sealed partial class Ff9Battle
         return -1;
     }
 
+    private BattleUnit? SwordPartner(BattleUnit actor)
+    {
+        const BattleCondition blocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Silence | BattleCondition.Death | BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Heat | BattleCondition.Freeze | BattleCondition.Mini;
+        return actor.Has(blocked) ? null : Units.FirstOrDefault(unit => unit.Active && unit.Member?.SerialId == 2 && !unit.Has(blocked));
+    }
+
     private int FindSpell(BattleUnit actor)
     {
         if (actor.Member is not PartyMember member || actor.Has(BattleCondition.Silence))
@@ -177,7 +184,22 @@ public sealed partial class Ff9Battle
             for (int j = 0; j < Math.Min(standard.Length, available.Length); j++)
             {
                 int ability = available[j];
-                if (member.Abilities.Contains(standard[j]) && _catalog.Abilities[ability].Program is 9 or 10 or 19 && _catalog.Abilities[ability].MpCost <= actor.Mp)
+                BattleAttack attack = _catalog.Abilities[ability];
+                if (attack.MpCost > actor.Mp)
+                {
+                    continue;
+                }
+
+                if (current[i] == 31 && attack.Program == 63)
+                {
+                    if (SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true)
+                    {
+                        return ability;
+                    }
+                    continue;
+                }
+
+                if (member.Abilities.Contains(standard[j]) && attack.Program is 9 or 10 or 19)
                 {
                     return ability;
                 }

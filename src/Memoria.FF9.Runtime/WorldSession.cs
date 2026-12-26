@@ -32,6 +32,19 @@ public sealed partial class WorldState
         _ => -1
     };
 
+    private int TitleStart => Parameters.TryGetValue(11, out int time) ? time + 5 : 20;
+
+    public float TitleAlpha(int frame)
+    {
+        int age = frame - TitleStart;
+        return TitlePhase(frame) switch
+        {
+            1 => Math.Clamp((age - 1) * (float)Ff9Session.FieldTicksPerSecond / (119 * Ff9Session.WorldTicksPerSecond), 0, 1),
+            2 => Math.Clamp(1 - (age - 121) * (float)Ff9Session.FieldTicksPerSecond / (59 * Ff9Session.WorldTicksPerSecond), 0, 1),
+            _ => 0
+        };
+    }
+
     public int TitlePhase(int frame)
     {
         if (Title < 0)
@@ -39,8 +52,7 @@ public sealed partial class WorldState
             return 3;
         }
 
-        int fade = Parameters.TryGetValue(11, out int time) ? time + 5 : 20;
-        int age = frame - fade;
+        int age = frame - TitleStart;
         return age > 180 ? 3 : age > 120 ? 2 : age > 0 ? 1 : 0;
     }
 
@@ -110,6 +122,7 @@ public sealed partial class Ff9Session
         state.ValidateMotion(World);
         state.ValidateSprites(World);
         state.ValidateWeather();
+        state.ValidateNavigation(World, globals);
         return new FieldResources(map, resources.Catalog.Events[map], World.Script, null, null, null, World.Messages);
     }
 
@@ -125,7 +138,7 @@ public sealed partial class Ff9Session
         state.Clock -= FieldTicksPerSecond;
         input = input with { Buttons = input.Buttons | state.PendingButtons };
         state.PendingButtons = 0;
-        return true;
+        return !NavigateWorld(state);
     }
 
     private float UpdateWorld(WorldResources world, bool controlled)
@@ -191,7 +204,7 @@ public sealed partial class Ff9Session
         }
 
         state.EncounterBase = 0;
-        bool fog = state.Scenario is < 5990 or > 11090;
+        bool fog = state.HasMist;
         int scene = world.SelectEncounter(location.Terrain, fog, Progress.Random.Byte());
         if (scene == state.LastEncounter)
         {

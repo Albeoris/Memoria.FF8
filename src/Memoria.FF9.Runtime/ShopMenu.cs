@@ -87,9 +87,9 @@ public sealed class ShopMenu
         }
     }
 
-    internal bool Handle(int pressed, PartyCatalog catalog, GameProgress progress)
+    internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress)
     {
-        if ((pressed & Ff9Session.CancelButton) != 0)
+        if (input.Cancel)
         {
             if (Quantity == 0)
             {
@@ -99,8 +99,8 @@ public sealed class ShopMenu
             return true;
         }
 
-        int horizontal = ((pressed & 0x20) >> 5) - ((pressed & 0x80) >> 7);
-        int vertical = ((pressed & 0x40) >> 6) - ((pressed & 0x10) >> 4);
+        int horizontal = input.Horizontal;
+        int vertical = input.Vertical;
         if (Quantity == 0 && horizontal != 0 && !Synthesis(catalog))
         {
             Selling = !Selling;
@@ -113,7 +113,7 @@ public sealed class ShopMenu
         {
             return true;
         }
-        bool confirm = (pressed & Ff9Session.ConfirmButton) != 0;
+        bool confirm = input.Confirm;
         if (Quantity > 0)
         {
             ShopOffer offer = offers[Cursor];
@@ -126,7 +126,7 @@ public sealed class ShopMenu
         }
         else
         {
-            Cursor = (Cursor + vertical + offers.Length) % offers.Length;
+            Cursor = input.Move(Cursor, offers.Length);
             if (confirm && offers[Cursor].Limit(progress) > 0)
             {
                 Quantity = 1;

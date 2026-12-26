@@ -8,16 +8,24 @@ public sealed partial class Ff9Resources
     private UnityAssetSet? uiFiles;
     private string[]? itemNames;
     private string[]? itemHelp;
+    private string[]? importantItems;
+    private string[]? cards;
+    private string[]? abilities;
+    private string[]? commands;
+    private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.Ordinal);
 
     public IReadOnlyList<string> ItemNames => itemNames ??= ReadMenuText("item/itm_name");
     public IReadOnlyList<string> ItemHelp => itemHelp ??= ReadMenuText("item/itm_help");
+    public IReadOnlyList<string> ImportantItemNames => importantItems ??= ReadMenuText("keyitem/imp_name");
+    public IReadOnlyList<string> CardNames => cards ??= ReadMenuText("etc/minista");
+    public IReadOnlyList<string> AbilityNames => abilities ??= ReadMenuText("ability/aa_name");
+    public IReadOnlyList<string> CommandNames => commands ??= ReadMenuText("command/com_name");
 
     private string[] ReadMenuText(string bank)
     {
         UnityArchive file = Archive(Path.Combine(data, "resources.assets"));
         return FieldMessages.ReadList(ReadBytes(file, $"embeddedasset/text/{Language}/{bank}.mes"));
     }
-    private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.Ordinal);
 
     public UnityUiAtlas ReadUiAtlas(string name)
     {

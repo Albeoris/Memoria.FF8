@@ -7,7 +7,13 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-public sealed record Ff9BattleEffectPose(Vector3 Position, float Heading, int Motion, int MotionFrame, bool Hidden, int HiddenMeshes, int? AnimationId = null, int? Scale = null);
+public sealed record Ff9BattleEffectPose(Vector3 Position, float Heading, int Motion, int MotionFrame, bool Hidden, int HiddenMeshes, int? AnimationId = null, int? Scale = null)
+{
+    public Vector3 ColorOffset { get; init; }
+    public Vector3 WeaponColorOffset { get; init; }
+    public bool Translucent { get; init; }
+    public bool WeaponTranslucent { get; init; }
+}
 
 public sealed record BattleCommandTiming(BattleActionKind Kind, int Slot, int Ability, int TargetMask, int Start, int Impact, int End);
 
@@ -50,7 +56,7 @@ internal sealed class BattlePerformance
                 break;
             case BattleActionKind.Spell:
                 BattleAttack spell = resources.Party.Abilities[action.Ability];
-                cues = [new BattleEffectCue(spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask) ? spell.SecondaryVisualId : spell.VisualId)];
+                cues = [new BattleEffectCue(spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask) ? spell.SecondaryVisualId : spell.VisualId, Flags: (byte)(spell.Program == 63 ? 4 : 0))];
                 break;
             default:
                 BattleVisualSequence script = BattleVisualSequence.Read(resources.BattleSequence(battle.Resources.Id).Span, action.Ability);

@@ -12,6 +12,8 @@ public sealed partial class Ff9FieldRenderer
     private sealed record ActorPose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World);
 
     private readonly Dictionary<int, ActorPose?> poses = [];
+    private readonly UnitySkinCache skins = new();
+    private readonly CameraSpaceMesh cameraMesh = new();
 
     private void DrawActors(ITriangleRenderer target, FieldState state, FieldBackground scene, View view)
     {
@@ -30,7 +32,7 @@ public sealed partial class Ff9FieldRenderer
             FieldActorLight light = lighting.Sample(actor.Model, actor.Floor, (actor.Attributes & 4) != 0);
             Vector4 color = (actor.Attributes & FieldActor.ColorActive) != 0 ? Shade(actor.Color) : new Vector4(light.Color / 128, 1);
             textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
-            foreach (UnityModelPart part in pose.Model.Skin(pose.Transforms))
+            foreach (UnityModelPart part in skins.Update(pose.Model, pose.Transforms))
             {
                 UnityModelNode node = pose.Model.Nodes[part.NodeIndex];
                 if (node.Path == "battle_model" || node.Path.StartsWith("battle_model/", StringComparison.Ordinal))
@@ -128,14 +130,10 @@ public sealed partial class Ff9FieldRenderer
         return model.Transforms(clip, sample / clip.SampleRate, anchor);
     }
 
-    private static void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, float? slice = null)
+    private void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, float? slice = null)
     {
         Matrix4x4 transform = slice.HasValue ? world : world * view.Camera.WorldToCamera;
-        CameraSpaceVertex[] vertices = new CameraSpaceVertex[points.Length];
-        for (int i = 0; i < vertices.Length; i++)
-        {
-            vertices[i] = new CameraSpaceVertex(Vector3.Transform(points[i], transform), uvs[i]);
-        }
+        ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(points, uvs, transform, null, Vector2.One, Vector2.Zero);
 
         Span<CameraSpaceVertex> sliced = stackalloc CameraSpaceVertex[4];
         Vector4 clip = view.Clip;

@@ -3,7 +3,37 @@ using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Resources;
 
-public sealed record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages);
+public sealed record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages)
+{
+    public string[][] TextTables { get; } = FieldMessages.ReadTables(Messages);
+    private readonly Dictionary<int, DialogPage[]> pages = [];
+
+    public int PageCount(int id) => Pages(id).Length;
+
+    public DialogPage Page(int id, int index)
+    {
+        DialogPage[] entries = Pages(id);
+        if ((uint)index >= entries.Length)
+        {
+            throw new InvalidDataException($"Invalid page {index} for message {id} on map {Id}.");
+        }
+        return entries[index];
+    }
+
+    private DialogPage[] Pages(int id)
+    {
+        if (!pages.TryGetValue(id, out DialogPage[]? value))
+        {
+            if (!Messages.TryGetValue(id, out string? text))
+            {
+                throw new InvalidDataException($"Missing field message {id} on map {Id}.");
+            }
+            pages.Add(id, value = DialogPage.Parse(text));
+        }
+        return value;
+    }
+}
+
 public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, IReadOnlyDictionary<int, string> Messages)
 {
     public required Ff9Resources Assets { get; init; }

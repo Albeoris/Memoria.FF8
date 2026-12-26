@@ -26,7 +26,8 @@ public enum TriangleBlend
     Subtract,
     QuarterAdd,
     SourceAlphaBoth,
-    Screen
+    Screen,
+    AlphaSubtract
 }
 public enum TriangleDepthComparison
 {
@@ -67,6 +68,10 @@ public enum SceneAlphaCoverage
 /// saturate(Range / cameraZ) with independent texture and brightness amounts.</summary>
 public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness);
 
+/// <summary>Fog density rises linearly below a horizontal plane. The camera height is relative to that plane.
+/// VerticalAxis projects camera-space Y and Z onto world height. A positive radial range adds a second fade.</summary>
+public sealed record TriangleFogProfile(float FocalLength, Vector2 VerticalAxis, float CameraHeight, float HeightDensity, Vector2 RadialRange = default);
+
 public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlend Blend = TriangleBlend.Replace, TriangleDepthComparison DepthComparison = TriangleDepthComparison.LessEqual, bool DepthWrite = true, float MinimumAlpha = 1f / 255, TriangleSampler Sampler = TriangleSampler.PointWrap)
 {
     public TriangleDetail? Detail { get; init; }
@@ -86,6 +91,7 @@ public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlen
     public TriangleDepthMapping DepthMapping { get; init; }
     public float DepthScale { get; init; } = 1f / 65536;
     public Vector3 FogColor { get; init; }
+    public TriangleFogProfile? FogProfile { get; init; }
     public float FogStart { get; init; }
     public float FogEnd { get; init; }
     public float MinimumReciprocalW { get; init; }

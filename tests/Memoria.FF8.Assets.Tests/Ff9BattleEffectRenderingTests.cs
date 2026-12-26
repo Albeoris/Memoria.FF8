@@ -268,13 +268,227 @@ public sealed class Ff9BattleEffectRenderingTests
         }
     }
 
+    [Theory]
+    [InlineData(338, 293)]
+    [InlineData(294, 3)]
+    [InlineData(296, 73)]
+    public void InstalledScreenAndLineEffectsReadTheBattleScene(int id, int effect)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1", "Select the corresponding installed FFIX screen effect.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        using Ff9BattleRenderer scene = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = id switch
+        {
+            294 => [3, 0, 1, 2],
+            296 => [1, 0, 3, -1],
+            _ => [0, 5, 6, 7]
+        };
+        if (id != 338)
+        {
+            foreach (PartyMember member in progress.Party.Members)
+            {
+                member.Hp = member.MaxHp = 300;
+            }
+        }
+
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, new byte[2048], 1);
+        Sink sink = new();
+        HashSet<float> lighting = [];
+        bool integrated = false;
+        int feedback = 0;
+        int lines = 0;
+        BattleCommandTiming? command = null;
+        for (int tick = 0; tick < 2400 && !battle.Finished; tick++)
+        {
+            battle.Tick(id == 338 && tick < 225 ? default : battle.AutoPlayInput());
+            if (command != null && tick >= command.End)
+            {
+                break;
+            }
+            if (battle.CurrentTiming is not { Kind: BattleActionKind.EnemyCommand } active || resources.ReadBattleEffectCue(id, active.Ability)?.Id != effect)
+            {
+                continue;
+            }
+
+            command ??= active;
+            sink.Clear();
+            int previous = sink.Captures;
+            effects.Draw(sink, battle, 320, 220, Center);
+            lighting.Add(effects.BackgroundIntensity);
+            feedback += sink.Feedback;
+            lines += sink.Lines;
+            if (sink.Feedback != 0)
+            {
+                Assert.Equal(previous, sink.FeedbackNumber);
+                int after = sink.Captures;
+                effects.Draw(sink, battle, 320, 220, Center);
+                Assert.Equal(after, sink.Captures);
+                Assert.Equal(previous, sink.FeedbackNumber);
+            }
+            if (!integrated && (sink.Feedback != 0 || sink.Lines != 0))
+            {
+                Sink world = new();
+                scene.Draw(world, battle, 320, 220);
+                integrated = world.Scene > 0 && (world.Feedback != 0 || world.Lines != 0);
+            }
+        }
+
+        Assert.True(integrated);
+        Assert.True(lighting.Count > 1);
+        if (effect == 293)
+        {
+            Assert.True(feedback > 0 && sink.Captures > 1);
+        }
+        else
+        {
+            Assert.True(lines > 0);
+            Assert.Equal(0, sink.Captures);
+        }
+    }
+
+    [Theory]
+    [InlineData(294, 10)]
+    [InlineData(296, 63)]
+    [InlineData(296, 9)]
+    public void InstalledPartyMagicFollowsTheCommandTimeline(int id, int program)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1", "Select the corresponding installed FFIX encounter.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        using Ff9BattleRenderer scene = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = id == 294 ? [3, 0, 1, 2] : [1, 0, 3, -1];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 300;
+        }
+        progress.AddItem(236, 14);
+
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, new byte[2048], 1);
+        Sink sink = new();
+        BattleCommandTiming? spell = null;
+        bool visible = false;
+        bool integrated = false;
+        bool caster = false;
+        bool partner = false;
+        for (int tick = 0; tick < 1600 && !battle.Finished; tick++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+            if (spell != null && tick >= spell.End)
+            {
+                break;
+            }
+            if (battle.CurrentTiming is not { Kind: BattleActionKind.Spell } active || resources.Party.Abilities[active.Ability].Program != program)
+            {
+                continue;
+            }
+
+            spell ??= active;
+            sink.Clear();
+            effects.Draw(sink, battle, 320, 220, Center);
+            caster |= effects.ActorPose(active.Slot) != null;
+            partner |= effects.ActorPose(0) != null;
+            if (sink.Colored > 0 && !integrated)
+            {
+                visible = true;
+                sink.Clear();
+                scene.Draw(sink, battle, 320, 220);
+                integrated = sink.Colored > 0 && sink.Scene > 0;
+            }
+            Assert.Equal(tick + 1, battle.Frame);
+        }
+
+        Assert.NotNull(spell);
+        Assert.True(caster);
+        Assert.True(visible);
+        Assert.True(integrated);
+        if (program == 63)
+        {
+            Assert.True(partner);
+        }
+        Assert.Contains(battle.Actions, action => action.Frame == spell.Impact && action.Program == program && action.Damage != 0);
+    }
+
+    [Theory]
+    [InlineData(16, TriangleBlend.Subtract)]
+    [InlineData(1 << 19, TriangleBlend.Alpha)]
+    [InlineData(1 << 29, TriangleBlend.Add)]
+    public void InstalledStatusMarkersTrackCharacterJoints(int status, TriangleBlend blend)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_STATUS_MARKS") == "1", "Select the installed FFIX status marker checks.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        using Ff9BattleRenderer scene = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 5, 6, 7];
+        progress.Party.Members[0].Status = status;
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], 1);
+        BattleStatusMark marker = Assert.Single(resources.StatusCatalog.Marks, value => value.Mask == status);
+        int joint = resources.StatusCatalog.Characters[progress.Party.Members[0].SerialId][marker.Anchor].Bone;
+
+        Sink sink = new();
+        bool colored = false;
+        bool integrated = false;
+        for (int tick = 0; tick < 10; tick++)
+        {
+            battle.Tick();
+            effects.Prepare(battle);
+            sink.Clear();
+            effects.DrawStatuses(sink, battle, 320, 220, Project);
+            if (sink.Effects != 0)
+            {
+                Assert.Equal(blend, sink.LastBlend);
+                Assert.Equal(0, sink.Effects % 2);
+            }
+            colored |= sink.Colored != 0;
+            sink.Clear();
+            scene.Draw(sink, battle, 320, 220);
+            integrated |= sink.Scene != 0 && sink.Effects != 0;
+            Assert.Equal(tick + 1, battle.Frame);
+        }
+
+        Assert.True(colored);
+        Assert.True(integrated);
+
+        (Vector2, float) Project(int slot, int bone, Vector3 offset)
+        {
+            Assert.Equal(0, slot);
+            Assert.Equal(joint, bone);
+            return (Center(slot) + new Vector2(offset.X, -offset.Y) * 0.1f, 2800);
+        }
+    }
+
     private static Vector2 Center(int slot)
     {
         return new Vector2(160, 110);
     }
 
-    private sealed class Sink : ITriangleRenderer
+    private sealed class Sink : ITriangleRenderer, IFramebufferCaptureRenderer
     {
+        public int Feedback { get; private set; }
+        public int FeedbackNumber { get; private set; }
+        public int Lines { get; private set; }
+        public int Captures { get; private set; }
+
+        public bool TryCaptureArgb(out uint[] pixels)
+        {
+            pixels = new uint[320 * 220];
+            Array.Fill(pixels, 0xFF40AA00u | (uint)++Captures);
+            return true;
+        }
+
+        public TriangleBlend LastBlend { get; private set; }
         public int Scene { get; private set; }
         public int Effects { get; private set; }
         public int Colored { get; private set; }
@@ -284,6 +498,8 @@ public sealed class Ff9BattleEffectRenderingTests
             Scene = 0;
             Effects = 0;
             Colored = 0;
+            Feedback = 0;
+            Lines = 0;
         }
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
@@ -298,6 +514,20 @@ public sealed class Ff9BattleEffectRenderingTests
                 return;
             }
 
+            if (material.Texture is { Width: 80, Height: 55 } sample)
+            {
+                Assert.Equal(TriangleSampler.LinearClamp, material.Sampler);
+                Assert.Equal(0x40, sample.Pixels[0].R);
+                Assert.Equal(0xAA, sample.Pixels[0].G);
+                FeedbackNumber = sample.Pixels[0].B;
+                Feedback++;
+            }
+            if (material.Texture == null && a.Color == b.Color && a.Color != c.Color && MathF.Abs(Vector2.Distance(a.Position, b.Position) - 1) < 0.0001f)
+            {
+                Lines++;
+            }
+
+            LastBlend = material.Blend;
             Effects++;
             Vector2 point = (a.Position + b.Position + c.Position) / 3;
             Assert.True(float.IsFinite(point.X) && float.IsFinite(point.Y));
@@ -306,13 +536,19 @@ public sealed class Ff9BattleEffectRenderingTests
                 return;
             }
 
-            Vector2 uv = (a.Uv + b.Uv + c.Uv) / 3;
-            int x = (int)(uv.X * texture.Width) & 255;
-            int y = (int)(uv.Y * texture.Height) & 255;
-            Rgba32 texel = texture.Pixels[y * texture.Width + x];
-            if (texel.A != 0 && (texel.R | texel.G | texel.B) != 0 && a.Color.X + a.Color.Y + a.Color.Z > 0)
+            // Thin particles can be transparent at both triangle centroids but opaque
+            // along the shared diagonal through the center of the billboard.
+            if (a.Color.X + a.Color.Y + a.Color.Z > 0 && (Visible((a.Uv + b.Uv + c.Uv) / 3) || Visible((b.Uv + c.Uv) / 2)))
             {
                 Colored++;
+            }
+
+            bool Visible(Vector2 uv)
+            {
+                int x = Math.Clamp((int)(uv.X * texture.Width), 0, texture.Width - 1);
+                int y = Math.Clamp((int)(uv.Y * texture.Height), 0, texture.Height - 1);
+                Rgba32 texel = texture.Pixels[y * texture.Width + x];
+                return texel.A != 0 && (texel.R | texel.G | texel.B) != 0;
             }
         }
 

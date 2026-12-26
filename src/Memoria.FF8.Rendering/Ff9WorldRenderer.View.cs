@@ -2,69 +2,57 @@ using System.Numerics;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9WorldRenderer
 {
-    private static readonly Vector2[] ShadowUvs = [Vector2.Zero, Vector2.UnitX, Vector2.One, Vector2.UnitY];
-    private static readonly int[] ShadowIndices = [0, 1, 2, 0, 2, 3];
-    private readonly Vector3[] shadow = new Vector3[4];
-
-    private void DrawSky(ITriangleRenderer target, WorldResources world, int frame, View view)
+    private void DrawSky(ITriangleRenderer target, WorldResources world, Vector3 center, Vector2 cloudOffset, View view)
     {
+        // The camera clears to the lower fog color below the open end of the dome.
         Vector4 fog = new(view.Weather.Fog, 1);
-        Vector4 sky = new(view.Weather.Sky, 1);
-        float horizon = view.Horizon;
-        Quad(Vector2.Zero, Vector2.One, sky, fog, new TriangleMaterial(null, TriangleBlend.Replace, TriangleDepthComparison.Always, false), 0, Math.Max(0, horizon));
-        Quad(Vector2.Zero, Vector2.One, fog, fog, new TriangleMaterial(null, TriangleBlend.Replace, TriangleDepthComparison.Always, false), Math.Max(0, horizon), view.Height);
-        if (horizon > 0)
-        {
-            Vector2 uv = new(view.Yaw / 1024f + view.Weather.SkyOffset + frame / 12000f, 0);
-            Vector2 span = new(view.Width / view.Focal, horizon / view.Focal * (1 + view.Weather.SkyScale));
-            TriangleMaterial clouds = new(textures.Get(world.Clouds), TriangleBlend.Alpha, TriangleDepthComparison.Always, false, 0, TriangleSampler.LinearWrap) { TextureSelectsAlpha = false };
-            Quad(uv, uv + span, new Vector4(view.Weather.SkyFog, 1), new Vector4(view.Weather.Fog, 0), clouds, 0, horizon);
-        }
+        TriangleMaterial clear = new(null, TriangleBlend.Replace, TriangleDepthComparison.Always, false);
+        TriangleVertex a = new(Vector2.Zero, 1, 1, Vector2.Zero, fog);
+        TriangleVertex b = new(new Vector2(view.Width * 2, 0), 1, 1, Vector2.Zero, fog);
+        TriangleVertex c = new(new Vector2(0, view.Height * 2), 1, 1, Vector2.Zero, fog);
+        target.Draw(a, b, c, clear);
 
-        void Quad(Vector2 start, Vector2 end, Vector4 upper, Vector4 lower, TriangleMaterial material, float top, float bottom)
+        Matrix4x4 transform = Matrix4x4.CreateTranslation(center) * view.Transform;
+        DrawDome(world.SkyDome, TriangleBlend.Replace, new Vector4(view.Weather.Sky, 1), Vector2.Zero);
+        DrawDome(world.CloudDome, TriangleBlend.Alpha, Vector4.One, new Vector2(cloudOffset.X, -cloudOffset.Y));
+
+        void DrawDome(UnityModelPart dome, TriangleBlend blend, Vector4 color, Vector2 offset)
         {
-            if (top >= bottom)
-            {
-                return;
-            }
-            TriangleVertex a = new(new Vector2(0, top), 1, 1, start, upper);
-            TriangleVertex b = new(new Vector2(view.Width, top), 1, 1, new Vector2(end.X, start.Y), upper);
-            TriangleVertex c = new(new Vector2(view.Width, bottom), 1, 1, end, lower);
-            TriangleVertex d = new(new Vector2(0, bottom), 1, 1, new Vector2(start.X, end.Y), lower);
-            target.Draw(a, b, c, material);
-            target.Draw(a, c, d, material);
+            float alpha = blend == TriangleBlend.Alpha ? dome.Material!.Properties!.Floats["_Alpha"] : 1;
+            TriangleMaterial material = new(textures.Get(dome.Texture!), blend, TriangleDepthComparison.LessEqual, blend == TriangleBlend.Replace, 0, TriangleSampler.LinearWrap) { AlphaMultiplier = alpha };
+            DrawMesh(target, view, transform, dome.Vertices, dome.Uvs, dome.Indices, color, false, Vector2.One, offset, material, float.PositiveInfinity);
         }
     }
 
-    private void DrawShadow(ITriangleRenderer target, WorldResources world, View view, FieldActor actor, Vector3 position, float heading)
+    private void DrawShadow(ITriangleRenderer target, WorldResources world, View view, FieldActor actor, Vector3 anchor, int control)
     {
         WorldActorProfile profile = world.Actors[actor.Index];
-        if (profile.ShadowSize == 0 || profile.ShadowOpacity == 0)
+        if (actor.Index is 8 or 14 || actor.Index is 1 or 2 && control is >= 1 and <= 6 || profile.ShadowSize == 0 || !world.TryProject(anchor.X, anchor.Z, out WorldLocation ground))
         {
             return;
         }
-        (float sin, float cos) = MathF.SinCos(heading);
-        float offset = profile.ShadowOffset / (float)WorldGrid.FixedPointScale;
-        Vector3 center = position - new Vector3(sin, 0, cos) * offset;
-        float diameter = profile.ShadowSize * 64f / WorldGrid.FixedPointScale;
-        for (int i = 0; i < shadow.Length; i++)
+        int height = Math.Max(0, -((int)actor.Position.Y) - (int)(ground.Position.Y * WorldGrid.FixedPointScale));
+        int size = profile.ShadowSize * (4096 - height / 4) >> 11;
+        if (size <= 0)
         {
-            Vector2 local = (ShadowUvs[i] - new Vector2(0.5f)) * diameter;
-            Vector3 point = center + new Vector3(local.X, 0, local.Y);
-            if (!world.TryProject(point.X, point.Z, out WorldLocation hit))
-            {
-                return;
-            }
-            point.Y = hit.Position.Y + 1f / WorldGrid.FixedPointScale;
-            shadow[i] = point;
+            return;
         }
-        float opacity = Math.Clamp(profile.ShadowOpacity / 100f, 0, 1);
-        Submit(target, view, view.Transform, shadow, ShadowUvs, ShadowIndices, textures.Get(world.Shadow), false, new Vector4(1, 1, 1, opacity), 0, Vector2.One, Vector2.Zero, false);
+
+        int strength = profile.ShadowOpacity * (4096 - height / 2) >> 12;
+        int fog = Math.Clamp((int)(view.Weather.ShadowFactor * 4096), 0, 4095);
+        float attenuation = 1 - Math.Clamp(strength * fog >> 12, 0, 100) / 100f;
+        UnityModelPart plane = world.ShadowPlane;
+        float alpha = plane.Material!.Properties!.Floats["_Alpha"] * attenuation;
+        Vector4 tint = new(attenuation, attenuation, attenuation, alpha);
+        anchor.Y = ground.Position.Y + (actor.Index == 9 ? 0.6f : 0.1f);
+        Matrix4x4 transform = Matrix4x4.CreateScale(size * (300f / 4096)) * Matrix4x4.CreateTranslation(anchor) * view.Transform;
+        Submit(target, view, transform, plane.Vertices, plane.Uvs, plane.Indices, textures.Get(world.Shadow), false, tint, 0, Vector2.One, Vector2.Zero, depthWrite: false, radial: true);
     }
 
     private readonly struct View
@@ -73,11 +61,12 @@ public sealed partial class Ff9WorldRenderer
         public readonly Matrix4x4 Transform;
         public readonly int Width;
         public readonly int Height;
-        public readonly int Yaw;
         public readonly float Focal;
         public readonly float FogStart;
         public readonly float Radius;
-        public readonly float Horizon;
+        public readonly float FogEnd;
+        public readonly TriangleFogProfile? TerrainFog;
+        public readonly TriangleFogProfile ActorFog;
         public readonly WorldWeather Weather;
 
         public View(Memoria.FF9.Runtime.WorldCamera pose, int width, int height)
@@ -86,15 +75,20 @@ public sealed partial class Ff9WorldRenderer
             Height = height;
             Eye = pose.Eye;
             Weather = pose.Weather;
-            Radius = pose.FogEnd;
-            FogStart = pose.FogStart;
+            // Global distance fog starts after both the near plane and the scene's start distance.
+            float offset = 0.3f + (pose.HasMist ? 55.5f : 0);
+            FogStart = offset + (pose.HasMist ? 26.7f : 86.25f);
+            FogEnd = offset + (pose.HasMist ? 80f : 142.2f);
+            Radius = Math.Max(FogEnd, pose.FogEnd);
             Vector3 direction = pose.Aim - pose.Eye;
-            Yaw = (int)MathF.Round(MathF.Atan2(-direction.X, -direction.Z) * (4096 / MathF.Tau)) & 4095;
             Focal = height / (2 * MathF.Tan(pose.FieldOfView * MathF.PI / 360));
             float horizontal = new Vector2(direction.X, direction.Z).Length();
             Vector3 up = horizontal > 0 ? Vector3.UnitY : Vector3.UnitZ;
             Transform = Matrix4x4.CreateLookAtLeftHanded(Eye, pose.Aim, up);
-            Horizon = Math.Clamp(height * 0.5f + Focal * direction.Y / Math.Max(0.001f, horizontal), 0, height);
+            Vector2 vertical = new(Transform.M22, Transform.M23);
+            float density = pose.HasMist ? 0.07f : 0;
+            TerrainFog = pose.HasMist ? new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density) : null;
+            ActorFog = new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density, new Vector2(pose.FogStart, pose.FogEnd));
         }
 
         public bool Visible(Vector3 center)

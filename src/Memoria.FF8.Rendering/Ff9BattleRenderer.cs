@@ -86,6 +86,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
         }
     }
 
+    private readonly CameraSpaceMesh cameraMesh = new();
+
     private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera, Vector3 light, Vector2 uvOffset = default, UnityRenderState? state = null)
     {
         PixelImage? image = textures.Image(part);
@@ -93,15 +95,12 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
             ? pass.Material with { Texture = image }
             : new TriangleMaterial(image, TriangleBlend.Alpha, TriangleDepthComparison.GreaterEqual, true, 0.5f, TriangleSampler.LinearWrap);
         Vector4 tint = new Vector4(light, 1) * (part.Material?.Color ?? Vector4.One);
-        CameraSpaceVertex Vertex(int i)
-        {
-            return new CameraSpaceVertex(Vector3.Transform(part.Vertices[i], camera), part.Uvs[i] + uvOffset, tint);
-        }
+        ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(part.Vertices, part.Uvs, camera, tint, Vector2.One, uvOffset);
 
         int[] indices = part.Indices;
         for (int i = 0; i < indices.Length; i += 3)
         {
-            CameraSpaceTriangleSubmission.Draw(renderer, Vertex(indices[i]), Vertex(indices[i + 1]), Vertex(indices[i + 2]), view.Width, view.Height, view.Focal, material, cull: state?.Cull ?? true, clockwiseFront: true);
+            CameraSpaceTriangleSubmission.Draw(renderer, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]], view.Width, view.Height, view.Focal, material, cull: state?.Cull ?? true, clockwiseFront: true);
         }
     }
 

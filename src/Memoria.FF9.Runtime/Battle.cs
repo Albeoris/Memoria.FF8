@@ -13,6 +13,8 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private const int ClosePhase = 8;
     private const int NormalAtbRate = 10;
 
+    public string CharacterName(PartyMember member) => _progress.CharacterName(Resources.Assets, member);
+
     private readonly GameProgress _progress;
     private readonly PartyCatalog _catalog;
     private readonly EventProgram _program;
@@ -32,7 +34,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private bool _initialized;
     private int _messageDuration;
 
-    private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability);
+    private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int SpellCommand = 0);
 
     public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null)
     {
@@ -147,6 +149,15 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public bool Finished { get; private set; }
     public int? ReadySlot { get; private set; }
     public int SelectedTarget { get; private set; } = -1;
+    public int SelectedAbility => ReadySlot is int slot && SelectedTarget >= 0
+        ? SelectedAction switch
+        {
+            BattleActionKind.Item => FindRestorative(Unit(SelectedTarget)),
+            BattleActionKind.Spell => FindSpell(Unit(slot)),
+            BattleActionKind.Attack => _catalog.Commands[1].Ability,
+            _ => -1
+        }
+        : -1;
     public string? Message { get; private set; }
     public ScreenFade? Fade { get; private set; }
     public int? NextMap { get; private set; }
@@ -416,12 +427,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
         else if ((pressed & Ff9Session.ConfirmButton) != 0 && SelectedTarget >= 0 && IsSelectable(Unit(SelectedTarget)))
         {
-            int ability = SelectedAction switch
-            {
-                BattleActionKind.Item => FindRestorative(Unit(SelectedTarget)),
-                BattleActionKind.Spell => FindSpell(unit),
-                _ => _catalog.Commands[1].Ability
-            };
+            int ability = SelectedAbility;
             if (ability < 0)
             {
                 return;
@@ -440,7 +446,13 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 }
             }
 
-            _commands.Enqueue(new Command(SelectedAction, unit.Slot, mask, ability));
+            int spellCommand = SelectedAction == BattleActionKind.Spell ? FindAbilityCommand(unit, ability) : 0;
+            Command command = new(SelectedAction, unit.Slot, mask, ability, spellCommand);
+            _commands.Enqueue(command);
+            if (spellCommand is 21 or 23 && unit.Mp >= _catalog.Abilities[ability].MpCost * 2)
+            {
+                _commands.Enqueue(command);
+            }
         }
         else
         {

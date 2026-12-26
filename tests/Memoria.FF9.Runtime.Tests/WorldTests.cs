@@ -12,6 +12,7 @@ public static partial class WorldTests
     public static void Run(string? gameRoot)
     {
         TestTerrain();
+        TestTitleTiming();
         if (gameRoot is not null)
         {
             using Ff9Resources resources = new(gameRoot);
@@ -19,6 +20,7 @@ public static partial class WorldTests
             TestGrid(world, 268975);
             TestEntry(world);
             TestProfiles(resources, world);
+            TestNavigationGraphics(resources, gameRoot);
             TestControllers(resources);
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
@@ -190,6 +192,7 @@ public static partial class WorldTests
         Ff9Session forest = Ff9Session.Restore(resources, ready);
         Advance(forest, game => game.State.Frame >= 210, 330);
         byte[] afterTitle = forest.Capture();
+        TestNavigation(resources, ready, afterTitle);
         for (int i = 0; i < 16 && !forest.State.Dialogs.ContainsKey(6); i++)
         {
             forest.Tick(forest.Progress.World!.Steer(0, 1));

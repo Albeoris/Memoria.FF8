@@ -6,10 +6,11 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleEffectRenderer
 {
-    private static void DrawPackets(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, Vector2 origin, float scale)
+    private void DrawPackets(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, Vector2 origin, float scale)
     {
         ReadOnlySpan<byte> packets = frame.Packets;
         int page = 0;
+        Vector2 offset = default;
         Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
         while (!packets.IsEmpty)
         {
@@ -23,17 +24,31 @@ public sealed partial class Ff9BattleEffectRenderer
                 continue;
             }
 
-            // The PC stream also has flat and Gouraud billboard versions of textured quads.
+            if (command == 0xE5)
+            {
+                offset = Point(packet[8..]);
+                continue;
+            }
+            if (command is 0xE2 or 0xE3 or 0xE6)
+            {
+                continue;
+            }
+
+            // The PC stream distinguishes screen-copy and ordinary textured quads.
+            bool copy = (command & 0xFC) is 0x44 or 0x48;
             command = (command & 0xFC) switch
             {
                 0x48 => 0x3C | (command & 3),
-                0x4C => 0x2C | (command & 3),
+                0x44 or 0x4C => 0x2C | (command & 3),
                 _ => command
             };
             bool textured = (command & 4) != 0;
             int palette = 0;
             int count;
-            int texturePage = page;
+            int texturePage = textured ? TexturePage(packet, page) : page;
+            bool feedback = textured && IsScreenPage(texturePage);
+            Vector2 uvSize = feedback ? new Vector2(320, 240) : new Vector2(256);
+            Vector2 start = origin + offset * scale;
             if ((command & 0xE0) == 0x20)
             {
                 count = (command & 8) == 0 ? 3 : 4;
@@ -57,14 +72,33 @@ public sealed partial class Ff9BattleEffectRenderer
                         {
                             palette = Word(packet, at + 2);
                         }
-                        if (vertex == 1)
+                        if (copy && (texturePage & 31) != 0)
                         {
-                            texturePage = Word(packet, at + 2);
+                            uv.X += 128;
                         }
                         at += 4;
                     }
-                    vertices[vertex] = new TriangleVertex(origin + position * scale, 0, 1, uv / 256, color);
+                    vertices[vertex] = new TriangleVertex(start + position * scale, 0, 1, uv / uvSize, color);
                 }
+            }
+            else if ((command & 0xFC) is 0x40 or 0x50)
+            {
+                bool shaded = (command & 16) != 0;
+                Vector2 a = start + Point(packet[8..]) * scale;
+                Vector2 b = start + Point(packet[(shaded ? 16 : 12)..]) * scale;
+                if (a == b)
+                {
+                    continue;
+                }
+
+                Vector4 first = Color(packet[4..], command);
+                Vector4 last = shaded ? Color(packet[12..], command) : first;
+                Vector2 normal = Vector2.Normalize(new Vector2(a.Y - b.Y, b.X - a.X)) * 0.5f;
+                count = 4;
+                vertices[0] = new TriangleVertex(a - normal, 0, 1, default, first);
+                vertices[1] = new TriangleVertex(a + normal, 0, 1, default, first);
+                vertices[2] = new TriangleVertex(b - normal, 0, 1, default, last);
+                vertices[3] = new TriangleVertex(b + normal, 0, 1, default, last);
             }
             else if ((command & 0xE0) == 0x60)
             {
@@ -87,7 +121,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 for (int vertex = 0; vertex < 4; vertex++)
                 {
                     Vector2 delta = new((vertex & 1) * size.X, (vertex >> 1) * size.Y);
-                    vertices[vertex] = new TriangleVertex(origin + (corner + delta) * scale, 0, 1, (texel + delta) / 256, color);
+                    vertices[vertex] = new TriangleVertex(start + (corner + delta) * scale, 0, 1, (texel + delta) / uvSize, color);
                 }
             }
             else
@@ -102,7 +136,9 @@ public sealed partial class Ff9BattleEffectRenderer
                 2 => TriangleBlend.Subtract,
                 _ => TriangleBlend.QuarterAdd
             };
-            TriangleMaterial material = new(textured ? frame.Memory.Texture(texturePage, palette) : null, blend, TriangleDepthComparison.Always, false);
+            TriangleMaterial material = feedback
+                ? new TriangleMaterial(source!.Image, blend, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.LinearClamp)
+                : new TriangleMaterial(textured ? frame.Memory.Texture(texturePage, palette) : null, blend, TriangleDepthComparison.Always, false);
             renderer.Draw(vertices[0], vertices[1], vertices[2], material);
             if (count == 4)
             {

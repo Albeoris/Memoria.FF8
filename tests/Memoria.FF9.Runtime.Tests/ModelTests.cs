@@ -214,6 +214,19 @@ public static class ModelTests
         Require(Vector3.Distance(relative, mounted[0].Vertices[0]) < 0.001f, "skinning uses the rebased hierarchy");
         Matrix4x4[] moving = model.Transforms(clip, clip.DurationSeconds / 2);
         Require(initial[joint] != moving[joint], "attachment transform follows the carrier's animation");
+        UnitySkin buffer = new(model);
+        IReadOnlyList<UnityModelPart> reused = buffer.Update(initial);
+        Require(reused[0].Vertices.AsSpan().SequenceEqual(first[0].Vertices), "initial shared skin");
+        Require(ReferenceEquals(reused, buffer.Update(moving)), "reuse geometry without replacing the part list");
+        for (int i = 0; i < reused.Count; i++)
+        {
+            Require(reused[i].Vertices.AsSpan().SequenceEqual(middle[i].Vertices) && reused[i].Normals.AsSpan().SequenceEqual(middle[i].Normals), "reused pose matches independent positions and normals");
+            Require(reused[i].Uvs.AsSpan().SequenceEqual(first[i].Uvs) && reused[i].SecondaryUvs.AsSpan().SequenceEqual(first[i].SecondaryUvs), "stable material coordinates");
+        }
+        buffer.Update(new Matrix4x4[moving.Length]);
+        Require(reused.All(part => part.Normals.All(normal => normal == Vector3.Zero)), "singular pose cannot retain normals from the previous actor");
+        buffer.Update(initial);
+        Require(reused[0].Normals.AsSpan().SequenceEqual(first[0].Normals), "first pose after singular skinning");
     }
 
     private static void RejectInvalid(Action action)

@@ -31,10 +31,12 @@ public sealed partial class Ff9Battle
                 ApplySequenceChange(timing, step);
             }
         }
+        TickSounds(performance);
         int target = performance.TargetsAt(Frame);
         if (target != 0 || Frame == timing.Impact && timing.Kind == BattleActionKind.ScriptSequence)
         {
-            Resolve(new Command(timing.Kind, timing.Slot, target, timing.Ability));
+            Command running = _currentCommand ?? throw new InvalidOperationException("An active battle performance requires a command.");
+            Resolve(running with { TargetMask = target });
         }
     }
 
@@ -115,7 +117,7 @@ public sealed partial class Ff9Battle
             BattleAttack ability = command.Kind is BattleActionKind.Attack or BattleActionKind.Spell ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
             program = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Program : ability.Program;
             command = command with { TargetMask = SelectTargets(command.TargetMask, ability) };
-            if (command.TargetMask == 0 || ability.MpCost > actor.Mp || actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
+            if (command.TargetMask == 0 || ability.MpCost > actor.Mp || program == 63 && SwordPartner(actor) == null || actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
             {
                 ReleaseGauge(command.Kind, actor);
                 return;
@@ -148,8 +150,13 @@ public sealed partial class Ff9Battle
         }
     }
 
-    private static void ReleaseGauge(BattleActionKind kind, BattleUnit actor)
+    private void ReleaseGauge(BattleActionKind kind, BattleUnit actor)
     {
+        if (kind == BattleActionKind.Spell && _commands.Any(command => command.Kind == BattleActionKind.Spell && command.Slot == actor.Slot))
+        {
+            return;
+        }
+
         if (kind is BattleActionKind.Attack or BattleActionKind.Defend or BattleActionKind.EnemyCommand or BattleActionKind.Item or BattleActionKind.Spell)
         {
             actor.Queued = false;
@@ -164,6 +171,10 @@ public sealed partial class Ff9Battle
         if (actor.IsPlayer && timing.Kind is BattleActionKind.Attack or BattleActionKind.Spell or BattleActionKind.Item or BattleActionKind.Defend && actor.Has(BattleCondition.Trance))
         {
             int cost = (300 - actor.Level) / Math.Max(1, actor.Spirit) * 10;
+            if (_currentCommand?.SpellCommand is 21 or 23)
+            {
+                cost /= 2;
+            }
             actor.Trance = Math.Max(0, actor.Trance - cost);
             if (actor.Trance == 0)
             {

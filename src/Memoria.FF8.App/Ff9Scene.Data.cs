@@ -1,6 +1,4 @@
 using System.Buffers.Binary;
-using System.Globalization;
-using System.Text;
 using Memoria.FF8.Media;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -33,35 +31,31 @@ internal sealed partial class Ff9Scene
         return new MovieInformation(width, height, fps, timing.FrameCount / fps, timing.FrameCount);
     }
 
-    internal static string FormatMessage(string source, DialogState dialog, IReadOnlyDictionary<int, int> values)
+    private static string ButtonLabel(KeyboardInput keyboard, string code)
     {
-        StringBuilder output = new(source.Length);
-        for (int i = 0; i < source.Length; i++)
+        ControlAction? action = code switch
         {
-            int end = source[i] == '[' ? source.IndexOf(']', i + 1) : -1;
-            if (end < 0)
-            {
-                output.Append(source[i]);
-                continue;
-            }
+            "SELECT" => ControlAction.Select,
+            "START" => ControlAction.Pause,
+            "CIRCLE" => ControlAction.Confirm,
+            "CROSS" => ControlAction.Cancel,
+            "SQUARE" => ControlAction.Card,
+            "TRIANGLE" => ControlAction.Menu,
+            "UP" => ControlAction.MoveUp,
+            "DOWN" => ControlAction.MoveDown,
+            "LEFT" => ControlAction.MoveLeft,
+            "RIGHT" => ControlAction.MoveRight,
+            "L1" => ControlAction.RotateLeft,
+            "R1" => ControlAction.RotateRight,
+            "L2" => ControlAction.CameraLeft,
+            "R2" => ControlAction.CameraRight,
+            _ => null
+        };
+        return action.HasValue ? keyboard.BindingHint(action.Value) : code;
+    }
 
-            ReadOnlySpan<char> tag = source.AsSpan(i + 1, end - i - 1);
-            if (tag is "PAGE" or "CHOO")
-            {
-                output.AppendLine();
-            }
-            else if (tag.StartsWith("DBTN=", StringComparison.Ordinal))
-            {
-                output.Append('[').Append(tag[5..]).Append(']');
-            }
-            else if (tag.StartsWith("NUMB=", StringComparison.Ordinal) && int.TryParse(tag[5..], CultureInfo.InvariantCulture, out int index))
-            {
-                output.Append(values.GetValueOrDefault(index));
-            }
-            i = end;
-        }
-
-        string message = output.ToString().Trim();
+    private static string FormatChoices(string message, DialogState dialog)
+    {
         if (dialog.ChoiceCount > 0)
         {
             string[] lines = message.ReplaceLineEndings("\n").Split('\n');

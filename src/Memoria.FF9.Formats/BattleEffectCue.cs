@@ -34,6 +34,7 @@ public enum BattleVisualOperation
     TextureStop,
     TargetBone,
     Shadow,
+    Sound,
     Finish
 }
 
@@ -187,6 +188,9 @@ public sealed record BattleVisualSequence(IReadOnlyList<BattleEffectCue> Effects
                         _ => throw new InvalidOperationException()
                     };
                     steps.Add(new BattleVisualStep(operation, file[at + 1]));
+                    break;
+                case 25:
+                    steps.Add(new BattleVisualStep(BattleVisualOperation.Sound, file.U16(at + 1), file[at + 3], file[at + 5]));
                     break;
                 case 19:
                 case 27:

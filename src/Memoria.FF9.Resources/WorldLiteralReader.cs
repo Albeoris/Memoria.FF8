@@ -366,6 +366,73 @@ internal sealed class WorldLiteralReader
         return value;
     }
 
+    public WorldDestination[][] Destinations()
+    {
+        code = initializer;
+        cursor = 0;
+        Find(Stsfld, Token(world, "w_musicSet"));
+        if (Integer() != 2 || Integer() != 64)
+        {
+            throw Invalid();
+        }
+        Expect(Newobj);
+        Take(4);
+        WorldDestination[][] maps = [new WorldDestination[64], new WorldDestination[64]];
+        for (int map = 0; map < maps.Length; map++)
+        {
+            for (int index = 0; index < maps[map].Length; index++)
+            {
+                Expect(Dup);
+                if (Integer() != map || Integer() != index)
+                {
+                    throw Invalid();
+                }
+                Expect(Ldloca_s);
+                byte local = Take(1)[0];
+                if (BinaryPrimitives.ReadUInt16BigEndian(Take(2)) != (ushort)Initobj)
+                {
+                    throw Invalid();
+                }
+                int token = Word();
+                EntityHandle type = MetadataTokens.EntityHandle(token);
+                if (type.Kind != HandleKind.TypeDefinition || !metadata.StringComparer.Equals(metadata.GetTypeDefinition((TypeDefinitionHandle)type).Name, "navipos"))
+                {
+                    throw Invalid();
+                }
+                int x = Coordinate("vx");
+                int y = Coordinate("vy");
+                int targetX = Coordinate("tx");
+                int targetZ = Coordinate("ty");
+                maps[map][index] = new WorldDestination(index, new Vector2(x, y), new Vector2(targetX, targetZ));
+                Expect(Ldloc_s);
+                if (Take(1)[0] != local)
+                {
+                    throw Invalid();
+                }
+                Expect(Call);
+                Take(4);
+
+                int Coordinate(string name)
+                {
+                    Expect(Ldloca_s);
+                    if (Take(1)[0] != local)
+                    {
+                        throw Invalid();
+                    }
+                    int value = Integer();
+                    CheckField(name);
+                    return value;
+                }
+            }
+        }
+        Expect(Stsfld);
+        if (Word() != Token(world, "w_naviLocationPos"))
+        {
+            throw Invalid();
+        }
+        return maps;
+    }
+
     public WorldWeather[] Weather()
     {
         TypeDefinition weather = Type("sw_weatherColor");
@@ -381,7 +448,14 @@ internal sealed class WorldLiteralReader
             Vector3 sky = Color(row, "skyBgColor");
             Vector3 skyFog = Color(row, "skyFogColor");
             Vector3 bias = Color(row, "chrBIAS", 4096);
-            result[i] = new WorldWeather(fog, sky, skyFog, bias, Field(row, "offsetX"), Field(row, "scaleY"), Field(row, "lightColorFactor"));
+            result[i] = new WorldWeather(fog, sky, skyFog, bias, Field(row, "offsetX"), Field(row, "scaleY"), Field(row, "lightColorFactor"))
+            {
+                Ambient = Color(row, "fogUP"),
+                Light0 = Color(row, "light0", 4096),
+                Light1 = Color(row, "light1", 4096),
+                Light2 = Color(row, "light2", 4096),
+                ShadowFactor = Field(row, "fogAMP") / 4096
+            };
         }
         return result;
 
@@ -426,6 +500,11 @@ internal sealed class WorldLiteralReader
                 int red = Integer();
                 if (Next(Stfld))
                 {
+                    Expect(Stfld);
+                    if (Word() == destination && scalar)
+                    {
+                        return new Vector3(red);
+                    }
                     continue;
                 }
                 int green = Integer();

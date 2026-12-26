@@ -2,6 +2,14 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
+public sealed partial class GameProgress
+{
+    public string CharacterName(Ff9Resources resources, PartyMember member)
+    {
+        return Names.GetValueOrDefault(member.Slot, resources.Catalog.CharacterNames[member.MenuType]);
+    }
+}
+
 public sealed class PartyState
 {
     public PartyMember[] Members { get; set; } = [];

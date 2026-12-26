@@ -831,7 +831,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         effect.Parameters["TextureFilters0"].SetValue(new Vector4(textureFilters[0], textureFilters[1], textureFilters[2], textureFilters[3]));
         effect.Parameters["TextureFilters4"].SetValue(new Vector4(textureFilters[4], textureFilters[5], textureFilters[6], textureFilters[7]));
-        effect.Parameters["FogParameters"].SetValue(new Vector3(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0));
+        TriangleFogProfile? fog = material.FogProfile;
+        effect.Parameters["FogParameters"].SetValue(new Vector4(material.FogStart, material.FogEnd, material.PerspectiveDepth ? 1 : 0, fog == null ? 0 : 1 / fog.FocalLength));
+        if (fog != null)
+        {
+            effect.Parameters["FogHeight"].SetValue(new Vector4(fog.VerticalAxis.X, fog.VerticalAxis.Y, fog.CameraHeight, fog.HeightDensity * 0.5f));
+            effect.Parameters["FogRadial"].SetValue(new Vector2(fog.RadialRange.X, fog.RadialRange.Y));
+        }
         effect.Parameters["DepthScale"].SetValue(material.DepthScale);
         effect.Parameters["CentroidTextureSampling"].SetValue(material.CentroidTextureSampling);
         effect.Parameters["FieldLightingPass"].SetValue((float)material.FieldLighting);
@@ -1149,7 +1155,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         state = new BlendState
         {
-            ColorSourceBlend = blend is TriangleBlend.Alpha or TriangleBlend.AlphaAdd or TriangleBlend.HalfAdd or TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
+            ColorSourceBlend = blend is TriangleBlend.Alpha or TriangleBlend.AlphaAdd or TriangleBlend.AlphaSubtract or TriangleBlend.HalfAdd or TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
             ColorDestinationBlend = blend switch
             {
                 TriangleBlend.Replace => Microsoft.Xna.Framework.Graphics.Blend.Zero,
@@ -1158,7 +1164,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 TriangleBlend.Screen => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceColor,
                 _ => Microsoft.Xna.Framework.Graphics.Blend.One
             },
-            ColorBlendFunction = blend == TriangleBlend.Subtract ? BlendFunction.ReverseSubtract : BlendFunction.Add,
+            ColorBlendFunction = blend is TriangleBlend.Subtract or TriangleBlend.AlphaSubtract ? BlendFunction.ReverseSubtract : BlendFunction.Add,
             AlphaSourceBlend = preserveTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.Zero : Microsoft.Xna.Framework.Graphics.Blend.One,
             AlphaDestinationBlend = preserveTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.One : compositeTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.Zero,
             ColorWriteChannels = colorWrite ? ColorWriteChannels.All : ColorWriteChannels.None

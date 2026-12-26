@@ -71,6 +71,10 @@ internal sealed partial class Ff9BattleEffectNative
         Vector3 total = default;
         foreach (Actor actor in actors.Values)
         {
+            if (action.Kind == BattleActionKind.Spell && action.Program == 63 && actor.Unit.Member?.SerialId == 2)
+            {
+                Write(request, 4, actor.Unit.Mask);
+            }
             if ((actor.Unit.Mask & reflectors) != 0)
             {
                 if (reflectorCount == 4)
@@ -112,6 +116,11 @@ internal sealed partial class Ff9BattleEffectNative
         private int motionFrame;
         private bool hidden;
         private int hiddenMeshes;
+        private Vector3 color;
+        private Vector3 weaponColor;
+        private bool translucent;
+        private bool weaponTranslucent;
+        private bool motionOverride;
         private int rotation;
 
         public BattleUnit Unit { get; }
@@ -133,7 +142,18 @@ internal sealed partial class Ff9BattleEffectNative
 
         public Ff9BattleEffectPose Pose()
         {
-            return new Ff9BattleEffectPose(Position, Unit.Heading + rotation * (360f / 4096), motion, motionFrame, hidden, hiddenMeshes);
+            Ff9BattleEffectPose pose = !motionOverride && SequencePose != null
+                ? SequencePose
+                : new Ff9BattleEffectPose(Position, Unit.Heading + rotation * (360f / 4096), motion, motionFrame, hidden, hiddenMeshes);
+            return pose with
+            {
+                Hidden = hidden,
+                HiddenMeshes = hiddenMeshes,
+                ColorOffset = color,
+                WeaponColorOffset = weaponColor,
+                Translucent = translucent,
+                WeaponTranslucent = weaponTranslucent
+            };
         }
 
         public void Advance()
@@ -148,7 +168,8 @@ internal sealed partial class Ff9BattleEffectNative
 
         public int Handle(int operation, int a, int b, int c, nint address)
         {
-            Modified |= operation is 2 or 4 or 11 or 12 or 18;
+            motionOverride |= operation is 2 or 4 or 11 or 12;
+            Modified |= motionOverride || operation == 18;
             switch (operation)
             {
                 case 1:
@@ -210,6 +231,29 @@ internal sealed partial class Ff9BattleEffectNative
                         1 => hiddenMeshes | (Unit.Monster?.Meshes[1] ?? 0),
                         _ => 0
                     };
+                    break;
+                case 25 when a == 3:
+                    Modified = true;
+                    color = new Vector3(b - 128);
+                    break;
+                case 25 when a == 4:
+                    Modified = true;
+                    int level = b >= 256 ? b - 256 : b;
+                    color = new Vector3(level - 128);
+                    translucent = level < 70;
+                    if (b < 256)
+                    {
+                        weaponColor = color;
+                        weaponTranslucent = translucent;
+                    }
+                    break;
+                case 26:
+                    return rig.Model(Unit).Nodes.Count(node => node.ParentIndex == 0 && node.Name.Contains("mesh", StringComparison.Ordinal));
+                case 27:
+                    color = Vector3.Zero;
+                    weaponColor = Vector3.Zero;
+                    translucent = false;
+                    weaponTranslucent = false;
                     break;
             }
             return 0;

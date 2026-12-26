@@ -53,7 +53,7 @@ public sealed partial class Ff9Battle
                 BattleActionKind.Attack => 1,
                 BattleActionKind.Defend => 4,
                 BattleActionKind.Item => 14,
-                BattleActionKind.Spell => FindAbilityCommand(Unit(current.Slot).Member!, current.Ability),
+                BattleActionKind.Spell => current.SpellCommand,
                 BattleActionKind.EnemyCommand => 47,
                 BattleActionKind.Counter => 53,
                 BattleActionKind.Death => 54,
@@ -63,9 +63,11 @@ public sealed partial class Ff9Battle
         };
     }
 
-    private int FindAbilityCommand(PartyMember member, int ability)
+    private int FindAbilityCommand(BattleUnit actor, int ability)
     {
-        return member.Commands.Concat(_catalog.TranceMenus[member.MenuType]).First(id => _catalog.Commands[id].Abilities.Contains(ability));
+        PartyMember member = actor.Member!;
+        int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : member.Commands;
+        return commands.First(id => _catalog.Commands[id].Abilities.Contains(ability));
     }
 
     int IEventHost.ReadObject(int id, int property)

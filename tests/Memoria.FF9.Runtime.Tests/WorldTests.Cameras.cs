@@ -12,7 +12,7 @@ public static partial class WorldTests
     {
         JsonNode snapshot = JsonNode.Parse(ready)!;
         JsonObject scene = snapshot["Progress"]!["World"]!.AsObject();
-        foreach (string key in new[] { "CameraEyeHeight", "CameraAimHeight", "AmbientRandom", "WeatherSource", "WeatherTarget", "WeatherProgress", "WeatherRate" })
+        foreach (string key in new[] { "CameraEyeHeight", "CameraAimHeight", "AmbientRandom", "WeatherSource", "WeatherTarget", "WeatherProgress", "WeatherRate", "CloudOffset" })
         {
             scene.Remove(key);
         }
@@ -20,6 +20,7 @@ public static partial class WorldTests
         Require(older.TryWorldCamera(out WorldCamera oldPose) && oldPose.Eye.Y > oldPose.Aim.Y, "saved actor and terrain seed absent camera state");
         Advance(older, game => game.Progress.World!.CameraEyeHeight != null, 2);
         Require(older.TryWorldCamera(out WorldCamera seeded) && seeded == oldPose, "first world tick with absent presentation fields");
+        Require(older.Progress.World!.CloudOffset == new Vector2(0, -0.003f), "absent cloud offset starts at the installed material origin and advances once");
         Require(Step(0, 0).Moved, "movement clears a circular actor");
         Require(!Step(100, 0).Moved && Step(100, 64).Moved, "oval actor contact changes with its heading");
         Require(Step(0, 0, true) is { Moved: true, Heading: 171 }, "diagonal world input retains its bearing");

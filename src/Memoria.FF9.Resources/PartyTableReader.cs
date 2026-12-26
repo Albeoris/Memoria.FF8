@@ -121,18 +121,39 @@ internal sealed partial class PartyTableReader(PEReader pe)
             throw Invalid();
         }
         index = table + header.Length;
-        ReadOnlySpan<byte> offsets = Take(checked(count * 4));
-        int origin = index;
-        int[] result = new int[count];
-        for (int i = 0; i < count; i++)
+        return SwitchValues(count, () =>
         {
-            index = checked(origin + BinaryPrimitives.ReadInt32LittleEndian(offsets[(i * 4)..]));
             Expect(Ldarg_0);
-            if (!values.TryGetValue(Token(Ldsfld), out result[i]))
+            if (!values.TryGetValue(Token(Ldsfld), out int value))
             {
                 throw Invalid();
             }
             Field(Stfld, destination);
+            return value;
+        });
+    }
+
+    public string[] Portraits()
+    {
+        Open("FF9UIDataTool", "AvatarSpriteName");
+        Expect(Ldarg_0, Stloc_0, Ldloc_0, Switch);
+        return SwitchValues(Word(), () =>
+        {
+            string value = Text() ?? throw Invalid();
+            Expect(Ret);
+            return value;
+        });
+    }
+
+    private T[] SwitchValues<T>(int count, Func<T> read)
+    {
+        ReadOnlySpan<byte> offsets = Take(checked(count * 4));
+        int origin = index;
+        T[] result = new T[count];
+        for (int i = 0; i < count; i++)
+        {
+            index = checked(origin + BinaryPrimitives.ReadInt32LittleEndian(offsets[(i * 4)..]));
+            result[i] = read();
         }
         return result;
     }

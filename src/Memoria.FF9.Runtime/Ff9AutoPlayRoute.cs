@@ -9,7 +9,7 @@ internal static class Ff9AutoPlayRoute
     {
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
-        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) or (504, 2910, 11) && !session.State.Actors[id].Pathing)
+        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) or (504, 2910 or 2915, 11) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x10, 0, 1);
         }
@@ -22,23 +22,69 @@ internal static class Ff9AutoPlayRoute
 
     private const int Potion = 236;
     private const int PotionTarget = 15;
+    private const int WeaponShop = 0;
+    private const int ItemShop = 25;
 
     private static bool NeedsPotions(Ff9Session session)
     {
-        return session.Progress.ItemCount(Potion) < PotionTarget && session.Progress.Gil >= session.ItemPrice(Potion);
+        return session.Progress.ItemCount(Potion) < PotionTarget && session.Catalog.Shops[ItemShop].Contains(Potion) && session.Progress.Gil >= session.Catalog.Items[Potion].Price;
+    }
+
+    private static int BetterWeapon(Ff9Session session, PartyMember member, IEnumerable<int> items)
+    {
+        var catalog = session.Catalog;
+        int mask = 0x800 >> member.CharacterId;
+        int best = -1;
+        int power = member.Attack;
+        foreach (int id in items)
+        {
+            if ((uint)id < catalog.Weapons.Length && (catalog.Items[id].EquipMask & mask) != 0 && catalog.Weapons[id].Power > power)
+            {
+                best = id;
+                power = catalog.Weapons[id].Power;
+            }
+        }
+        return best;
+    }
+
+    private static int WeaponPurchase(Ff9Session session)
+    {
+        GameProgress progress = session.Progress;
+        var catalog = session.Catalog;
+        // The party is split up in Dali. Stock the physical attackers before they rejoin.
+        foreach (int id in new[] { 0, 3 })
+        {
+            if (progress.Party.Find(id) is not { } member)
+            {
+                continue;
+            }
+
+            int item = BetterWeapon(session, member, catalog.Shops[WeaponShop].Where(i => catalog.Items[i].Price <= progress.Gil));
+            if (item >= 0 && progress.ItemCount(item) == 0)
+            {
+                return item;
+            }
+        }
+        return -1;
     }
 
     internal static FieldInput ShopInput(Ff9Session session, ShopMenu menu, int scenario)
     {
         FieldState field = session.State;
         FieldInput Press(int button) => (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
-        if (field.Map != 355 || scenario != 2610 || menu.Selling || !NeedsPotions(session))
+        int item = (field.Map, scenario, menu.Shop) switch
+        {
+            (354, 2610, WeaponShop) => WeaponPurchase(session),
+            (355, 2610, ItemShop) when NeedsPotions(session) => Potion,
+            _ => -1
+        };
+        if (item < 0 || menu.Selling)
         {
             return Press(Ff9Session.CancelButton);
         }
 
-        ShopOffer[] offers = session.ShopOffers;
-        int target = Array.FindIndex(offers, offer => offer.Item == Potion);
+        ShopOffer[] offers = menu.Offers(session.Catalog, session.Progress);
+        int target = Array.FindIndex(offers, offer => offer.Item == item);
         if (target < 0 || offers[target].Limit(session.Progress) == 0)
         {
             return Press(Ff9Session.CancelButton);
@@ -47,7 +93,7 @@ internal static class Ff9AutoPlayRoute
         {
             return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x40);
         }
-        int needed = Math.Min(PotionTarget - session.Progress.ItemCount(Potion), offers[target].Limit(session.Progress));
+        int needed = item == Potion ? Math.Min(PotionTarget - session.Progress.ItemCount(Potion), offers[target].Limit(session.Progress)) : 1;
         if (menu.Quantity == 0 || menu.Quantity == needed)
         {
             return Press(Ff9Session.ConfirmButton);
@@ -57,6 +103,96 @@ internal static class Ff9AutoPlayRoute
             return Press(0x80);
         }
         return Press(needed - menu.Quantity >= 10 ? 0x10 : 0x20);
+    }
+
+    internal static FieldInput? EquipWeapons(Ff9Session session, int scenario)
+    {
+        FieldState field = session.State;
+        FieldInput Press(int button) => (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
+        PartyMenu? menu = field.Menu;
+        if (menu == null && (!field.MenuEnabled || !field.UserControl || field.MovementMasked || field.WalkingToExit || field.ReturningFromBattle))
+        {
+            return null;
+        }
+        if (scenario is >= 2610 and < 2940)
+        {
+            GameProgress progress = session.Progress;
+            PartyMember[] members = PartyMenu.Members(progress);
+            for (int i = 0; i < members.Length; i++)
+            {
+                PartyMember member = members[i];
+                if (member.CharacterId is not (0 or 3))
+                {
+                    continue;
+                }
+
+                PartyMenu gear = new() { Character = i };
+                int weapon = BetterWeapon(session, member, gear.Choices(session.Catalog, progress));
+                if (weapon < 0)
+                {
+                    continue;
+                }
+                if (menu == null)
+                {
+                    return Press(Ff9Session.MenuButton);
+                }
+                if (menu.Page == PartyPage.Main)
+                {
+                    return Press(menu.Action == PartyAction.Equipment ? Ff9Session.ConfirmButton : 0x40);
+                }
+                if (menu.Action == PartyAction.Equipment)
+                {
+                    if (menu.Page == PartyPage.Character)
+                    {
+                        return Press(menu.Character == i ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                    if (menu.Character == i && menu.Page == PartyPage.Gear)
+                    {
+                        return Press(menu.Slot == 0 ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                    if (menu.Character == i && menu.Slot == 0 && menu.Page == PartyPage.Equipment)
+                    {
+                        int selected = menu.Choices(session.Catalog, progress)[menu.Cursor];
+                        return Press(selected == weapon ? Ff9Session.ConfirmButton : 0x40);
+                    }
+                }
+                break;
+            }
+        }
+        return menu == null ? null : Press(Ff9Session.CancelButton);
+    }
+
+    internal static FieldInput TelescopeInput(Ff9Session session, ref int band, FieldInput confirm)
+    {
+        if (session.State.Bubble == 1)
+        {
+            return confirm;
+        }
+
+        // Sweep alternating rows of the visible panorama. The field script
+        // displays an exclamation mark only over a new landmark.
+        const int stride = 3;
+        Vector2 center = session.CameraCenter();
+        int x = (band & 1) == 0 ? 412 : 100;
+        int y = 100 + Math.Max(0, band) * 15;
+        int dx = Math.Abs(x - center.X) <= stride / 2f ? 0 : Math.Sign(x - center.X);
+        int dz = Math.Abs(y - center.Y) <= stride / 2f ? 0 : Math.Sign(center.Y - y);
+        if (dx == 0 && dz == 0)
+        {
+            band = band == 9 ? -1 : band + 1;
+        }
+        int horizontal = dx > 0 ? 0x20 : dx < 0 ? 0x80 : 0;
+        int vertical = dz > 0 ? 0x10 : dz < 0 ? 0x40 : 0;
+        return new FieldInput(horizontal | vertical, dx, dz);
+    }
+
+    internal static int? Choice(FieldState field, int scenario, DialogState dialog)
+    {
+        return (field.Map, scenario, dialog.Owner, dialog.TextId) switch
+        {
+            (563, 3118, 15, 99) => 2,
+            _ => null
+        };
     }
 
     internal static bool WatchEvent(FieldState field, int scenario)
@@ -85,6 +221,16 @@ internal static class Ff9AutoPlayRoute
         return world.Steer(goal.X - position.X, goal.Z - position.Z);
     }
 
+    internal static Vector2? InteractionPoint(FieldState field, int scenario, FieldActor region)
+    {
+        return (field.Map, scenario, region.Index) switch
+        {
+            // Approach the panel on the right of the lift so Zidane faces it before confirming.
+            (601, 3700, 5) => new Vector2(320, -95),
+            _ => null
+        };
+    }
+
     internal static Vector3? Destination(FieldState field, int scenario)
     {
         return (field.Map, scenario) switch
@@ -93,6 +239,12 @@ internal static class Ff9AutoPlayRoute
             (153, 1190) when field.Actors.ContainsKey(3) => new Vector3(-1648, -616, 242),
             (154, 1190) => new Vector3(0, -5, -4620),
             (164, 1190) => new Vector3(472, -13309, 2170),
+            (556, 3175) => (field.Actors.GetValueOrDefault(14) ?? field.Actors.GetValueOrDefault(16))?.Position,
+            (559, 3175) when field.Actors.GetValueOrDefault(21)?.Position.Z < 0 => new Vector3(300, 0, -1800),
+            (567, 3175) when !field.Actors.ContainsKey(24) => field.Actors.GetValueOrDefault(19)?.Position,
+            (568, 3175) when field.Actors.ContainsKey(24) => new Vector3(485, 0, -400),
+            (568, 3175) => field.Actors.GetValueOrDefault(18)?.Position,
+            (614, 3165) when field.Actors.GetValueOrDefault(13)?.Position.Y < 0 => new Vector3(3300, 0, 287),
             _ => null
         };
     }
@@ -173,6 +325,7 @@ internal static class Ff9AutoPlayRoute
             (351, 2650) => "16/2",
             (352, 2610) => "19/3",
             (352, 2640) => "14/2",
+            (354, 2610) when WeaponPurchase(session) >= 0 => "3/3",
             (354, 2610) => "10/2",
             (355, 2610) when NeedsPotions(session) => "16/3",
             (355, 2610) => "17/2",
@@ -181,13 +334,59 @@ internal static class Ff9AutoPlayRoute
             (406, 2710 or 2711) => "8/2",
             (407, 2711) => "20/2",
             (408, 2711) => "14/2",
-            (403, 2730) => "9/2",
-            (402, 2730) => "9/2",
+            (402 or 403, 2730) => "9/2",
             (455, 2800 or 2805) => "6/2",
             (455, 2810) => "7/2",
             (456, 2800) => "4/2",
             (457, 2805) => "4/3",
-            (504, 2910) => "14/3",
+            (504, 2910 or 2915) => "14/3",
+            (507, 2910 or 2915) => "9/2",
+            (554, 3110) => "3/2",
+            (553, 3110) => "7/2",
+            (555, 3175) when FlagSet(0xa22) => "19/2",
+            (555, 3175) => "21/2",
+            (559, 3175) when field.Actors.ContainsKey(24) => "24/2",
+            (559, 3175) => "28/2",
+            (552, 3110) => "22/2",
+            (552, 3175) => "19/2",
+            (551, 3110) => "13/2",
+            (551, 3175) => "11/2",
+            (563, 3175) when FlagSet(0xa37) => "15/2",
+            (563, 3110 or 3170 or 3175) => "14/2",
+            (566, 3110) => "23/2",
+            (566, 3175) when FlagSet(0xa37) => "22/2",
+            (566, 3175) when field.Actors.ContainsKey(21) => "21/2",
+            (566, 3175) => "23/2",
+            (567, 3110) => "22/2",
+            (567, 3175) when FlagSet(0xa37) => "21/2",
+            (567, 3175) when field.Actors.ContainsKey(24) => "24/2",
+            (567, 3175) => "23/2",
+            (568, 3175) => "23/2",
+            (565, 3118) => "13/2",
+            (567, 3118) => "21/2",
+            (566, 3118) => "22/2",
+            (563, 3118) => "15/2",
+            (610, 3118) => "5/2",
+            (614, 3118) => "12/2",
+            (613, 3118) => "14/2",
+            (612, 3118) => "7/2",
+            (611, 3118) => "8/2",
+            (611, 3120 or 3165) => "9/2",
+            (612, 3120 or 3125 or 3140 or 3165) => "6/2",
+            (613, 3125) => "7/3",
+            (613, 3130) => "14/2",
+            (612, 3130) => "2/3",
+            (613, 3140) => "15/2",
+            (613, 3165) => "13/2",
+            (614, 3165) => "11/2",
+            (610, 3165) => "7/2",
+            (617, 3140) => "10/2",
+            (616, 3140) => "8/2",
+            (618, 3700) => "14/2",
+            (619, 3700) => "8/2",
+            (617, 3700) => "11/2",
+            (601, 3700) => "5/2",
+            (615, 3140) => "5/2",
             _ => null
         };
     }

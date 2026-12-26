@@ -7,7 +7,9 @@ float4 NativePcCaptureMaximum;
 float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
-float3 FogParameters; // start, end, perspective depth
+float4 FogParameters; // start, end, perspective depth, optional inverse focal length
+float4 FogHeight; // world up in camera YZ, eye height above plane, half density
+float2 FogRadial;
 float4 DetailUv; // scale and offset relative to the primary texture
 float3 DetailParameters; // projected range, strength, near brightness
 float4 TextureFilters0;
@@ -638,7 +640,28 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bo
     color.a = ActorOpacityParameters.y > 0 ? ActorOpacityParameters.x : color.a * ActorOpacityParameters.x;
     if (FogParameters.y > FogParameters.x)
     {
-        color.rgb = lerp(color.rgb, FogColor, saturate((1 / input.Uv.z - FogParameters.x) / (FogParameters.y - FogParameters.x)));
+        float distanceFog = 1 / input.Uv.z;
+        float radialFog = 0;
+        if (FogParameters.w > 0)
+        {
+            float2 offset = (input.Position.xy - ViewportSize * 0.5) * FogParameters.w;
+            float3 ray = float3(offset.x, -offset.y, 1) * distanceFog;
+            float radialDistance = length(ray);
+            float heightChange = dot(ray.yz, FogHeight.xy);
+            float eye = FogHeight.z;
+            float surface = eye + heightChange;
+            // Integrate the part of the ray below the plane. Crossing rays only
+            // traverse the triangular section at the submerged endpoint.
+            float immersed = max(0, -min(eye, surface));
+            float column = max(eye, surface) <= 0 ? -eye - surface : immersed * immersed / max(abs(heightChange), 1e-5);
+            distanceFog += radialDistance * FogHeight.w * column;
+            if (FogRadial.y > FogRadial.x)
+            {
+                radialFog = saturate((radialDistance - FogRadial.x) / (FogRadial.y - FogRadial.x));
+            }
+        }
+        float fog = saturate((distanceFog - FogParameters.x) / (FogParameters.y - FogParameters.x));
+        color.rgb = lerp(color.rgb, FogColor, lerp(fog, 1, radialFog));
     }
     color.rgb = saturate(color.rgb);
     if (input.LinearTint.w > 0 || SceneSun.w > 0)

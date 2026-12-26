@@ -83,7 +83,7 @@ public sealed partial class Ff9Resources
         int[] water = reader.Values("UInt32");
         reader.Field(ILOpCode.Stsfld, "w_movementWaterStatus");
         WorldLiteralReader motion = new(pe);
-        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds());
+        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds(), motion.Destinations());
 
         static ulong Mask(int[] parts)
         {
@@ -94,7 +94,7 @@ public sealed partial class Ff9Resources
 
 public sealed record WorldSound(int Attributes, IReadOnlyList<int> Ids);
 
-internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds);
+internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations);
 
 public sealed record WorldBlock(int Column, int Row, bool IsSea, bool Switchable, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
 {
@@ -135,6 +135,8 @@ public sealed partial class WorldResources
         Messages = messages;
         this.tables = tables;
         AlteredBlocks = tables.Forms.Select(disc, scenario, formFlags);
+        ExpandedMap = scenario >= 5990;
+        Destinations = Array.AsReadOnly(tables.Destinations[ExpandedMap ? 1 : 0]);
         if (names.Length < tables.Zones.Length)
         {
             throw new InvalidDataException("Incomplete world area names.");

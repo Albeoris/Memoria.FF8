@@ -4,7 +4,11 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-public readonly record struct WorldCamera(Vector3 Eye, Vector3 Aim, float FieldOfView, float FogStart, float FogEnd, WorldWeather Weather);
+public readonly record struct WorldCamera(Vector3 Eye, Vector3 Aim, float FieldOfView, float FogStart, float FogEnd, WorldWeather Weather)
+{
+    public Vector3 SkyCenter { get; init; }
+    public bool HasMist { get; init; }
+}
 
 public sealed partial class WorldState
 {
@@ -74,7 +78,11 @@ public sealed partial class WorldState
         };
         float fogStart = float.Lerp(nearLow, nearHigh, altitude);
         float fogEnd = float.Lerp(farLow, farHigh, altitude);
-        return new WorldCamera(eye, aim, degrees, fogStart, fogEnd, weather);
+        return new WorldCamera(eye, aim, degrees, fogStart, fogEnd, weather)
+        {
+            SkyCenter = new Vector3(focus.X, 20, focus.Z),
+            HasMist = HasMist
+        };
     }
 
     private float Clearance(WorldResources world, WorldMotionProfile profile, Vector3 focus, Vector3 eye, WorldCameraPose pose, bool steering, out float correctionRate)

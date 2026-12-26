@@ -13,6 +13,78 @@ public static class PartyTests
             using Ff9Resources resources = new(gameRoot);
             TestInstalled(resources.Party);
             PartyStateTests.Run(resources);
+            TestMenu(resources);
+            TestMessages(resources);
+        }
+    }
+
+    private static void TestMessages(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        Require(resources.Catalog.Portraits.Count == 19 && resources.Catalog.Portraits.Distinct().Count() == 13, "portrait lookup by battle model");
+        Require(resources.AbilityNames.Count == 192 && resources.CommandNames.Count == 48, "battle text bank lengths");
+        GameProgress progress = game.Progress;
+        progress.Names[0] = "A";
+        progress.Names[1] = "B";
+        progress.Party.Slots = [-1, 1, -1, -1];
+        FieldResources field = new(0, "", [], null, null, null, new Dictionary<int, string> { [7] = "[TBLE=2]One\nTwo[ENDN]" });
+        Dictionary<int, int> values = new() { [0] = 236, [1] = 1, [2] = 512, [3] = 256 };
+        string line = progress.MessageText(resources, field, "[ZDNE] [PTY2] [ITEM=0] [NUMB=1] [TEXT=0,1] [DBTN=CIRCLE] [CBTN=CROSS]", values, code => code == "CIRCLE" ? "OK" : "Back");
+        Require(line == $"A B {progress.ItemName(resources, 236)} 1 Two [OK] [Back]", "message tables, party aliases, items and bindings");
+        string card = progress.ItemName(resources, 512);
+        string key = progress.ItemName(resources, 256);
+        Require(card.Length > 0 && key.Length > 0 && progress.MessageText(resources, field, "[ITEM=2] [ITEM=3]", values) == $"{card} {key}", "card and important item banks");
+    }
+
+    private static void TestMenu(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.State.UserControl = true;
+        game.State.MenuEnabled = true;
+        game.Progress.Party.Slots = [-1, 0, -1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        game.Progress.Inventory.Clear();
+        game.Progress.AddItem(2, 1);
+        game.Progress.AddItem(17, 1);
+        int frame = game.State.Frame;
+        Press(Ff9Session.MenuButton);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu is { Page: PartyPage.Equipment } selection && selection.Choices(resources.Party, game.Progress).SequenceEqual([2]), "filter weapon list by character in a sparse party");
+        game = Ff9Session.Restore(resources, game.Capture());
+        Press(Ff9Session.ConfirmButton);
+        PartyMember member = game.Progress.Party.Members[0];
+        Require(member.Equipment[0] == 2 && member.Attack == resources.Party.Weapons[2].Power && game.Progress.ItemCount(1) == 1 && game.Progress.ItemCount(2) == 0, "equip and recover previous weapon after restore");
+        Require(game.State.Frame == frame && game.Progress.ItemCount(17) == 1, "equipment keeps scripts suspended");
+        Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
+        Press(0x40);
+        game.Progress.AddItem(236, 2);
+        Press(Ff9Session.ConfirmButton);
+        int potion = Array.IndexOf(game.State.Menu!.Choices(resources.Party, game.Progress), 236);
+        for (int i = 0; i < potion; i++)
+        {
+            Press(0x40);
+        }
+        Press(Ff9Session.ConfirmButton);
+        member.Hp = member.MaxHp;
+        Press(Ff9Session.ConfirmButton);
+        Require(game.Progress.ItemCount(236) == 2, "full health keeps potion");
+        member.Hp = 1;
+        game = Ff9Session.Restore(resources, game.Capture());
+        Press(Ff9Session.ConfirmButton);
+        member = game.Progress.Party.Members[0];
+        Require(member.Hp == Math.Min(member.MaxHp, 101) && game.Progress.ItemCount(236) == 1 && member.Equipment[0] == 2, "field healing consumes one item and preserves equipment");
+        Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
+        Require(game.State.Menu == null && game.State.Frame > frame, "return to script execution");
+
+        void Press(int mask)
+        {
+            game.Tick(new FieldInput(mask));
+            game.Tick();
         }
     }
 

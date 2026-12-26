@@ -29,8 +29,7 @@ public sealed partial class Ff9Session : IEventHost
     }
 
     public GameProgress Progress { get; }
-    public ShopOffer[] ShopOffers => State.Shop?.Offers(resources.Party, Progress) ?? [];
-    internal int ItemPrice(int id) => resources.Party.Items[id].Price;
+    internal PartyCatalog Catalog => resources.Party;
     public FieldResources Field { get; private set; }
     public FieldWalkmesh? Walkmesh { get; private set; }
     public EventMachine Machine { get; private set; }
@@ -107,19 +106,31 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         Progress.TickTimer();
-        if (State.Shop != null || State.Naming.HasValue)
+        if (State.Menu != null || State.Shop != null || State.Naming.HasValue || CanOpenMenu())
         {
             int pressed = input.Buttons & ~State.LastButtons;
+            MenuInput action = new(pressed);
             if (State.Shop is { } menu)
             {
-                if (!menu.Handle(pressed, resources.Party, Progress))
+                if (!menu.Handle(action, resources.Party, Progress))
                 {
                     State.Shop = null;
                 }
             }
-            else if ((pressed & ConfirmButton) != 0)
+            else if (State.Naming.HasValue)
             {
-                State.Naming = null;
+                if (action.Confirm)
+                {
+                    State.Naming = null;
+                }
+            }
+            else if (State.Menu == null)
+            {
+                State.Menu = new PartyMenu();
+            }
+            else if (!State.Menu.Handle(action, resources.Party, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals)))
+            {
+                State.Menu = null;
             }
             Progress.Ticks++;
             State.LastButtons = input.Buttons;
@@ -132,7 +143,7 @@ public sealed partial class Ff9Session : IEventHost
             failed = false;
             return;
         }
-        bool blockedByDialog = State.DialogWaits.Count > 0;
+        bool blockedByDialog = DialogBlocksInput;
         UpdatePromptTimers();
         float distance = 0;
         UpdateDialogs();
@@ -199,6 +210,12 @@ public sealed partial class Ff9Session : IEventHost
         failed = false;
     }
 
+    private bool CanOpenMenu()
+    {
+        return (input.Buttons & ~State.LastButtons & MenuButton) != 0 && State.UserControl && State.MenuEnabled && !DialogBlocksInput &&
+            !State.WalkingToExit && !State.ReturningFromBattle && Progress.Party.Slots.Any(slot => slot >= 0);
+    }
+
     private static int FieldButtons(int buttons)
     {
         // Event expressions may poll either the logical action or its physical button.
@@ -249,14 +266,19 @@ public sealed partial class Ff9Session : IEventHost
         }
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
         snapshot.Field.Shop?.Validate(resources.Party, snapshot.Progress);
+        snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);
         session.Machine.Restore(snapshot.Machine);
         foreach (DialogState dialog in session.State.Dialogs.Values)
         {
-            if (dialog.PromptButton == 0 && session.Field.Messages.TryGetValue(dialog.TextId, out string? text))
+            DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);
+            // Earlier saves had already applied all the signals in an open message.
+            int step = dialog.Step ??= page.Steps.Length - 1;
+            if ((uint)step >= page.Steps.Length || (uint)dialog.WaitTicks > page.Steps[step].Wait || (dialog.WaitTicks == 0) != (page.Steps[step].Wait == 0))
             {
-                dialog.PromptButton = ReadPromptButton(text);
+                throw new InvalidDataException($"Invalid wait in message {dialog.TextId}.");
             }
+            dialog.PromptButton = dialog.WaitTicks == 0 ? ButtonFor(page.Button) : 0;
         }
         foreach (EventObject actor in session.Machine.Objects)
         {

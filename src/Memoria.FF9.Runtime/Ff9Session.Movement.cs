@@ -11,9 +11,23 @@ public sealed partial class Ff9Session
 
     private void RestoreWalkmesh()
     {
-        if (Field.Background != null && State.Animations.Length == 0)
+        if (Field.Background is { } background)
         {
-            State.Animations = Field.Background.Animations.Select(OverlayAnimation.Create).ToArray();
+            if (State.Animations.Length == 0)
+            {
+                State.Animations = background.Animations.Select(OverlayAnimation.Create).ToArray();
+            }
+            else
+            {
+                if (State.Animations.Length != background.Animations.Count)
+                {
+                    throw new InvalidDataException("Animation count does not match the field background.");
+                }
+                for (int i = 0; i < State.Animations.Length; i++)
+                {
+                    State.Animations[i].Restore(background.Animations[i]);
+                }
+            }
         }
         navigation = Field.Walkmesh == null ? null : new FieldWalkmeshController(Field.Walkmesh, State);
         Walkmesh = navigation?.Mesh;

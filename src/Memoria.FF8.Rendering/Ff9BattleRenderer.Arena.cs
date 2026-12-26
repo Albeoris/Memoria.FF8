@@ -112,7 +112,7 @@ public sealed partial class Ff9BattleRenderer
                 offset = pixel / new Vector2(texture.Width, texture.Height);
             }
             Matrix4x4 camera = layer.Object >= 0 ? objectCameras[layer.Object] : layer.Sky ? sky : view.Camera;
-            DrawMesh(renderer, view, layer.Part, camera, Vector3.One, offset, layer.State);
+            DrawMesh(renderer, view, layer.Part, camera, new Vector3(effects.BackgroundIntensity), offset, layer.State);
         }
     }
 

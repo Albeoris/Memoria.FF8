@@ -16,14 +16,16 @@ public sealed partial class Ff9WorldRenderer
     {
         foreach (WorldSprite sprite in state.Sprites.OrderBy(sprite => world.SpritePass(sprite.BlendRate).QueueIndex))
         {
-            Vector3 position = sprite.Position;
+            Matrix4x4 transform = sprite.Transform();
+            Vector3 position = transform.Translation;
             position.X -= MathF.Round((position.X - view.Eye.X) / WorldGrid.Width) * WorldGrid.Width;
             position.Z -= MathF.Round((position.Z - view.Eye.Z) / WorldGrid.Depth) * WorldGrid.Depth;
-            Vector3 center = Vector3.Transform(position, view.Transform);
-            if (center.Z < 1 || center.Z > view.Radius || sprite.Scale == 0)
+            if (!view.Visible(position) || sprite.Scale == 0)
             {
                 continue;
             }
+            transform.Translation = position;
+            transform *= view.Transform;
 
             FieldSps definition = world.Sprite(sprite.Id);
             if (!world.SpriteBank.CanDraw(definition))
@@ -40,7 +42,7 @@ public sealed partial class Ff9WorldRenderer
             UnityShaderPass pass = world.SpritePass(sprite.BlendRate);
             TriangleBlend blend = pass switch
             {
-                { Blend: "One One", BlendOperation: "RevSub" } => TriangleBlend.Subtract,
+                { Blend: "One One", BlendOperation: "RevSub" } => TriangleBlend.AlphaSubtract,
                 { Blend: "One One", BlendOperation: "Add" } => TriangleBlend.AlphaAdd,
                 { Blend: "SrcAlpha OneMinusSrcAlpha", BlendOperation: "Add" } => TriangleBlend.Alpha,
                 _ => throw new NotSupportedException($"Unsupported world sprite blend {pass.BlendOperation} {pass.Blend}.")
@@ -52,27 +54,29 @@ public sealed partial class Ff9WorldRenderer
                 _ => throw new NotSupportedException($"Unsupported world sprite depth test {pass.DepthTest}.")
             };
             TriangleMaterial material = new(image, blend, depth, pass.DepthWrite == "On", 0, TriangleSampler.LinearWrap);
-            float scale = sprite.Scale / (4096f * WorldGrid.FixedPointScale);
             Vector2 extent = definition.Size * (sprite.Id is 2 or 3 ? 8 : 2);
-            foreach (SpsSprite primitive in definition.Frames[sprite.Frame % definition.Frames.Length])
+            SpsSprite[] frame = definition.Frames[sprite.Frame % definition.Frames.Length];
+            for (int i = 0; i < frame.Length; i++)
             {
+                SpsSprite primitive = frame[i];
+                float depthOffset = (frame.Length - i) / 100f;
                 Vector4 color = new(primitive.Color / 127, 1);
                 Vector2 min = primitive.Center - extent;
                 Vector2 max = primitive.Center + extent;
                 Vector2 uv = primitive.Uv / 256;
                 Vector2 du = new(definition.Size.X / 256, 0);
                 Vector2 dv = new(0, definition.Size.Y / 256);
-                TriangleVertex a = Corner(min.X, min.Y, uv);
-                TriangleVertex b = Corner(max.X, min.Y, uv + du);
-                TriangleVertex c = Corner(min.X, max.Y, uv + dv);
-                TriangleVertex d = Corner(max.X, max.Y, uv + du + dv);
-                target.Draw(a, b, c, material);
-                target.Draw(b, d, c, material);
+                CameraSpaceVertex a = Corner(min.X, min.Y, uv);
+                CameraSpaceVertex b = Corner(max.X, min.Y, uv + du);
+                CameraSpaceVertex c = Corner(min.X, max.Y, uv + dv);
+                CameraSpaceVertex d = Corner(max.X, max.Y, uv + du + dv);
+                DrawTriangle(target, view, a, b, c, material, view.Radius);
+                DrawTriangle(target, view, b, d, c, material, view.Radius);
 
-                TriangleVertex Corner(float x, float y, Vector2 texcoord)
+                CameraSpaceVertex Corner(float x, float y, Vector2 texcoord)
                 {
-                    Vector3 point = center + new Vector3(x, -y, 0) * scale;
-                    return view.Project(new CameraSpaceVertex(point, texcoord, color));
+                    Vector3 point = Vector3.Transform(new Vector3(x, y, depthOffset), transform);
+                    return new CameraSpaceVertex(point, texcoord, color);
                 }
             }
         }

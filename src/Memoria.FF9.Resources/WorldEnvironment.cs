@@ -12,6 +12,9 @@ public sealed partial class WorldResources
     private readonly Dictionary<int, FieldSps> worldSprites = [];
     private readonly Dictionary<int, UnityShaderPass> spritePasses = [];
     private WorldSpriteBank? spriteBank;
+    private UnityModelPart? skyDome;
+    private UnityModelPart? cloudDome;
+    private UnityModelPart? shadowPlane;
 
     public WorldSpriteBank SpriteBank => spriteBank ??= new WorldSpriteBank(embedded.ReadTextAsset(embedded.Assets["embeddedasset/worldsps/fx.tcb"]));
     public FieldTextureBank SpriteTextures => SpriteBank.Textures;
@@ -47,8 +50,47 @@ public sealed partial class WorldResources
         return effect;
     }
 
-    public UnityTexture2D Shadow => LocalTexture("shadow/shadow_plate");
-    public UnityTexture2D Clouds => LocalTexture("movefrombundle/cloud_seamless_3_alpha");
+    public UnityModelPart ShadowPlane => shadowPlane ??= ReadShadowPlane();
+    public UnityTexture2D Shadow => ShadowPlane.Texture!;
+    public UnityModelPart SkyDome => skyDome ??= Dome("bg", "WorldMap/SkyDome No Fog");
+    public UnityModelPart CloudDome => cloudDome ??= Dome("sky", "WorldMap/Cloud No Fog");
+    public UnityTexture2D Clouds => CloudDome.Texture!;
+
+    private UnityModelPart ReadShadowPlane()
+    {
+        // The prefab references a quad from the built-in Unity resources. Its
+        // position and uniform scale are supplied by the actor each tick.
+        using UnityAssetSet links = new();
+        UnityModel model = UnityModel.Read(links, embedded, LocalObject("shadow/wmshadow", 1));
+        if (model.Nodes.Count != 1)
+        {
+            throw new InvalidDataException("Invalid world shadow hierarchy.");
+        }
+        IReadOnlyList<UnityModelPart> parts = model.Skin([Matrix4x4.CreateFromQuaternion(model.Nodes[0].Rest.Rotation)]);
+        if (parts.Count != 1 || parts[0].Material?.ShaderName != "WorldMap/Shadow" || parts[0].Texture == null)
+        {
+            throw new InvalidDataException("Unsupported world shadow material.");
+        }
+        return parts[0];
+    }
+
+    private UnityModelPart Dome(string suffix, string shader)
+    {
+        UnityObject source = LocalObject($"movefrombundle/kworldpackeffectsky_{suffix}", 1);
+        IReadOnlyList<UnityModelPart> parts = UnityModel.Read(embedded, source).Pose();
+        if (parts.Count != 1 || parts[0].Material?.ShaderName != shader || parts[0].Texture == null)
+        {
+            throw new InvalidDataException($"Unsupported sky dome for {shader}.");
+        }
+        return parts[0];
+    }
+
+    private UnityObject LocalObject(string name, int classId)
+    {
+        string key = "embeddedasset/worldmap_local/" + name;
+        return embedded.Entries.FirstOrDefault(pair => pair.Key == key && pair.Value.ClassId == classId).Value
+            ?? throw new InvalidDataException($"Missing world map asset '{name}' of type {classId}.");
+    }
 
     public UnityTexture2D ChocoboTexture(int actorIndex, int mesh)
     {
@@ -75,13 +117,7 @@ public sealed partial class WorldResources
     {
         if (!localTextures.TryGetValue(name, out UnityTexture2D? result))
         {
-            string key = "embeddedasset/worldmap_local/" + name;
-            UnityObject? asset = embedded.Entries.FirstOrDefault(pair => pair.Key == key && pair.Value.ClassId == 28).Value;
-            if (asset == null)
-            {
-                throw new InvalidDataException($"Missing world map texture '{name}'.");
-            }
-            result = embedded.ReadTexture2D(asset);
+            result = embedded.ReadTexture2D(LocalObject(name, 28));
             localTextures.Add(name, result);
         }
         return result;

@@ -6,6 +6,28 @@ namespace Memoria.FF9.Formats;
 /// <summary>Message numbers advance at each STRT marker. TXID selects a new base in sparse banks.</summary>
 public static class FieldMessages
 {
+    public static string[][] ReadTables(IReadOnlyDictionary<int, string> messages)
+    {
+        List<string[]> tables = [];
+        foreach (var entry in messages.OrderBy(pair => pair.Key))
+        {
+            string text = entry.Value;
+            int begin = text.IndexOf("[TBLE=", StringComparison.Ordinal);
+            if (begin < 0)
+            {
+                continue;
+            }
+            int first = text.IndexOf(']', begin) + 1;
+            if (first == 0)
+            {
+                throw new InvalidDataException($"Malformed table marker at message {entry.Key}.");
+            }
+            int end = text.IndexOf('[', first);
+            tables.Add(text[first..(end < 0 ? text.Length : end)].ReplaceLineEndings("\n").Split('\n'));
+        }
+        return tables.ToArray();
+    }
+
     public static string[] ReadList(ReadOnlySpan<byte> bytes)
     {
         string text = Encoding.UTF8.GetString(bytes).TrimEnd('\0');

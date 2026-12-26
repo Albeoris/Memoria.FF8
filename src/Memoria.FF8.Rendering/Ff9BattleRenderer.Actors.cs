@@ -7,6 +7,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
+    private readonly UnitySkinCache skins = new();
     private static readonly UnityRenderState SequenceBlend = new(0, new TriangleMaterial(null, TriangleBlend.QuarterAdd, TriangleDepthComparison.GreaterEqual, false, 0.5f, TriangleSampler.LinearWrap), true);
 
     private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden, float Intensity)
@@ -27,8 +28,9 @@ public sealed partial class Ff9BattleRenderer
     {
         Pose pose = Resolve(battle, unit);
         UnityModel model = pose.Model;
-        UnityRenderState? state = unit.SequenceFade.HasValue ? SequenceBlend : null;
-        Vector3 light = environment.Light * (pose.Intensity / 128);
+        Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
+        UnityRenderState? state = unit.SequenceFade.HasValue || effect?.Translucent == true ? SequenceBlend : null;
+        Vector3 light = (environment.Light + (effect?.ColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId) : unit.Monster!.ModelId;
         textures.Animate(unit.Slot, geometry, model, battle.Frame, unit.TextureAnimations, blink: false);
         if (!pose.Hidden && unit.ShadowVisible)
@@ -38,9 +40,9 @@ public sealed partial class Ff9BattleRenderer
         Matrix4x4 camera = pose.World * view.Camera;
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
-        foreach (UnityModelPart part in model.Skin(pose.Transforms))
+        foreach (UnityModelPart part in skins.Update(model, pose.Transforms))
         {
-            if (!Visible(model, part.NodeIndex, effects.ActorPose(unit.Slot)?.HiddenMeshes ?? unit.HiddenMeshes))
+            if (!Visible(model, part.NodeIndex, effect?.HiddenMeshes ?? unit.HiddenMeshes))
             {
                 continue;
             }
@@ -64,9 +66,11 @@ public sealed partial class Ff9BattleRenderer
                 weapons.Add(name, weapon = resources.ReadWeapon(name).Pose());
             }
             Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
+            Vector3 weaponLight = (environment.Light + (effect?.WeaponColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
+            UnityRenderState? weaponState = unit.SequenceFade.HasValue || effect?.WeaponTranslucent == true ? SequenceBlend : null;
             foreach (UnityModelPart part in weapon)
             {
-                DrawMesh(renderer, view, part, weaponCamera, light, state: state);
+                DrawMesh(renderer, view, part, weaponCamera, weaponLight, state: weaponState);
             }
         }
     }

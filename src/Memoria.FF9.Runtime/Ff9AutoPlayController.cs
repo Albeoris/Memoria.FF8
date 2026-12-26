@@ -16,6 +16,7 @@ public sealed class Ff9AutoPlayController
     private string? pending;
     private FieldActor? contactRegion;
     private int confirmations;
+    private int telescopeBand = -1;
     private Vector3? lastPosition;
     private DialogState? answeredPrompt;
     private (int Map, int Scenario, Vector3 From, Vector3 Target, int AtFrame)? failedRoute;
@@ -42,9 +43,10 @@ public sealed class Ff9AutoPlayController
             return session.Battle.AutoPlayInput();
         }
         FieldState field = session.State;
+        int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
         if (field.Shop is { } menu)
         {
-            return Ff9AutoPlayRoute.ShopInput(session, menu, BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals));
+            return Ff9AutoPlayRoute.ShopInput(session, menu, scenario);
         }
         bool canConfirm = (field.LastButtons & Ff9Session.ConfirmButton) == 0;
         FieldInput confirm = canConfirm ? new FieldInput(Ff9Session.ConfirmButton) : default;
@@ -57,11 +59,10 @@ public sealed class Ff9AutoPlayController
             answeredPrompt = prompt;
             return new FieldInput(prompt.PromptButton);
         }
-        int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
         if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.ChoiceCount > 0) is { } choice)
         {
             var key = (field.Map, scenario, choice.Owner, choice.TextId);
-            int desired = answers.GetValueOrDefault(key, choice.Selection);
+            int desired = Ff9AutoPlayRoute.Choice(field, scenario, choice) ?? answers.GetValueOrDefault(key, choice.Selection);
             if (!choice.Available(desired))
             {
                 desired = choice.NextChoice(desired, 1);
@@ -76,11 +77,19 @@ public sealed class Ff9AutoPlayController
             }
             return confirm;
         }
-        if (field.DialogWaits.Count > 0 || field.Naming.HasValue)
+        if (session.DialogBlocksInput || field.Naming.HasValue)
         {
             return confirm;
         }
 
+        if (field.Map == 606 && scenario == 3140 && field.Dialogs.Values.Any(dialog => dialog.TextId == 401))
+        {
+            return Ff9AutoPlayRoute.TelescopeInput(session, ref telescopeBand, confirm);
+        }
+        if (Ff9AutoPlayRoute.EquipWeapons(session, scenario) is { } equipment)
+        {
+            return equipment;
+        }
         if (!field.UserControl || field.MovementMasked)
         {
             if (path.Count > 0)
@@ -133,7 +142,7 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0 && pending != null)
         {
-            if (contactRegion != null && ApproachCenter(player, contactRegion) is { } approach)
+            if (contactRegion != null && ApproachCenter(player, contactRegion, scenario) is { } approach)
             {
                 return approach;
             }
@@ -226,13 +235,13 @@ public sealed class Ff9AutoPlayController
 
     // Some region scripts test height or distance inside the polygon on each contact.
     // Continue inward while control is available and the next step makes progress.
-    private FieldInput? ApproachCenter(FieldActor player, FieldActor region)
+    private FieldInput? ApproachCenter(FieldActor player, FieldActor region, int scenario)
     {
         if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
             return null;
         }
-        Vector2 center = Center(region);
+        Vector2 center = Ff9AutoPlayRoute.InteractionPoint(session.State, scenario, region) ?? Center(region);
         Vector2 position = MovementGeometry.Horizontal(from.Position);
         float distance = Vector2.DistanceSquared(center, position);
         FieldInput? best = null;

@@ -9,6 +9,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
 {
     public BattleModelCatalog BattleModels { get; private init; } = null!;
     public IReadOnlyList<string> CharacterNames { get; private init; } = [];
+    public IReadOnlyList<string> Portraits { get; private init; } = [];
 
     public static InstalledCatalog Read(Stream stream, string language = "US")
     {
@@ -19,10 +20,12 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         Initializer movies = new(pe, metadata, "MBG");
         Initializer battle = new(pe, metadata, "FF9BattleDB");
         Initializer models = new(pe, metadata, "ModelFactory");
+        PartyTableReader party = new(pe);
         return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
         {
             BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), battle.Strings("GEO"), battle.Strings("Animation"), models.Names("upscaleTable"), models.Names("revertUpscaleTable")),
-            CharacterNames = new PartyTableReader(pe).CharacterNames(language)
+            CharacterNames = party.CharacterNames(language),
+            Portraits = party.Portraits()
         };
     }
 

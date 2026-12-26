@@ -11,12 +11,14 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 {
     private readonly UnityTextureCache textures = new();
+    private readonly UnitySkinCache skins = new();
     private readonly Dictionary<int, UnityModel> models = [];
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
     private readonly Dictionary<int, WorldPose?> poses = [];
     private WorldResources? loaded;
     private int chocoboModel;
-    private CameraSpaceVertex[] vertices = [];
+    private int shadowModel;
+    private readonly CameraSpaceMesh cameraMesh = new();
     public Vector2? PromptAnchor { get; private set; }
 
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
@@ -47,6 +49,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             details.Clear();
             spritePages.Clear();
             chocoboModel = resources.Catalog.BattleModels.Resolve("GEO_SUB_W0_003");
+            shadowModel = resources.Catalog.BattleModels.Resolve("GEO_SUB_W0_025");
             loaded = world;
         }
 
@@ -56,7 +59,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         }
         WorldState state = session.Progress.World!;
         View view = new(camera, width, height);
-        DrawSky(target, world, session.State.Frame, view);
+        DrawSky(target, world, camera.SkyCenter, state.CloudOffset, view);
         DrawTerrain(target, world, session.State.Frame, view);
         DrawActors(target, session, view);
         DrawSprites(target, world, state, view);
@@ -128,8 +131,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                 WorldActorProfile profile = session.World.Actors[actor.Index];
                 int bone = model.FindNode($"bone{profile.ShadowBone:D3}");
                 Vector3 anchor = bone >= 0 ? Vector3.Transform(pose.Bones[bone].Translation, pose.Root) : position;
-                float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
-                DrawShadow(target, session.World, view, actor, anchor, heading);
+                DrawShadow(target, session.World, view, actor, anchor, session.Progress.World!.Control);
             }
 
             Matrix4x4 transform = pose.Root * view.Transform;
@@ -146,7 +148,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                     PromptAnchor = view.Project(new CameraSpaceVertex(camera, Vector2.Zero)).Position;
                 }
             }
-            foreach (UnityModelPart part in model.Skin(pose.Bones))
+            foreach (UnityModelPart part in skins.Update(model, pose.Bones))
             {
                 string name = model.Nodes[part.NodeIndex].Name;
                 UnityTexture2D? texture = part.Texture;
@@ -161,13 +163,16 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                         texture = session.World!.ChocoboTexture(actor.Index, index);
                     }
                 }
-                Vector4 color = new(view.Weather.CharacterBias, 1);
+                bool shadowActor = actor.Model == shadowModel;
+                Vector4 color = new(shadowActor ? Vector3.One : view.Weather.ActorLight, 1);
                 if ((actor.Attributes & FieldActor.ColorActive) != 0 && actor.Color.Length >= 3)
                 {
                     color *= new Vector4(actor.Color[0], actor.Color[1], actor.Color[2], 128) / 128;
                 }
-                float cutoff = part.Material?.Properties?.Floats.GetValueOrDefault("_Cutoff", 0.3f) ?? 0.3f;
-                Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, texture == null ? null : textures.Get(texture), false, color, cutoff, Vector2.One, Vector2.Zero);
+                float cutoff = shadowActor ? 0 : part.Material?.Properties?.Floats.GetValueOrDefault("_Cutoff", 0.5f) ?? 0.5f;
+                bool radial = !shadowActor && id != session.Machine.ControlId && !(actor.Index is 9 or 10 && position.Y >= 22.5f);
+                TriangleBlend blend = shadowActor ? TriangleBlend.Subtract : TriangleBlend.Replace;
+                Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, texture == null ? null : textures.Get(texture), false, color, cutoff, Vector2.One, Vector2.Zero, radial: radial, blend: blend);
             }
         }
     }
@@ -240,52 +245,51 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         return position;
     }
 
-    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, TriangleDetail? detail = null)
+    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, TriangleDetail? detail = null, bool radial = false, TriangleBlend blend = TriangleBlend.Alpha)
     {
-        if (vertices.Length < source.Length)
-        {
-            vertices = new CameraSpaceVertex[source.Length];
-        }
-        for (int i = 0; i < source.Length; i++)
-        {
-            Vector2 uv = uvs[i] * scale + offset;
-            if (flipV)
-            {
-                uv.Y = 1 - uv.Y;
-            }
-            vertices[i] = new CameraSpaceVertex(Vector3.Transform(source[i], transform), uv, color);
-        }
-
-        TriangleMaterial material = new(texture, TriangleBlend.Alpha, TriangleDepthComparison.LessEqual, depthWrite, cutoff, TriangleSampler.LinearWrap)
+        TriangleMaterial material = new(texture, blend, TriangleDepthComparison.LessEqual, depthWrite, cutoff, TriangleSampler.LinearWrap)
         {
             TextureSelectsAlpha = false,
             Detail = detail,
             FogColor = view.Weather.Fog,
             FogStart = view.FogStart,
-            FogEnd = view.Radius
+            FogEnd = view.FogEnd,
+            FogProfile = radial ? view.ActorFog : view.TerrainFog
         };
-        Span<CameraSpaceVertex> clipped = stackalloc CameraSpaceVertex[4];
+        DrawMesh(target, view, transform, source, uvs, indices, color, flipV, scale, offset, material, view.Radius);
+    }
+
+    private void DrawMesh(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, Vector4 color, bool flipV, Vector2 scale, Vector2 offset, TriangleMaterial material, float far)
+    {
+        ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(source, uvs, transform, color, scale, offset, flipV);
+
         for (int i = 0; i < indices.Length; i += 3)
         {
             CameraSpaceVertex a = vertices[indices[i]];
             CameraSpaceVertex b = vertices[indices[i + 1]];
             CameraSpaceVertex c = vertices[indices[i + 2]];
-            if (a.Position.Z >= view.Radius && b.Position.Z >= view.Radius && c.Position.Z >= view.Radius)
+            DrawTriangle(target, view, a, b, c, material, far);
+        }
+    }
+
+    private static void DrawTriangle(ITriangleRenderer target, in View view, CameraSpaceVertex a, CameraSpaceVertex b, CameraSpaceVertex c, in TriangleMaterial material, float far)
+    {
+        if (a.Position.Z >= far && b.Position.Z >= far && c.Position.Z >= far)
+        {
+            return;
+        }
+        Span<CameraSpaceVertex> clipped = stackalloc CameraSpaceVertex[4];
+        int count = CameraSpaceTriangleSubmission.ClipNear([a, b, c], clipped);
+        for (int j = 2; j < count; j++)
+        {
+            TriangleVertex v0 = view.Project(clipped[0]);
+            TriangleVertex v1 = view.Project(clipped[j - 1]);
+            TriangleVertex v2 = view.Project(clipped[j]);
+            Vector2 min = Vector2.Min(v0.Position, Vector2.Min(v1.Position, v2.Position));
+            Vector2 max = Vector2.Max(v0.Position, Vector2.Max(v1.Position, v2.Position));
+            if (min.X < view.Width && max.X > 0 && min.Y < view.Height && max.Y > 0)
             {
-                continue;
-            }
-            int count = CameraSpaceTriangleSubmission.ClipNear([a, b, c], clipped);
-            for (int j = 2; j < count; j++)
-            {
-                TriangleVertex v0 = view.Project(clipped[0]);
-                TriangleVertex v1 = view.Project(clipped[j - 1]);
-                TriangleVertex v2 = view.Project(clipped[j]);
-                Vector2 min = Vector2.Min(v0.Position, Vector2.Min(v1.Position, v2.Position));
-                Vector2 max = Vector2.Max(v0.Position, Vector2.Max(v1.Position, v2.Position));
-                if (min.X < view.Width && max.X > 0 && min.Y < view.Height && max.Y > 0)
-                {
-                    target.Draw(v0, v1, v2, material);
-                }
+                target.Draw(v0, v1, v2, material);
             }
         }
     }

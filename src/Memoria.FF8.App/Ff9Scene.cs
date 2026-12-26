@@ -54,6 +54,7 @@ internal sealed partial class Ff9Scene : IDisposable
 
     public bool AdvanceBattleOpening(Ff9Battle battle)
     {
+        PrepareBattleAudio(battle);
         if (!combat.AdvanceOpening(battle))
         {
             return false;
@@ -176,6 +177,10 @@ internal sealed partial class Ff9Scene : IDisposable
             else if (showMap)
             {
                 batch.Draw(triangles.Target, bounds, Color.White);
+                if (session.World != null && session.Battle == null && session.State.Menu == null)
+                {
+                    DrawWorldInterface(session, bounds);
+                }
             }
 
             DrawInterface(session, keyboard, bounds, paused, automatic);
@@ -195,10 +200,13 @@ internal sealed partial class Ff9Scene : IDisposable
     public void Dispose()
     {
         CloseMovie();
+        DisposeBattleAudio();
         combat.Dispose();
         windows.Dispose();
         general.Dispose();
         icons?.Dispose();
+        faces?.Dispose();
+        DisposeWorldInterface();
         text.Dispose();
         batch.Dispose();
         triangles.Dispose();

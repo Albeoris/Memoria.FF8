@@ -55,7 +55,7 @@ public sealed partial class Ff9Session
                 _ => InteractionPrompt.Exclamation
             };
         }
-        if (!State.UserControl || State.DialogWaits.Count > 0 || !State.Actors.TryGetValue(Machine.ControlId, out FieldActor? player))
+        if (!State.UserControl || DialogBlocksInput || !State.Actors.TryGetValue(Machine.ControlId, out FieldActor? player))
         {
             return null;
         }

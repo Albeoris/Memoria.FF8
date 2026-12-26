@@ -1,0 +1,227 @@
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public enum PartyPage
+{
+    Main,
+    Character,
+    Gear,
+    Equipment,
+    Inventory,
+    Target,
+    Status
+}
+
+public enum PartyAction
+{
+    Equipment,
+    Item,
+    Status,
+    Row
+}
+
+internal readonly record struct MenuInput(int Buttons)
+{
+    internal int Horizontal => ((Buttons & 0x20) >> 5) - ((Buttons & 0x80) >> 7);
+    internal int Vertical => ((Buttons & 0x40) >> 6) - ((Buttons & 0x10) >> 4);
+    internal bool Confirm => (Buttons & Ff9Session.ConfirmButton) != 0;
+    internal bool Cancel => (Buttons & Ff9Session.CancelButton) != 0;
+
+    internal int Move(int cursor, int count) => count == 0 ? 0 : (cursor + count + Vertical) % count;
+}
+
+public sealed class PartyMenu
+{
+    public PartyPage Page { get; set; }
+    public PartyAction Action { get; set; }
+    public int Character { get; set; }
+    public int Slot { get; set; }
+    public int Cursor { get; set; }
+
+    public static PartyMember[] Members(GameProgress progress)
+    {
+        return progress.Party.Slots.Where(id => id >= 0).Select(id => progress.Party.Members[id]).ToArray();
+    }
+
+    public int[] Choices(PartyCatalog catalog, GameProgress progress)
+    {
+        IEnumerable<int> owned = progress.Inventory.Keys.Where(id => id is >= 0 and < 255 && progress.ItemCount(id) > 0);
+        if (Action == PartyAction.Item)
+        {
+            return owned.OrderBy(id => catalog.Items[id].Sort).ThenBy(id => id).ToArray();
+        }
+
+        PartyMember member = Members(progress)[Character];
+        int type = PartyMember.EquipmentTypes[Slot];
+        int equip = 0x800 >> member.CharacterId;
+        int previous = member.Equipment[Slot];
+        if (previous != 255 && progress.ItemCount(previous) >= 99)
+        {
+            return [];
+        }
+        IEnumerable<int> candidates = owned.Where(id => id != previous && (catalog.Items[id].Type & type) != 0 && (catalog.Items[id].EquipMask & equip) != 0).Order();
+        if (previous != 255 && Slot != 0)
+        {
+            candidates = candidates.Append(255);
+        }
+        return candidates.ToArray();
+    }
+
+    internal void Validate(PartyCatalog catalog, GameProgress progress)
+    {
+        if (!Enum.IsDefined(Page) || !Enum.IsDefined(Action) || (uint)Character >= Members(progress).Length || (uint)Slot >= PartyMember.EquipmentTypes.Length || Cursor < 0)
+        {
+            throw new InvalidDataException("Invalid party menu selection.");
+        }
+        bool valid = Page switch
+        {
+            PartyPage.Gear or PartyPage.Equipment => Action == PartyAction.Equipment,
+            PartyPage.Inventory or PartyPage.Target => Action == PartyAction.Item,
+            PartyPage.Status => Action == PartyAction.Status,
+            PartyPage.Character => Action != PartyAction.Item,
+            _ => true
+        };
+        if (!valid || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target && Cursor >= Choices(catalog, progress).Length))
+        {
+            throw new InvalidDataException("Invalid party menu page.");
+        }
+    }
+
+    internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress, int scenario)
+    {
+        if (input.Cancel)
+        {
+            if (Page == PartyPage.Main)
+            {
+                return false;
+            }
+            Page = Page switch
+            {
+                PartyPage.Gear or PartyPage.Status => PartyPage.Character,
+                PartyPage.Equipment => PartyPage.Gear,
+                PartyPage.Target => PartyPage.Inventory,
+                _ => PartyPage.Main
+            };
+            return true;
+        }
+
+        PartyMember[] members = Members(progress);
+        switch (Page)
+        {
+            case PartyPage.Main:
+                Action = (PartyAction)input.Move((int)Action, (int)PartyAction.Row + 1);
+                if (input.Confirm && (Action != PartyAction.Item || Choices(catalog, progress).Length > 0))
+                {
+                    Character = 0;
+                    Cursor = 0;
+                    Page = Action == PartyAction.Item ? PartyPage.Inventory : PartyPage.Character;
+                }
+                break;
+            case PartyPage.Character:
+                Character = input.Move(Character, members.Length);
+                if (input.Confirm)
+                {
+                    if (Action == PartyAction.Row)
+                    {
+                        members[Character].Row ^= 1;
+                        break;
+                    }
+                    Slot = 0;
+                    Page = Action == PartyAction.Status ? PartyPage.Status : PartyPage.Gear;
+                }
+                break;
+            case PartyPage.Status:
+                Character = input.Move(Character, members.Length);
+                break;
+            case PartyPage.Gear:
+                Slot = input.Move(Slot, PartyMember.EquipmentTypes.Length);
+                if (input.Confirm && Choices(catalog, progress).Length > 0)
+                {
+                    Cursor = 0;
+                    Page = PartyPage.Equipment;
+                }
+                break;
+            case PartyPage.Equipment:
+            {
+                int[] options = Choices(catalog, progress);
+                Cursor = input.Move(Cursor, options.Length);
+                if (input.Confirm)
+                {
+                    PartyMember member = members[Character];
+                    int previous = member.Equipment[Slot];
+                    int next = options[Cursor];
+                    if (next != 255)
+                    {
+                        progress.RemoveItem(next, 1);
+                    }
+                    if (previous != 255)
+                    {
+                        progress.AddItem(previous, 1);
+                    }
+                    member.Equipment[Slot] = next;
+                    member.Update(catalog, initialize: false, rebuild: false, scenario);
+                    Page = PartyPage.Gear;
+                }
+                break;
+            }
+            case PartyPage.Inventory:
+                Cursor = input.Move(Cursor, Choices(catalog, progress).Length);
+                if (input.Confirm)
+                {
+                    Page = PartyPage.Target;
+                }
+                break;
+            case PartyPage.Target:
+                Character = input.Move(Character, members.Length);
+                if (input.Confirm)
+                {
+                    int id = Choices(catalog, progress)[Cursor];
+                    if (UseItem(id, catalog, progress, members[Character]))
+                    {
+                        progress.RemoveItem(id, 1);
+                        if (progress.ItemCount(id) == 0)
+                        {
+                            int count = Choices(catalog, progress).Length;
+                            Cursor = Math.Max(0, Math.Min(Cursor, count - 1));
+                            Page = count == 0 ? PartyPage.Main : PartyPage.Inventory;
+                        }
+                    }
+                }
+                break;
+        }
+        return true;
+    }
+
+    private static bool UseItem(int id, PartyCatalog catalog, GameProgress progress, PartyMember member)
+    {
+        int index = id - (catalog.Items.Length - catalog.ItemEffects.Length);
+        if ((uint)index >= catalog.ItemEffects.Length || (catalog.Items[id].Type & 1) == 0)
+        {
+            return false;
+        }
+        ItemEffect effect = catalog.ItemEffects[index];
+        bool canHeal = member.Hp > 0 && (member.Status & 0x41) == 0;
+        switch (effect.Program)
+        {
+            case 69 when canHeal && member.Hp < member.MaxHp:
+                member.Hp = Math.Min(member.MaxHp, member.Hp + 10 * effect.Power);
+                return true;
+            case 70 when canHeal && member.Mp < member.MaxMp:
+                member.Mp = Math.Min(member.MaxMp, member.Mp + 10 * effect.Power);
+                return true;
+            case 71 when canHeal && (member.Hp < member.MaxHp || member.Mp < member.MaxMp):
+                member.Hp = member.MaxHp;
+                member.Mp = member.MaxMp;
+                return true;
+            case 72 when member.Hp == 0 && (member.Status & 0x41) == 0:
+                member.Hp = Math.Min(member.MaxHp, 1 + progress.Random.Byte() % 10);
+                return true;
+            case 62 or 73 when (member.Status & (byte)effect.Status) != 0:
+                member.Status &= ~(byte)effect.Status;
+                return true;
+            default:
+                return false;
+        }
+    }
+}

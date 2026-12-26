@@ -15,16 +15,34 @@ public sealed class OverlayAnimation
     public int Rate { get; set; }
     public int[] Wait { get; set; } = [];
 
-    internal static OverlayAnimation Create(FieldAnimation source)
+    public static OverlayAnimation Create(FieldAnimation source)
     {
         return new OverlayAnimation
         {
-            Cursor = source.StartFrame << 8,
-            Rate = source.Rate,
-            Counter = source.Counter,
-            Flags = source.Flags,
+            // Field initialization starts on frame zero regardless of the authored preview cursor.
+            Rate = 256,
+            Flags = 1,
             Wait = source.Frames.Select(frame => frame.Wait).ToArray()
         };
+    }
+
+    internal void Restore(FieldAnimation resource)
+    {
+        if (Wait.Length != resource.Frames.Count)
+        {
+            throw new InvalidDataException("Animation frame count does not match the field background.");
+        }
+        // Earlier saves could contain the resource's fixed-point cursor scaled a second time.
+        if (resource.StartFrame != 0 && Cursor == resource.StartFrame << 8 && (uint)(Cursor >> 8) >= Wait.Length)
+        {
+            Cursor = 0;
+            Counter = 0;
+            if (Flags == resource.Flags && Rate == resource.Rate)
+            {
+                Rate = 256;
+                Flags = 1;
+            }
+        }
     }
 
     internal void SetFrame(int first)

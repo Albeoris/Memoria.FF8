@@ -21,6 +21,7 @@ public static class MovementTests
         using Ff9Resources resources = new(gameRoot);
         ScriptedWalk(resources);
         ScriptedSlide(resources);
+        WaitTurn(resources);
         ExitAndRestore(resources);
         CameraCommands(resources);
     }
@@ -91,6 +92,24 @@ public static class MovementTests
         walk.Tick();
         continued.Tick();
         Require(resumed.Capture().AsSpan().SequenceEqual(session.Capture()), "saved movement resumes with the same step and facing");
+    }
+
+    private static void WaitTurn(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources);
+        FieldActor actor = session.State.Actors[0];
+        actor.Speed = 0;
+        EventMachine machine = Commands(session, [0x50, 0x26, 0, 10, 0xbc, 0, 0, 0x26, 0, 20, 4]);
+        machine.Tick();
+        Require(actor.Speed == 0, "an already-completed turn still yields before the next instruction");
+        actor.TurnRemaining = 1;
+        machine.Tick();
+        Require(actor.Speed == 10, "the explicit actor wait stays on the instruction during a turn");
+        actor.TurnRemaining = 0;
+        machine.Tick();
+        Require(actor.Speed == 10, "finishing an explicit actor turn consumes the tick");
+        machine.Tick();
+        Require(actor.Speed == 20, "script execution resumes after the completed wait");
     }
 
     private static void ScriptedSlide(Ff9Resources resources)

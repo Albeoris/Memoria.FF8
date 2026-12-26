@@ -23,14 +23,22 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
     public Vector2? PromptAnchor(Ff9Session session, int width, int height)
     {
+        return ActorAnchor(session, session.Machine.ControlId, width, height);
+    }
+
+    public Vector2? ActorAnchor(Ff9Session session, int speaker, int width, int height, Vector3? dialogOffset = null)
+    {
         FieldState state = session.State;
-        if (session.Field.Background is not { } scene || !state.Actors.TryGetValue(session.Machine.ControlId, out FieldActor? actor) || actor.Model < 0 || (actor.Flags & 1) == 0)
+        if (session.Field.Background is not { } scene || !state.Actors.TryGetValue(speaker, out FieldActor? actor) || actor.Model < 0 || (actor.Flags & 1) == 0)
         {
             return null;
         }
         FieldCamera camera = scene.Cameras[state.Camera];
         float eye = actor.EyeHeight > 0 ? actor.EyeHeight : state.AimHeight;
-        if (!camera.TryProject(actor.Position - Vector3.UnitY * eye, out Vector3 projected))
+        Vector3 offset = dialogOffset is { } adjustment
+            ? adjustment + Vector3.UnitY * (MathF.Floor(-eye * actor.Scale.Y / 64) + 50)
+            : -Vector3.UnitY * eye;
+        if (!camera.TryProject(actor.Position + offset, out Vector3 projected))
         {
             return null;
         }

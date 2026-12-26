@@ -22,7 +22,26 @@ public sealed record WorldMotionProfile(int Index, WorldMotionKind Kind, int Spe
 
 public readonly record struct WorldActorProfile(int Controller, int Slice, int Flight, int ShadowSize, int ShadowOpacity, int ShadowBone, int ShadowOffset);
 
-public readonly record struct WorldWeather(Vector3 Fog, Vector3 Sky, Vector3 SkyFog, Vector3 CharacterBias, float SkyOffset, float SkyScale, float LightFactor);
+public readonly record struct WorldWeather(Vector3 Fog, Vector3 Sky, Vector3 SkyFog, Vector3 CharacterBias, float SkyOffset, float SkyScale, float LightFactor)
+{
+    public Vector3 Ambient { get; init; }
+    public Vector3 Light0 { get; init; }
+    public Vector3 Light1 { get; init; }
+    public Vector3 Light2 { get; init; }
+    public float ShadowFactor { get; init; }
+
+    public Vector3 ActorLight
+    {
+        get
+        {
+            // The installed world vertex pass uses each light's red channel as
+            // an intensity and applies the saturated illumination twice.
+            float directional = (Light0.X + Light1.X + Light2.X) * LightFactor * 0.8f;
+            Vector3 light = Vector3.Clamp(Ambient * 2 + new Vector3(directional), Vector3.Zero, Vector3.One);
+            return light * light;
+        }
+    }
+}
 
 public readonly record struct WorldCameraPose(float Perspective, float Distance, float Height, float Correction, float Aim)
 {

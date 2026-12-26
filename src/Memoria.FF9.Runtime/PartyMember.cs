@@ -4,6 +4,7 @@ namespace Memoria.FF9.Runtime;
 
 public sealed class PartyMember
 {
+    internal static ReadOnlySpan<int> EquipmentTypes => [128, 32, 64, 16, 8];
     public int Slot { get; set; }
     public int CharacterId { get; set; }
     public int MenuType { get; set; }
@@ -63,7 +64,7 @@ public sealed class PartyMember
         {
             throw new InvalidDataException($"Invalid equipment stats for party member {Slot}.");
         }
-        ReadOnlySpan<int> parts = [128, 32, 64, 16, 8];
+        ReadOnlySpan<int> parts = EquipmentTypes;
         if (Equipment is null || Equipment.Length != parts.Length)
         {
             throw new InvalidDataException($"Invalid equipment slot count for party member {Slot}.");

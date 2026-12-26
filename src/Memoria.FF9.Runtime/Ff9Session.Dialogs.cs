@@ -1,4 +1,4 @@
-using System.Globalization;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Events;
 
 namespace Memoria.FF9.Runtime;
@@ -7,6 +7,10 @@ public sealed record DialogWait(int Actor, int Level, int Window);
 public sealed class DialogState
 {
     public int Owner { get; set; }
+    public int Page { get; set; }
+    public int? Step { get; set; }
+    public int WaitTicks { get; set; }
+    public int InitialChoice { get; set; }
     public int TextId { get; set; }
     public int PromptButton { get; set; }
     public int Flags { get; set; }
@@ -43,71 +47,75 @@ public sealed partial class Ff9Session
     public const int MenuButton = 0x1000000;
     public const int SpecialButton = 0x80000;
 
+    public bool DialogBlocksInput
+    {
+        get
+        {
+            foreach (DialogWait wait in State.DialogWaits)
+            {
+                if (State.Dialogs.TryGetValue(wait.Window, out DialogState? dialog) && Field.Page(dialog.TextId, dialog.Page).TakesFocus)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private void OpenDialog(int window, int flags, int textId, int speaker)
     {
-        if (!Field.Messages.TryGetValue(textId, out string? text))
-        {
-            throw new InvalidDataException($"Missing field message {textId} on map {Field.Id}.");
-        }
-        DialogState dialog = new() { Owner = speaker, TextId = textId, Flags = flags, PromptButton = ReadPromptButton(text) };
-        int initial = (flags & 1) != 0 ? State.Choice : State.InitialChoice;
+        DialogState dialog = new() { Owner = speaker, TextId = textId, Flags = flags };
+        dialog.InitialChoice = (flags & 1) != 0 ? State.Choice : State.InitialChoice;
         if ((flags & 1) == 0)
         {
             State.InitialChoice = 0;
         }
-        foreach (string part in text.Split('[').Skip(1))
-        {
-            int end = part.IndexOf(']');
-            if (end < 0)
-            {
-                continue;
-            }
-
-            string[] tag = part[..end].Split('=', ',');
-            switch (tag[0])
-            {
-                case "TIME":
-                    dialog.Timer = Number(tag[1]);
-                    break;
-                case "PCHC":
-                case "PCHM":
-                    dialog.ChoiceCount = Number(tag[1]);
-                    dialog.ChoiceMask = tag[0] == "PCHM" ? State.ChoiceMask : -1;
-                    int cancel = tag.Length > 2 ? Number(tag[2]) : -1;
-                    dialog.CancelChoice = dialog.Available(cancel) ? cancel : dialog.NextChoice(0, -1);
-                    dialog.Selection = dialog.Available(initial) ? initial : dialog.NextChoice(-1, 1);
-                    break;
-                case "SIGL":
-                    State.Signal = Number(tag[1]);
-                    break;
-                case "INCS":
-                    State.Signal++;
-                    break;
-            }
-        }
         State.Dialogs[window] = dialog;
-
-        static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
+        BeginPage(dialog);
     }
 
-    private static int ReadPromptButton(string message)
+    private void BeginPage(DialogState dialog)
     {
-        const string prefix = "[DBTN=";
-        int offset = message.IndexOf(prefix, StringComparison.Ordinal);
-        if (offset < 0)
-        {
-            return 0;
-        }
-        offset += prefix.Length;
-        int end = message.IndexOf(']', offset);
-        if (end < 0 || message.IndexOf(prefix, end, StringComparison.Ordinal) >= 0)
-        {
-            return 0;
-        }
-        return ButtonFor(message[offset..end]);
+        DialogPage page = Field.Page(dialog.TextId, dialog.Page);
+        dialog.Timer = page.Timer;
+        dialog.PromptButton = 0;
+        dialog.ChoiceCount = 0;
+        dialog.CancelChoice = -1;
+        BeginStep(dialog, page, 0);
     }
 
-    private static int ButtonFor(string name)
+    private void BeginStep(DialogState dialog, DialogPage page, int index)
+    {
+        DialogStep step = page.Steps[index];
+        dialog.Step = index;
+        dialog.WaitTicks = step.Wait;
+        State.Signal = (step.Signal ?? State.Signal) + step.Increments;
+        if (step.Wait > 0)
+        {
+            return;
+        }
+        dialog.PromptButton = ButtonFor(page.Button);
+        dialog.ChoiceCount = page.Choices;
+        if (page.Choices > 0)
+        {
+            dialog.ChoiceMask = page.Masked ? State.ChoiceMask : -1;
+            dialog.CancelChoice = dialog.Available(page.Cancel) ? page.Cancel : dialog.NextChoice(0, -1);
+            dialog.Selection = dialog.Available(dialog.InitialChoice) ? dialog.InitialChoice : dialog.NextChoice(-1, 1);
+        }
+    }
+
+    private void AdvanceDialog(int window, DialogState dialog)
+    {
+        if (dialog.Page + 1 == Field.PageCount(dialog.TextId))
+        {
+            State.Dialogs.Remove(window);
+            return;
+        }
+        dialog.Page++;
+        BeginPage(dialog);
+    }
+
+    private static int ButtonFor(string? name)
     {
         return name switch
         {
@@ -156,9 +164,17 @@ public sealed partial class Ff9Session
         {
             foreach ((int window, DialogState dialog) in State.Dialogs.ToArray())
             {
+                if (dialog.WaitTicks > 0)
+                {
+                    if (--dialog.WaitTicks == 0)
+                    {
+                        BeginStep(dialog, Field.Page(dialog.TextId, dialog.Page), dialog.Step.GetValueOrDefault() + 1);
+                    }
+                    continue;
+                }
                 if (dialog.Timer > 0 && --dialog.Timer == 0)
                 {
-                    State.Dialogs.Remove(window);
+                    AdvanceDialog(window, dialog);
                     continue;
                 }
 
@@ -178,7 +194,7 @@ public sealed partial class Ff9Session
                     {
                         State.Choice = cancel ? dialog.CancelChoice : dialog.Selection;
                     }
-                    State.Dialogs.Remove(window);
+                    AdvanceDialog(window, dialog);
                     triggered = 0;
                 }
             }

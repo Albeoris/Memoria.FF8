@@ -10,8 +10,10 @@ internal static class SessionTests
     internal static void Run(string? gameRoot)
     {
         TestInventory();
+        TestDialogPages();
         TestContact();
         TestMovingFloor();
+        TestOverlayMovement();
         TestFieldEncounters();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
         Require(messages.Count == 3 && FieldMessages.PlainText(messages[1]) == "B" && FieldMessages.PlainText(messages[4]) == "C", "sparse message offsets");
@@ -40,6 +42,7 @@ internal static class SessionTests
         var before = resumed.State.Actors[17].Position;
         Ff9Session after = Ff9Session.Restore(resources, resumed.Capture());
         TestPrompts(resources, resumed.Capture());
+        TestDialogFocus(resources, resumed.Capture());
         after.Tick(new FieldInput(0, 0, 1));
         Require(after.State.Actors[17].Position.Z > before.Z && after.State.Actors[17].Triangle >= 0, "walk after field restore");
         AdvanceUntil(resumed, state => state.Naming.HasValue, 512);
@@ -128,6 +131,21 @@ internal static class SessionTests
         Require(encounter.Rate == 0 && encounter.Distance == -1440, "returning to the field restores the encounter grace distance");
     }
 
+    private static void TestOverlayMovement()
+    {
+        FieldAnimation source = new(0, 17, 384, 128, 9, [new(0, 3), new(1, 4)]);
+        OverlayAnimation animation = OverlayAnimation.Create(source);
+        Require(animation is { Cursor: 0, Rate: 256, Counter: 0, Flags: 1 } && animation.Wait.SequenceEqual([3, 4]), "background initialization ignores the authored preview cursor and keeps the frame durations");
+
+        FieldOverlay overlay = new(0, 2, 512, 240, 0, 0, 0, 0, 0, 0, []);
+        OverlayWindow window = new(20, 10, 200, 150, -128, 0);
+        OverlayMotion motion = new(5, -384, 0, 10);
+        Vector2 offset = motion.Offset(overlay, new Vector2(30, 8), 20, window);
+        Require(offset == new Vector2(20, 10), "a screen-anchored loop combines signed speed and fractional camera compensation");
+        Vector4 clip = window.Clip(new Vector2(10, -5), 2, new Vector4(0, 0, 320, 224));
+        Require(clip == new Vector4(50, 15, 320, 224), "scroll window is clipped to the rendered viewport");
+    }
+
     private static void TestMovingFloor()
     {
         FieldTriangle[] triangles =
@@ -209,6 +227,46 @@ internal static class SessionTests
         Require(terminal.Capture().AsSpan().SequenceEqual(defeat), "terminal defeat cannot restart field events");
         session.Progress.BattleResult = 3;
         Require(!session.GameOver && new Ff9AutoPlayController(session).Advance(1) == 1, "scripted defeat continues the field clock");
+    }
+
+    private static void TestDialogPages()
+    {
+        DialogPage[] pages = DialogPage.Parse("[TAIL=UPLF][OFFT=5,10,15][NFOC]A[WAIT=30][SIGL=1]B[WAIT=25][INCS][TIME=-1][PAGE][MPOS=4,10][PCHM=3,1]");
+        DialogPage first = pages[0];
+        Require(pages.Length == 2 && first.Steps.Length == 3 && !first.TakesFocus && first.Timer == -1, "timed non-modal message");
+        Require(first is { Tail: DialogTail.UpperLeft, ForceTail: true } && first.Offset == new Vector3(5, -10, 15), "dialog tail and eye offset");
+        Require(first.Steps[0] is { Wait: 30, Signal: null } && first.Steps[1] is { Wait: 25, Signal: 1 } && first.Steps[2] is { Wait: 0, Signal: null, Increments: 1 }, "defer script signals until the corresponding wait expires");
+        Require(first.Source[first.Steps[0].VisibleLength - 1] == 'A' && first.Source[first.Steps[1].VisibleLength - 1] == 'B', "visible text at each delay");
+        Require(pages[1] is { Choices: 3, Masked: true, Cancel: 1, TakesFocus: true } && pages[1].Position == (4, 10), "choice and layout are scoped to one page");
+    }
+
+    private static void TestDialogFocus(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session game = Ff9Session.Restore(resources, ready);
+        const int window = 3;
+        game.State.Dialogs[window] = new DialogState { TextId = 130, Timer = 10 };
+        game.State.DialogWaits.Add(new DialogWait(0, 0, window));
+        game.State.MenuEnabled = true;
+        byte[] visible = game.Capture();
+        Vector3 start = game.State.Actors[game.Machine.ControlId].Position;
+        game.Tick(new FieldInput(0, 0, 1));
+        Require(game.State.Actors[game.Machine.ControlId].Position != start && game.State.DialogWaits.Count == 1, "non-modal text permits movement while its caller waits");
+        game = Ff9Session.Restore(resources, visible);
+        game.Tick(new FieldInput(Ff9Session.MenuButton));
+        Require(game.State.Menu != null && game.State.Dialogs.ContainsKey(window), "open menu with non-modal text");
+
+        game = Ff9Session.Restore(resources, visible);
+        game.State.Dialogs[window] = new DialogState { TextId = 67, Step = 0, WaitTicks = 2 };
+        game.State.Signal = 0;
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Tick(new FieldInput(Ff9Session.MenuButton, 0, 1));
+        Require(game.State.Menu == null && game.State.Actors[game.Machine.ControlId].Position == start && game.State.Signal == 0, "modal wait blocks movement and menu on restore");
+        game.Tick();
+        Require(game.State.Signal == 1 && game.State.Dialogs[window].Step == 1, "signal emitted on final wait tick");
+        game.State.Signal = 7;
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Tick();
+        Require(game.State.Signal == 7, "completed dialog signal cannot replay");
     }
 
     private static void TestPrompts(Ff9Resources resources, byte[] ready)

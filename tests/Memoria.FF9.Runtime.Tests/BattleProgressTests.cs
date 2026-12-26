@@ -131,6 +131,69 @@ internal static class BattleProgressTests
         Require(boss.Result == 1 && boss.Actions.Any(action => action is { Kind: BattleActionKind.Spell, Program: 9 }) && boss.Units[3].Active, "reserve member rejoins during the forest boss battle");
     }
 
+    internal static void TestMagicTeam(Ff9Resources resources, int encounter)
+    {
+        GameProgress progress = encounter == 294 ? Party(resources, 3, 0, 1, 2) : Party(resources, 1, 0, 3);
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 300;
+        }
+        progress.AddItem(236, 14);
+
+        Ff9Battle battle = new(resources.LoadBattle(encounter), progress, resources.Party, new byte[2048], 1);
+        int[] mp = battle.Units.Select(unit => unit.Mp).ToArray();
+        int seen = 0;
+        int previous = 0;
+        for (int tick = 0; tick < 3000 && !battle.Finished; tick++)
+        {
+            FieldInput input = battle.AutoPlayInput();
+            if (battle.ReadySlot != null && battle.SelectedTarget >= 0)
+            {
+                Require(battle.SelectedAbility >= 0, "a selectable command exposes its ability to the HUD");
+            }
+            battle.Tick(input);
+            if (battle.Actions.Count == seen)
+            {
+                continue;
+            }
+
+            BattleAction action = battle.Actions[seen++];
+            if (action.Kind != BattleActionKind.Spell)
+            {
+                continue;
+            }
+
+            BattleUnit caster = battle.Units[action.Slot];
+            mp[action.Slot] -= resources.Party.Abilities[action.Ability].MpCost;
+            Require(caster.Mp == mp[action.Slot], "the selected caster pays the cost of each magic command");
+            Require(battle.CurrentTiming?.Impact == action.Frame, "magic command lands at the effect callback");
+            if (action.Program == 63)
+            {
+                Require(caster.Member?.CharacterId == 3 && action.Ability == 50 && action.Damage > 100 && action.TargetMask == 16, "Steiner combines his weapon with Vivi's learned black magic");
+            }
+            if (action.Program == 10)
+            {
+                Require(action.Damage < 0 && action.TargetMask == 15 && battle.Units.Where(unit => unit.IsPlayer).All(unit => unit.Hp == unit.MaxHp), "split Cure restores the party together");
+            }
+            if (action.Program == 9)
+            {
+                Require(caster.Trance < previous || previous == 0, "a double cast spends half a turn of trance on each spell");
+                previous = caster.Trance;
+            }
+        }
+
+        Require(battle.Finished && battle.Result == (encounter == 294 ? 1 : 5), "the installed AI terminates the encounter with its scripted result");
+        Require(battle.Actions.Any(action => action.Program == 63), "Fire Sword reaches the opponent");
+        if (encounter == 294)
+        {
+            Require(battle.Actions.Any(action => action.Program == 10), "the healer casts group Cure");
+        }
+        else
+        {
+            Require(battle.Actions.Count(action => action is { Kind: BattleActionKind.Spell, Program: 9 }) == 4 && battle.Units[0].Trance == 0, "two successive double casts complete before trance ends");
+        }
+    }
+
     private static void TestAreaFormations(Ff9Resources resources)
     {
         foreach (int id in new[] { 67, 304, 305, 306, 309, 310, 22, 23, 24, 27, 28, 29 })

@@ -174,6 +174,8 @@ public sealed partial class FieldState
     public int ChoiceMask { get; set; } = -1;
     public int InitialChoice { get; set; }
     public Dictionary<int, CameraBounds> Viewports { get; set; } = [];
+    public Dictionary<int, OverlayWindow> ScrollWindows { get; set; } = [];
+    public Dictionary<int, int> OverlayWindows { get; set; } = [];
     public Dictionary<int, OverlayMotion> OverlayMotions { get; set; } = [];
     public Dictionary<int, OverlayPosition> OverlayPositions { get; set; } = [];
     public bool VibrationEnabled { get; set; }
@@ -192,6 +194,7 @@ public sealed partial class FieldState
     public Dictionary<int, ModelEffect> Sprites { get; set; } = [];
     public int? Bubble { get; set; }
     public ShopMenu? Shop { get; set; }
+    public PartyMenu? Menu { get; set; }
     public Dictionary<int, DialogState> Dialogs { get; set; } = [];
     public List<DialogWait> DialogWaits { get; set; } = [];
     public Dictionary<int, int[]> OverlayColors { get; set; } = [];

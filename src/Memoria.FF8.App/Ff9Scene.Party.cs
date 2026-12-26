@@ -1,0 +1,123 @@
+using Memoria.FF9.Formats;
+using Memoria.FF9.Runtime;
+using Microsoft.Xna.Framework;
+
+namespace Memoria.FF8;
+
+internal sealed partial class Ff9Scene
+{
+    private UnitySpriteSheet? faces;
+
+    private void DrawParty(PartyMenu menu, GameProgress progress, Rectangle bounds, float size, int margin, string confirm, string cancel)
+    {
+        int row = (int)Math.Ceiling(size * 1.5f);
+        Rectangle panel = bounds;
+        panel.Inflate(-margin * 2, -margin * 2);
+        if (panel.Width < 8 * margin || panel.Height < 8 * row)
+        {
+            return;
+        }
+        PartyMember[] members = PartyMenu.Members(progress);
+        PartyMember member = members[menu.Character];
+        Rectangle footer = new(panel.Left, panel.Bottom - 3 * row, panel.Width, 3 * row);
+        int height = footer.Top - panel.Top;
+        int split = panel.Left + panel.Width * 2 / 3;
+        Rectangle left = new(panel.Left, panel.Top, split - panel.Left, height);
+        Rectangle right = new(split, panel.Top, panel.Right - split, height);
+        Panel(footer, margin);
+        Panel(right, margin);
+        string hint = $"{confirm}  Select     {cancel}  Back";
+        string funds = $"{progress.Gil:N0} Gil";
+        text.DrawLineClipped(batch, funds, size, new Vector2(right.Left + margin * 2, footer.Top + margin), Accent, footer);
+
+        bool browsing = menu.Page is PartyPage.Inventory or PartyPage.Target or PartyPage.Equipment;
+        if (browsing)
+        {
+            int[] options = menu.Choices(resources.Party, progress);
+            int count = Math.Max(1, (right.Height - margin * 2) / row);
+            int first = Math.Clamp(menu.Cursor - count / 2, 0, Math.Max(0, options.Length - count));
+            for (int i = first; i < Math.Min(options.Length, first + count); i++)
+            {
+                int item = options[i];
+                string description = item == 255 ? "Remove" : $"{ItemName(item)}  ×{progress.ItemCount(item)}";
+                Row(right, i - first, description, menu.Cursor == i, 0.81f);
+            }
+            int selected = options[menu.Cursor];
+            if (selected != 255)
+            {
+                hint = FieldMessages.PlainText(resources.ItemHelp[selected]);
+            }
+        }
+        else
+        {
+            foreach (PartyAction action in Enum.GetValues<PartyAction>())
+            {
+                Row(right, (int)action, action.ToString(), menu.Action == action);
+            }
+        }
+        Rectangle help = new(footer.Left + margin, footer.Top + margin / 2, left.Width - 2 * margin, footer.Height - margin);
+        text.DrawWrappedClipped(batch, hint, size * 0.8f, new Vector2(help.Left, help.Top), help.Width, Color.White, help);
+
+        if (menu.Page is PartyPage.Gear or PartyPage.Equipment or PartyPage.Status)
+        {
+            Panel(left, margin);
+            Portrait(left, member, false);
+            int top = left.Top + row * 4;
+            Rectangle list = new(left.Left, top, left.Width, left.Bottom - top);
+            string[] labels = ["Weapon", "Head", "Wrist", "Armor", "Accessory"];
+            for (int i = 0; i < member.Equipment.Length; i++)
+            {
+                bool active = menu.Page != PartyPage.Status && menu.Slot == i;
+                Row(list, i, labels[i], active, 0.87f);
+                int item = member.Equipment[i];
+                string name = item == 255 ? "—" : ItemName(item);
+                text.DrawLineClipped(batch, name, size * 0.87f, new Vector2(list.Left + list.Width * 0.42f, list.Top + margin + row * i), active ? Accent : Color.White, list);
+            }
+            Row(list, 6, $"Attack  {member.Attack}     Defense  {member.Defense}     Evade  {member.Evasion}", false, 0.86f);
+            Row(list, 7, $"Magic  {member.Magic}     M.Def  {member.MagicDefense}     M.Evade  {member.MagicEvasion}", false, 0.86f);
+            Row(list, 8, $"Speed  {member.Dexterity}     Strength  {member.Strength}     Spirit  {member.Spirit}", false, 0.86f);
+        }
+        else
+        {
+            int card = left.Height / 4;
+            for (int i = 0; i < members.Length; i++)
+            {
+                Rectangle box = new(left.Left, left.Top + card * i, left.Width, card);
+                Panel(box, margin);
+                Portrait(box, members[i], menu.Character == i && menu.Page is PartyPage.Character or PartyPage.Target);
+            }
+        }
+
+        void Portrait(Rectangle box, PartyMember hero, bool selected)
+        {
+            faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
+            string face = resources.Catalog.Portraits[hero.SerialId];
+            int faceHeight = Math.Min(4 * row, box.Height) - margin * 2;
+            int width = faces.WidthForHeight(face, faceHeight);
+            Rectangle portrait = new(box.Left + 2 * margin, box.Top + margin, width, faceHeight);
+            faces.Draw(batch, face, portrait);
+            int x = portrait.Right + margin;
+            int y = box.Top + margin;
+            string name = progress.CharacterName(resources, hero);
+            if (selected)
+            {
+                general.Draw(batch, "cursor_hand_choice", new Rectangle(box.Left - margin, box.Top + row, 4 * margin, 2 * margin));
+            }
+            Color color = hero.Hp == 0 ? Color.Gray : selected ? Accent : Color.White;
+            string formation = hero.Row == 0 ? "Back" : "Front";
+            text.DrawLineClipped(batch, $"{name}     Lv {hero.Level}     {formation}", size, new Vector2(x, y), color, box);
+            text.DrawLineClipped(batch, $"HP   {hero.Hp}/{hero.MaxHp}      MP   {hero.Mp}/{hero.MaxMp}", size * 0.94f, new Vector2(x, y + row), color, box);
+            text.DrawLineClipped(batch, $"EXP   {hero.Experience}        Stones   {hero.Capacity}/{hero.MaxCapacity}", size * 0.8f, new Vector2(x, y + 2 * row), Accent, box);
+        }
+
+        void Row(Rectangle box, int index, string label, bool active, float scale = 1)
+        {
+            int y = box.Top + margin + row * index;
+            if (active)
+            {
+                general.Draw(batch, "cursor_hand_choice", new Rectangle(box.Left - margin, y, 3 * margin, 2 * margin));
+            }
+            text.DrawLineClipped(batch, label, size * scale, new Vector2(box.Left + margin * 2, y), active ? Accent : Color.White, box);
+        }
+    }
+}

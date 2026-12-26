@@ -7,7 +7,7 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses);
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -175,7 +175,7 @@ internal sealed partial class Ff9BattleEffectNative
                 }
 
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
-                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses));
+                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds()));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
@@ -242,6 +242,20 @@ internal sealed partial class Ff9BattleEffectNative
                 case 23:
                     Impacts.Add((frames.Count, code & 255));
                     return 0;
+                case 29:
+                    sounds.Add(new BattleSoundCue(BattleSoundSource.General, cue.Id, 1110));
+                    return 0;
+                case 30:
+                case 31:
+                    if (actors.TryGetValue(code & 255, out Actor? owner) && owner.Unit.Member is { } member)
+                    {
+                        BattleSoundSource source = operation == 30 ? BattleSoundSource.Attack : BattleSoundSource.Hit;
+                        sounds.Add(new BattleSoundCue(source, cue.Id, member.SerialId));
+                    }
+                    return 0;
+                case 32:
+                    SoundCommand(a, b, c);
+                    return 0;
                 case 100:
                     WritableMemory().Transfer(a, b, c, d, address, store: false);
                     return 0;
@@ -272,6 +286,9 @@ internal sealed partial class Ff9BattleEffectNative
                     return actors.Values.Count(actor => actor.Unit.IsPlayer == (a == 0) && actor.Unit.Alive);
                 case 124:
                     return cameraNumber;
+                case 125:
+                    soundRate = a;
+                    return 0;
                 default:
                     return actors.TryGetValue(code & 255, out Actor? actor) ? actor.Handle(operation, a, b, c, address) : 0;
             }

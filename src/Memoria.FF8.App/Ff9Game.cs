@@ -118,6 +118,7 @@ internal sealed class Ff9Game : GamePresentationHost
 
         bool suspended = session.GameOver || paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
         fieldAudio?.Update(gameTime.ElapsedGameTime, suspended || session.Battle != null);
+        scene.UpdateBattleAudio(session.Battle, gameTime.ElapsedGameTime, suspended);
         scene.UpdateMovie(session, suspended);
         if (!suspended)
         {

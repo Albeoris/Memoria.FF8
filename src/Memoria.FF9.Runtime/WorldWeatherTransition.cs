@@ -11,10 +11,12 @@ public sealed partial class WorldState
     public int? WeatherTarget { get; set; }
     public int WeatherProgress { get; set; } = 4096;
     public int WeatherRate { get; set; } = 128;
+    public Vector2 CloudOffset { get; set; }
+    public bool HasMist => Scenario is < 5990 or > 11090;
 
     internal void ValidateWeather()
     {
-        if (WeatherTarget is < 0 or > 3 || WeatherProgress is < 0 or > 4096 || WeatherRate is < 0 or > 4096 || !float.IsFinite(WeatherSource.LengthSquared()))
+        if (WeatherTarget is < 0 or > 3 || WeatherProgress is < 0 or > 4096 || WeatherRate is < 0 or > 4096 || !float.IsFinite(WeatherSource.LengthSquared()) || !float.IsFinite(CloudOffset.LengthSquared()))
         {
             throw new InvalidDataException("Invalid world weather transition.");
         }
@@ -53,6 +55,8 @@ public sealed partial class WorldState
             WeatherTarget = world.WeatherRegion(position.Value);
         }
         WeatherProgress = Math.Min(4096, WeatherProgress + WeatherRate);
+        (float sin, float cos) = MathF.SinCos(CameraYaw * MathF.Tau / 4096);
+        CloudOffset = new Vector2((CloudOffset.X + 0.003f * sin) % 1, (CloudOffset.Y - 0.003f * cos) % 1);
     }
 
     private void ChangeWeather(int target, int speed)
@@ -101,7 +105,14 @@ public sealed partial class WorldState
                 result.CharacterBias + region.CharacterBias * amount,
                 result.SkyOffset + region.SkyOffset * amount,
                 result.SkyScale + region.SkyScale * amount,
-                result.LightFactor + region.LightFactor * amount);
+                result.LightFactor + region.LightFactor * amount)
+            {
+                Ambient = result.Ambient + region.Ambient * amount,
+                Light0 = result.Light0 + region.Light0 * amount,
+                Light1 = result.Light1 + region.Light1 * amount,
+                Light2 = result.Light2 + region.Light2 * amount,
+                ShadowFactor = result.ShadowFactor + region.ShadowFactor * amount
+            };
         }
         return result;
     }

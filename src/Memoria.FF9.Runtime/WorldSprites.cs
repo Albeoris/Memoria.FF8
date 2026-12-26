@@ -34,6 +34,36 @@ public sealed class WorldSprite
         _ => 1
     };
 
+    public Matrix4x4 Transform()
+    {
+        const float degree = MathF.PI / 180;
+        Vector3 position = Position;
+        float yaw = 0;
+        float pitch = 0;
+        switch (Id)
+        {
+            case 15:
+            case 22:
+                // The service supplies this literal directly to Unity's Euler rotation.
+                pitch = 1024 * degree;
+                break;
+            case 16:
+                position.Y += 400f / WorldGrid.FixedPointScale;
+                pitch = MathF.PI / 2;
+                yaw = Age * (Reverse ? 200 : 128) * degree;
+                break;
+            case 25:
+            case 26:
+                float dx = 196657f / WorldGrid.FixedPointScale - position.X;
+                float dz = -81774f / WorldGrid.FixedPointScale - position.Z;
+                int bearing = (int)(MathF.Atan2(dx, dz) / degree);
+                yaw = (int)(bearing * (4096f / 360)) * degree;
+                break;
+        }
+        float scale = Scale / (4096f * WorldGrid.FixedPointScale);
+        return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromYawPitchRoll(yaw, pitch, 0) * Matrix4x4.CreateTranslation(position);
+    }
+
     internal int Duration(WorldResources world) => Id switch
     {
         2 => 77,
@@ -118,8 +148,8 @@ public sealed partial class Ff9Session
             GameplayRandom random = sprite.Ambient ? state.AmbientRandom : Progress.Random;
             if (sprite.Id == 16)
             {
-                state.ReverseSprite = !state.ReverseSprite;
                 sprite.Reverse = state.ReverseSprite;
+                state.ReverseSprite = !state.ReverseSprite;
             }
             if (sprite.Id is 2 or 3)
             {

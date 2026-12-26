@@ -1,3 +1,4 @@
+using Memoria.FF9.Formats;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
 
@@ -22,11 +23,15 @@ internal sealed partial class Ff9Scene
         int bottom = bounds.Bottom - margin;
         if (session.Battle is { } battle)
         {
-            DrawBattle(battle, bounds, size, margin, confirm, cancel);
+            DrawBattle(session, battle, keyboard, bounds, size, margin, confirm, cancel);
         }
         else if (session.State.Shop is { } shop)
         {
             DrawShop(shop, session.Progress, bounds, size, margin, confirm, cancel);
+        }
+        else if (session.State.Menu is { } menu)
+        {
+            DrawParty(menu, session.Progress, bounds, size, margin, confirm, cancel);
         }
         else
         {
@@ -41,10 +46,13 @@ internal sealed partial class Ff9Scene
 
             foreach (DialogState dialog in session.State.Dialogs.Values)
             {
-                string message = FormatMessage(session.Field.Messages[dialog.TextId], dialog, session.State.MessageValues);
+                DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);
+                string source = dialog.Step is int step ? page.Source[..page.Steps[step].VisibleLength] : page.Source;
+                string message = session.Progress.MessageText(resources, session.Field, source, session.State.MessageValues, code => ButtonLabel(keyboard, code));
+                message = FormatChoices(message, dialog);
                 if (message.Length != 0)
                 {
-                    bottom = DrawPanel(message, bounds, bottom, margin, size, Color.White, dialog: true);
+                    bottom = DrawDialog(session, dialog, page, message, bounds, bottom, margin, size);
                 }
             }
 
@@ -80,10 +88,7 @@ internal sealed partial class Ff9Scene
         Rectangle panel = new(bounds.Center.X - width / 2, atTop ? edge : edge - height, width, height);
         if (dialog)
         {
-            Rectangle background = panel;
-            background.Inflate(-margin / 3, -margin / 3);
-            windows.Draw(batch, "dialog_bg", background);
-            windows.DrawSliced(batch, "dialog_frame_chat", panel, margin / 32f);
+            DrawDialogFrame(panel, margin, true);
         }
         else
         {
@@ -100,7 +105,7 @@ internal sealed partial class Ff9Scene
         windows.DrawSliced(batch, "panel_face", panel, margin / 20f);
     }
 
-    private void DrawBattle(Ff9Battle battle, Rectangle bounds, float size, int margin, string confirm, string cancel)
+    private void DrawBattle(Ff9Session session, Ff9Battle battle, KeyboardInput keyboard, Rectangle bounds, float size, int margin, string confirm, string cancel)
     {
         if (combat.Opening || bounds.Width <= margin * 4)
         {
@@ -125,7 +130,7 @@ internal sealed partial class Ff9Scene
             }
             bool selected = battle.ReadySlot == unit.Slot;
             string prefix = selected ? "▶ " : "";
-            string name = resources.Catalog.CharacterNames[unit.Member.MenuType];
+            string name = battle.CharacterName(unit.Member);
             Color color = !unit.Alive ? Color.Gray : selected ? Accent : Color.White;
             text.DrawLineClipped(batch, $"{prefix}{name}", size * 0.83f, new Vector2(x, y), color, panel);
             text.DrawLineClipped(batch, $"{unit.Hp}/{unit.MaxHp} HP", size * 0.83f, new Vector2(x + width * 0.36f, y), color, panel);
@@ -140,9 +145,10 @@ internal sealed partial class Ff9Scene
 
         if ((battle.Message ?? battle.BattleMessage) is { } message)
         {
-            DrawPanel(Memoria.FF9.Formats.FieldMessages.PlainText(message), bounds, bounds.Top + gap, gap, size, Color.White, atTop: true);
+            string line = session.Progress.MessageText(resources, session.Field, message, battle.MessageValues, code => ButtonLabel(keyboard, code));
+            DrawPanel(line, bounds, bounds.Top + gap, gap, size, Color.White, atTop: true);
         }
-        else if (battle.ReadySlot.HasValue)
+        if (battle.Message == null && battle.ReadySlot.HasValue)
         {
             string target = "";
             if (battle.SelectedTarget >= 4)
@@ -150,10 +156,28 @@ internal sealed partial class Ff9Scene
                 int index = battle.Resources.Scene.Patterns[battle.PatternIndex].Spawns[battle.SelectedTarget - 4].MonsterIndex;
                 if (battle.Resources.Messages.TryGetValue(index, out string? title))
                 {
-                    target = Memoria.FF9.Formats.FieldMessages.PlainText(title);
+                    target = FieldMessages.PlainText(title);
                 }
             }
-            string prompt = $"←  {target}  →\n{confirm}  {battle.SelectedAction}     {cancel}  Defend\n↑  Spell     ↓  Item";
+            else if (battle.Units.FirstOrDefault(unit => unit.Slot == battle.SelectedTarget)?.Member is { } member)
+            {
+                target = battle.CharacterName(member);
+            }
+            if (battle.SelectedTarget >= 0)
+            {
+                var anchor = combat.ActorCenter(battle.SelectedTarget);
+                general.Draw(batch, "cursor_hand_choice", new Rectangle(bounds.Left + (int)anchor.X - 4 * gap, bounds.Top + (int)anchor.Y - gap, 4 * gap, 2 * gap));
+            }
+            int ability = battle.SelectedAbility;
+            string action = battle.SelectedAction switch
+            {
+                BattleActionKind.Item when ability >= 0 => session.Progress.ItemName(resources, ability),
+                BattleActionKind.Spell when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
+                BattleActionKind.Attack => FieldMessages.PlainText(resources.CommandNames[1]),
+                _ => "—"
+            };
+            string defend = FieldMessages.PlainText(resources.CommandNames[4]);
+            string prompt = $"←  {target}  →\n{confirm}  {action}     {cancel}  {defend}\n↑  Spell     ↓  Item";
             DrawPanel(prompt, new Rectangle(bounds.Left, bounds.Top, width + gap * 2, bounds.Height), bottom, gap, size * 0.83f, Color.White);
         }
     }

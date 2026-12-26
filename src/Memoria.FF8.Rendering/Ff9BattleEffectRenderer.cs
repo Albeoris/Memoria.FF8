@@ -9,7 +9,10 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
 {
     private readonly Ff9BattleEffectPose?[] poses = new Ff9BattleEffectPose?[8];
     private Ff9Battle? current;
+    private bool statusTextureInUse;
     private bool disposed;
+
+    public float BackgroundIntensity { get; private set; } = 1;
 
     public Ff9BattleEffectPose? ActorPose(int slot) => poses[slot];
 
@@ -25,6 +28,8 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
         }
 
         current = battle;
+        statusTextureInUse = false;
+        BackgroundIntensity = 1;
         Array.Clear(poses);
         ReadOnlyMemory<float> camera = battle.ActionCamera;
         if (battle.Performance is not BattlePerformance performance)
@@ -46,6 +51,8 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
             }
 
             Ff9BattleEffectFrame frame = effect.Frames[elapsed];
+            statusTextureInUse |= frame.StatusTextureInUse;
+            BackgroundIntensity *= frame.BackgroundIntensity / 128f;
             if (effect.Overlay)
             {
                 camera = frame.Camera;
@@ -65,6 +72,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
         {
             return;
         }
+        PrepareScreen(renderer, battle, performance, width, height);
         float scale = Math.Min(width / 320f, height / 220f);
         Vector2 viewport = new(width * 0.5f - 160 * scale, height * 0.5f - 110 * scale);
         foreach (BattlePerformance.Playback effect in performance.Effects)
@@ -89,6 +97,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
             }
             DrawPackets(renderer, frame, origin, scale);
         }
+        KeepScreen(renderer, battle, performance, width, height);
     }
 
     private static Vector2 Project(float[] matrix, Vector3 point)
@@ -107,6 +116,9 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
     public void Dispose()
     {
         Array.Clear(poses);
+        source = null;
+        pending = null;
+        statusTextures.Clear();
         current = null;
         disposed = true;
     }
