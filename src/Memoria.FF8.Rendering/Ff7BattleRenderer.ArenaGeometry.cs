@@ -82,11 +82,23 @@ public sealed partial class Ff7BattleRenderer
         int[] offsets = PrepareArenaCameraPositions(view);
         bool finalStage = arena.StageData.Span is [4, ..];
         Ff7BattleFinalStage stage = primary?.FinalStage ?? default;
+        bool hideBackdrop = false;
+        if (primary is not null)
+        {
+            for (int i = 0; i < primary.Slots.Count; i++)
+            {
+                if (primary.Slots[i] is Ff7BattlePrimaryTypoon { Age: >= 331 and <= 404 })
+                {
+                    hideBackdrop = true;
+                    break;
+                }
+            }
+        }
         int partCount = finalStage ? Ff7BattleFinalStage.PartCount : arena.Geometry.Count;
         for (int i = 0; i < partCount; i++)
         {
             int partIndex = finalStage ? stage.PartIndex(i) : i;
-            if (partIndex < 0)
+            if (partIndex < 0 || hideBackdrop && partIndex is >= 1 and <= 3)
             {
                 continue;
             }

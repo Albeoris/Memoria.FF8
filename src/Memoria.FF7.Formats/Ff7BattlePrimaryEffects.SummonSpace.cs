@@ -19,7 +19,7 @@ public readonly record struct Ff7BattleSummonSpace(int TargetZ, int Yaw)
 
 public static partial class Ff7BattlePrimaryEffects
 {
-    private static int SummonEase(int progress, int easing)
+    internal static int SummonEase(int progress, int easing)
     {
         int magnitude = Math.Abs(easing);
         int eased = Ff7BattleWhirlsandSurface.Ease(easing < 0 ? 4096 - progress : progress, magnitude >> 8);

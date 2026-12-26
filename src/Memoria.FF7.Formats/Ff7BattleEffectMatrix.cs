@@ -4,12 +4,18 @@ internal static partial class Ff7BattleEffectMatrix
 {
     public static Ff7BattleSearchScopeBasis RotateXyz(BattleRotationWords rotation)
     {
+        var (x, y, z) = RotateXyzAxes(rotation);
+        return new(new(x.X, x.Y, x.Z), new(y.X, y.Y, y.Z), new(z.X, z.Y, z.Z));
+    }
+
+    public static (Ff7BattleParticlePoint Right, Ff7BattleParticlePoint Up, Ff7BattleParticlePoint Forward) RotateXyzAxes(BattleRotationWords rotation)
+    {
         (float sx, float cx) = Trig(rotation.X);
         (float sy, float cy) = Trig(rotation.Y);
         (float sz, float cz) = Trig(rotation.Z);
         float sxsy = (float)((double)sx * sy);
         float cxsy = (float)((double)cx * sy);
-        return new(
+        return (
             new(Word((float)((double)cy * cz)), Word((float)((double)sxsy * cz + (double)cx * sz)), Word((float)(-(double)cxsy * cz + (double)sx * sz))),
             new(Word((float)(-(double)cy * sz)), Word((float)(-(double)sxsy * sz + (double)cx * cz)), Word((float)((double)cxsy * sz + (double)sx * cz))),
             new(Word(sy), Word((float)(-(double)sx * cy)), Word((float)((double)cx * cy))));

@@ -51,7 +51,7 @@ public sealed partial class Ff7BattleRenderer
         }, vertexScale: draw.Resource is 9 or 11 ? 50 : 200);
         Matrix4x4 world = Matrix4x4.CreateScale(draw.Scale / 4096f) * (draw.Basis?.Matrix ?? CameraFacingBasis(view));
         world.Translation = draw.Position.Position;
-        float alpha = (4096 - draw.Transparency) / 4096f;
+        byte weight = Ff7BattleStageFade.Alpha((short)draw.Transparency);
         int? blend = draw.Resource is 1 or 3 or 4 ? 1 : null;
         ReadOnlyMemory<Vector3> positions = default;
         if (draw.Resource is 0 or 1)
@@ -70,7 +70,7 @@ public sealed partial class Ff7BattleRenderer
             positions = gungnirPositions;
             world = Matrix4x4.Identity;
         }
-        DrawModel(renderer, model.Mesh, model.Textures, world, view, BeginEffectMaterial(), alpha, cameraPositions: positions, effectBlendMode: blend);
+        DrawModel(renderer, model.Mesh, model.Textures, world, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, weight), cameraPositions: positions, effectBlendMode: blend);
     }
 
     private void DrawGungnirCloud(ITriangleRenderer renderer, Ff7BattlePrimaryGungnirDraw draw, CameraView view)

@@ -21,6 +21,8 @@ internal static partial class NativeBattleSummonModelTests
         var effects = Ff7BattlePrimaryEffects.ScheduleNeoBahamut(new(), 0, 0, 0);
         int[] counts = new int[21];
         int terrain = 0;
+        int sky = 0;
+        int horizon = 0;
         foreach (var (end, expected) in new[] { (24, 48), (50, 921), (169, 1426), (429, 1742), (489, 1990), (519, 2858), (565, 3298) })
         {
             while (effects.Tick < end)
@@ -37,6 +39,27 @@ internal static partial class NativeBattleSummonModelTests
                     {
                         terrain++;
                         Check(ground.Frame == frame - 25 && ground.Fragments.Length == (frame < 490 ? 0 : 434), $"Neo Bahamut ground lost its phase at {frame}.");
+                        Check((ground.Sky is not null) == (frame is >= 170 and < 540), $"Neo Bahamut sky lifetime changed at {frame}.");
+                        if (ground.Sky is { } color)
+                        {
+                            sky++;
+                            if (color.Glow is not null)
+                            {
+                                horizon++;
+                            }
+                            Ff7BattleNeoSky expectedSky = frame switch
+                            {
+                                409 => new(20, 80, 159),
+                                429 => new(9, 34, 68),
+                                430 => new(8, 32, 64),
+                                437 => new(19, 77, 153),
+                                444 => new(30, 122, 242),
+                                >= 520 => new(32, 128, null),
+                                <= 388 or >= 445 => new(32, 128, 255),
+                                _ => color
+                            };
+                            Check(color == expectedSky, $"Neo Bahamut lost the sky transition at {frame}. Expected {expectedSky}, received {color}.");
+                        }
                     }
                 }
                 if (frame is 35 or 408 or 500 or 521)
@@ -52,6 +75,7 @@ internal static partial class NativeBattleSummonModelTests
             }
         }
         Check(terrain == 540 && counts[..5] is [109, 62, 30, 275, 100] && counts[11..20] is [170, 170, 260, 45, 80, 300, 1320, 128, 300], $"Neo Bahamut terrain {terrain} and layers {string.Join(',', counts)}.");
+        Check(sky == 370 && horizon == 350, $"Neo Bahamut retained the background for {sky} passes and the horizon for {horizon}.");
         Check(random.Capture().CrtSeed == 0x5B9F12E3 && !effects.HasCallbacks && !effects.HideScene, "Neo Bahamut exit changed.");
         int last = -1;
         if (CheckSummonLayers(0x43, battle =>

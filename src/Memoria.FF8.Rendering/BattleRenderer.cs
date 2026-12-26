@@ -147,7 +147,7 @@ public sealed partial class BattleRenderer
         return RenderOutput();
     }
 
-    private sealed class EffectOverlayPass(ITriangleRenderer host) : ITriangleRenderer
+    internal sealed class EffectOverlayPass(ITriangleRenderer host) : ITriangleRenderer
     {
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {

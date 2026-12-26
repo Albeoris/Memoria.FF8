@@ -140,6 +140,7 @@ public sealed class Ff7BattleShadowTests
         using GpuTriangleRenderer gpu = new(device.Device);
         List<int> hostPixels = [];
         List<int> guestPixels = [];
+        CheckSummonVisibility();
         foreach (SceneCameraPlacement camera in SceneBattleData.Read(formation).Cameras.Distinct())
         {
             hostPixels.Add(Darkened(new(camera, [actor with { ShadowSuppressed = true }]), new(camera, [actor])));
@@ -147,6 +148,30 @@ public sealed class Ff7BattleShadowTests
         }
         Assert.True(hostPixels.Max() > 16, $"The native shadow must survive actual arena depth: {string.Join(',', hostPixels)}.");
         Assert.True(guestPixels.Max() > 16, $"The mapped native shadow must survive actual arena depth: {string.Join(',', guestPixels)}.");
+
+        void CheckSummonVisibility()
+        {
+            SceneCameraPlacement camera = new(new(150, -1100, -6500), new(0, -620, 1700));
+            Ff7BattleActorVisual host = actor with { Slot = 4 };
+            Ff7BattleRenderFrame frame = new(camera, [host])
+            {
+                CaptureActorBounds = true,
+                Guest = guest with { HostSlot = 1 }
+            };
+            foreach (ushort mask in new ushort[] { 0x10, 0x02, 0x12, 0 })
+            {
+                Ff7BattlePrimaryState stage = new() { HideScene = true, SceneActorMask = mask };
+                renderer.Render(gpu, 320, 240, frame with { PrimaryEffects = stage });
+                Assert.Equal((mask & 0x10) != 0, renderer.TryGetActorBounds(4, out _));
+                Assert.Equal((mask & 2) != 0, renderer.TryGetActorBounds(1, out _));
+            }
+            var deferred = host with { ModelModifiers = new(Deferred: true) };
+            renderer.Render(gpu, 320, 240, frame with { Actors = [deferred], PrimaryEffects = new() { HideScene = true, SceneActorMask = 0x10 } });
+            Assert.True(renderer.TryGetActorBounds(4, out _));
+            renderer.Render(gpu, 320, 240, frame);
+            Assert.True(renderer.TryGetActorBounds(4, out _));
+            Assert.True(renderer.TryGetActorBounds(1, out _));
+        }
 
         int Darkened(Ff7BattleRenderFrame disabled, Ff7BattleRenderFrame enabled)
         {

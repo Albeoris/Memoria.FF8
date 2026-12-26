@@ -50,39 +50,12 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         PixelImage texture = kjataGround ?? throw new InvalidOperationException("FFVII Kjata requires a terrain capture.");
-        TriangleMaterial material = new(texture, TriangleBlend.Replace, TriangleDepthComparison.Always, true, Sampler: TriangleSampler.PointClamp);
-        Span<CameraSpaceVertex> vertices = stackalloc CameraSpaceVertex[32];
-        for (int ring = 0; ring <= 32; ring++)
+        Span<int> heights = stackalloc int[33];
+        for (int ring = 0; ring < heights.Length; ring++)
         {
-            int current = (ring & 1) * 16;
-            int previous = 16 - current;
-            int radius = Math.Min(127, ring * 4);
-            int height = draw.RingHeight(ring);
-            for (int sector = 0; sector < 16; sector++)
-            {
-                (int sine, int cosine) = WhirlsandDirections[sector];
-                int x = radius * 96 * sine >> 12;
-                int z = -5000 + (-radius * 96 * cosine >> 12);
-                int u = 128 + (radius * sine >> 12);
-                int v = 128 + (radius * cosine >> 12);
-                Vector3 point = draw.Space.World(new Vector3(x, height, z));
-                vertices[current + sector] = new(view.Transform(point), new(u / 256f, v / 256f));
-            }
-            if (ring == 0)
-            {
-                continue;
-            }
-            for (int sector = 0; sector < 16; sector++)
-            {
-                int next = (sector + 1) & 15;
-                var a = vertices[previous + sector];
-                var b = vertices[previous + next];
-                var c = vertices[current + sector];
-                var d = vertices[current + next];
-                CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
-                CameraSpaceTriangleSubmission.Draw(renderer, b, d, c, view.Width, view.Height, view.Focal, material);
-            }
+            heights[ring] = draw.RingHeight(ring);
         }
+        DrawSummonRings(renderer, view, texture, draw.Space, heights, 96, -5000);
     }
 
     private void DrawKjata(ITriangleRenderer renderer, Ff7BattlePrimaryKjataTrailDraw draw, CameraView view)

@@ -161,7 +161,7 @@ public static partial class Ff7BattlePrimaryEffects
             {
                 Ff7BattleActorModelModifiers actor = pass.ReadActorModel(slot);
                 pass.WriteActorModel(new(slot, actor with { ShadowSuppressed = controller.Suppressed, Visible = false, ScaleOverride = false }));
-                pass.Allocate(new Ff7BattlePrimaryIce3Flash { Owner = controller.Owner });
+                pass.Allocate(new Ff7BattlePrimaryGoblinPunchFlash(3) { Owner = controller.Owner });
             }
             if (age is >= 3 and <= 11)
             {

@@ -6,6 +6,24 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightsShatter), "KnightsShatter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightsLift), "KnightsLift")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryChocobo), "Chocobo")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryChocoboSmoke), "ChocoboSmoke")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightParticle), "KnightParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryZeroRay), "ZeroRay")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryBahamutZero), "BahamutZero")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryZeroRing), "ZeroRing")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryZeroGroup), "ZeroGroup")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPhoenix), "Phoenix")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoon), "Typoon")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonWind), "TypoonWind")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonSmoke), "TypoonSmoke")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonFunnel), "TypoonFunnel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonRocks), "TypoonRocks")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonTarget), "TypoonTarget")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLeviathanController), "LeviathanController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLeviathanParticle), "LeviathanParticle")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHades), "Hades")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHadesLayer), "HadesLayer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHadesSmoke), "HadesSmoke")]
@@ -665,6 +683,23 @@ public sealed record Ff7BattlePrimaryResourceRelease : Ff7BattlePrimaryCallback
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightsShatterDraw), "KnightsShatter")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightsFloorDraw), "KnightsFloor")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightsGateDraw), "KnightsGate")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightsSkyDraw), "KnightsSky")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryChocoboDraw), "Chocobo")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryKnightDraw), "Knight")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryZeroModelDraw), "ZeroModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryZeroGroupDraw), "ZeroGroup")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryZeroSkyDraw), "ZeroSky")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPhoenixDraw), "Phoenix")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPhoenixGroundDraw), "PhoenixGround")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryPhoenixRibbonDraw), "PhoenixRibbon")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonDraw), "Typoon")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonFunnelDraw), "TypoonFunnel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonDebrisDraw), "TypoonDebris")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryTypoonHolesDraw), "TypoonHoles")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLeviathanDraw), "Leviathan")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHadesDraw), "Hades")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHadesSmokeDraw), "HadesSmoke")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryHadesTrailDraw), "HadesTrail")]
@@ -1021,6 +1056,7 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public Func<IReadOnlyList<Ff7BattleParticlePoint>>? IfritFlight { get; init; }
     public Func<Ff7BattleSummonTerrain>? RamuhRock { get; init; }
     public Func<Ff7BattleHadesField>? HadesField { get; init; }
+    public Func<Ff7BattleTypoonLayout>? TypoonLayout { get; init; }
     public Func<IReadOnlyList<Ff7BattleParticlePoint>>? NeoBahamutRim { get; init; }
     public Func<(Ff7BattleParticlePoint Orbit, Ff7BattleParticlePoint Focus)>? SuperNovaProjection { get; init; }
     public Func<int, int>? BaseCollisionRadius { get; init; }
@@ -1032,6 +1068,9 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public Func<int, int, BattleRotationWords>? JointRotation { get; init; }
     public Func<int, BattleRotationWords>? WeaponRotation { get; init; }
     public Func<int, Vector3, Vector3>? SummonPoint { get; init; }
+    public Func<int, Matrix4x4>? SummonJoint { get; init; }
+    public Func<int, int, int, Vector3, Vector3>? KnightPoint { get; init; }
+    public Func<int, int, (int Scale, int Transparency, Vector3 Position)?>? KnightPose { get; init; }
     public Func<Vector3>? SummonRoot { get; init; }
     public Func<SceneCameraPlacement>? CurrentCamera { get; init; }
     public Func<SceneCameraPlacement>? ScriptCamera { get; init; }
@@ -1062,6 +1101,10 @@ public sealed record Ff7BattlePrimaryState
     public Ff7BattleSearchScopeBasis? BeamGunBasis { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public short BreakYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int KnightsStagesCompleted { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int PhoenixRayAngle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ulong? SlotMuzzles { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -1154,6 +1197,8 @@ public sealed record Ff7BattlePrimaryState
     public bool FlareDimmed { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HideScene { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort SceneActorMask { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Ff7BattleCometSpin CometSpin { get; init; }
     public byte FrogSongBrightness { get; init; } = 128;
@@ -2099,6 +2144,32 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryHadesTrail:
             case Ff7BattlePrimaryHadesTarget:
                 return ExecuteHades(callback, pass);
+            case Ff7BattlePrimaryLeviathanController:
+            case Ff7BattlePrimaryLeviathanParticle:
+                return ExecuteLeviathan(callback, pass);
+            case Ff7BattlePrimaryTypoon:
+            case Ff7BattlePrimaryTypoonWind:
+            case Ff7BattlePrimaryTypoonSmoke:
+            case Ff7BattlePrimaryTypoonFunnel:
+            case Ff7BattlePrimaryTypoonRocks:
+            case Ff7BattlePrimaryTypoonTarget:
+                return ExecuteTypoon(callback, pass);
+            case Ff7BattlePrimaryPhoenix:
+                return ExecutePhoenix(callback, pass);
+            case Ff7BattlePrimaryZeroRay:
+            case Ff7BattlePrimaryBahamutZero:
+            case Ff7BattlePrimaryZeroRing:
+            case Ff7BattlePrimaryZeroGroup:
+                return ExecuteBahamutZero(callback, pass);
+            case Ff7BattlePrimaryKnightParticle knightParticle:
+                return ExecuteKnightParticle(knightParticle, pass);
+            case Ff7BattlePrimaryChocobo:
+            case Ff7BattlePrimaryChocoboSmoke:
+                return ExecuteChocobo(callback, pass);
+            case Ff7BattlePrimaryKnightsLift lift:
+                return ExecuteKnightsLift(lift, pass);
+            case Ff7BattlePrimaryKnightsShatter shatter:
+                return ExecuteKnightsShatter(shatter, pass);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:
@@ -2251,6 +2322,8 @@ public static partial class Ff7BattlePrimaryEffects
         public Ff7BattleBubblePool Bubbles;
         public Ff7BattleSearchScopeBasis? BeamGunBasis;
         public short BreakYaw;
+        public int KnightsStagesCompleted;
+        public int PhoenixRayAngle;
         public ulong? SlotMuzzles;
         public short TifaLandingHeight;
         public Ff7BattleVortexField? FinishingVortex;
@@ -2297,6 +2370,7 @@ public static partial class Ff7BattlePrimaryEffects
         public short TornadoYaw;
         public bool FlareDimmed;
         public bool HideScene;
+        public ushort SceneActorMask;
         public Ff7BattleCometSpin CometSpin;
         public byte FrogSongBrightness;
         public short ChocobuckleFacingX;
@@ -2340,6 +2414,8 @@ public static partial class Ff7BattlePrimaryEffects
             Bubbles = state.Bubbles;
             BeamGunBasis = state.BeamGunBasis;
             BreakYaw = state.BreakYaw;
+            KnightsStagesCompleted = state.KnightsStagesCompleted;
+            PhoenixRayAngle = state.PhoenixRayAngle;
             SlotMuzzles = state.SlotMuzzles;
             TifaLandingHeight = state.TifaLandingHeight;
             FinishingVortex = state.FinishingVortex;
@@ -2460,6 +2536,8 @@ public static partial class Ff7BattlePrimaryEffects
                 Slots = Slots,
                 BeamGunBasis = BeamGunBasis,
                 BreakYaw = BreakYaw,
+                KnightsStagesCompleted = KnightsStagesCompleted,
+                PhoenixRayAngle = PhoenixRayAngle,
                 SlotMuzzles = SlotMuzzles,
                 TifaLandingHeight = TifaLandingHeight,
                 FinishingVortex = FinishingVortex,
@@ -2506,6 +2584,7 @@ public static partial class Ff7BattlePrimaryEffects
                 TornadoYaw = TornadoYaw,
                 FlareDimmed = FlareDimmed,
                 HideScene = HideScene,
+                SceneActorMask = SceneActorMask,
                 CometSpin = CometSpin,
                 FrogSongBrightness = FrogSongBrightness,
                 ChocobuckleFacingX = ChocobuckleFacingX,

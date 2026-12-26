@@ -7,7 +7,7 @@ using Memoria.FF8.Rendering;
 namespace Memoria.FF8.App.Tests;
 
 [Collection("GPU rendering")]
-public sealed class Ff7BattleSharedEffectTests
+public sealed partial class Ff7BattleSharedEffectTests
 {
     [Fact]
     public void EffectDescriptorsSetBlendAndAlphaOnEveryDraw()
@@ -24,6 +24,17 @@ public sealed class Ff7BattleSharedEffectTests
 
     [Fact]
     public void OriginalSharedEffectsDrawAndReleaseEveryLayer()
+    {
+        CheckLayers(summons: false);
+    }
+
+    [Fact]
+    public void OriginalSummonsDrawAndReleaseEveryLayer()
+    {
+        CheckLayers(summons: true);
+    }
+
+    private static void CheckLayers(bool summons)
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Select the original FFVII installation.");
@@ -61,6 +72,19 @@ public sealed class Ff7BattleSharedEffectTests
         renderer.Render(gpu, 320, 240, new(camera, []));
         var baseline = GpuTestDevice.Read(gpu.Target);
         List<string> missingLayers = [];
+        SceneFormation groundFormation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(300)!;
+        Ff7BattleRenderer groundRenderer = new(archive, groundFormation.LocationId, magic, Ff7BattleCureResources.Load(installation), grenadeTexture: Ff7BattleGrenadeResources.Load(installation), shadow: Ff7BattleShadowResources.Load(installation, groundFormation.LocationId), effectInstallation: installation);
+        Ff7BattlePrimaryContext beamContext = context with
+        {
+            JointPoint = (actor, _) => actor == 0 ? new(-500, -200, 6200) : new(500, -300, 7400),
+            Hitmarks = Ff7PcExecutableData.LoadBattleHitmarks(installation, magic)
+        };
+        if (summons)
+        {
+            VerifySummonLayers(Verify, installation, context, beamContext, groundRenderer, target);
+            CheckMissingLayers();
+            return;
+        }
         Verify(Ff7BattlePrimaryEffects.ScheduleWind(new(), 0x10, false), "Bird Wing cloud", draw => draw is Ff7BattlePrimaryWindCloudDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleWind(new(), 0x10, false), "Bird Wing spiral", draw => draw is Ff7BattlePrimaryWindSpiralDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleWind(new(), 0x10, true), "Great Gale", draw => draw is Ff7BattlePrimaryWindCloudDraw);
@@ -96,8 +120,6 @@ public sealed class Ff7BattleSharedEffectTests
         Verify(Ff7BattlePrimaryEffects.ScheduleLife2(new(), 0, 0x10, false), "Life2 sparks", draw => draw is Ff7BattlePrimaryLife2SparkDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleLife2(new(), 0, 0x10, true), "Angel Whisper", draw => draw is Ff7BattlePrimaryReviveModelDraw);
         SceneCameraPlacement overhead = new(new(150, -2900, -1800), new(0, 0, 0));
-        SceneFormation groundFormation = SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path).FindFormation(300)!;
-        Ff7BattleRenderer groundRenderer = new(archive, groundFormation.LocationId, magic, Ff7BattleCureResources.Load(installation), grenadeTexture: Ff7BattleGrenadeResources.Load(installation), shadow: Ff7BattleShadowResources.Load(installation, groundFormation.LocationId), effectInstallation: installation);
         foreach (ushort mask in new ushort[] { 0x10, 0x30 })
         {
             foreach (Ff7BattleQuakeLayer layer in Enum.GetValues<Ff7BattleQuakeLayer>())
@@ -496,11 +518,6 @@ public sealed class Ff7BattleSharedEffectTests
         Verify(ultrasound, "Ultrasound waves", draw => draw is Ff7BattlePrimaryUltrasoundDraw { Resource: 0 });
         Verify(ultrasound, "Ultrasound impact", draw => draw is Ff7BattlePrimaryUltrasoundDraw { Resource: 1 });
 
-        Ff7BattlePrimaryContext beamContext = context with
-        {
-            JointPoint = (actor, _) => actor == 0 ? new(-500, -200, 6200) : new(500, -300, 7400),
-            Hitmarks = Ff7PcExecutableData.LoadBattleHitmarks(installation, magic)
-        };
         // This stream selects all four debris meshes during the seven emissions.
         Ff7BattleRngState beamSeed = seed with { CrtSeed = 4 };
         SceneCameraPlacement beamView = new(new(150, -5200, 1000), new(0, -250, 6600));
@@ -1335,162 +1352,6 @@ public sealed class Ff7BattleSharedEffectTests
                 Verify(slotActor, "Toy Soldiers flash", draw => draw is Ff7BattlePrimarySlotActorDraw { Flash: >= 0 });
             }
         }
-        Ff7BattlePrimaryState shiva = Ff7BattlePrimaryEffects.ScheduleShiva(new(), -3000, 0);
-        Ff7BattlePrimaryContext shivaContext = context with { SummonPoint = (_, local) => new Vector3(100, -2500, -2000) + local };
-        SceneCameraPlacement shivaCamera = new(new(0, -4800, -13000), new(0, -1800, 0));
-        foreach (int resource in new[] { 0, 1, 2, 3, 4, 6, 7, 8, 10 })
-        {
-            Verify(shiva, $"Shiva {resource}", draw => draw is Ff7BattlePrimaryShivaDraw packet && packet.Resource == resource, resource == 3 ? new(new(4800, -3200, -11000), new(4800, -1400, -1800)) : shivaCamera, effectContext: shivaContext, maxTicks: 280);
-        }
-        Verify(shiva, "Shiva snow", draw => draw is Ff7BattlePrimaryShivaFlakesDraw, shivaCamera, effectContext: shivaContext, maxTicks: 280);
-        Verify(shiva, "Shiva sparks", draw => draw is Ff7BattlePrimaryShivaSparksDraw, shivaCamera, effectContext: shivaContext, maxTicks: 280);
-        Verify(shiva, "Shiva crystal fragments", draw => draw is Ff7BattlePrimaryShivaShatterDraw, shivaCamera, effectContext: shivaContext, maxTicks: 280);
-        Ff7BattlePrimaryState bahamut = Ff7BattlePrimaryEffects.ScheduleBahamut(new(), -8000, 0);
-        Ff7BattlePrimaryContext bahamutContext = context with { SummonRoot = () => new(0, -18000, -8000) };
-        SceneCameraPlacement skyCamera = new(new(150, -12500, -14500), new(0, -20000, -8000));
-        SceneCameraPlacement beamCamera = new(new(9500, -8400, -10400), new(0, -5300, -2900));
-        foreach (int resource in new[] { 2, 3, 4, 5, 6, 7, 8, 9, 26, 27 })
-        {
-            Verify(bahamut, $"Bahamut {resource}", draw => draw is Ff7BattlePrimaryBahamutModelDraw packet && packet.Resource == resource, resource is 2 or 3 or 4 ? skyCamera : resource == 6 ? new(new(0, -7900, -5550), new(0, -8300, -6000)) : beamCamera, effectContext: bahamutContext, maxTicks: 368);
-        }
-        Verify(bahamut, "Bahamut sky flare", draw => draw is Ff7BattlePrimaryBahamutSpriteDraw { Resource: 1 }, skyCamera, effectContext: bahamutContext, maxTicks: 368);
-        Verify(bahamut, "Bahamut blast", draw => draw is Ff7BattlePrimaryBahamutSpriteDraw { Resource: >= 10 }, beamCamera, effectContext: bahamutContext, maxTicks: 368);
-        Verify(bahamut, "Bahamut rays", draw => draw is Ff7BattlePrimaryBahamutRaysDraw, beamCamera, effectContext: bahamutContext, maxTicks: 368);
-        Ff7BattlePrimaryState ifrit = Ff7BattlePrimaryEffects.ScheduleIfrit(new(), -3000, 0);
-        SceneCameraPlacement ifritCamera = new(new(150, -3000, -12000), new(0, -1450, 0));
-        var flight = new Ff7BattleParticlePoint[137];
-        SceneCameraPlacement trailCamera = new(new(4000, -1300, 0), new(0, -1000, 0));
-        Ff7BattlePrimaryContext ifritContext = context with { IfritFlight = () => flight, CurrentCamera = () => trailCamera, SummonPoint = (_, _) => new(100, -2350, 1000) };
-        for (int i = 0; i < 15; i++)
-        {
-            int resource = i;
-            Verify(ifrit, $"Ifrit {resource}", draw => draw is Ff7BattlePrimaryIfritDraw packet && packet.Resource == resource, ifritCamera, effectContext: ifritContext);
-        }
-        Verify(ifrit, "Ifrit ground", draw => draw is Ff7BattlePrimaryIfritMeshDraw { Ground: true }, ifritCamera, effectContext: ifritContext);
-        Verify(ifrit, "Ifrit flame", draw => draw is Ff7BattlePrimaryIfritMeshDraw { Ground: false }, ifritCamera, effectContext: ifritContext);
-        Verify(ifrit, "Ifrit embers", draw => draw is Ff7BattlePrimaryIfritEmberDraw, trailCamera, effectContext: ifritContext);
-        Verify(ifrit, "Ifrit heat", draw => draw is Ff7BattlePrimaryIfritCaptureDraw, ifritCamera, effectContext: ifritContext);
-        var fragments = Ff7BattlePrimaryEffects.PrepareTitan(random.NextCrt);
-        Ff7BattlePrimaryState titan = Ff7BattlePrimaryEffects.ScheduleTitan(new(), -3000, 0, 0, fragments);
-        SceneCameraPlacement slabCamera = new(new(150, -6200, -6900), new(0, -1250, 500));
-        foreach ((int start, int end) in new[] { (4, 18), (19, 78), (99, 163), (164, 178) })
-        {
-            Verify(titan, $"Titan terrain {start}", draw => draw is Ff7BattlePrimaryTitanDraw { Resource: 0 } terrain && terrain.Frame >= start && terrain.Frame <= end, start < 90 ? ifritCamera : slabCamera, arena: groundRenderer, effectContext: beamContext);
-        }
-        for (int i = 1; i <= 3; i++)
-        {
-            int resource = i;
-            Verify(titan, $"Titan {resource}", draw => draw is Ff7BattlePrimaryTitanDraw packet && packet.Resource == resource, slabCamera, arena: groundRenderer, effectContext: beamContext);
-        }
-        Ff7BattlePrimaryState kjata = Ff7BattlePrimaryEffects.ScheduleKjata(new(), 0, 0);
-        foreach (int frame in new[] { 14, 58, 86, 124 })
-        {
-            Verify(kjata, $"Kjata field {frame}", draw => draw is Ff7BattlePrimaryKjataFieldDraw field && field.Age == frame, ifritCamera, maxTicks: 420);
-        }
-        foreach (int resource in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 23 })
-        {
-            Verify(kjata, $"Kjata {resource}", draw => draw is Ff7BattlePrimaryKjataDraw packet && packet.Resource == resource, ifritCamera, maxTicks: 420);
-        }
-        var ramuhRock = Ff7PcExecutableData.LoadBattleRamuhRock(installation);
-        Ff7BattlePrimaryContext ramuhContext = context with { RamuhRock = () => ramuhRock, SummonPoint = (_, _) => new(100, -2500, 500) };
-        Ff7BattlePrimaryState ramuh = Ff7BattlePrimaryEffects.ScheduleRamuh(new(), -3000, 0, 0x10);
-        foreach (int resource in new[] { 0, 1, 2, 3, 5, 6, 7, 8, 10, 11, 12, 14 })
-        {
-            Verify(ramuh, $"Ramuh {resource}", draw => draw is Ff7BattlePrimaryRamuhDraw packet && packet.Resource == resource, resource == 10 ? new(new(150, -600, -2000), target) : ifritCamera, effectContext: ramuhContext, maxTicks: 280);
-        }
-        Verify(kjata, "Kjata fire trail", draw => draw is Ff7BattlePrimaryKjataTrailDraw, ifritCamera, maxTicks: 420);
-        Verify(kjata, "Kjata ground", draw => draw is Ff7BattlePrimaryKjataGroundDraw { Age: >= 13 }, slabCamera, arena: groundRenderer, maxTicks: 420);
-        Ff7BattlePrimaryState odin = Ff7BattlePrimaryEffects.ScheduleOdin(new(), 2200, 0, 0x10, 0);
-        int bladeFrame = 0;
-        Ff7BattlePrimaryContext odinContext = context with
-        {
-            SummonPoint = (joint, point) =>
-            {
-                if (joint is 8 or 18 && point == Vector3.Zero)
-                {
-                    bladeFrame++;
-                }
-                return point + new Vector3(200 * (bladeFrame % 9 - 4), -1300, 500);
-            }
-        };
-        for (int i = 0; i <= 7; i++)
-        {
-            bladeFrame = 0;
-            int resource = i;
-            Verify(odin, $"Odin {resource}", draw => draw is Ff7BattlePrimaryOdinDraw packet && packet.Resource == resource, ifritCamera, effectContext: odinContext, maxTicks: 320);
-        }
-        var neoRim = Ff7PcExecutableData.LoadBattleNeoBahamutRim(installation);
-        var neoContext = context with { NeoBahamutRim = () => neoRim, ModelMask = 0 };
-        var neo = Ff7BattlePrimaryEffects.ScheduleNeoBahamut(new(), 0, 0, 0);
-        SceneCameraPlacement neoClouds = new(new(150, -8500, -18000), new(0, -20000, 0));
-        SceneCameraPlacement neoCharge = new(new(400, -1600, -13500), new(0, -1500, -7500));
-        for (int i = 0; i <= 20; i++)
-        {
-            int resource = i;
-            var eye = resource switch
-            {
-                2 or 3 or 11 or 12 or 14 => neoClouds,
-                4 => ifritCamera with { FocalLength = 180 },
-                13 => new SceneCameraPlacement(new(0, -18000, -5000), new(0, 5000, 0)),
-                18 => new SceneCameraPlacement(new(0, -6400, -9700), new(0, 0, 0)) { FocalLength = 300 },
-                0 or 1 or 15 or 17 or 20 => neoCharge,
-                _ => ifritCamera
-            };
-            Verify(neo, $"Neo Bahamut {resource}", draw => draw is Ff7BattlePrimaryNeoBahamutDraw packet && packet.Resource == resource, eye, effectContext: neoContext, maxTicks: 570, hideArena: resource == 13);
-        }
-        Verify(neo, "Neo Bahamut lift", draw => draw is Ff7BattlePrimaryNeoBahamutTerrainDraw { Frame: < 45 }, slabCamera, arena: groundRenderer, effectContext: neoContext, maxTicks: 570);
-        Verify(neo, "Neo Bahamut fracture", draw => draw is Ff7BattlePrimaryNeoBahamutTerrainDraw { Frame: >= 477 and < 495 }, slabCamera, arena: groundRenderer, effectContext: neoContext, maxTicks: 570);
-        var alexander = Ff7BattlePrimaryEffects.ScheduleAlexander(new(), -3000, 0);
-        var alexanderContext = context with { SummonRoot = () => new Vector3(0, -1800, -3000) };
-        foreach (int frame in new[] { 8, 86, 254 })
-        {
-            Verify(alexander, $"Alexander ground {frame}", draw => draw is Ff7BattlePrimaryAlexanderGroundDraw packet && packet.Age == frame, ifritCamera, arena: groundRenderer, effectContext: alexanderContext, maxTicks: 355);
-        }
-        foreach (int resource in new[] { 0, 1, 2, 8, 15 })
-        {
-            Verify(alexander, $"Alexander {resource}", draw => draw is Ff7BattlePrimaryAlexanderDraw packet && packet.Resource == resource, ifritCamera, effectContext: alexanderContext, maxTicks: 355);
-        }
-        foreach (int frame in new[] { 225, 262 })
-        {
-            Verify(alexander, $"Alexander beams {frame}", draw => draw is Ff7BattlePrimaryAlexanderBeamDraw packet && packet.Age == frame, ifritCamera, effectContext: alexanderContext, maxTicks: 355);
-        }
-        var gungnir = Ff7BattlePrimaryEffects.ScheduleGungnir(new(), 0, -3000, 0, 18);
-        foreach (int resource in new[] { 0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 })
-        {
-            bladeFrame = 0;
-            var eye = resource switch
-            {
-                0 or 13 => neoClouds,
-                1 => new SceneCameraPlacement(new(0, -32000, -6500), new(0, -20000, -3000)),
-                2 => new SceneCameraPlacement(new(100, -1500, -2400), new(0, -400, 500)),
-                14 => beamCamera,
-                _ => ifritCamera
-            };
-            Verify(gungnir, $"Gungnir {resource}", draw => draw is Ff7BattlePrimaryGungnirDraw packet && packet.Resource == resource, eye, effectContext: odinContext, maxTicks: 410);
-        }
-        var hadesField = Ff7PcExecutableData.LoadBattleHadesField(installation);
-        var hadesContext = context with { HadesField = () => hadesField };
-        var hades = Ff7BattlePrimaryEffects.ScheduleHades(new(), 0, 0, 0x10);
-        foreach (int resource in new[] { 0, 2, 4, 7, 8, 9, 10, 11, 12 })
-        {
-            var eye = resource switch
-            {
-                0 => overhead,
-                2 => new SceneCameraPlacement(new(2600, -3100, -8600), new(2800, -1700, -2800)),
-                11 => new SceneCameraPlacement(new(100, -5000, -12000), new(0, -4900, 0)),
-                _ => ifritCamera
-            };
-            Verify(hades, $"Hades {resource}", draw => draw is Ff7BattlePrimaryHadesDraw packet && packet.Resource == resource, eye, finalFade: new(0, 0, 0, 384), effectContext: hadesContext, maxTicks: 460);
-        }
-        foreach (var part in new[] { Ff7BattleHadesPart.Ground, Ff7BattleHadesPart.Stones, Ff7BattleHadesPart.Cauldron, Ff7BattleHadesPart.Steam, Ff7BattleHadesPart.Fog })
-        {
-            Verify(hades, $"Hades {part}", draw => draw is Ff7BattlePrimaryHadesSmokeDraw packet && packet.Part == part, slabCamera, finalFade: new(0, 0, 0, 384), effectContext: hadesContext, maxTicks: 460);
-        }
-        for (int sign = -1; sign <= 1; sign++)
-        {
-            int direction = sign;
-            Verify(hades, $"Hades trail {direction}", draw => draw is Ff7BattlePrimaryHadesTrailDraw trail && Math.Sign(trail.Width) == direction, ifritCamera, finalFade: new(0, 0, 0, 384), effectContext: hadesContext, maxTicks: 460);
-        }
         VerifyReviveFade();
         Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
         Verify(Ff7BattlePrimaryEffects.ScheduleCure(new(), 0x10, Ff7BattleCureKind.Howling), "Howling", draw => draw is Ff7BattlePrimaryCureDraw);
@@ -1540,7 +1401,15 @@ public sealed class Ff7BattleSharedEffectTests
             Verify(time, model.ToString(), draw => draw is Ff7BattlePrimaryTimeMagicDraw clock && clock.Model == model);
         }
 
-        Assert.Empty(missingLayers);
+        CheckMissingLayers();
+
+        void CheckMissingLayers()
+        {
+            if (missingLayers.Count != 0)
+            {
+                Assert.Fail("Unverified FFVII layers " + string.Join(", ", missingLayers));
+            }
+        }
 
         void VerifySecondary(Ff7BattleSecondaryCallback callback, string layer, bool transparent = false)
         {
@@ -1646,7 +1515,16 @@ public sealed class Ff7BattleSharedEffectTests
                     active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = new() { HideScene = true } });
                     hidden = GpuTestDevice.Read(gpu.Target);
                 }
-                active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = isolated });
+                try
+                {
+                    active.Render(gpu, 320, 240, new(eye, []) { PrimaryEffects = isolated });
+                }
+                catch (InvalidDataException error)
+                {
+                    missingLayers.Add($"{layer} ({error.Message})");
+                    observed = true;
+                    continue;
+                }
                 int changed = (isolated.HideScene ? hidden : background).Zip(GpuTestDevice.Read(gpu.Target)).Count(pair => pair.First.PackedValue != pair.Second.PackedValue);
                 if (transparent)
                 {

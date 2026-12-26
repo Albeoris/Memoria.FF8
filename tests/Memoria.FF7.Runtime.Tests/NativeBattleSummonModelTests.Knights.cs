@@ -59,7 +59,61 @@ internal static partial class NativeBattleSummonModelTests
         }
         using Ff7Session original = Ff7Session.NewGame(installation);
         Ff7BattleSummonCameraResources cameras = Ff7PcExecutableData.LoadBattleActorModelResources(installation).SummonCameras!;
-        RunCast(installation, original, models, cameras, 0x47);
+        int[] counts = new int[21];
+        int previousAge = -1;
+        int samples = 0;
+        uint expectedSeed = 0;
+        RunCast(installation, original, models, cameras, 0x47, battle =>
+        {
+            if (battle.Action?.Summon is not { } summon || summon.Age == previousAge)
+            {
+                return;
+            }
+            previousAge = summon.Age;
+            int age = summon.Age - 16;
+            if (age == -1)
+            {
+                expectedSeed = battle.Capture().Random.CrtSeed;
+            }
+            if (battle.PrimaryEffects is { } primary)
+            {
+                foreach (Ff7BattlePrimaryDraw packet in primary.Draws)
+                {
+                    if (packet is Ff7BattlePrimaryKnightDraw draw)
+                    {
+                        counts[draw.Resource]++;
+                    }
+                }
+            }
+            int expectedSamples = age switch
+            {
+                55 => 658,
+                165 => 1336,
+                274 => 3659,
+                479 => 6736,
+                637 => 8756,
+                871 => 12069,
+                1007 or 1039 => 13143,
+                1040 => 14363,
+                1070 or 1114 => 15182,
+                _ => 0
+            };
+            if (expectedSamples != 0)
+            {
+                for (; samples < expectedSamples; samples++)
+                {
+                    expectedSeed = unchecked(expectedSeed * 214013 + 2531011);
+                }
+                uint actual = battle.Capture().Random.CrtSeed;
+                Check(actual == expectedSeed, $"Knights changed the CRT stream at {age} after {samples} draws. Expected {expectedSeed:X8}, got {actual:X8}.");
+            }
+            if (age == 1114)
+            {
+                Check(battle.PrimaryEffects!.Slots.All(slot => slot is not (Ff7BattlePrimaryKnightsController or Ff7BattlePrimaryKnightParticle or Ff7BattlePrimaryKnightsLift or Ff7BattlePrimaryKnightsShatter)), "Knights retained a controller after its exit.");
+            }
+        });
+        Check(samples == 15182, "Knights did not finish its random sequence.");
+        Check(counts.SequenceEqual([0, 100, 0, 80, 80, 120, 23, 10, 10, 300, 98, 0, 0, 0, 0, 0, 448, 480, 0, 1319, 7568]), $"Knight draw lifetimes changed. Got {string.Join(',', counts)}.");
         Console.WriteLine("PASS installed FFVII Knights");
     }
 

@@ -6,6 +6,15 @@ namespace Memoria.FF7.Resources;
 
 public sealed partial class Ff7PcExecutableData
 {
+    public static Ff7BattleExplosionMesh ReadBattleSkyMesh(ReadOnlySpan<byte> table)
+    {
+        if (table.Length < 20)
+        {
+            throw new InvalidDataException("Truncated FFVII sky mesh.");
+        }
+        return ReadExplosionMesh(table);
+    }
+
     public static Ff7BattleExplosionMesh LoadBattleNeoBahamutGround(Ff7Installation installation)
     {
         var mesh = ReadExplosionMesh(GetNativeImage(installation).ReadVirtual(0x7F6D90, 4 + 243 * 8 + 16 + 386 * 16 + 48 * 20));

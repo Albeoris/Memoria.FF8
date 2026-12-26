@@ -1,13 +1,17 @@
 namespace Memoria.FF7.Formats;
 
-public sealed record Ff7BattlePrimaryKnightsController : Ff7BattlePrimaryCallback;
+public sealed partial record Ff7BattlePrimaryKnightsController : Ff7BattlePrimaryCallback
+{
+    public Ff7BattleSummonSpace Space { get; init; }
+    public ushort Targets { get; init; }
+}
 
 public static partial class Ff7BattlePrimaryEffects
 {
-    public static Ff7BattlePrimaryState ScheduleKnights(Ff7BattlePrimaryState state, int owner = 0)
+    public static Ff7BattlePrimaryState ScheduleKnights(Ff7BattlePrimaryState state, int owner = 0, int targetZ = 0, int yaw = 0, ushort targets = 0)
     {
         PrimaryPass pass = new(state, null);
-        pass.Allocate(new Ff7BattlePrimaryKnightsController { Owner = owner });
+        pass.Allocate(new Ff7BattlePrimaryKnightsController { Owner = owner, Space = new(targetZ, yaw), Targets = targets });
         return pass.Finish(state.Tick, preserveReceipts: true);
     }
 
@@ -28,6 +32,12 @@ public static partial class Ff7BattlePrimaryEffects
                 pass.HideScene = false;
                 pass.StageTransparency = 0;
                 return null;
+        }
+        if (controller.Targets != 0)
+        {
+            controller = TickKnightStage(controller, pass);
+            controller = TickKnightWeapons(controller, pass);
+            TickKnightMagic(controller, pass);
         }
         return controller with { Age = controller.Age + 1 };
     }

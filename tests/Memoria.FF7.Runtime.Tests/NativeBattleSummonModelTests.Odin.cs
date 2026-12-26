@@ -53,6 +53,15 @@ internal static partial class NativeBattleSummonModelTests
                 if (t is >= 259 and < 289)
                 {
                     int target = t < 274 ? 4 : 5;
+                    int level = (t - contact) switch
+                    {
+                        3 => 255,
+                        4 => 170,
+                        5 => 85,
+                        _ => 0
+                    };
+                    var pulse = battle.PrimaryEffects.Draws.OfType<Ff7BattlePrimaryMindblowPulseDraw>().SingleOrDefault();
+                    Check((pulse?.Brightness ?? 0) == level, $"Odin cut flash at {t} was {pulse?.Brightness ?? 0}, expected {level}.");
                     Check(odin.Target == target && battle.Action?.Summon?.CameraView is { } view && view.Position == new Ff7BattleCameraPoint(odin.Eye!.X, odin.Eye.Y, odin.Eye.Z) && view.Focus == new Ff7BattleCameraPoint(odin.Focus!.X, odin.Focus.Y, odin.Focus.Z), $"Odin did not follow target {target} at {t}.");
                     if (t == contact + 3)
                     {

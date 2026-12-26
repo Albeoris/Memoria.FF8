@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -6,11 +7,19 @@ namespace Memoria.FF7.Runtime;
 
 public static class Ff7BattleKnights
 {
-    internal static ReadOnlySpan<int> Entries => [115, 169, 228, 272, 336, 387, 429, 493, 536, 652, 718, 779, 895];
-    internal static ReadOnlySpan<int> Durations => [86, 72, 68, 84, 56, 48, 71, 51, 95, 76, 72, 71, 120];
-    internal static ReadOnlySpan<int> Strikes => [165, 219, 274, 324, 371, 401, 479, 519, 637, 703, 774, 835, 1007];
+    internal static ReadOnlySpan<int> Entries => Ff7BattleKnightMotion.Entries;
+    internal static ReadOnlySpan<int> Durations => Ff7BattleKnightMotion.Durations;
+    internal static ReadOnlySpan<int> Strikes => Ff7BattleKnightMotion.Strikes;
 
     public static Ff7BattleSummonModelDraw? Pose(Ff7BattleCameraMath angles, Ff7BattleSummonAnimation animation, int bank, int cinematicAge, int targetZ, int yaw)
+    {
+        Ff7BattleSummonModelDraw? model = Motion(angles, animation, bank, cinematicAge, targetZ, yaw);
+        return model is not null && IsDrawable(animation, model) ? model : null;
+    }
+
+    internal static bool IsDrawable(Ff7BattleSummonAnimation animation, Ff7BattleSummonModelDraw model) => model.Frame < animation.Model.BodyClips[model.Clip].FrameCount;
+
+    internal static Ff7BattleSummonModelDraw? Motion(Ff7BattleCameraMath angles, Ff7BattleSummonAnimation animation, int bank, int cinematicAge, int targetZ, int yaw)
     {
         int age = cinematicAge - Entries[bank];
         if (age <= 0 || age > Durations[bank])
@@ -19,10 +28,6 @@ public static class Ff7BattleKnights
         }
         int frame = bank == 12 ? age - Math.Clamp(age - 48, 0, 18) : age;
         int clip = animation.Sequence.Clips[0];
-        if (frame >= animation.Model.BodyClips[clip].FrameCount)
-        {
-            return null;
-        }
         // Each actor submits its previous placement before computing the next one.
         int t = age - 1;
         int scale = 4096;
@@ -216,8 +221,52 @@ public static class Ff7BattleKnights
 
 public sealed partial class Ff7BattleSession
 {
+    private readonly record struct KnightFrame(int Bank, int Time, int TargetZ, int Yaw, Ff7BattleSummonModelDraw? Pose, bool Drawable);
+    private KnightFrame[]? knightPoses;
+
+    private KnightFrame KnightModel(int bank, int time, Ff7BattleSummonPresentation summon)
+    {
+        knightPoses ??= new KnightFrame[2];
+        ref KnightFrame entry = ref knightPoses[bank & 1];
+        if (entry.Time != time || entry.Bank != bank || entry.TargetZ != summon.TargetZ || entry.Yaw != summon.Yaw)
+        {
+            string prefix = animations!.ActorResources!.SummonModels!.Banks(0x47)[bank];
+            Ff7BattleSummonAnimation animation = animations.GetSummonAnimation(prefix);
+            var pose = Ff7BattleKnights.Motion(animations.Placement.Angles, animation, bank, time, summon.TargetZ, summon.Yaw);
+            entry = new(bank, time, summon.TargetZ, summon.Yaw, pose, pose is not null && Ff7BattleKnights.IsDrawable(animation, pose));
+        }
+        return entry;
+    }
+
+    private (int Scale, int Transparency, Vector3 Position)? ActiveKnightPose(int bank, int time)
+    {
+        Ff7BattleSummonPresentation summon = state.Action?.Summon ?? throw new InvalidOperationException("FFVII Knight attachments require a summon.");
+        KnightFrame entry = KnightModel(bank, time, summon);
+        // The last update may still shed sparks after the clip stops accepting frames.
+        if (entry.Pose is not { } pose || !entry.Drawable && time != Ff7BattleKnights.Entries[bank] + Ff7BattleKnights.Durations[bank])
+        {
+            return null;
+        }
+        return (pose.Scale, pose.Transparency, pose.Position.ToVector());
+    }
+
+    private Vector3 ActiveKnightPoint(int bank, int time, int bone, Vector3 local)
+    {
+        Ff7BattleSummonPresentation summon = state.Action?.Summon ?? throw new InvalidOperationException("FFVII Knight attachments require a summon.");
+        KnightFrame entry = KnightModel(bank, time, summon);
+        if (!entry.Drawable || entry.Pose is not { } pose)
+        {
+            throw new InvalidOperationException("FFVII Knight attachment has no active pose.");
+        }
+        return SummonPoint(pose, bone, local);
+    }
+
     private Ff7BattleSummonModelDraw? AdvanceKnightsModels(Ff7BattleSummonPresentation summon, ref Ff7BattleModelSummonPresentation visual, IReadOnlyList<string> banks, int cinematicAge)
     {
+        if (cinematicAge > Ff7BattleKnights.Entries[^1] + Ff7BattleKnights.Durations[^1])
+        {
+            knightPoses = null;
+        }
         int bank = visual.BankIndex;
         while (bank + 1 < Ff7BattleKnights.Entries.Length && cinematicAge > Ff7BattleKnights.Entries[bank + 1])
         {
@@ -242,7 +291,8 @@ public sealed partial class Ff7BattleSession
             {
                 return null;
             }
-            return Ff7BattleKnights.Pose(animations!.Placement.Angles, animations.GetSummonAnimation(banks[index]), index, cinematicAge, summon.TargetZ, summon.Yaw);
+            KnightFrame entry = KnightModel(index, cinematicAge, summon);
+            return entry.Drawable ? entry.Pose : null;
         }
     }
 

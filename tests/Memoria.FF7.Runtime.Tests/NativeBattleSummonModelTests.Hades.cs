@@ -109,8 +109,24 @@ internal static partial class NativeBattleSummonModelTests
         Check(counts.SequenceEqual(expectedCounts) && trails.SequenceEqual([2820, 3720, 81]) && random.Capture().CrtSeed == 0x0239B5BA, $"Hades changed the draw order. {string.Join(',', counts)}, smoke {string.Join(',', smoke)}, ribbons {string.Join(',', trails)}, seed {random.Capture().CrtSeed:X8}.");
         Check(!effects.HasCallbacks && effects.StageTransparency == 384 && effects.Draws.Count == 0, "Hades left residual callbacks.");
         int last = -1;
+        bool released = false;
+        bool finished = false;
         bool installed = CheckSummonLayers(0x44, battle =>
         {
+            if (last == 449 && battle.PrimaryEffects?.Slots.OfType<Ff7BattlePrimaryHades>().Any() != true)
+            {
+                if (!released)
+                {
+                    Check(battle.StageFade is { Transparency: 384, Red: 0, Green: 0, Blue: 0, Ramp: null }, "Hades changed the last native stage write.");
+                    released = true;
+                }
+                if (battle.Action is null)
+                {
+                    Check(battle.RenderStageFade is { Transparency: 384, Ramp: null } && battle.PrimaryEffects is not { HasCallbacks: true }, $"Hades lost its final stage packet or retained callbacks. {battle.RenderStageFade}");
+                    finished = true;
+                }
+                return;
+            }
             if (battle.PrimaryEffects?.Slots.OfType<Ff7BattlePrimaryHades>().FirstOrDefault() is not { } main || main.Age - 1 == last)
             {
                 return;
@@ -120,7 +136,7 @@ internal static partial class NativeBattleSummonModelTests
         });
         if (installed)
         {
-            Check(last == 449, $"Hades stopped early at {last}.");
+            Check(last == 449 && released && finished, $"Hades stopped early at {last}.");
         }
     }
 }

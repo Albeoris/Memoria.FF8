@@ -69,6 +69,17 @@ public sealed partial class Ff7BattleSession
         {
             position.X += Ff7BattlePrimaryEffects.RamuhTargetShake(ramuh.Age - 16);
         }
+        if (state.Action is { ResolvedSummonAttack: 0x45 } && state.PrimaryEffects is { } primary)
+        {
+            foreach (var callback in primary.Slots)
+            {
+                if (callback is Ff7BattlePrimaryTypoonTarget target && target.Target == slot)
+                {
+                    position.Y = target.Height;
+                    break;
+                }
+            }
+        }
         if (state.Action is { } action && action.Command.ActorSlot == slot)
         {
             return home with { Position = action.Motion?.Position.ToVector() ?? position, Yaw = action.FacingYaw ?? yaw };

@@ -19,14 +19,19 @@ public static class BattleRigidPose
 
     public static Vector3 BonePoint(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
+        return Vector3.Transform(localPoint, BoneTransform(model, frame, world, bone, extra));
+    }
+
+    public static Matrix4x4 BoneTransform(BattleModelData model, BattleClipFrame frame, Matrix4x4 world, int bone, BattleActorPoseTransform? extra = null)
+    {
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)bone, (uint)model.Bones.Count);
         if (bone == 0)
         {
-            return Vector3.Transform(localPoint, FrameTransform(frame, extra) * world);
+            return FrameTransform(frame, extra) * world;
         }
         Span<Matrix4x4> transforms = model.Bones.Count <= 64 ? stackalloc Matrix4x4[model.Bones.Count] : new Matrix4x4[model.Bones.Count];
         WriteTransforms(model, frame, world, transforms, extra);
-        return Vector3.Transform(localPoint, transforms[bone - 1]);
+        return transforms[bone - 1];
     }
 
     public static Matrix4x4 WorldTransform(Vector3 position, float facingRadians, BattleActorPoseTransform? extra)

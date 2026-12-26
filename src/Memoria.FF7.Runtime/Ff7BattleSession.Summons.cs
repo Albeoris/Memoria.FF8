@@ -147,6 +147,21 @@ public sealed partial class Ff7BattleSession
         return action with { Summon = new(FatChocobo: attack == 0x60, PartyVisible: visible) { NativeModel = chocoMog ? null : new() } };
     }
 
+    private void PrepareChocoMog(Ff7BattleActionState action, Ff7BattleSummonPresentation summon)
+    {
+        int center = TargetRootCenter(action.Command.TargetMask).Z;
+        bool entering = summon.Age == 15;
+        summon = summon with
+        {
+            FirstCameraVariant = entering && (random.NextCrt() & 0x100) != 0,
+            TargetZ = center,
+            Yaw = center < VisualPlacement(action.Command.ActorSlot).Position.Z ? 0x800 : 0,
+            Camera = new()
+        };
+        var effects = entering ? Ff7BattlePrimaryEffects.ScheduleChocobo(EnsurePrimaryEffects(), center, summon.Yaw, summon.FatChocobo) : state.PrimaryEffects;
+        state = state with { Action = action with { Summon = summon }, PrimaryEffects = effects };
+    }
+
     private Ff7BattleActionState AdvanceSummonPresentation(Ff7BattleActionState action)
     {
         Ff7BattleSummonPresentation summon = action.Summon!;
@@ -161,18 +176,6 @@ public sealed partial class Ff7BattleSession
         }
 
         int cinematicAge = age - 15;
-        if (summon.Camera is null)
-        {
-            int center = TargetRootCenter(action.Command.TargetMask).Z;
-            summon = summon with
-            {
-                FirstCameraVariant = (random.NextCrt() & 0x100) != 0,
-                TargetZ = center,
-                Yaw = center < VisualPlacement(action.Command.ActorSlot).Position.Z ? 0x800 : 0,
-                Camera = new()
-            };
-        }
-
         int impactAge = summon.FatChocobo ? 91 : 135;
         if (cinematicAge == impactAge)
         {
@@ -210,32 +213,60 @@ public sealed partial class Ff7BattleSession
         return age >= sounds.LastFrame(attack);
     }
 
-    // TODO(TD-028) Consume the remaining stage, smoke, and summoned model script callbacks.
-    private static Ff7BattleSummonModelDraw? SummonModel(Ff7BattleSummonPresentation summon, int age)
+    private Ff7BattleSummonModelDraw? SummonModel(Ff7BattleSummonPresentation summon, int age)
     {
-        if (summon.FatChocobo)
-        {
-            if (age is < 30 or >= 91)
-            {
-                return null;
-            }
-            int local = age - 30;
-            int y = local < 15 ? -10000 + (local + 1) * 666 : 0;
-            return new(true, local < 15 ? 0 : 1, local, new(0, y, summon.TargetZ), summon.Yaw);
-        }
-        if (age is < 4 or >= 133)
+        int local = age - (summon.FatChocobo ? 30 : 4);
+        if (local < 0 || age >= (summon.FatChocobo ? 91 : 133))
         {
             return null;
         }
+        var animation = animations!.GetSummonAnimation(Ff7BattleSummonModel.ChocoMogBank(summon.FatChocobo));
+        var (clip, clipFrame) = ChocoboClip(animation, local);
+        if (summon.FatChocobo)
+        {
+            int y = -10000 + Math.Min(local, 15) * 666;
+            return new(true, clip, clipFrame, new(0, y, summon.TargetZ), summon.Yaw) { Transparency = Math.Max(0, age - 76) * 4096 / 15 };
+        }
         int frame = Math.Max(0, age - 5);
-        int yPosition = frame < 79 ? 0 : -750;
+        int x = frame < 79 ? 0 : -750;
         int z = frame < 60 ? frame * 250 - 15000 : frame < 79 ? -250 : -5000;
         int yaw = summon.Yaw + 0x800 + (frame >= 79 ? 1024 : 0);
-        if (summon.Yaw != 0)
+        if (age >= 5 && summon.Yaw != 0)
         {
+            x = -x;
             z = -z;
         }
-        return new(false, frame < 79 ? 0 : 1, frame, new(0, yPosition, summon.TargetZ + z), yaw);
+        bool eyes = age >= 85 && state.PrimaryEffects?.Slots.Any(callback => callback is Ff7BattlePrimaryChocobo) == true;
+        return new(false, clip, clipFrame, new(x, 0, summon.TargetZ + z), yaw) { HideEyeGroups = eyes };
+    }
+
+    private static (int Clip, int Frame) ChocoboClip(Ff7BattleSummonAnimation animation, int frame)
+    {
+        // The summon age is retained even in saves predating the effect callbacks.
+        var sequence = animation.Sequence;
+        int index = 0;
+        while (true)
+        {
+            int clip = sequence.Clips[index];
+            int duration = checked((int)animation.Model.BodyClips[clip].FrameCount);
+            if (duration <= 0)
+            {
+                throw new InvalidDataException("A Chocobo clip requires a positive frame count.");
+            }
+            if (frame < duration)
+            {
+                return (clip, frame);
+            }
+            frame -= duration;
+            if (++index == sequence.Clips.Count)
+            {
+                if (sequence.LoopFrom is not int repeat)
+                {
+                    return (clip, duration - 1);
+                }
+                index = repeat;
+            }
+        }
     }
 
     private void ValidateSummonSnapshot(Ff7BattleSnapshot snapshot)

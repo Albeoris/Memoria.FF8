@@ -246,12 +246,16 @@ public sealed partial class Ff7BattleRenderer
         PrepareTitanCapture(renderer, primary);
         Ff7BattlePrimaryWhirlsandSurfaceDraw? whirlsand = PrepareWhirlsandCapture(renderer, primary);
         Ff7BattlePrimaryKjataGroundDraw? kjataGround = PrepareKjataCapture(renderer, primary);
+        Ff7BattlePrimaryKnightsFloorDraw? knightsFloor = PrepareKnightsFloor(renderer, primary);
+        Ff7BattlePrimaryPhoenixGroundDraw? phoenixGround = PreparePhoenixCapture(renderer, primary);
         Ff7BattlePrimaryNeoBahamutTerrainDraw? neoGround = PrepareNeoBahamutCapture(renderer, primary);
         PrepareTifaCapture(renderer, primary);
         PrepareTentacleCapture(renderer, primary);
+        PrepareTypoonCapture(renderer, primary);
         PrepareTimeDamageCapture(primary);
         PrepareIfritCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
+        view = RotateTypoonView(view, primary);
         PrepareOdinCapture(renderer, primary, frame, view);
         ITriangleRenderer world = renderer;
         if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
@@ -261,7 +265,23 @@ public sealed partial class Ff7BattleRenderer
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            if (primary?.HideScene != true || captureEscape)
+            if (primary?.HideScene == true)
+            {
+                foreach (var packet in primary.Draws)
+                {
+                    if (packet is Ff7BattlePrimaryZeroSkyDraw zeroSky)
+                    {
+                        DrawZeroSky(world, zeroSky, view);
+                    }
+                    else if (packet is Ff7BattlePrimaryKnightsSkyDraw sky)
+                    {
+                        DrawKnightsSky(world, sky, view);
+                    }
+                }
+            }
+            bool showScene = primary?.HideScene != true || captureEscape;
+            ushort actorMask = showScene ? ushort.MaxValue : primary!.SceneActorMask;
+            if (showScene)
             {
                 if (neoGround is not { Frame: >= 43 and < 534 } && !guestEffects.Any(effect => effect.HideArena))
                 {
@@ -275,31 +295,52 @@ public sealed partial class Ff7BattleRenderer
                 {
                     DrawWhirlsandSurface(world, whirlsand, view);
                 }
+                if (knightsFloor is not null)
+                {
+                    DrawKnightsFloor(world, knightsFloor, view);
+                }
                 if (kjataGround is { Age: >= 13 })
                 {
                     DrawKjata(world, kjataGround, view);
+                }
+                if (phoenixGround is { Age: >= 10 })
+                {
+                    DrawPhoenix(world, phoenixGround, view);
                 }
                 if (tentacleArena is not null)
                 {
                     DrawTentacleTerrain(world, primary!, view);
                 }
+            }
+            if (actorMask != 0)
+            {
                 foreach (Ff7BattleActorVisual actor in frame.Actors)
                 {
-                    DrawActorShadow(world, actor, view);
+                    if (showScene || ActorSelected(actor.Slot, actorMask))
+                    {
+                        DrawActorShadow(world, actor, view);
+                    }
                 }
                 foreach (CrossoverFf8BattleActorVisual shadowActor in guests)
                 {
-                    CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
+                    if (showScene || ActorSelected(shadowActor.HostSlot, actorMask))
+                    {
+                        CrossoverFf8BattleActorRenderer.DrawShadow(world, shadowActor, view.Transform, width, height, view.Focal);
+                    }
                 }
                 foreach (Ff7BattleActorVisual actor in frame.Actors)
                 {
-                    if (actor.ModelModifiers is not { Deferred: true })
+                    if (actor.ModelModifiers is not { Deferred: true } && (showScene || ActorSelected(actor.Slot, actorMask)))
                     {
                         DrawActor(world, actor, view, frame.CaptureActorBounds);
                     }
                 }
                 foreach (CrossoverFf8BattleActorVisual actor in guests)
                 {
+                    if (!showScene && !ActorSelected(actor.HostSlot, actorMask))
+                    {
+                        continue;
+                    }
                     Vector4? bounds = CrossoverFf8BattleActorRenderer.DrawWithBounds(world, actor, view.Transform, width, height, view.Focal, frame.CaptureActorBounds && actor.HostSlot.HasValue);
                     if (actor.HostSlot is int slot && bounds is { } modelBounds)
                     {
@@ -380,11 +421,11 @@ public sealed partial class Ff7BattleRenderer
             {
                 DrawPrimaryEffects(renderer, primary, view);
             }
-            if (primary?.HideScene != true)
+            if (primary?.HideScene != true || primary.SceneActorMask != 0)
             {
                 foreach (Ff7BattleActorVisual actor in frame.Actors)
                 {
-                    if (actor.ModelModifiers is { Deferred: true })
+                    if (actor.ModelModifiers is { Deferred: true } && (primary?.HideScene != true || ActorSelected(actor.Slot, primary.SceneActorMask)))
                     {
                         DrawActor(world, actor, view, frame.CaptureActorBounds);
                     }
@@ -491,7 +532,7 @@ public sealed partial class Ff7BattleRenderer
         return modelTextures.Get(texture, textureIndex, actorPalette);
     }
 
-    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default, int? effectBlendMode = null, PixelImage? effectTexture = null)
+    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default, int? effectBlendMode = null, PixelImage? effectTexture = null, (int First, int Second)? suppressedGroups = null)
     {
         if (model.Groups.Count != model.RenderStates.Count)
         {
@@ -499,6 +540,10 @@ public sealed partial class Ff7BattleRenderer
         }
         for (int index = 0; index < model.Groups.Count; index++)
         {
+            if (suppressedGroups is { } hidden && (index == hidden.First || index == hidden.Second))
+            {
+                continue;
+            }
             PcModelGroup group = model.Groups[index];
             PcRenderState state = model.GetRenderState(index);
             if (actorTransparentPass is bool transparent && ((state.Options & 0x400) != 0) != transparent)
@@ -684,6 +729,8 @@ public sealed partial class Ff7BattleRenderer
         }
         return renderer;
     }
+
+    private static bool ActorSelected(int? slot, ushort mask) => slot is >= 0 and < 16 && (mask & (1 << slot.Value)) != 0;
 
     private static Vector3 SpriteAnchor(short x, short y, short z, int radius, CameraView view)
     {

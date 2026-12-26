@@ -27,7 +27,7 @@ public sealed partial class Ff7BattleSession
         int delay = attack switch
         {
             0x3D => 15 * BitOperations.PopCount(targets),
-            0x45 when action.PendingDamagePopups is { } pending && pending.Any(hit => !hit.Damage.Missed) => 15,
+            0x45 when (targets & ~action.EffectHitMask) != 0 => 15,
             _ => 0
         };
         int distance = SummonController(attack, delay).Distance;
@@ -97,6 +97,10 @@ public sealed partial class Ff7BattleSession
             int age = summon.Age - 15;
             int shakeX = attack == 0x3B ? Ff7BattlePrimaryEffects.RamuhCameraShake(age) : 0;
             int shakeY = attack == 0x3C ? Ff7BattlePrimaryEffects.TitanShake(age) : 0;
+            if (attack == 0x60 && age is >= 46 and < 76 && (age & 1) == 0)
+            {
+                shakeY = (age - 46) * 500 / 30 - 500;
+            }
             int shakeZ = 0;
             if (attack == 0x41)
             {
@@ -142,10 +146,26 @@ public sealed partial class Ff7BattleSession
         return null;
     }
 
+    private Ff7BattleSummonModelDraw? jointModel;
+    private int jointBone;
+    private Matrix4x4 jointMatrix;
+
     private Vector3 ActiveSummonPoint(int bone, Vector3 local)
     {
+        return Vector3.Transform(local, ActiveSummonJoint(bone));
+    }
+
+    private Matrix4x4 ActiveSummonJoint(int bone)
+    {
         Ff7BattleSummonModelDraw model = state.Action?.Summon?.Model ?? throw new InvalidOperationException("FFVII summon joint requires a live model.");
-        return SummonPoint(model, bone, local);
+        if (!ReferenceEquals(model, jointModel) || jointBone != bone)
+        {
+            var animation = animations!.GetSummonAnimation(model.ArchivePrefix);
+            jointMatrix = BattleRigidPose.BoneTransform(animation.Model, animation.Frame(model.Clip, model.Frame), model.WorldTransform(), bone);
+            jointBone = bone;
+            jointModel = model;
+        }
+        return jointMatrix;
     }
 
     private Vector3 SummonPoint(Ff7BattleSummonModelDraw model, int bone, Vector3 local)

@@ -53,10 +53,10 @@ public sealed partial class Ff7BattleRenderer
         }
         Matrix4x4 world = blend?.WorldTransform(draw) ?? draw.WorldTransform();
         float transparency = blend is { } motion ? float.Lerp(motion.Previous.Transparency, draw.Transparency, motion.Fraction) : draw.Transparency;
-        DrawSummonPose(renderer, view, animation, draw.ArchivePrefix, draw.Clip, draw.Frame, world, transparency, blend);
+        DrawSummonPose(renderer, view, animation, draw.ArchivePrefix, draw.Clip, draw.Frame, world, transparency, blend, draw.HideEyeGroups);
     }
 
-    private void DrawSummonPose(ITriangleRenderer renderer, CameraView view, Ff7BattleSummonAnimation? animation, string bank, int clip, int frameIndex, Matrix4x4 world, float transparency, Ff7BattleSummonBlend? blend = null)
+    private void DrawSummonPose(ITriangleRenderer renderer, CameraView view, Ff7BattleSummonAnimation? animation, string bank, int clip, int frameIndex, Matrix4x4 world, float transparency, Ff7BattleSummonBlend? blend = null, bool hideEyeGroups = false)
     {
         if (animation is not null && !string.Equals(animation.Bank, bank, StringComparison.OrdinalIgnoreCase))
         {
@@ -77,11 +77,33 @@ public sealed partial class Ff7BattleRenderer
         Span<Matrix4x4> transforms = summonTransforms.AsSpan(0, resource.Model.Bones.Count);
         BattleRigidPose.WriteTransforms(resource.Model, frame, world, transforms, null, previous, blend?.Fraction ?? 1);
         Ff7ModelMaterialState material = BeginEffectMaterial();
+        int textured = 0;
         for (int index = 0; index < transforms.Length; index++)
         {
             if (resource.Parts[index] is PcPolygonModel part)
             {
-                DrawModel(renderer, part, resource.Textures, transforms[index], view, material, 1 - transparency / 4096f);
+                (int Left, int Right)? eyes = null;
+                if (hideEyeGroups && textured < 4)
+                {
+                    // Choco/Mog numbers only textured groups, across the entire skeleton.
+                    for (int group = 0; group < part.Groups.Count; group++)
+                    {
+                        if (part.Groups[group].TexturesUsed == 0)
+                        {
+                            continue;
+                        }
+                        if (textured == 2)
+                        {
+                            eyes = (group, -1);
+                        }
+                        if (textured == 3)
+                        {
+                            eyes = (eyes?.Left ?? -1, group);
+                        }
+                        textured++;
+                    }
+                }
+                DrawModel(renderer, part, resource.Textures, transforms[index], view, material, 1 - transparency / 4096f, suppressedGroups: eyes);
             }
         }
     }

@@ -554,6 +554,10 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryTimeDamageDraw timeDamage:
                     DrawTimeDamage(renderer, timeDamage, view);
                     break;
+                case Ff7BattlePrimaryZeroSkyDraw:
+                case Ff7BattlePrimaryKnightsSkyDraw:
+                case Ff7BattlePrimaryKnightsFloorDraw:
+                case Ff7BattlePrimaryPhoenixGroundDraw:
                 case Ff7BattlePrimaryNeoBahamutTerrainDraw:
                     // Submitted with the arena below the actors.
                     break;
@@ -856,6 +860,45 @@ public sealed partial class Ff7BattleRenderer
                     break;
                 case Ff7BattlePrimaryHadesTrailDraw hadesTrail:
                     DrawHades(renderer, hadesTrail, view);
+                    break;
+                case Ff7BattlePrimaryPhoenixDraw phoenix:
+                    DrawPhoenix(renderer, phoenix, view);
+                    break;
+                case Ff7BattlePrimaryPhoenixRibbonDraw phoenixRibbon:
+                    DrawPhoenix(renderer, phoenixRibbon, view);
+                    break;
+                case Ff7BattlePrimaryLeviathanDraw leviathan:
+                    DrawLeviathan(renderer, leviathan, view);
+                    break;
+                case Ff7BattlePrimaryTypoonDraw typoon:
+                    DrawTypoon(renderer, typoon, view);
+                    break;
+                case Ff7BattlePrimaryTypoonFunnelDraw typoonFunnel:
+                    DrawTypoon(renderer, typoonFunnel, view);
+                    break;
+                case Ff7BattlePrimaryTypoonDebrisDraw typoonDebris:
+                    DrawTypoon(renderer, typoonDebris, view);
+                    break;
+                case Ff7BattlePrimaryTypoonHolesDraw typoonHoles:
+                    DrawTypoon(renderer, typoonHoles, view);
+                    break;
+                case Ff7BattlePrimaryKnightDraw knight:
+                    DrawKnight(renderer, knight, view);
+                    break;
+                case Ff7BattlePrimaryZeroModelDraw zeroModel:
+                    DrawZero(renderer, zeroModel, view);
+                    break;
+                case Ff7BattlePrimaryZeroGroupDraw zeroGroup:
+                    DrawZero(renderer, zeroGroup, view);
+                    break;
+                case Ff7BattlePrimaryChocoboDraw chocobo:
+                    DrawChocobo(renderer, chocobo, view);
+                    break;
+                case Ff7BattlePrimaryKnightsGateDraw knightsGate:
+                    DrawKnightsGate(renderer, knightsGate, view);
+                    break;
+                case Ff7BattlePrimaryKnightsShatterDraw knightsShatter:
+                    DrawKnightsShatter(renderer, knightsShatter, view);
                     break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);

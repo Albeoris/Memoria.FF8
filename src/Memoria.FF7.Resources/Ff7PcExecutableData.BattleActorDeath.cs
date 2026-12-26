@@ -23,6 +23,7 @@ public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources D
     public Lazy<IReadOnlyList<Ff7BattleParticlePoint>>? IfritFlight { get; init; }
     public Lazy<Ff7BattleSummonTerrain>? RamuhRock { get; init; }
     public Lazy<Ff7BattleHadesField>? HadesField { get; init; }
+    public Lazy<Ff7BattleTypoonLayout>? TypoonLayout { get; init; }
     public Lazy<IReadOnlyList<Ff7BattleParticlePoint>>? NeoBahamutRim { get; init; }
     public Lazy<Ff7BattleBetaField>? BetaField { get; init; }
     public Lazy<Ff7BattleShadowFlareTables>? ShadowFlareTables { get; init; }
@@ -59,6 +60,7 @@ public sealed partial class Ff7PcExecutableData
             IfritFlight = new(() => LoadBattleIfritFlight(installation)),
             RamuhRock = new(() => LoadBattleRamuhRock(installation)),
             HadesField = new(() => LoadBattleHadesField(installation)),
+            TypoonLayout = new(() => LoadBattleTypoonLayout(installation)),
             NeoBahamutRim = new(() => LoadBattleNeoBahamutRim(installation)),
             ShadowFlareTables = new(() => LoadBattleShadowFlareTables(installation)),
             BetaField = new(() => LoadBattleBeta(installation)),

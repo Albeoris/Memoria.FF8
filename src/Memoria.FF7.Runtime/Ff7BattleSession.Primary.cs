@@ -52,6 +52,7 @@ public sealed partial class Ff7BattleSession
             IfritFlight = animations?.ActorResources?.IfritFlight is { } flight ? () => flight.Value : null,
             RamuhRock = animations?.ActorResources?.RamuhRock is { } rock ? () => rock.Value : null,
             HadesField = animations?.ActorResources?.HadesField is { } hades ? () => hades.Value : null,
+            TypoonLayout = animations?.ActorResources?.TypoonLayout is { } typoon ? () => typoon.Value : null,
             NeoBahamutRim = animations?.ActorResources?.NeoBahamutRim is { } rim ? () => rim.Value : null,
             FinalDissolveFlashes = animations?.ActorResources?.FinalDissolveFlashes is { } flashes ? () => flashes.Value : null,
             ActorRoot = slot => VisualPlacement(slot).Position,
@@ -60,6 +61,9 @@ public sealed partial class Ff7BattleSession
             JointRotation = CurrentJointRotation,
             WeaponRotation = CurrentLimitWeaponRotation,
             SummonPoint = ActiveSummonPoint,
+            SummonJoint = ActiveSummonJoint,
+            KnightPoint = ActiveKnightPoint,
+            KnightPose = ActiveKnightPose,
             SummonRoot = () => state.Action?.Summon?.Model?.Position.ToVector() ?? throw new InvalidOperationException("FFVII summon root requires a live model."),
             CurrentCamera = () => RenderCameraOutput,
             SuperNovaProjection = ReadSuperNovaProjection,
@@ -156,11 +160,19 @@ public sealed partial class Ff7BattleSession
             return;
         }
         AdvanceActorFades();
-        if (state.Action is { Applied: true, Command.GuestAttack: false, Summon: { Completed: false, NativeModel: not null, Camera: null, Age: >= 15 } summon } summoning)
+        if (state.Action is { Applied: true, Command.GuestAttack: false, Summon: { Completed: false, Camera: null, Age: >= 15 } summon } summoning)
         {
-            PrepareModelSummon(summoning, summon);
+            if (summon.NativeModel is null)
+            {
+                PrepareChocoMog(summoning, summon);
+            }
+            else
+            {
+                PrepareModelSummon(summoning, summon);
+            }
         }
         Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.Advance(EnsurePrimaryEffects(), PrimaryContext());
+        jointModel = null;
         state = state with { PrimaryEffects = primary, StageFade = primary.ResolveStageFade(state.StageFade), SearchScopeScaleCounter = primary.SearchScopeCounter, SilkDirection = primary.SilkLines.Direction };
         foreach (Ff7BattleActorModelWrite write in primary.ActorWrites)
         {

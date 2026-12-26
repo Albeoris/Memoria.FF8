@@ -27,12 +27,16 @@ public sealed partial class Ff7BattleSession
             0x3B => Ff7BattlePrimaryEffects.ScheduleRamuh(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.EffectHitMask),
             0x3C => Ff7BattlePrimaryEffects.ScheduleTitan(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.EffectHitMask, fragments),
             0x3D => Ff7BattlePrimaryEffects.ScheduleOdin(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.Command.TargetMask, action.EffectHitMask),
+            0x3E => Ff7BattlePrimaryEffects.ScheduleLeviathan(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.Command.TargetMask, action.Command.ActorSlot),
             0x3F => Ff7BattlePrimaryEffects.ScheduleBahamut(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw),
             0x40 => Ff7BattlePrimaryEffects.ScheduleKjata(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw),
             0x41 => Ff7BattlePrimaryEffects.ScheduleAlexander(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw),
+            0x42 => Ff7BattlePrimaryEffects.SchedulePhoenix(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw),
             0x43 => Ff7BattlePrimaryEffects.ScheduleNeoBahamut(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.Command.TargetMask),
             0x44 => Ff7BattlePrimaryEffects.ScheduleHades(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.Command.TargetMask),
-            0x47 => Ff7BattlePrimaryEffects.ScheduleKnights(EnsurePrimaryEffects()),
+            0x45 => Ff7BattlePrimaryEffects.ScheduleTypoon(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw, action.Command.TargetMask, action.EffectHitMask),
+            0x46 => Ff7BattlePrimaryEffects.ScheduleBahamutZero(EnsurePrimaryEffects(), summon.TargetZ, summon.Yaw),
+            0x47 => Ff7BattlePrimaryEffects.ScheduleKnights(EnsurePrimaryEffects(), action.Command.ActorSlot, summon.TargetZ, summon.Yaw, action.Command.TargetMask),
             0x61 => StartGungnir(summon, action.Command.TargetMask),
             _ => state.PrimaryEffects
         };

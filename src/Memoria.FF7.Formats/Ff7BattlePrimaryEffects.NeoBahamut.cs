@@ -8,7 +8,32 @@ public readonly record struct Ff7BattleNeoActor(int Target, Ff7BattleBraverPoint
 public sealed record Ff7BattlePrimaryNeoBahamut(Ff7BattleSummonSpace Space, ushort Targets, ImmutableArray<Ff7BattleNeoActor> Actors, ImmutableArray<Ff7BattleNeoFragment> Fragments) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryNeoBahamutParticle(int Resource, Ff7BattleParticlePoint Position, int Scale, BattleRotationWords Rotation = default, Ff7BattleParticlePoint Velocity = default, int Variant = 0, int Duration = 0, Ff7BattleParticlePoint Acceleration = default) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryNeoBahamutDraw(int Resource, Ff7BattleParticlePoint Position, int Scale, BattleRotationWords Rotation = default, int Fade = 0, int Frame = 0, int? Depth = null, int? Height = null, int Yaw = 0) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattlePrimaryNeoBahamutTerrainDraw(Ff7BattleSummonSpace Space, int Frame, ImmutableArray<Ff7BattleNeoFragment> Fragments) : Ff7BattlePrimaryDraw;
+public readonly record struct Ff7BattleNeoSky(byte Green, byte Blue, byte? Glow);
+public sealed record Ff7BattlePrimaryNeoBahamutTerrainDraw(Ff7BattleSummonSpace Space, int Frame, ImmutableArray<Ff7BattleNeoFragment> Fragments) : Ff7BattlePrimaryDraw
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Ff7BattleNeoSky? Sky
+    {
+        get
+        {
+            int age = Frame - 145;
+            if (age is < 0 or >= 370)
+            {
+                return null;
+            }
+            int darken = age switch
+            {
+                >= 218 and < 260 => (age - 218) * 4096 / 42,
+                >= 260 and < 275 => 4096 - (age - 260) * 4096 / 15,
+                _ => 0
+            };
+            int light = 4096 - (darken * 3072 >> 12);
+            return new(Shade(32), Shade(128), age < 350 ? Shade(255) : null);
+
+            byte Shade(int channel) => (byte)MathF.Round(channel * light / 4096f);
+        }
+    }
+}
 
 public static partial class Ff7BattlePrimaryEffects
 {

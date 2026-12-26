@@ -10,6 +10,7 @@ internal static class NativeBattleSummonTests
 {
     public static void Run()
     {
+        NativeBattleSummonModelTests.RunChocobo();
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -47,6 +48,12 @@ internal static class NativeBattleSummonTests
             Check(model.Model.Bones.Count == (fat ? 29 : 47) && model.Parts.Count(part => part is not null) > 0, "The original summon skeleton did not bind its native parts.");
             int[] clips = model.Model.BodyClips.Select(clip => BattleClipDecoder.Decode(clip).Count).ToArray();
             Check(clips.SequenceEqual(fat ? new[] { 5, 10 } : new[] { 8, 40 }), "The original summon bank did not expose its authored frame counts.");
+            Check(model.Sequence.Clips.SequenceEqual(Enumerable.Repeat(0, fat ? 3 : 10).Append(1)) && model.Sequence.LoopFrom is null, "Chocobo must hold the terminal animation after the approach.");
+            if (!fat)
+            {
+                var eyes = model.Parts.SelectMany((part, index) => part?.Groups.Where(group => group.TexturesUsed != 0).Select(_ => index) ?? []).Skip(2).Take(2);
+                Check(eyes.SequenceEqual([12, 12]), "Choco/Mog no longer binds the third and fourth textured groups on the head.");
+            }
         }
 
         CheckCamera(true, "5BDA84F6BE638F514A0034419F38EE0D0D3112B4116C34E360E37248E29CDA8B");
@@ -101,6 +108,8 @@ internal static class NativeBattleSummonTests
             bool sawModel = false;
             bool sawContact = false;
             bool sawCold = false;
+            int last = -1;
+            bool restoredWithoutLayers = false;
             List<ushort> cached = [];
             List<ushort> released = [];
             try
@@ -132,6 +141,53 @@ internal static class NativeBattleSummonTests
                         sawFade |= effect.Camera is null;
                         sawModel |= effect.Model?.FatChocobo == (attack == 0x60);
                         sawContact |= battle.DisplayedHit?.AttackId == attack;
+                        if (battle.PrimaryEffects?.Slots.OfType<Ff7BattlePrimaryChocobo>().SingleOrDefault() is { } main && main.Age - 1 != last)
+                        {
+                            last++;
+                            Check(main.Age == last + 1 && effect.Age == last + 16 && main.Fat == effect.FatChocobo, $"Chocobo timing diverged at {last}.");
+                            if (main.Fat)
+                            {
+                                if (last == 30)
+                                {
+                                    Check(effect.Model is { Clip: 0, Frame: 0, Position.Y: -10000 }, "Fat Chocobo moved on the spawning tick.");
+                                }
+                                if (last == 46)
+                                {
+                                    Check(effect.Model is { Clip: 1, Frame: 1, Position.Y: -10 } && effect.CameraView is { } view && view.Position.Y == effect.Camera!.Position.Point.Y - 500 && view.Focus.Y == effect.Camera.Focus.Point.Y - 500, "Fat Chocobo changed the landing pose or first camera kick.");
+                                }
+                                if (last == 90)
+                                {
+                                    Check(effect.Model is { Clip: 1, Frame: 9, Position.Y: -10, Transparency: 3822 }, "Fat Chocobo lost the last fading frame.");
+                                }
+                            }
+                            else
+                            {
+                                if (last == 4)
+                                {
+                                    Check(effect.Model is { Frame: 0 } && effect.Model.Position.Z == effect.TargetZ - 15000, "Choco/Mog mirrored the pre-run pose.");
+                                }
+                                if (last == 84)
+                                {
+                                    Check(effect.Model is { Clip: 1, Frame: 0, Position.Y: 0, HideEyeGroups: false } && effect.Model.Position.X == -750 * main.Space.Sign && effect.Model.Position.Z == effect.TargetZ - 5000 * main.Space.Sign, "Choco/Mog changed the turn axis.");
+                                }
+                                if (last is >= 85 and < 133)
+                                {
+                                    Check(effect.Model is { HideEyeGroups: true } && battle.PrimaryEffects.Draws.OfType<Ff7BattlePrimaryChocoboDraw>().Count(draw => draw.Resource == 17) == 2, "Choco/Mog failed to replace both eyes.");
+                                }
+                            }
+                            if (last == (main.Fat ? 60 : 90))
+                            {
+                                Ff7SessionSave save = battleHost.Capture();
+                                var old = save.Battle! with { PrimaryEffects = null, Action = action with { Summon = effect with { Model = effect.Model! with { HideEyeGroups = false } } } };
+                                using Ff7Session previous = Ff7Session.Restore(installation, save with { Battle = old });
+                                for (int i = 0; i < 4; i++)
+                                {
+                                    previous.Battle!.Advance(waitForCommand: true);
+                                }
+                                Check(previous.Battle!.Action!.Summon!.Age > effect.Age && previous.Battle.Action.Summon.Model is { HideEyeGroups: false } && previous.Battle.PrimaryEffects!.Slots.All(callback => callback is not Ff7BattlePrimaryChocobo), "A legacy Chocobo save repeated the effect launch or hid the unmodified eyes.");
+                                restoredWithoutLayers = true;
+                            }
+                        }
                         if (cold is null && effect.Model is not null)
                         {
                             cold = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(battleHost.Capture()))!);
@@ -149,6 +205,7 @@ internal static class NativeBattleSummonTests
             {
                 cold?.Dispose();
             }
+            Check(last == (attack == 0x60 ? 90 : 149) && restoredWithoutLayers && battle.PrimaryEffects?.Slots.Any(callback => callback is Ff7BattlePrimaryChocobo or Ff7BattlePrimaryChocoboSmoke) != true, $"Chocobo stopped at {last} or leaked its emitter.");
             Check(sawFade && sawModel && sawContact && sawCold && battle.ResultReady && battle.Outcome == Ff7BattleOutcome.Victory, $"Original summon {attack:X2} did not reach both fades, cinematic model and group victory. Fade={sawFade}, Model={sawModel}, contact={sawContact}, cold={sawCold}, outcome={battle.Outcome}.");
             Ff7VictoryProjection preview = battleHost.PreviewBattleVictory();
             Check(preview.Progress.Characters[0].MagicPoints == 14 && battleHost.ConfirmBattleVictory() && !battleHost.ConfirmBattleVictory() && battleHost.Battle is null, "Choco/Mog did not settle its MP and victory exactly once.");

@@ -39,13 +39,24 @@ internal static partial class NativeBattleSummonModelTests
         Check(phoenix.Sequence is { LoopFrom: 2 } && phoenix.Sequence.Clips.SequenceEqual(new[] { 0, 1, 2 }), "Phoenix must loop only its native final body clip.");
         Check(Ff7BattleSummonModel.Load(archive, models.Banks(0x3E).Single()).Textures.Count == 12, "Leviathan must load every authored texture from the model header.");
         using Ff7Session original = Ff7Session.NewGame(installation);
+        List<(byte Attack, WeakReference Battle, WeakReference Packet)> retired = [];
         foreach (byte selected in identities)
         {
             if (selected is not (0x38 or 0x60))
             {
-                RunCast(installation, original, models, cameras, selected);
+                RunCast(installation, original, models, cameras, selected, retired: retired);
             }
         }
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        foreach (var sample in retired)
+        {
+            Check(!sample.Battle.IsAlive && !sample.Packet.IsAlive, $"Summon {sample.Attack:X2} retained a finished battle or particle packet.");
+        }
+        GC.KeepAlive(original);
+        GC.KeepAlive(models);
+        GC.KeepAlive(cameras);
         Console.WriteLine("PASS installed FFVII summon actors, clip sequences, and shared presentation");
     }
 
@@ -137,7 +148,7 @@ internal static partial class NativeBattleSummonModelTests
         Console.WriteLine($"FFVII summon camera allocations for 1115 callbacks: active {active} bytes, retired {retired} bytes.");
     }
 
-    private static void RunCast(Ff7Installation installation, Ff7Session original, Ff7BattleSummonModelResources models, Ff7BattleSummonCameraResources cameras, byte selected, Action<Ff7BattleSession>? observe = null, int protectedTarget = -1)
+    private static void RunCast(Ff7Installation installation, Ff7Session original, Ff7BattleSummonModelResources models, Ff7BattleSummonCameraResources cameras, byte selected, Action<Ff7BattleSession>? observe = null, int protectedTarget = -1, List<(byte Attack, WeakReference Battle, WeakReference Packet)>? retired = null)
     {
         byte attack = selected == 0x61 ? (byte)0x3D : selected;
         bool coldRestore = true;
@@ -201,11 +212,30 @@ internal static partial class NativeBattleSummonModelTests
         bool released = false;
         bool complete = false;
         Ff7Session? restored = null;
+        WeakReference? packet = null;
+        long totalBytes = 0;
+        long peakBytes = 0;
+        long elapsed = 0;
+        int samples = 0;
         try
         {
             for (int update = 0; update < 6400; update++)
             {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 battle.Advance(waitForCommand: true);
+                if (retired != null && battle.Action?.Summon is { Age: > 15 })
+                {
+                    elapsed += System.Diagnostics.Stopwatch.GetTimestamp() - tickStart;
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    totalBytes += bytes;
+                    peakBytes = Math.Max(peakBytes, bytes);
+                    samples++;
+                    if (packet == null && battle.PrimaryEffects?.Draws is [var first, ..])
+                    {
+                        packet = new WeakReference(first);
+                    }
+                }
                 observe?.Invoke(battle);
                 Ff7BattleSoundReceipt[] requests = battle.DrainSoundRequests();
                 foreach (Ff7BattleSoundReceipt request in requests)
@@ -313,6 +343,13 @@ internal static partial class NativeBattleSummonModelTests
         finally
         {
             restored?.Dispose();
+        }
+        if (retired != null)
+        {
+            Check(packet != null && samples > 0, $"Summon {selected:X2} published no effect packet.");
+            retired.Add((selected, new WeakReference(battle), packet!));
+            double micros = elapsed * 1_000_000.0 / System.Diagnostics.Stopwatch.Frequency / samples;
+            Console.WriteLine($"Summon {selected:X2}, {samples} updates, {totalBytes / samples} B/update, peak {peakBytes} B, mean {micros:F2} us.");
         }
         Check(sawCamera && cameraFinished, $"Summon 0x{selected:X2} must reach the camera's terminal instruction. Camera={sawCamera}, finished={cameraFinished}, first draw={firstDraw}, release={releasedAt}.");
         if (selected == 0x3E)

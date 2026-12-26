@@ -12,8 +12,12 @@ internal sealed class Ff7BattleBillboardRenderer
     private readonly Dictionary<(int Page, int Palette), PixelImage> images = [];
     private readonly bool useColorKey;
 
-    public Ff7BattleBillboardRenderer(IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> billboard, PcTexture[] pages, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, int? paletteOverride = null, bool nativePageOrigin = false, bool useColorKey = false)
+    public Ff7BattleBillboardRenderer(IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> billboard, PcTexture[] pages, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, int? paletteOverride = null, bool nativePageOrigin = false, bool useColorKey = false, int bottomAllowance = 0)
     {
+        if (bottomAllowance is < 0 or > 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bottomAllowance));
+        }
         this.pages = pages;
         this.useColorKey = useColorKey;
         frames = new Quad[billboard.Count][];
@@ -46,7 +50,7 @@ internal sealed class Ff7BattleBillboardRenderer
                     // Out-of-range CLUT rows select the first palette on the bound page.
                     palette = 0;
                 }
-                if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || (uint)source.Width > texture.Width - source.U || (uint)source.Height > texture.Height - source.V)
+                if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || (uint)source.Width > texture.Width - source.U || (uint)source.Height > texture.Height || source.Height > texture.Height - source.V + bottomAllowance)
                 {
                     throw new InvalidDataException("FFVII battle billboard quad references data outside its original page.");
                 }

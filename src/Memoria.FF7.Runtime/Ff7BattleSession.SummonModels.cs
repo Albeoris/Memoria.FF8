@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
 namespace Memoria.FF7.Runtime;
@@ -13,7 +14,6 @@ public sealed partial class Ff7BattleSession
 {
     public Ff7BattleSummonAnimation? RenderSummonAnimation => state.Action?.Summon?.Model is { } model ? animations?.GetSummonAnimation(model.ArchivePrefix) : null;
 
-    // TODO(TD-028) Stage changes and secondary geometry still belong to individual summon controllers.
     private readonly record struct SummonTiming(int Show, int Hide, int Contact, int Distance);
 
     private static SummonTiming SummonController(byte attack, int delay) => attack switch
@@ -58,6 +58,10 @@ public sealed partial class Ff7BattleSession
                 : AdvanceSummonClip(summon, ref visual, banks[0], attack, cinematicAge - timing.Show);
         }
         Ff7BattleSummonCameraState camera = AdvanceSummonCamera(summon, attack, model, out Ff7BattleCameraView? view);
+        if (attack == 0x45 && view is { } typoon)
+        {
+            (model, view) = ApplyTypoonRotation(model, typoon, cinematicAge);
+        }
         bool soundsFinished = EmitSummonFrame(attack, cinematicAge, visual.VariableDelay);
         bool completed = visual.Returning && camera.Retired && cinematicAge >= timing.Hide && soundsFinished && NativeActorModelsReady;
         if (attack == 0x47)
@@ -86,7 +90,10 @@ public sealed partial class Ff7BattleSession
             }
             else if (attack != 0x47)
             {
-                action = PublishTargetReactions(action, SummonTargets(action.Command.TargetMask));
+                // Typoon publishes successful impacts individually on landing.
+                bool landed = attack == 0x45 && state.PrimaryEffects?.Slots.Any(callback => callback is Ff7BattlePrimaryTypoon) == true;
+                ushort pending = landed ? (ushort)(action.Command.TargetMask & ~action.EffectHitMask) : action.Command.TargetMask;
+                action = PublishTargetReactions(action, SummonTargets(pending));
             }
             if (attack != 0x3D || cinematicAge >= timing.Contact + visual.VariableDelay - 15)
             {

@@ -49,7 +49,8 @@ public sealed partial class Ff7BattleRenderer
         int resource = draw.Resource;
         if (resource == 20)
         {
-            DrawNeoRay(renderer, draw, position, view);
+            Vector4 edge = draw.Depth == 10 ? new(1, 1, 0.25f, 1) : new(0.5f, 1, 1, 1);
+            DrawBahamutRay(renderer, position, draw.Rotation.Z, draw.Scale / 4096f * (1 - draw.Fade / 4096f), edge, view);
             return;
         }
         if (resource >= 16)
@@ -136,17 +137,15 @@ public sealed partial class Ff7BattleRenderer
         return new(sprite, [ReadMagicTexture(MagicArchive(), texture)], _ => 0, TriangleBlend.Add);
     }
 
-    private static void DrawNeoRay(ITriangleRenderer renderer, Ff7BattlePrimaryNeoBahamutDraw draw, Vector3 position, CameraView view)
+    private static void DrawBahamutRay(ITriangleRenderer renderer, Vector3 position, int roll, float scale, Vector4 edge, CameraView view)
     {
         var center = view.Transform(position);
-        float angle = draw.Rotation.Z * (MathF.Tau / 4096);
+        float angle = roll * (MathF.Tau / 4096);
         (float sin, float cos) = MathF.SinCos(angle);
         Vector3 axis = new(cos, sin, 0);
         Vector3 side = new(-sin, cos, 0);
-        float scale = draw.Scale / 4096f;
-        float width = 50 * scale * (1 - draw.Fade / 4096f);
+        float width = 50 * scale;
         Vector4 tint = Vector4.One;
-        Vector4 edge = draw.Depth == 10 ? new(1, 1, 0.25f, 1) : new(0.5f, 1, 1, 1);
         CameraSpaceVertex source = new(center, default, tint);
         Vector3 end = center + axis * 400;
         CameraSpaceVertex left = new(end - side * width, default, edge);
@@ -155,8 +154,51 @@ public sealed partial class Ff7BattleRenderer
         CameraSpaceTriangleSubmission.Draw(renderer, source, left, right, view.Width, view.Height, view.Focal, material);
     }
 
+    private static void DrawNeoSky(ITriangleRenderer renderer, CameraView view, int targetZ, Ff7BattleNeoSky sky)
+    {
+        DrawScreenPulse(renderer, 0, sky.Green, sky.Blue, view, 255);
+        if (sky.Glow is not byte intensity)
+        {
+            return;
+        }
+
+        // The aligned basis preserves vertical tilt and places the horizon along the camera heading.
+        Vector3 heading = new(view.Forward.X, 0, view.Forward.Z);
+        if (heading.LengthSquared() == 0)
+        {
+            return;
+        }
+        Vector3 center = new Vector3(0, 0, targetZ) + Vector3.Normalize(heading) * (9000 * 3.5f);
+        float horizon = Project(1428);
+        Vector4 dark = new(0, 0, 0, 1);
+        Vector4 light = new(new Vector3(intensity / 255f), 1);
+        TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.Always, false);
+        Strip(Project(-72), dark, horizon, light);
+        Strip(horizon, light, Project(2628), dark);
+
+        float Project(int y)
+        {
+            Vector3 point = view.Transform(center + Vector3.UnitY * (y * 3.5f));
+            return point.Z > 0 ? MathF.Truncate(view.Height * 0.5f - view.Focal * point.Y / point.Z) : 0;
+        }
+
+        void Strip(float top, Vector4 upper, float bottom, Vector4 lower)
+        {
+            TriangleVertex a = new(new(0, top), 0, 1, default, upper);
+            TriangleVertex b = new(new(view.Width, top), 0, 1, default, upper);
+            TriangleVertex c = new(new(0, bottom), 0, 1, default, lower);
+            TriangleVertex d = new(new(view.Width, bottom), 0, 1, default, lower);
+            renderer.Draw(a, b, c, material);
+            renderer.Draw(b, d, c, material);
+        }
+    }
+
     private void DrawNeoGround(ITriangleRenderer renderer, Ff7BattlePrimaryNeoBahamutTerrainDraw draw, CameraView view)
     {
+        if (draw.Sky is { } sky)
+        {
+            DrawNeoSky(renderer, view, draw.Space.TargetZ, sky);
+        }
         var mesh = neoSurface ??= Ff7PcExecutableData.LoadBattleNeoBahamutGround(EffectInstallation());
         PixelImage page = neoPage ?? throw new InvalidOperationException("Neo Bahamut requires a captured arena.");
         int frame = draw.Frame;
