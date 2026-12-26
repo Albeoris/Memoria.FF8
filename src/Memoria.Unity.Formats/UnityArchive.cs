@@ -2,6 +2,9 @@ using System.Collections.ObjectModel;
 
 namespace Memoria.Unity.Formats;
 
+/// <summary>TextAsset envelope including its binary payload length, without reading the payload.</summary>
+public readonly record struct UnityTextAssetInfo(string Name, int Length, string PathName);
+
 /// <summary>Random access to UnityRaw v3 bundles and standalone Unity 5.2 player assets.</summary>
 public sealed partial class UnityArchive : IDisposable
 {
@@ -140,17 +143,37 @@ public sealed partial class UnityArchive : IDisposable
         }
     }
 
+    public UnityTextAssetInfo ReadTextAssetInfo(UnityObject asset)
+    {
+        return ReadTextAsset(asset, false, out _);
+    }
+
     public byte[] ReadTextAsset(UnityObject asset)
+    {
+        ReadTextAsset(asset, true, out byte[] data);
+        return data;
+    }
+
+    private UnityTextAssetInfo ReadTextAsset(UnityObject asset, bool includePayload, out byte[] data)
     {
         lock (gate)
         {
             UnityReader reader = OpenObject(asset, UnityObject.TextAsset);
-            reader.AlignedString();
-            byte[] data = reader.Bytes(reader.Int32());
+            string name = reader.AlignedString();
+            int length = reader.Int32();
+            if (includePayload)
+            {
+                data = reader.Bytes(length);
+            }
+            else
+            {
+                reader.Skip(length);
+                data = [];
+            }
             reader.Align();
-            reader.AlignedString(); // Path name follows the binary script field.
+            string pathName = reader.AlignedString();
             reader.Finish();
-            return data;
+            return new UnityTextAssetInfo(name, length, pathName);
         }
     }
 

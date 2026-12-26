@@ -140,6 +140,17 @@ public sealed class MovieState
     public int Frame => (int)Math.Min(Timing.FrameCount, (long)Ticks * Timing.RateNumerator / (Ff9Session.FieldTicksPerSecond * (long)Timing.RateDenominator));
     public int TotalTicks => checked((int)(((long)Timing.FrameCount * Ff9Session.FieldTicksPerSecond * Timing.RateDenominator + Timing.RateNumerator - 1) / Timing.RateNumerator));
     public bool Ended => Frame == Timing.FrameCount;
+
+    internal bool AdvanceFieldClock()
+    {
+        // After the first decoded image the field runs at 15 Hz. Derive its phase
+        // from the movie position so a seek needs no additional saved counter.
+        const int scriptRate = 15;
+        const int period = Ff9Session.FieldTicksPerSecond / scriptRate;
+        long first = ((long)Ff9Session.FieldTicksPerSecond * Timing.RateDenominator + Timing.RateNumerator - 1) / Timing.RateNumerator;
+        Ticks++;
+        return Ticks <= first || (Ticks - first) % period == 0;
+    }
 }
 
 public readonly record struct CameraBounds(int MinX, int MaxX, int MinY, int MaxY);

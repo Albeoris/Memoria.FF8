@@ -187,7 +187,8 @@ public sealed partial class Ff9Battle
             bool diesOnHit = hit == 3 && (unit.Monster!.Flags & 2) != 0;
             track.Sound = diesOnHit ? Frame : track.End;
             int collapse = diesOnHit ? 4 : 4 + unit.StandAnimation;
-            if (!Resources.Assets.HasAnimation(unit.Monster!.MotionIds[collapse]))
+            (int ticks, bool hold) = Rig.MotionTiming(unit.Monster!.MotionIds[collapse]);
+            if (hold)
             {
                 // A missing collapse clip lasts one tick and does not sample the skeleton.
                 // When the killing hit already supplied the fall, it freezes immediately.
@@ -196,12 +197,12 @@ public sealed partial class Ff9Battle
                 {
                     int count = Rig.Clip(unit, collapse).FrameCount;
                     int held = hit >= 0 ? count - 1 : Math.Max(0, unit.AnimationFrame - 1) % count;
-                    track.Add(collapse, 1, held);
+                    track.Add(collapse, ticks, held);
                 }
             }
             else if (!diesOnHit)
             {
-                track.Add(collapse, Rig.Clip(unit, collapse).FrameCount);
+                track.Add(collapse, ticks);
             }
             track.Dissolve(collapse);
         }

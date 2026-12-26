@@ -703,13 +703,13 @@ internal static class BattleSkillTests
         }
 
         FieldInput held = new(0xC00);
-        for (int tick = 0; tick < Ff9Session.FieldTicksPerSecond; tick++)
+        for (int tick = 0; tick < Ff9Session.BattleTicksPerSecond; tick++)
         {
             battle.Tick(held);
         }
         Require(progress.EscapeCount == 0, "holding for exactly one second has not rolled escape yet");
         battle.Tick();
-        for (int tick = 0; tick < Ff9Session.FieldTicksPerSecond; tick++)
+        for (int tick = 0; tick < Ff9Session.BattleTicksPerSecond; tick++)
         {
             battle.Tick(held);
         }

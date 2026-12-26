@@ -282,6 +282,16 @@ public sealed class Ff9BattleRenderingTests
         Assert.Equal(headless.Frame, battle.Frame);
         Assert.Equal(reference.Random.State, progress.Random.State);
         Assert.Equal(headless.ReadySlot, battle.ReadySlot);
+        Vector2 center = renderer.ActorCenter(0);
+        renderer.Unload();
+        renderer.Unload();
+        Assert.Null(renderer.FigureAnchor(0));
+        Assert.Equal(Vector2.Zero, renderer.ActorCenter(0));
+        Sink resumed = new();
+        renderer.Draw(resumed, battle, 640, 440);
+        Assert.Equal(next.Checksum, resumed.Checksum);
+        Assert.Equal(center, renderer.ActorCenter(0));
+        Assert.Equal(reference.Random.State, progress.Random.State);
     }
 
     private sealed class Sink : ITriangleRenderer

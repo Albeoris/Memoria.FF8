@@ -66,7 +66,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private int selectedChoice;
     private string enteredName = "Squall";
     private int updateFrames;
-    private readonly WorldSimulationClock worldSimulationClock = new();
+    private readonly FixedStepClock worldSimulationClock = new();
     private WorldMapScene? worldSimulationOwner;
     private bool frameCaptured;
     private bool fieldFaulted;
@@ -1247,7 +1247,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 worldCameraInput.SampleButtons(input.CameraCenter, keyboard.HeldControlButtons);
             }
             worldSimulationClock.Accumulate(options.ControlStep ? TimeSpan.Zero : elapsed);
-            while (worldSimulationClock.TryStep())
+            while (worldSimulationClock.TryStep(WorldMapScene.SimulationFps))
             {
                 NativeLimitProgress? previousLimits = session.State.LimitProgress;
                 ushort buttons = locationMovement.FilterButtons(keyboard.HeldControlButtons);
@@ -2107,7 +2107,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     case FieldPresentationRenderer.Field:
                         using (diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.SceneRender))
                         {
-                            UploadField(gameplayClock.Total, options.ControlStep ? 1 : worldSimulationClock.Fraction);
+                            UploadField(gameplayClock.Total, options.ControlStep ? 1 : worldSimulationClock.Fraction(WorldMapScene.SimulationFps));
                         }
                         break;
                 }

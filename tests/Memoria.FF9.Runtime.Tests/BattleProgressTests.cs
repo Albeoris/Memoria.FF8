@@ -232,12 +232,32 @@ internal static class BattleProgressTests
                 BattleScriptTests.TestEnemySkill(resources, id);
             }
         }
-        foreach (int id in new[] { 300, 326 })
+        foreach (int id in new[] { 300, 326, 933 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
             {
                 TestTentRetry(resources, id);
             }
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_0") == "1")
+        {
+            TestOeilvertRoute(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_525") == "1")
+        {
+            TestProjectileChoice(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_935") == "1")
+        {
+            BattleStanceTests.TestMissingSequenceClip(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_882") == "1")
+        {
+            TestReverseSword(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_932") == "1")
+        {
+            TestHeatAndRevival(resources);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_70") == "1")
         {
@@ -559,7 +579,7 @@ internal static class BattleProgressTests
             unit.Atb = unit.MaxAtb;
         }
 
-        const BattleCondition ailments = BattleCondition.Blind | BattleCondition.Silence;
+        BattleCondition ailments = id == 933 ? BattleCondition.Silence : BattleCondition.Blind | BattleCondition.Silence;
         BattleUnit enemy = battle.Units.Single(unit => !unit.IsPlayer);
         for (int tick = 0; tick < 600 && progress.ItemCount(253) == 2; tick++)
         {
@@ -637,6 +657,92 @@ internal static class BattleProgressTests
         Require(PlanTurn(copy, 1) is { Kind: BattleActionKind.Spell, Ability: 34, TargetMask: 16 }, "the restored MP pays for the next offensive spell");
     }
 
+    internal static void TestReverseSword(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 3, 1);
+        PartyMember knight = progress.Party.Members[3];
+        knight.Equipment[0] = 16;
+        knight.Row = 0;
+        knight.Mp = knight.MaxMp = 100;
+        progress.Party.Members[1].Abilities = [25];
+        Ff9Battle battle = new(resources.LoadBattle(882), progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+        Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Attack }, "the reversed weapon strike wins over unreversed Fire Sword");
+    }
+
+    internal static void TestHeatAndRevival(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 932 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 3, 1, 2];
+        progress.Party.Members[2].Hp = 0;
+        progress.Party.Members[1].Abilities = [31];
+        progress.Party.Members[1].Mp = progress.Party.Members[1].MaxMp = 100;
+        progress.Inventory.Clear();
+        progress.AddItem(240, 2);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(932), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        BattleUnit heated = battle.Units[0];
+        heated.Atb = heated.MaxAtb;
+        heated.Status |= (uint)BattleCondition.Heat;
+        heated.StatusTime[24] = 1000;
+        Require(PlanTurn(battle, 1) is { Kind: BattleActionKind.Item, Ability: 240, TargetMask: 8 }, "another actor can revive an ally while the mage has a weakness to exploit");
+        Require(heated.Alive && !heated.Queued && heated.Has(BattleCondition.Heat), "the menu cycles past a heated actor without spending that turn");
+    }
+
+    internal static void TestProjectileChoice(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 525 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Join(resources.Party, 7, false, 7, 0, 7);
+        progress.Party.Slots = [7, -1, -1, -1];
+        progress.Inventory.Clear();
+        progress.AddItem(22, 1);
+        progress.AddItem(85, 1);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(525), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Throw, Ability: 85, TargetMask: 16 }, "Throw chooses the dedicated projectile over stronger equippable weapons");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        Require(copy.AvailableItemCount(85) == 0 && copy.AvailableItemCount(22) == 1, "the submitted throw reserves only the projectile");
+        for (int tick = 0; tick < 240 && resumed.ItemCount(85) > 0; tick++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick();
+        }
+        Require(resumed.ItemCount(85) == 0 && resumed.ItemCount(22) == 1 && copy.Units[^1].Hp < battle.Units[^1].Hp, "a loaded throw consumes one projectile on impact");
+    }
+
+    internal static void TestOeilvertRoute(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources, false);
+        PartyState party = session.Progress.Party;
+        party.Join(resources.Party, 6, false, 6, 2, 6);
+        party.Slots = [0, -1, -1, -1];
+        party.SetReserve(0xff);
+        BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 9520);
+        session.ChangeField(2209);
+        session.State.Selection = PartySelection.Open(party, 4, 1);
+        Ff9AutoPlayController driver = new(session);
+        for (int tick = 0; tick < 100 && session.State.Selection != null; tick++)
+        {
+            session.Tick(driver.NextInput());
+        }
+        Require(session.State.Selection == null && party.Slots.SequenceEqual([0, 1, 3, 6]), "the party selected for the sealed ruins includes a second physical attacker");
+
+        BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 9740);
+        session.ChangeField(2258);
+        bool pending = false;
+        for (int tick = 0; tick < 3500 && session.State.Map == 2258; tick++)
+        {
+            if (session.State.UserControl && session.Machine.Find(2) is { Tag: 0 } && session.State.Actors[2].Region.Length == 0)
+            {
+                pending = true;
+            }
+            session.Tick(driver.NextInput());
+        }
+        Require(pending && session.State.Map == 2253, "the route waits for the exit polygon when movement resumes before initialization");
+    }
+
     internal static void TestUndeadTarget(Ff9Resources resources)
     {
         GameProgress progress = new() { LastBattle = 116 };
@@ -692,12 +798,14 @@ internal static class BattleProgressTests
     {
         BattleUnit actor = battle.Units[slot];
         actor.Atb = actor.MaxAtb;
-        for (int tick = 0; tick < 160 && !actor.Queued; tick++)
+        for (int tick = 0; tick < 900 && !actor.Queued; tick++)
         {
             battle.Units[^1].Atb = 0;
             battle.Tick(battle.AutoPlayInput());
         }
-        return battle.Capture(false).Queue.Single(command => command.Slot == slot);
+        Ff9Battle.Command[] orders = battle.Capture(false).Queue.Where(command => command.Slot == slot).ToArray();
+        Require(orders.Length == 1, $"actor {slot} should have one pending input order in formation {battle.Resources.Id}");
+        return orders[0];
     }
 
     internal static void TestConsecutiveRevival(Ff9Resources resources)

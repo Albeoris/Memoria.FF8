@@ -486,6 +486,7 @@ public sealed class Ff9BattleTargetTests
                 }
                 reference.Draw(display, battle, 640, 440);
                 expected = GpuTestDevice.Read(gpu.Target);
+                direct.Unload();
                 using Ff9BattleRenderer late = new(resources);
                 late.Draw(gpu, battle, 640, 440);
                 Assert.True(expected.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));

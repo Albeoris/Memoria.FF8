@@ -156,7 +156,10 @@ public sealed class UnityMesh
         int[] strides = new int[256];
         foreach (UnityVertexChannel channel in channels)
         {
-            strides[channel.Stream] = Math.Max(strides[channel.Stream], channel.Offset + channel.Components * 4);
+            if (channel.Components > 0)
+            {
+                strides[channel.Stream] = Math.Max(strides[channel.Stream], channel.Offset + channel.Components * 4);
+            }
         }
 
         // Every stream begins at a 16-byte boundary relative to the vertex payload.
@@ -176,6 +179,11 @@ public sealed class UnityMesh
             {
                 throw new InvalidDataException("Truncated Unity vertex stream.");
             }
+        }
+
+        if (position != bytes.Length)
+        {
+            throw new InvalidDataException("Unexpected trailing data in Unity vertex stream.");
         }
 
         Vertices = new Vector3[vertexCount];
@@ -288,6 +296,13 @@ public sealed class UnityMesh
 
             if (components != 0)
             {
+                foreach (UnityVertexChannel previous in channels.AsSpan(0, i))
+                {
+                    if (previous.Stream == stream && previous.Components > 0 && offset < previous.Offset + previous.Components * 4 && previous.Offset < offset + components * 4)
+                    {
+                        throw new InvalidDataException("Overlapping Unity vertex channels.");
+                    }
+                }
                 mask |= 1u << i;
             }
             channels[i] = new UnityVertexChannel(stream, offset, components);
@@ -301,9 +316,13 @@ public sealed class UnityMesh
         {
             throw new NotSupportedException("Unexpected Unity vertex attributes.");
         }
-        if (channels.Length < 4 || channels[0].Components != 3 || channels[1].Components != 3 || channels[3].Components == 1 || (channels.Length > 4 && channels[4].Components == 1))
+        if (channels.Length < 4 || channels[0].Components != 3 || channels[1].Components != 3)
         {
-            throw new InvalidDataException("Invalid position, normal or UV channel.");
+            throw new InvalidDataException("Invalid position or normal channel.");
+        }
+        if (channels[3].Components is not (0 or 2) || channels.Length > 4 && channels[4].Components is not (0 or 2) || channels.Length > 7 && channels[7].Components is not (0 or 4))
+        {
+            throw new NotSupportedException("Expected two-component Unity UVs and four-component tangents.");
         }
 
         return channels;
@@ -311,21 +330,29 @@ public sealed class UnityMesh
 
     private static int[][] ReadIndices(UnitySubmeshRange[] ranges, byte[] bytes, int vertexCount)
     {
-        int[][] parts = new int[ranges.Length][];
-        int remaining = bytes.Length / 2;
-        for (int i = 0; i < ranges.Length; i++)
+        // Validate physical coverage independently of the order of the material slots.
+        int next = 0;
+        foreach (UnitySubmeshRange range in ranges.OrderBy(range => range.Offset))
         {
-            UnitySubmeshRange range = ranges[i];
-            if (range.Offset < 0 || range.Offset % 2 != 0 || (uint)range.Count > remaining || range.Count % 3 != 0 || range.Offset > bytes.Length - range.Count * 2)
+            if (range.Offset != next || (uint)range.Count > (bytes.Length - next) / 2 || range.Count % 3 != 0)
             {
                 throw new InvalidDataException("Invalid Unity submesh index range.");
             }
+            next += range.Count * 2;
+        }
+        if (next != bytes.Length)
+        {
+            throw new InvalidDataException("Unexpected Unity index buffer length.");
+        }
 
+        int[][] parts = new int[ranges.Length][];
+        for (int i = 0; i < ranges.Length; i++)
+        {
+            UnitySubmeshRange range = ranges[i];
             if (range.FirstVertex < 0 || range.VertexCount < 0 || range.FirstVertex > vertexCount - range.VertexCount)
             {
                 throw new InvalidDataException("Invalid Unity submesh vertex range.");
             }
-            remaining -= range.Count;
             int[] indices = new int[range.Count];
             for (int j = 0; j < indices.Length; j++)
             {
@@ -340,10 +367,6 @@ public sealed class UnityMesh
             parts[i] = indices;
         }
 
-        if (remaining != 0 || (bytes.Length & 1) != 0)
-        {
-            throw new InvalidDataException("Unexpected Unity index buffer length.");
-        }
         return parts;
     }
 }

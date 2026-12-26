@@ -86,7 +86,7 @@ public static partial class UnityTests
     {
         string[] bundles = Directory.GetFiles(Path.Combine(root, "StreamingAssets"), "p0data*.bin");
         string[] players = ["x64", "x86"];
-        bool sharedChecked = false;
+        bool checkedPlayer = false;
         foreach (string architecture in players)
         {
             string data = Path.Combine(root, architecture, "FF9_Data");
@@ -102,10 +102,7 @@ public static partial class UnityTests
             {
                 UnityArchive archive = set.Open(bundle);
                 Require(archive.HasTypeTrees && archive.Bundle?.EngineVersion == archive.UnityVersion, "bundle type trees and player version");
-                if (!sharedChecked)
-                {
-                    files.Add(archive);
-                }
+                files.Add(archive);
             }
 
             string[] names = ["mainData", "resources.assets", "Resources/unity default resources", "Resources/unity_builtin_extra"];
@@ -132,18 +129,19 @@ public static partial class UnityTests
                         throw new InvalidDataException($"Unity object {Path.GetFileName(file.SourcePath)} {asset.PathId}, class {asset.ClassId}.", exception);
                     }
                 }
+                CheckModelRoots(set, file);
             }
 
-            Require(classes.IsSupersetOf([1, 4, 20, 21, 28, 43, 48, 49, 65, 82, 89, 104, 108, 114, 115, 128, 141, 147, 157, 212, 213, 224, 258]), "player, scene, UI and shader layouts");
-            if (!sharedChecked)
-            {
-                Require(classes.IsSupersetOf([74, 84, 137, 142]), "animation, render texture, skin and bundle layouts");
-                Require(formats.SetEquals([1, 2, 3, 4, 5, 7, 10, 12]), "installed texture formats");
-                TestLinkedModels(set, root);
-            }
-            sharedChecked = true;
+            Require(classes.SetEquals([
+                1, 4, 5, 11, 13, 19, 20, 21, 23, 28, 30, 33, 43, 47, 48, 49, 54, 55, 64, 65, 74, 78, 81, 82, 84, 89, 92, 94, 98,
+                102, 104, 108, 109, 111, 114, 115, 116, 124, 126, 128, 129, 132, 136, 137, 141, 142, 147, 149, 150, 155, 157,
+                212, 213, 222, 223, 224, 258, 292, 300, 301, 303
+            ]), "installed Unity class inventory");
+            Require(formats.SetEquals([1, 2, 3, 4, 5, 7, 10, 12]), "installed texture formats");
+            TestLinkedModels(set, root);
+            checkedPlayer = true;
         }
-        Require(sharedChecked, "installed player files");
+        Require(checkedPlayer, "installed player files");
     }
 
     private static void TestLinkedModels(UnityAssetSet set, string root)
@@ -187,7 +185,8 @@ public static partial class UnityTests
         switch (asset.ClassId)
         {
             case 1:
-                Require(file.ReadGameObject(asset).Components.Count > 0, "GameObject components");
+                UnityGameObject owner = file.ReadGameObject(asset);
+                Require(owner.Components.Count > 0 && owner.Components.All(c => set.Resolve(file, c.Object).Asset.ClassId == c.ClassId), "GameObject component types");
                 break;
             case 4:
             case 224:
@@ -265,6 +264,10 @@ public static partial class UnityTests
                         set.Resolve(file, dependency);
                     }
                 }
+                break;
+            case 49:
+                UnityTextAssetInfo text = file.ReadTextAssetInfo(asset);
+                Require(text.Length <= asset.Size - 12 && text.Name == file.ReadName(asset), "binary TextAsset bounds and identity");
                 break;
             case 74:
                 UnityAnimationClip clip = UnityAnimationClip.Read(file, asset);

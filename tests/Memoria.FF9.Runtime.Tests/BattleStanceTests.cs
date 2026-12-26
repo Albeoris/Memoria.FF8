@@ -1,4 +1,5 @@
 using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -13,6 +14,34 @@ internal static class BattleStanceTests
         TestDamage(resources, true);
         TestRecovery(resources, false);
         TestRecovery(resources, true);
+    }
+
+    internal static void TestMissingSequenceClip(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        Ff9Battle battle = new(resources.LoadBattle(935), progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+        BattleVisualSequence script = BattleVisualSequence.Read(resources.BattleSequence(935).Span, 0);
+        int[] clips = script.Steps.Where(step => step.Operation == BattleVisualOperation.Animation).Select(step => step.Value).ToArray();
+        Require(clips.Length == 5 && !resources.HasAnimation(clips[2]), "the approach has an absent clip between two available animations");
+
+        BattleAction action = new(0, BattleActionKind.EnemyCommand, 4, 1, 0, 0, 0, false, false);
+        Ff9BattleEffectSequence sequence = new(battle.Rig, script, battle, action);
+        int approach = script.Steps.Single(step => step.Operation == BattleVisualOperation.Approach).Value;
+        int missing = battle.Rig.Clip(clips[0]).FrameCount + approach;
+        Ff9BattleEffectPose previous = sequence[missing - 1];
+        Require(previous.AnimationId == clips[1], "the approach samples its own motion");
+        for (int tick = 0; tick < 2; tick++)
+        {
+            Ff9BattleEffectPose held = sequence[missing + tick];
+            Require(held.AnimationId == previous.AnimationId && held.MotionFrame == previous.MotionFrame, "an unavailable clip preserves the previous skeletal pose");
+        }
+        Require(sequence.AnimationEnds.Contains(missing + 2) && sequence[missing + 2].AnimationId == clips[3], "the explicit wait includes the absent clip's one tick before the return");
+
+        BattleVisualStep[] steps = [new(BattleVisualOperation.Animation, clips[2]), new(BattleVisualOperation.WaitAnimation, 1)];
+        Ff9BattleEffectSequence only = new(battle.Rig, new BattleVisualSequence([], steps), battle, action);
+        Require(only.Count == 1 && only[0].AnimationId == null, "an absent first clip keeps the standing pose for exactly one animation tick");
     }
 
     private static Ff9Battle Ready(Ff9Resources resources, GameProgress progress, byte[] globals)

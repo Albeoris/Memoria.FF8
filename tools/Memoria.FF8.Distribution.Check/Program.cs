@@ -248,6 +248,7 @@ static class GraphicsPayload
         [
             ("Memoria.FF8.dll", "Memoria.FF8.Shaders.Triangles.mgfxo", "src/Memoria.FF8.App/Shaders/Triangles.fx"),
             ("Memoria.FF8.dll", "Memoria.FF8.Shaders.FrameDifference.mgfxo", "src/Memoria.FF8.App/Shaders/FrameDifference.fx"),
+            ("Memoria.FF8.dll", "Memoria.FF8.Shaders.SceneFeedback.mgfxo", "src/Memoria.FF8.App/Shaders/SceneFeedback.fx"),
             ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.TitleScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx"),
             ("Memoria.FF8.TitleScene.dll", "Memoria.FF8.TitleScene.MeteorScene.mgfxo", "src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx")
         ];

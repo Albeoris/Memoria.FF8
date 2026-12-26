@@ -28,7 +28,7 @@ public sealed partial class Ff9Session
             17 => Progress.TimerSeconds,
             18 => (int)Progress.CardCollection.Result,
             19 => Progress.Cards.Count,
-            20 => (int)Math.Min(8388607, Progress.Ticks / FieldTicksPerSecond),
+            20 => Progress.PlaySeconds,
             21 => Progress.TimerVisible ? 1 : 0,
             22 => State.SoundPan,
             23 => State.SoundVolume,

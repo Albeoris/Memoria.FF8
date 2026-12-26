@@ -39,7 +39,14 @@ public sealed partial class Ff9Battle
     private void TickDialog(DialogState dialog, int pressed)
     {
         DialogPage page = _pages[dialog.Page];
-        if (!dialog.Advance(page, DialogContext, ref pressed, ref _signal, ref _choice))
+        // The text timeline runs at field rate. A button edge belongs to one UI update.
+        bool complete = false;
+        for (int step = 0; step < Ff9Session.FieldTicksPerBattleTick && !complete; step++)
+        {
+            complete = dialog.Advance(page, DialogContext, ref pressed, ref _signal, ref _choice);
+            pressed = 0;
+        }
+        if (!complete)
         {
             Message = page.Source[..page.Steps[dialog.Step.GetValueOrDefault()].VisibleLength];
         }

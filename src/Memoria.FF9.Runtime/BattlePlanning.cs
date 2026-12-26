@@ -132,6 +132,10 @@ public sealed partial class Ff9Battle
         {
             return ether;
         }
+        if (enemy != null && PlanThrow(actor, enemy) is FieldInput projectile)
+        {
+            return projectile;
+        }
         // In solo combat the final actor cannot rely on another healer or a revival.
         // Keep the full restore for the last third of HP after potions run out.
         if (actor.Hp * 3 <= actor.MaxHp && !actor.Has(BattleCondition.Zombie | BattleCondition.Petrify) &&
@@ -152,6 +156,22 @@ public sealed partial class Ff9Battle
         bool exploitsWeakness = enemy != null && ExploitsWeakness(spell, enemy);
         bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
         bool canDelegate = (exploitsWeakness || tranceSkill) && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
+        // Once revivals are being spent on the same fight, a finishing
+        // blow can prevent the next knockout. Keep a second actor free
+        // for support when a lethal attack is already on its way.
+        if (enemy != null && !actor.Has(BattleCondition.Blind) && !enemy.Has(BattleCondition.Vanish) &&
+            _actions.Any(action => action.Kind == BattleActionKind.Item && action.Program == 72) &&
+            !Units.Any(unit => unit != enemy && IsEnemyTarget(unit)) && PendingHits(enemy) < enemy.Hp)
+        {
+            if (ExpectedDamage(actor, enemy, null) >= enemy.Hp)
+            {
+                return Aim(enemy.Slot, 0);
+            }
+            if (spell >= 0 && _catalog.Abilities[spell] is { Program: 9 or 19 or 63 or 85 } attack && ExpectedDamage(actor, enemy, attack, spell) >= enemy.Hp)
+            {
+                return Aim(enemy.Slot, 1);
+            }
+        }
         // Every ordinary command spends trance. Let an available ally handle
         // restoratives while the stronger skill can still be selected.
         if (enemy != null && tranceSkill && canDelegate)
@@ -252,6 +272,36 @@ public sealed partial class Ff9Battle
         }
 
         return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
+    }
+
+    private FieldInput? PlanThrow(BattleUnit actor, BattleUnit enemy)
+    {
+        if (!ActiveCommands(actor).Contains(15) || actor.Has(BattleCondition.LowHp) ||
+            enemy.MaxHp <= Units.Where(unit => unit.IsPlayer && unit.Active).Sum(unit => unit.MaxHp))
+        {
+            return null;
+        }
+        // Conserve equippable weapons. A dedicated projectile can overcome
+        // high defence and benefits from the bonus against flying targets.
+        int melee = ExpectedDamage(actor, enemy, null);
+        int needed = enemy.Hp - PendingHits(enemy);
+        int best = -1;
+        int damage = melee;
+        for (int id = 0; id < _catalog.Weapons.Length; id++)
+        {
+            ItemWeapon weapon = _catalog.Weapons[id];
+            if ((weapon.Category & 4) == 0 || _catalog.Items[id].EquipMask != 0 || AvailableItemCount(id) == 0)
+            {
+                continue;
+            }
+            int amount = Math.Min(needed, ThrowDamage(actor, enemy, weapon, 0));
+            if (amount > damage)
+            {
+                best = id;
+                damage = amount;
+            }
+        }
+        return best >= 0 ? ChooseFromMenu(BattleActionKind.Throw, best, enemy) : null;
     }
 
     private FieldInput? PlanEther(BattleUnit actor, BattleUnit enemy)
@@ -427,9 +477,11 @@ public sealed partial class Ff9Battle
 
     private FieldInput? OpeningTent(BattleUnit enemy)
     {
-        // A tent heals its target. Risk the status roll only before damage
-        // against a stronger lone opponent vulnerable to both ailments.
-        const BattleCondition ailments = BattleCondition.Blind | BattleCondition.Silence;
+        // A Tent heals its target. Try it before damage against a strong lone opponent.
+        // Silence alone is worth the cost if it can interrupt a Float and expulsion combo.
+        bool canExpel = Resources.Scene.Attacks.Any(attack => attack.Program == 106);
+        bool castsFloat = canExpel && Resources.Scene.Attacks.Any(attack => attack.Program == 11 && (attack.Category & 2) != 0 && (_catalog.AddedStatuses[attack.AddedStatus] & (uint)BattleCondition.Float) != 0);
+        BattleCondition ailments = castsFloat ? BattleCondition.Silence : BattleCondition.Blind | BattleCondition.Silence;
         if (enemy.Hp != enemy.MaxHp || enemy.Has(ailments) || (enemy.ImmuneStatuses & (uint)ailments) != 0 ||
             Units.Any(unit => unit != enemy && IsEnemyTarget(unit)) || enemy.Monster!.MaxHp <= Units.Where(unit => unit.IsPlayer).Sum(unit => unit.MaxHp))
         {
@@ -633,7 +685,10 @@ public sealed partial class Ff9Battle
             // Compare only damage still needed to defeat this target. When
             // both spells finish it, keep the extra MP for the next turn.
             int amount = ExpectedDamage(actor, enemy, ability, choice.Ability);
-            if (ability.Program == 85 && amount <= ExpectedDamage(actor, enemy, null))
+            // In a reversed arena only a basic weapon strike benefits from
+            // low attack power. Sword Magic still adds the unmodified value.
+            bool reverseSword = ability.Program == 63 && Resources.Scene.Flags.HasFlag(BattleSceneFlags.ReverseAttack);
+            if ((ability.Program == 85 || reverseSword) && amount <= ExpectedDamage(actor, enemy, null))
             {
                 continue;
             }

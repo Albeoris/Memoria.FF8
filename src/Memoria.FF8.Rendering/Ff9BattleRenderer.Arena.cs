@@ -33,8 +33,6 @@ public sealed partial class Ff9BattleRenderer
 
     private void LoadArena(int battle)
     {
-        arena.Clear();
-        ground.Clear();
         environment = resources.ReadBattleEnvironment(battle);
         UnityModel background = resources.ReadBattleBackground(battle);
         ArenaProfiles profiles = resources.Catalog.BattleModels.Arena;

@@ -58,6 +58,21 @@ internal static class BattleSnapshotTests
     internal static void ResumeOpening(Ff9Resources resources, Ff9Session session)
     {
         Ff9Battle battle = session.Battle ?? throw new InvalidOperationException("The scripted formation has not started.");
+        long start = session.Progress.Ticks;
+        long combat = session.Progress.BattleTicks;
+        Ff9Session timed = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        timed.Progress.TimerTicks = Ff9Session.FieldTicksPerSecond;
+        timed.Progress.TimerRunning = true;
+        for (int i = 0; i < Ff9Session.BattleTicksPerSecond; i++)
+        {
+            if (i == 7)
+            {
+                timed = Ff9Session.Restore(resources, timed.Capture(), retainEffectGraphics: false);
+            }
+            Require(timed.Progress.TimerTicks > 0, "the countdown does not expire early");
+            timed.Tick();
+        }
+        Require(timed.Progress.TimerTicks == 0 && timed.Progress.PlaySeconds == session.Progress.PlaySeconds + 1, "one second of combat across a saved frame");
         HashSet<string> steps = [];
         Ff9Session copy = Restore("entry");
         List<FieldSound> originalSounds = [];
@@ -95,6 +110,7 @@ internal static class BattleSnapshotTests
         }
         Require(steps.IsSupersetOf(["entry", "ready", "before impact", "after impact", "script", "result"]), "the opening reached every restore boundary");
         Require(session.Battle == null && copy.Battle == null && session.Progress.BattleResult == 1, "both suspended field scripts resume after the encounter");
+        Require(session.Progress.BattleTicks - combat == session.Progress.Ticks - start, "session counts each battle step once, including the return to field");
         Require(copy.Capture().AsSpan().SequenceEqual(session.Capture()), "result, inventory, RNG and field PCs agree after the resumed battle");
 
         Ff9Session Restore(string step)

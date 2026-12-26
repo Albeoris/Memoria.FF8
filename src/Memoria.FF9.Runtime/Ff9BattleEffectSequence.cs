@@ -10,6 +10,7 @@ internal sealed class Ff9BattleEffectSequence
     private readonly BattleVisualSequence sequence;
     private readonly BattleUnit unit;
     private readonly Vector3 origin;
+    private readonly int startingTick;
     private readonly Vector3 target;
     private readonly List<Ff9BattleEffectPose> frames = [];
     private readonly CueTiming[] timings;
@@ -43,6 +44,7 @@ internal sealed class Ff9BattleEffectSequence
         int players = battle.Units.Count(actor => actor.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
         origin = Placement(unit);
+        startingTick = Ff9BattlePose.AnimationTick(unit, battle.OpeningFrame);
         int count = 0;
         foreach (BattleUnit actor in battle.Units)
         {
@@ -112,6 +114,7 @@ internal sealed class Ff9BattleEffectSequence
         int animation = -1;
         int animationStart = 0;
         int animationLength = 0;
+        Ff9BattleEffectPose? held = null;
         int hidden = unit.HiddenMeshes;
         int idle = unit.StandAnimation;
         int scale = unit.Scale;
@@ -152,7 +155,19 @@ internal sealed class Ff9BattleEffectSequence
                 case BattleVisualOperation.Animation:
                     animation = value;
                     animationStart = frames.Count;
-                    animationLength = animation < 0 ? rig.Clip(unit, idle).FrameCount : rig.Clip(animation).FrameCount;
+                    // An absent clip still consumes one animation tick. Only
+                    // the sampled joints hold their pose while movement,
+                    // facing, sounds and subsequent instructions continue.
+                    bool hold;
+                    (animationLength, hold) = animation < 0 ? (rig.Clip(unit, idle).FrameCount, false) : rig.MotionTiming(animation);
+                    if (hold)
+                    {
+                        held = frames.Count > 0 ? frames[^1] : new Ff9BattleEffectPose(origin, unit.Heading, Ff9BattlePose.StandMotion(unit), startingTick, unit.Hidden, unit.HiddenMeshes);
+                    }
+                    else
+                    {
+                        held = null;
+                    }
                     break;
                 case BattleVisualOperation.WaitAnimation:
                     Advance(animationStart + animationLength - frames.Count, position);
@@ -286,7 +301,8 @@ internal sealed class Ff9BattleEffectSequence
                 }
                 position = Vector3.Lerp(from, destination, tick / (float)ticks);
                 int local = Math.Min(frames.Count - animationStart, Math.Max(0, animationLength - 1));
-                frames.Add(new Ff9BattleEffectPose(position, heading, idle, local, unit.Hidden, hidden, animation < 0 ? null : animation, scale));
+                int? clip = held != null ? held.AnimationId : animation < 0 ? null : animation;
+                frames.Add(new Ff9BattleEffectPose(position, heading, held?.Motion ?? idle, held?.MotionFrame ?? local, unit.Hidden, hidden, clip, scale));
             }
         }
     }

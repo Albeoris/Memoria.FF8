@@ -23,7 +23,7 @@ public sealed class PresentationTimingTests
             double nativeFps = worldMap ? WorldMapScene.SimulationFps : EventEngine.SimulationFps;
             PresentationTiming presentation = new();
             ManualTimeProvider cost = new();
-            WorldSimulationClock world = new();
+            FixedStepClock world = new();
             double fieldElapsed = 0;
             int updates = 0;
             int nativeCallbacks = 0;
@@ -47,7 +47,7 @@ public sealed class PresentationTimingTests
                     if (worldMap)
                     {
                         world.Accumulate(step);
-                        while (world.TryStep())
+                        while (world.TryStep(WorldMapScene.SimulationFps))
                         {
                             nativeCallbacks++;
                         }

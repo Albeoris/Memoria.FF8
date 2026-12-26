@@ -51,10 +51,17 @@ internal static class SessionTests
         Ff9Session restoredPoses = Ff9Session.Restore(resources, poses.Capture());
         Require(restoredPoses.Progress.Party.Members[4].VictoryPose == 0 && restoredPoses.Progress.Party.Members[0].VictoryPose == game.Progress.Party.Members[0].VictoryPose, "per-member victory pose suppression is retained across a save");
         AdvanceUntil(game, state => state.Movie is { Playing: true, Frame: > 1 }, 256);
+        int movieTick = game.State.Movie!.Ticks;
+        int scriptFrame = game.State.Frame;
         Ff9Session resumed = Ff9Session.Restore(resources, game.Capture());
         game.Tick();
         resumed.Tick();
         Require(resumed.Capture().AsSpan().SequenceEqual(game.Capture()), "movie and actors continued after restore");
+        resumed = Ff9Session.Restore(resources, resumed.Capture());
+        game.Tick();
+        resumed.Tick();
+        Require(game.State.Movie.Ticks == movieTick + 2 && game.State.Frame == scriptFrame + 1, "field scripts advance at 15 Hz during playback without slowing down the movie");
+        Require(resumed.Capture().AsSpan().SequenceEqual(game.Capture()), "the second half of a movie field step survives restoration");
         AdvanceUntil(resumed, state => state.UserControl, 5000);
         Require(resumed.Field.Id == 50 && resumed.Machine.ControlId == 17 && resumed.Progress.Party.Slots.SequenceEqual([0, -1, -1, -1]), "script-controlled field and party");
         Ff9Session forward = Ff9Session.Restore(resources, resumed.Capture());
@@ -152,8 +159,16 @@ internal static class SessionTests
             triggered = encounter.Advance(961, random);
         }
         Require(triggered && encounter.Danger == 0, "a successful roll consumes the accumulated danger");
+        encounter.Danger = 17;
         encounter.Reset();
-        Require(encounter.Rate == 0 && encounter.Distance == -1440, "returning to the field restores the encounter grace distance");
+        Require(encounter.Rate == 255 && encounter.Distance == -1440 && encounter.Danger == 0, "battle return restores the scripted encounter rate and starts a fresh grace distance");
+        state = random.State;
+        Require(!encounter.Advance(2400, random) && random.State == state, "no encounter roll during post-battle grace");
+        encounter.Advance(1, random);
+        Require(random.State != state, "the next encounter roll does not require the script to repeat the frequency command");
+        encounter.SetRate(0);
+        encounter.Reset();
+        Require(encounter.Rate == 0, "battle return retains a disabled encounter table");
     }
 
     private static void TestOverlayMovement()

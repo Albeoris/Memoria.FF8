@@ -36,6 +36,23 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         }
     }
 
+    /// <summary>Release the active world and its decoded surfaces when returning to a field.</summary>
+    public void Unload()
+    {
+        if (loaded == null)
+        {
+            return;
+        }
+        loaded = null;
+        textures.Clear();
+        models.Clear();
+        clips.Clear();
+        details.Clear();
+        spritePages.Clear();
+        PromptAnchor = null;
+        PlayerPosition = null;
+    }
+
     public void DrawScene(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
@@ -43,11 +60,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         WorldResources world = session.World ?? throw new InvalidOperationException("The selected map has no world geometry.");
         if (!ReferenceEquals(world, loaded))
         {
-            textures.Clear();
-            models.Clear();
-            clips.Clear();
-            details.Clear();
-            spritePages.Clear();
+            Unload();
             chocoboModel = resources.Catalog.Geometry.Resolve("GEO_SUB_W0_003");
             shadowModel = resources.Catalog.Geometry.Resolve("GEO_SUB_W0_025");
             loaded = world;

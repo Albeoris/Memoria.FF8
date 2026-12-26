@@ -20,8 +20,10 @@ public sealed class FieldEncounterState
 
     public void Reset()
     {
+        // Map scripts own the frequency. Returning from battle restores
+        // their event context after initializing the travel counters.
         Distance = -1440;
-        SetRate(0);
+        Danger = 0;
     }
 
     // Only motion under player control builds danger. Scripted walks, idle

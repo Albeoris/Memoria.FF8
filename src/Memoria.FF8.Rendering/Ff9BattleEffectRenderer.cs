@@ -42,9 +42,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
 
         if (battle != current)
         {
-            ReleaseScreens();
-            pageBindings.Clear();
-            boundTextures.Clear();
+            Unload();
             current = battle;
         }
         if (battle.Performance != targetOwner)
@@ -150,10 +148,14 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         }
     }
 
-    public void Dispose()
+    internal void Unload()
     {
         Array.Clear(poses);
         ReleaseScreens();
+        pageBindings.Clear();
+        boundTextures.Clear();
+        ResetDraws();
+        pool.Clear();
         pages.Clear();
         targets.Clear();
         targetOwner = null;
@@ -161,6 +163,11 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         offscreen = null;
         statusTextures.Clear();
         current = null;
+    }
+
+    public void Dispose()
+    {
+        Unload();
         disposed = true;
     }
 }

@@ -10,9 +10,9 @@ public static class FieldGazeTests
     {
         Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
         session.ChangeField(100);
-        for (int tick = 0; tick < 42; tick++)
+        for (int frame = 0; frame < 42; frame++)
         {
-            session.Tick();
+            AdvanceField(session);
         }
         FieldActor actor = session.State.Actors[6];
         Require(actor.FocusFlags == 3 && actor.FocusId == 64 && actor.FocusTarget == 1, "NECKID enables both sides of the visibility mask");
@@ -37,25 +37,37 @@ public static class FieldGazeTests
         session.State.Actors[session.Machine.ControlId].Position = new Vector3(400, 0, -1000);
         session.State.Speaker = new FieldSpeaker(session.Machine.ControlId, 1);
         int pc = session.Machine.Find(6)!.ProgramCounter;
-        session.Tick();
+        AdvanceField(session);
         Require(session.Machine.Find(6) is { Level: 0, HostAction: HostActionPhase.Waiting } && actor.TurnRemaining == 20 && actor.ReturningGaze, "host interrupt has priority over the actor's script");
         Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
         for (int step = 0; step < 20; step++)
         {
-            resumed.Tick();
-            session.Tick();
+            AdvanceField(resumed);
+            AdvanceField(session);
         }
         Require(resumed.Machine.Find(6) is { Level: 0, HostAction: HostActionPhase.Returning } returning && returning.ProgramCounter == pc, "the wait leaves the script untouched");
         Require(resumed.State.Actors[6] is { Direction: 0, LookAt: null, TurnRemaining: 0 }, "the actor turned and relaxed its neck");
         resumed = Ff9Session.Restore(resources, resumed.Capture());
-        resumed.Tick();
-        session.Tick();
+        AdvanceField(resumed);
+        AdvanceField(session);
         Require(resumed.Machine.Find(6) is { Level: 7, HostAction: HostActionPhase.None } released && released.ProgramCounter == pc, "return consumes exactly one tick");
-        resumed.Tick();
-        session.Tick();
+        AdvanceField(resumed);
+        AdvanceField(session);
         Require(resumed.Capture().AsSpan().SequenceEqual(session.Capture()), "first resumed script step is identical");
 
         FieldActorPose Pose(Ff9Session game) => new FieldActorPoses().Resolve(resources, game.Field, game.State, 6, game.State.Frame);
+    }
+
+    private static void AdvanceField(Ff9Session session)
+    {
+        int before = session.State.Frame;
+        session.Tick();
+        if (session.State.Frame == before)
+        {
+            Require(session.State.Movie is { Playing: true }, "only the movie can defer this field step");
+            session.Tick();
+        }
+        Require(session.State.Frame == before + 1, "one field callback");
     }
 
     private static void Require(bool actual, string detail)

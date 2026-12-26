@@ -1,8 +1,5 @@
 using System.Buffers.Binary;
 using System.Numerics;
-using System.Runtime.InteropServices;
-using BCnEncoder.Decoder;
-using BCnEncoder.Shared;
 
 namespace Memoria.Unity.Formats;
 
@@ -110,13 +107,32 @@ public sealed record UnityTexture2D(string Name, int Width, int Height, int Form
     /// <summary>Returns one mip as tightly packed RGBA bytes, with the top-left pixel first.</summary>
     public byte[] DecodeRgba32(int mipLevel)
     {
+        (int width, int height, int input) = Level(mipLevel);
+        byte[] pixels = GC.AllocateUninitializedArray<byte>(width * height * 4);
+        Decode(pixels, width, height, input);
+        return pixels;
+    }
+
+    /// <summary>Writes a complete top-down mip directly into the caller's RGBA buffer.</summary>
+    public void DecodeRgba32(Span<byte> destination, int mipLevel = 0)
+    {
+        (int width, int height, int input) = Level(mipLevel);
+        if (destination.Length != width * height * 4 || destination.Overlaps(Data))
+        {
+            throw new ArgumentException("Expected a separate RGBA buffer of exactly one mip level.", nameof(destination));
+        }
+        Decode(destination, width, height, input);
+    }
+
+    private (int Width, int Height, int Offset) Level(int mipLevel)
+    {
         if ((uint)mipLevel >= MipCount)
         {
             throw new ArgumentOutOfRangeException(nameof(mipLevel));
         }
         if (IsEmpty)
         {
-            return [];
+            return default;
         }
         Validate(Width, Height, Format, MipCount, Data.Length);
         int input = 0;
@@ -124,29 +140,24 @@ public sealed record UnityTexture2D(string Name, int Width, int Height, int Form
         {
             input += (int)LevelSize(Math.Max(1, Width >> level), Math.Max(1, Height >> level), Format);
         }
-        int width = Math.Max(1, Width >> mipLevel);
-        int height = Math.Max(1, Height >> mipLevel);
-        int stride = width * 4;
-        byte[] pixels = new byte[stride * height];
+        return (Math.Max(1, Width >> mipLevel), Math.Max(1, Height >> mipLevel), input);
+    }
+
+    private void Decode(Span<byte> pixels, int width, int height, int input)
+    {
         if (Format is Dxt1 or Dxt5)
         {
-            int length = (int)LevelSize(width, height, Format);
-            CompressionFormat compression = Format == Dxt1 ? CompressionFormat.Bc1WithAlpha : CompressionFormat.Bc3;
-            byte[] blocks = Data.Length == length ? Data : Data[input..(input + length)];
-            ColorRgba32[] decoded = new BcDecoder().DecodeRaw(blocks, width, height, compression);
-            ReadOnlySpan<byte> rgba = MemoryMarshal.AsBytes(decoded.AsSpan());
-            for (int y = 0; y < height; y++)
-            {
-                rgba.Slice(y * stride, stride).CopyTo(pixels.AsSpan((height - 1 - y) * stride, stride));
-            }
-            return pixels;
+            UnityBlockTexture.Decode(Data.AsSpan(input), width, height, Format == Dxt5, pixels);
+            return;
         }
+
+        int stride = width * 4;
 
         for (int y = height - 1; y >= 0; y--)
         {
             for (int x = 0; x < width; x++)
             {
-                Span<byte> pixel = pixels.AsSpan(y * stride + x * 4, 4);
+                Span<byte> pixel = pixels.Slice(y * stride + x * 4, 4);
                 switch (Format)
                 {
                     case Alpha8:
@@ -186,7 +197,6 @@ public sealed record UnityTexture2D(string Name, int Width, int Height, int Form
                 }
             }
         }
-        return pixels;
     }
 }
 

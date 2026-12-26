@@ -24,6 +24,19 @@ internal static class UnityModelData
         return archive.Objects.TryGetValue(id, out UnityObject? asset) ? asset : throw new InvalidDataException($"Unresolved Unity object reference {id}.");
     }
 
+    internal static (UnityArchive Archive, UnityObject Asset) ResolveAsset(this UnityArchive archive, UnityReference pointer, UnityAssetSet? links)
+    {
+        if (links != null)
+        {
+            return links.Resolve(archive, pointer);
+        }
+        if (pointer.FileId != 0)
+        {
+            throw new NotSupportedException("External Unity references require a linked archive.");
+        }
+        return (archive, archive.Resolve(pointer.PathId));
+    }
+
     internal static float Number(this UnityReader reader, bool allowInfinity = false)
     {
         float value = BitConverter.Int32BitsToSingle(reader.Int32());

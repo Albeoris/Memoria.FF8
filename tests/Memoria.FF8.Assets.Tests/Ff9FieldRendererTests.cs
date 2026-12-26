@@ -23,6 +23,69 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void FieldAndWorldRenderersDropInactiveScenesAndCanDrawThemAgain()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer field = new(resources);
+        Ff9WorldRenderer world = new(resources);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        Capture capture = new();
+        EnterField();
+        var original = capture.Triangles.First(item => item.Material.Texture?.Width == 2048);
+        var pixel = original.Material.Texture![0, 0];
+        field.Unload();
+        field.Unload();
+        field.Draw(capture, session);
+        var reloaded = capture.Triangles.First(item => item.Material.Texture?.Width == 2048);
+        Assert.NotSame(original.Material.Texture, reloaded.Material.Texture);
+        Assert.Equal(pixel, reloaded.Material.Texture![0, 0]);
+        Assert.Equal(original.Vertex, reloaded.Vertex);
+
+        field.Unload();
+        byte[] globals = session.Machine.Globals;
+        BinaryPrimitives.WriteUInt16LittleEndian(globals, 2540);
+        globals[92] = 4;
+        globals[100] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(64), 311341);
+        BinaryPrimitives.WriteInt16LittleEndian(globals.AsSpan(67), -864);
+        BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(69), -191812);
+        globals[72] = 28;
+        session.ChangeField(9002);
+        for (int tick = 0; tick < 16; tick++)
+        {
+            session.Tick();
+        }
+        world.Draw(capture, session);
+        var first = capture.Triangles.First(item => item.Material.Texture != null);
+        int count = capture.Triangles.Count;
+        Assert.NotNull(world.PlayerPosition);
+        world.Unload();
+        world.Unload();
+        Assert.Null(world.PlayerPosition);
+        world.Draw(capture, session);
+        var second = capture.Triangles.First(item => item.Material.Texture != null);
+        Assert.Equal(count, capture.Triangles.Count);
+        Assert.NotSame(first.Material.Texture, second.Material.Texture);
+        Assert.Equal(first.Vertex, second.Vertex);
+        world.Unload();
+        EnterField();
+        Assert.Contains(capture.Triangles, item => item.Material.Texture?.Width == 2048);
+
+        void EnterField()
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 1200);
+            session.ChangeField(52);
+            for (int tick = 0; tick < 5; tick++)
+            {
+                session.Tick();
+            }
+            field.Draw(capture, session);
+        }
+    }
+
+    [Fact]
     public void WorldCameraProjectsWaterAndTerrainAtTheInstalledClipPlanes()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

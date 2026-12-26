@@ -26,7 +26,7 @@ internal sealed class Ff9Game : GamePresentationHost
     private ControllerFeedback? feedback;
     private Ff9Scene scene = null!;
     private Ff9FieldAudio? fieldAudio;
-    private long tickUnits;
+    private readonly FixedStepClock simulation = new();
     private bool paused;
     private readonly LaunchOptions options;
     private readonly bool captureRun;
@@ -157,7 +157,7 @@ internal sealed class Ff9Game : GamePresentationHost
         else if (!suspended && automatic == null && scene.UpdateNaming(session, input, keyboard, pad.IsConnected))
         {
             controls.Clear();
-            tickUnits = 0;
+            simulation.Reset();
         }
         else if (!suspended)
         {
@@ -188,7 +188,7 @@ internal sealed class Ff9Game : GamePresentationHost
         if (!scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false } movie)
         {
             // The decoder's clock starts on its first frame and also resumes at a restored seek.
-            tickUnits = 0;
+            simulation.Reset();
             int due = scene.MovieTicks;
             while (movie.Ticks < due && !movie.Ended && movie.Playing && ReferenceEquals(session.State.Movie, movie))
             {
@@ -198,10 +198,9 @@ internal sealed class Ff9Game : GamePresentationHost
         }
 
         TimeSpan delta = clock.Advance(elapsed, SceneKind.Field, battle: scene.ShowingResult || session.Battle != null);
-        tickUnits += delta.Ticks * Ff9Session.FieldTicksPerSecond;
-        while (tickUnits >= TimeSpan.TicksPerSecond)
+        simulation.Accumulate(delta);
+        while (simulation.TryStep(scene.TickRate(session)))
         {
-            tickUnits -= TimeSpan.TicksPerSecond;
             if (scene.ShowingResult)
             {
                 scene.AdvanceResult(controls.Take(), automatic != null);
@@ -209,7 +208,7 @@ internal sealed class Ff9Game : GamePresentationHost
                 {
                     keyboard.SuppressHeldUiInput();
                     controls.Clear();
-                    tickUnits = 0;
+                    simulation.Reset();
                 }
                 continue;
             }
@@ -225,7 +224,7 @@ internal sealed class Ff9Game : GamePresentationHost
             {
                 controls.Clear();
                 keyboard.SuppressHeldUiInput();
-                tickUnits = 0;
+                simulation.Reset();
                 break;
             }
             if (previous == null && session.Battle != null)
@@ -239,7 +238,7 @@ internal sealed class Ff9Game : GamePresentationHost
                 controls.Clear();
                 keyboard.SuppressHeldNameInput();
                 scene.UpdateNaming(session, default, keyboard, controllerConnected);
-                tickUnits = 0;
+                simulation.Reset();
                 break;
             }
             if (previous is { Finished: true })
@@ -251,7 +250,7 @@ internal sealed class Ff9Game : GamePresentationHost
             if (session.State.Movie is { Playing: true, Ended: false })
             {
                 controls.Clear();
-                tickUnits = 0;
+                simulation.Reset();
                 break;
             }
         }

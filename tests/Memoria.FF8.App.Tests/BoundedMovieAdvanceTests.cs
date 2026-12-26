@@ -181,8 +181,12 @@ public sealed class BoundedMovieAdvanceTests
             }
             else
             {
-                Assert.Equal(1, engine.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 100)).FramesAdvanced);
+                Assert.Equal(1, engine.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 1)).FramesAdvanced);
+                DialogueState opening = Assert.IsType<DialogueState>(engine.CurrentDialogue);
+                Assert.False(engine.CanReceiveDialogueInput(opening));
+                Assert.Equal(4, engine.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 100)).FramesAdvanced);
                 Assert.True(engine.CanConfirmDialogue);
+                Assert.True(engine.CanReceiveDialogueInput(Assert.IsType<DialogueState>(engine.CurrentDialogue)));
                 int frame = clock.State.FrameIndex;
                 Assert.Equal(0, engine.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 100)).FramesAdvanced);
                 Assert.Equal(frame, clock.State.FrameIndex);

@@ -836,7 +836,13 @@ public sealed partial class Ff9Battle
 
     private int ThrowDamage(BattleUnit actor, BattleUnit target, ItemWeapon weapon)
     {
-        int strength = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
+        int variation = _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
+        return ThrowDamage(actor, target, weapon, variation);
+    }
+
+    private static int ThrowDamage(BattleUnit actor, BattleUnit target, ItemWeapon weapon, int variation)
+    {
+        int strength = actor.Strength + variation;
         if (actor.Supports(SupportAbility.PowerThrow))
         {
             strength += strength / 2;

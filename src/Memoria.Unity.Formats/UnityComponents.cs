@@ -16,9 +16,7 @@ public sealed partial class UnityArchive
     public UnityTexture2D ReadStandaloneSprite(UnityObject item, UnityAssetSet? links = null)
     {
         UnitySprite sprite = ReadSprite(item);
-        (UnityArchive file, UnityObject source) = links != null
-            ? links.Resolve(this, sprite.Texture)
-            : sprite.Texture.FileId == 0 ? (this, this.Resolve(sprite.Texture.PathId)) : throw new InvalidDataException($"Missing linked archive for sprite {sprite.Name}.");
+        (UnityArchive file, UnityObject source) = this.ResolveAsset(sprite.Texture, links);
         UnityTexture2D texture = file.ReadTexture2D(source);
         Vector4 full = new(0, 0, texture.Width, texture.Height);
         // A tight mesh may cover only the opaque pixels of a full, unpacked texture.

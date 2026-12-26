@@ -66,18 +66,40 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         return true;
     }
 
+    public void Unload()
+    {
+        if (current == null)
+        {
+            return;
+        }
+        effects.Unload();
+        current = null;
+        cameraTrack = [];
+        victoryTrack = [];
+        victoryFade = null;
+        resultFrame = null;
+        weapons.Clear();
+        textures.Clear();
+        actors.Clear();
+        countdowns.Clear();
+        Array.Clear(figureJoints);
+        Array.Clear(centers);
+        arena.Clear();
+        ground.Clear();
+        motion = [];
+        objectCameras = [];
+        shadow = null;
+    }
+
     private void Load(Ff9Battle battle)
     {
         if (battle != current)
         {
+            Unload();
             LoadArena(battle.Resources.Id);
             cameraTrack = Ff9BattleEffectNative.CaptureCamera(resources, battle);
             players = battle.Units.Count(unit => unit.IsPlayer);
             openingFrame = battle.Entering || battle.OpeningFrame > 0 ? Math.Clamp(battle.OpeningFrame, 0, OpeningLength) : OpeningLength;
-            victoryTrack = [];
-            victoryFade = null;
-            weapons.Clear();
-            textures.Clear();
             current = battle;
         }
     }
@@ -220,6 +242,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
 
     public void Dispose()
     {
+        Unload();
         effects.Dispose();
     }
 }

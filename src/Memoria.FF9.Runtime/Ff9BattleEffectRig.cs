@@ -17,6 +17,14 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
         return Clip(Ff9BattlePose.Motion(resources, actor, motion));
     }
 
+    // A named sequence or collapse motion can exist in the database
+    // without a clip. Its animation clock runs, but it does not sample
+    // the skeleton. Required rig and idle clips are still loaded directly.
+    public (int Ticks, bool HoldPose) MotionTiming(int id)
+    {
+        return resources.HasAnimation(id) ? (Clip(id).FrameCount, false) : (1, true);
+    }
+
     public UnityAnimationClip Clip(int id)
     {
         if (!clips.TryGetValue(id, out UnityAnimationClip? clip))

@@ -188,7 +188,7 @@ internal sealed partial class Ff9Scene
             }
 
             BattleFigureHud hud = resources.BattleFigures;
-            float seconds = age / (float)Ff9Session.FieldTicksPerSecond;
+            float seconds = age / (float)Ff9Session.BattleTicksPerSecond;
             float opacity = hud.Opacity(seconds);
             if (opacity <= 0 || combat.FigureAnchor(figure.Slot, figure.Periodic) is not { } anchor)
             {

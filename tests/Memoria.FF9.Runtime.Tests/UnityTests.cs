@@ -14,8 +14,11 @@ public static partial class UnityTests
     {
         TestBundle();
         TestPixels();
+        TestTextureBuffers();
         TestTypeTrees();
         TestSceneRecords();
+        TestModelComponents();
+        TestMeshBoundaries();
         TestRotationTiming();
         TestSpriteClock();
         TestShaderLayouts();
@@ -37,6 +40,7 @@ public static partial class UnityTests
         {
             byte[] bundle = BuildBundle();
             File.WriteAllBytes(path, bundle);
+            TestArchiveLifetime(path);
             long textOffset;
             long catalogOffset;
             using (UnityArchive archive = UnityArchive.Open(path))
@@ -51,6 +55,7 @@ public static partial class UnityTests
                 Require(catalog.Entries.Count == 2 && catalog.Entries[1].Preloads.Span[0].PathId == 2 && catalog.MainAsset.Preloads.Length == 2, "shared preload slices");
                 Require(archive.UnityVersion == "5.2.3p2" && archive.Objects.Count == 3 && text.PathId == TextId, "serialized file index");
                 Require(archive.Entries.Count == 2 && archive.Assets.Count == 1 && archive.Entries[1].Value.ClassId == UnityObject.Texture2D, "subassets in container order");
+                Require(archive.ReadTextAssetInfo(text) == new UnityTextAssetInfo("odd", 3, ""), "typed binary TextAsset envelope");
                 Require(archive.ReadName(text) == "odd" && archive.ReadTextAsset(text).SequenceEqual(new byte[] { 0xFE, 0, 0xAB }), "aligned binary TextAsset");
                 Require(archive.ReadObject(text).AsSpan().SequenceEqual(bundle.AsSpan((int)textOffset, text.Size)), "absolute object offset");
                 UnityTexture2D texture = archive.ReadTexture2D(archive.Objects[2]);
@@ -69,6 +74,7 @@ public static partial class UnityTests
             using (UnityArchive archive = UnityArchive.Open(path))
             {
                 Expect<InvalidDataException>(() => archive.ReadTextAsset(archive.Objects[TextId]));
+                Expect<InvalidDataException>(() => archive.ReadTextAssetInfo(archive.Objects[TextId]));
             }
 
             BinaryPrimitives.WriteInt32LittleEndian(bundle.AsSpan((int)catalogOffset + 16), 1);
@@ -87,6 +93,25 @@ public static partial class UnityTests
         {
             File.Delete(path);
         }
+    }
+
+    private static void TestArchiveLifetime(string path)
+    {
+        UnityArchive file;
+        UnityTexture2D texture;
+        using (UnityAssetSet owner = new())
+        {
+            file = owner.Open(path);
+            string alias = Path.Combine(Path.GetDirectoryName(path)!, ".", Path.GetFileName(path));
+            Require(ReferenceEquals(file, owner.Open(alias)) && owner.Archives.Count == 1, "one handle per normalized archive path");
+            texture = file.ReadTexture2D(file.Objects[2]);
+        }
+
+        Expect<ObjectDisposedException>(() => file.ReadTexture2D(file.Objects[2]));
+        using FileStream exclusive = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+        Span<byte> pixels = stackalloc byte[8];
+        texture.DecodeRgba32(pixels);
+        Require(pixels.SequenceEqual(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }), "the texture owns its mip data after the stream closes");
     }
 
     private static void TestPixels()
@@ -109,6 +134,42 @@ public static partial class UnityTests
         Expect<InvalidDataException>(() => (texture with { Data = blocks[..^1] }).DecodeRgba32());
         Expect<InvalidDataException>(() => (texture with { Width = int.MaxValue }).DecodeRgba32());
         Expect<NotSupportedException>(() => (texture with { Format = 999 }).DecodeRgba32());
+    }
+
+    private static void TestTextureBuffers()
+    {
+        // The last column and bottom mip are partial blocks. The last row of
+        // block one is padding and must not enter the vertical flip.
+        byte[] source =
+        [
+            0, 0, 255, 255, 0, 0x55, 0xe4, 0xff,
+            0, 0xf8, 0, 0, 0, 0, 0, 0,
+            0x1f, 0, 0, 0, 0x04, 0, 0, 0
+        ];
+        UnityTexture2D bc1 = new("odd", 5, 3, 10, 2, source);
+        byte[] buffer = Enumerable.Repeat((byte)0xab, 62).ToArray();
+        Span<byte> rgba = buffer.AsSpan(1, 60);
+        bc1.DecodeRgba32(rgba);
+        Require(buffer[0] == 0xab && buffer[^1] == 0xab, "the caller owns both sides of the output slice");
+        Require(rgba[..20].SequenceEqual(new byte[] { 0, 0, 0, 255, 255, 255, 255, 255, 127, 127, 127, 255, 0, 0, 0, 0, 255, 0, 0, 255 }), "partial BC1 blocks and transparent fourth index");
+        Require(rgba[20] == 255 && rgba[40] == 0 && rgba.SequenceEqual(bc1.DecodeRgba32()), "top-down output through either buffer API");
+        bc1.DecodeRgba32(rgba[..8], 1);
+        Require(rgba[..8].SequenceEqual(new byte[] { 0, 0, 255, 255, 0, 0, 0, 255 }), "BC1 mip starts after the complete preceding blocks");
+        Expect<ArgumentException>(() => bc1.DecodeRgba32(buffer));
+        Expect<ArgumentException>(() => bc1.DecodeRgba32(buffer.AsSpan(0, 59)));
+        Expect<ArgumentException>(() => bc1.DecodeRgba32(source.AsSpan(0, 8), 1));
+        Expect<ArgumentOutOfRangeException>(() => bc1.DecodeRgba32(buffer, 2));
+
+        // BC3 retains four RGB entries even when the first endpoint is lower.
+        // Alpha selectors 0..7 are packed into the first two rows.
+        byte[] block = [0, 255, 0x88, 0xc6, 0xfa, 0, 0, 0, 31, 0, 0, 0xf8, 0xe4, 0xe4, 0, 0];
+        UnityTexture2D bc3 = new("alpha", 4, 2, 12, 1, block);
+        bc3.DecodeRgba32(rgba[..32]);
+        Require(rgba[..16].SequenceEqual(new byte[] { 0, 0, 255, 153, 255, 0, 0, 204, 85, 0, 170, 0, 170, 0, 85, 255 }), "BC3 low-first alpha and color palettes");
+        block[0] = 255;
+        block[1] = 0;
+        bc3.DecodeRgba32(rgba[..32]);
+        Require(rgba[3] == 146 && rgba[7] == 109 && rgba[11] == 73 && rgba[15] == 36, "BC3 high-first alpha interpolation");
     }
 
     private static void CheckPixel(int format, byte[] input, byte[] expected)
@@ -141,7 +202,7 @@ public static partial class UnityTests
         Require(resources.ReadTextAsset(entry.Value).Length > 0 && resources.Entries.Count > resources.Assets.Count, "player mainData resource references");
     }
 
-    private static byte[] BuildBundle(bool withTrees = false, int lastClass = 28, byte[]? lastObject = null)
+    private static byte[] BuildBundle(bool withTrees = false, int lastClass = 28, byte[]? lastObject = null, params (int ClassId, byte[] Bytes)[] components)
     {
         using MemoryStream data = new();
         using BinaryWriter writer = new(data);
@@ -170,8 +231,8 @@ public static partial class UnityTests
         writer.Write("5.2.3p2\0"u8);
         writer.Write(5);
         writer.Write(withTrees);
-        int[] classes = [142, 49, lastClass];
-        long[] ids = [1, TextId, 2];
+        int[] classes = [142, 49, lastClass, .. components.Select(c => c.ClassId)];
+        long[] ids = [1, TextId, 2, .. Enumerable.Range(3, components.Length).Select(i => (long)i)];
         writer.Write(classes.Length);
         foreach (int id in classes)
         {
@@ -202,7 +263,7 @@ public static partial class UnityTests
         Align();
         int objects = (int)data.Position;
         WriteString("sample");
-        writer.Write(2);
+        writer.Write(ids.Length - 1);
         foreach (long id in ids[1..])
         {
             writer.Write(0);
@@ -246,8 +307,14 @@ public static partial class UnityTests
             writer.Write(new byte[] { 8, 5, 6, 7, 4, 1, 2, 3, 0, 0, 0, 0 });
         }
 
+        List<int> positions = [objects, text, image];
+        foreach ((_, byte[] bytes) in components)
+        {
+            positions.Add((int)data.Position);
+            writer.Write(bytes);
+        }
         int total = (int)data.Length;
-        int[] positions = [objects, text, image, total];
+        positions.Add(total);
         for (int i = 0; i < classes.Length; i++)
         {
             data.Position = offsets[i];

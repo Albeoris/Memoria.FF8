@@ -83,7 +83,7 @@ internal sealed partial class Ff9Scene
         {
             DrawHudLabel(viewport, caption, origin, caption.Caption!);
         }
-        float phase = battle.Frame * 3f / Ff9Session.FieldTicksPerSecond % 2;
+        float phase = battle.Frame * 3f / Ff9Session.BattleTicksPerSecond % 2;
         float pulse = MathF.Abs(phase - 1);
         int index = 0;
         foreach (BattleUnit unit in battle.Units)

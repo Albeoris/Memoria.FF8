@@ -24,7 +24,8 @@ internal sealed class UnityTextureCache
 
     public static PixelImage Decode(UnityTexture2D texture)
     {
-        Rgba32[] pixels = MemoryMarshal.Cast<byte, Rgba32>(texture.DecodeRgba32().AsSpan()).ToArray();
-        return new PixelImage(texture.Width, texture.Height, pixels);
+        PixelImage image = new(texture.Width, texture.Height);
+        texture.DecodeRgba32(MemoryMarshal.AsBytes(image.Pixels.AsSpan()));
+        return image;
     }
 }

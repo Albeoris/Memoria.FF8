@@ -59,6 +59,12 @@ internal sealed partial class Ff9Scene : IDisposable
 
     public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
 
+    public int TickRate(Ff9Session session)
+    {
+        bool combatFrame = result != null ? resultTicks < ResultDelay : session.Battle != null && battleEntry == null;
+        return combatFrame ? Ff9Session.BattleTicksPerSecond : Ff9Session.FieldTicksPerSecond;
+    }
+
     private Texture2D UiTexture(UnityTexture2D source)
     {
         if (!uiTextures.TryGetValue(source, out Texture2D? texture))
@@ -97,6 +103,7 @@ internal sealed partial class Ff9Scene : IDisposable
             battleEntry.Dispose();
             battleEntry = null;
             renderedTick = -1;
+            return true;
         }
         if (!combat.AdvanceOpening(battle, session))
         {
@@ -205,6 +212,19 @@ internal sealed partial class Ff9Scene : IDisposable
         bool showMovie = !cards && !session.GameOver && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
         bool showMap = ShowingResult || !cards && !session.GameOver && session.State.Ending == null && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
         bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.Track.CameraAt(movie.MediaFrame) != null;
+        if (session.World == null)
+        {
+            world.Unload();
+        }
+        if (!composite && (session.World != null || session.Field.Background == null))
+        {
+            field.Unload();
+        }
+        if (!ShowingResult && session.Battle == null)
+        {
+            displayedBattle = null;
+            combat.Unload();
+        }
         if (composite && (renderedMovieFrame != movie!.MediaFrame || session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
             field.DrawMovie(triangles, session.Field, session.State, movieBackground!, movie!.MediaFrame, movie.DecodedPixels, movie.Width, movie.Height, movie.FrameRevision, bounds.Width, bounds.Height);

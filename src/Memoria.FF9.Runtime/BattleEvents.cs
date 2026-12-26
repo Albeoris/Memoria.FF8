@@ -43,7 +43,7 @@ public sealed partial class Ff9Battle
         _messagePriority = priority;
         BattleTitle = title;
         BattleMessage = text;
-        _messageDuration = Resources.Assets.BattleMessageTicks * Ff9Session.FieldTicksPerSecond / 15;
+        _messageDuration = Resources.Assets.BattleMessageTicks * Ff9Session.FieldTicksPerBattleTick;
     }
 
     private ushort _reactionCommand;
@@ -98,7 +98,7 @@ public sealed partial class Ff9Battle
             8 => _signal,
             9 => _choice,
             17 => _progress.TimerSeconds,
-            20 => (int)Math.Min(8388607, _progress.Ticks / Ff9Session.FieldTicksPerSecond),
+            20 => _progress.PlaySeconds,
             21 => _progress.TimerVisible ? 1 : 0,
             24 => Resources.Id,
             25 => SequencePlaying ? 1 : 0,

@@ -113,8 +113,33 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
     }
 
+    /// <summary>Release the previous scene's atlas and actor resources, including during travel on the world map.</summary>
+    public void Unload()
+    {
+        if (loaded == null)
+        {
+            return;
+        }
+        loaded = null;
+        atlas = null;
+        lighting = new FieldLighting();
+        poses.Clear();
+        shadows.Clear();
+        tiles.Clear();
+        borders.Clear();
+        textures.Clear();
+        positions.Clear();
+        moving.Clear();
+        previousFrame = -1;
+        effectMap = null;
+        effectTextures = null;
+        pages.Clear();
+        ReleaseMovie();
+    }
+
     private void LoadField(FieldResources field)
     {
+        Unload();
         PixelImage? next = null;
         if (field.Background is { } scene && field.BackgroundId is { } id)
         {
@@ -127,10 +152,6 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         atlas = next;
         lighting = resources.ReadLighting(field);
         loaded = field;
-        textures.Clear();
-        positions.Clear();
-        moving.Clear();
-        previousFrame = -1;
     }
 
     private void TrackMovement(FieldState state)

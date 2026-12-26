@@ -10,6 +10,8 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Session : IEventHost
 {
     public const int FieldTicksPerSecond = 30;
+    public const int BattleTicksPerSecond = 15;
+    internal const int FieldTicksPerBattleTick = FieldTicksPerSecond / BattleTicksPerSecond;
     public const int NameLimit = 8;
     private const int OpeningField = 70;
     private static readonly JsonSerializerOptions SaveOptions = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
@@ -96,6 +98,7 @@ public sealed partial class Ff9Session : IEventHost
         {
             Battle.Tick(controls);
             Progress.Ticks++;
+            Progress.BattleTicks++;
             if (Battle.Finished)
             {
                 FinishBattleMusic();
@@ -179,7 +182,19 @@ public sealed partial class Ff9Session : IEventHost
             }
             return;
         }
-        if (World != null && !AdvanceWorldClock())
+        bool due = World == null || AdvanceWorldClock();
+        if (State.Movie is { Playing: true, Ended: false } movie)
+        {
+            if (World == null)
+            {
+                due = movie.AdvanceFieldClock();
+            }
+            else
+            {
+                movie.Ticks++;
+            }
+        }
+        if (!due)
         {
             Progress.Ticks++;
             failed = false;
@@ -210,10 +225,6 @@ public sealed partial class Ff9Session : IEventHost
         if (World == null)
         {
             AdvanceGaze();
-        }
-        if (State.Movie is { Playing: true, Ended: false } movie)
-        {
-            movie.Ticks++;
         }
         Machine.Tick();
         if (State.Vibration != null && Field.Vibration != null)
@@ -366,7 +377,8 @@ public sealed partial class Ff9Session : IEventHost
         {
             throw new InvalidDataException("Unsupported FFIX save version or event language.");
         }
-        if (snapshot.Progress == null || snapshot.Field == null || snapshot.Machine?.Globals?.Length != 2048 || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame)
+        if (snapshot.Progress == null || snapshot.Field == null || snapshot.Machine?.Globals?.Length != 2048 || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame ||
+            snapshot.Progress.BattleTicks < 0 || snapshot.Progress.BattleTicks > snapshot.Progress.Ticks || snapshot.Progress.TimerTicks < 0)
         {
             throw new InvalidDataException("Invalid FFIX session state.");
         }

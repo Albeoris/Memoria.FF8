@@ -57,7 +57,12 @@ public sealed partial class Ff9Battle
             return;
         }
 
-        if (!EscapeAllowed() || ++_escapeHold <= Ff9Session.FieldTicksPerSecond)
+        if (!EscapeAllowed())
+        {
+            return;
+        }
+        _escapeHold += Ff9Session.FieldTicksPerBattleTick;
+        if (_escapeHold <= Ff9Session.FieldTicksPerSecond)
         {
             return;
         }

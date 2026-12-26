@@ -353,6 +353,7 @@ public sealed class Ff9MenuRenderingTests
         KeyboardInput keyboard = new();
         scene.ShowResult(battle, session.Progress);
         Assert.True(scene.ShowingResult);
+        Assert.Equal(15, scene.TickRate(session));
         Color[] arena = Draw();
         Assert.True(arena.Count(pixel => pixel.R > 32 || pixel.G > 32 || pixel.B > 32) > 10000);
         for (int tick = 1; tick <= 31; tick++)
@@ -363,6 +364,7 @@ public sealed class Ff9MenuRenderingTests
         Assert.True(Draw().All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
         scene.AdvanceResult(default, true);
         Assert.False(scene.ShowingResult);
+        Assert.Equal(30, scene.TickRate(session));
         if (expected == 6)
         {
             Assert.True(session.GameOver);
@@ -412,6 +414,7 @@ public sealed class Ff9MenuRenderingTests
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
         scene.ShowResult(battle, session.Progress);
+        Assert.Equal(15, scene.TickRate(session));
         Color[] victory = Draw();
         // The installed victory camera signals after 30 ticks, followed by a 32-tick wipe.
         for (int tick = 1; tick <= 61; tick++)
@@ -428,6 +431,7 @@ public sealed class Ff9MenuRenderingTests
         Assert.True(dark.All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
         scene.AdvanceResult(default, false);
         Color[] rewards = Draw();
+        Assert.Equal(30, scene.TickRate(session));
         Assert.False(dark.AsSpan().SequenceEqual(rewards));
         Assert.True(scene.ShowingResult);
         Assert.False(victory.AsSpan().SequenceEqual(rewards));
@@ -480,6 +484,7 @@ public sealed class Ff9MenuRenderingTests
         using PcmAudioOutput output = new(new PcmMixer());
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
+        Assert.Equal(15, scene.TickRate(session));
         for (int i = 0; i < 600 && scene.AdvanceBattleOpening(session); i++)
         {
         }

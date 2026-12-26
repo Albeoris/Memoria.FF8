@@ -4,6 +4,42 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class GameplayClockTests
 {
+    [Theory]
+    [InlineData(24)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void Mixed_rates_preserve_real_time_across_callbacks_in_the_same_display_frame(int displayRate)
+    {
+        FixedStepClock simulation = new();
+        int field = 0;
+        int battle = 0;
+        int rewards = 0;
+        long previous = 0;
+        for (int sample = 1; sample <= displayRate * 2; sample++)
+        {
+            long now = (long)sample * TimeSpan.TicksPerSecond / displayRate;
+            simulation.Accumulate(TimeSpan.FromTicks(now - previous));
+            previous = now;
+            while (simulation.TryStep(field == 7 && battle < 15 ? 15 : 30))
+            {
+                if (field < 7)
+                {
+                    field++;
+                }
+                else if (battle < 15)
+                {
+                    battle++;
+                }
+                else
+                {
+                    rewards++;
+                }
+            }
+        }
+        Assert.Equal((7, 15, 23), (field, battle, rewards));
+        Assert.InRange(simulation.Fraction(30), 0, 0.00001f);
+    }
+
     [Fact]
     public void Strategic_battle_multiplier_sets_native_callback_cadence_and_leaves_other_scenes_at_normal_speed()
     {
