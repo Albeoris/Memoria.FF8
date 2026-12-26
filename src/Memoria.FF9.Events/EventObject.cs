@@ -8,6 +8,13 @@ public enum EventObjectKind
     Sequence
 }
 
+public enum HostActionPhase
+{
+    None,
+    Waiting,
+    Returning
+}
+
 /// <summary>One live script instance, including its private variables and interrupt stack.</summary>
 public sealed class EventObject
 {
@@ -32,7 +39,19 @@ public sealed class EventObject
 
     public bool PendingTurn { get; internal set; }
 
-    public int Level => Current.Level;
+    public HostActionPhase HostAction { get; internal set; }
+
+    public int Level => HostAction != HostActionPhase.None ? 0 : Current.Level;
+
+    /// <summary>Temporarily give priority zero to a host operation without consuming any script instructions.</summary>
+    public void BeginHostAction()
+    {
+        if (Level == 0 || Kind != EventObjectKind.Actor || BattleSlot >= 0)
+        {
+            throw new InvalidOperationException("The actor cannot be interrupted by a field action.");
+        }
+        HostAction = HostActionPhase.Waiting;
+    }
 
     public int Tag => Current.Tag;
 

@@ -14,6 +14,13 @@ internal static class Ff9AutoPlayRoute
             // The navigation tutorial polls Confirm directly while piloting is suspended.
             return (session.State.LastButtons & Ff9Session.ConfirmButton) == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default(FieldInput);
         }
+        if (session.State.Map == 2711 && session.State.Dialogs.Values.Any(dialog => dialog.TextId == 324))
+        {
+            // The console uses a six-position selector and polls Confirm directly.
+            int setting = session.Machine.MapVariables[0x1b];
+            int button = session.Machine.Globals[0x169] == 4 ? Ff9Session.CancelButton : setting == 4 ? Ff9Session.ConfirmButton : 0x10;
+            return (session.State.LastButtons & button) == 0 ? new FieldInput(button) : default(FieldInput);
+        }
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
         if (session.State.Map == 2204 && scenario == 9812 && tag is 11 or 12)
@@ -71,7 +78,7 @@ internal static class Ff9AutoPlayRoute
         {
             return new FieldInput(0x10, 0, 1);
         }
-        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) or (916, 4442, 15) or (1100 or 1018, 4888, 11) or (1914, 7300, 34) or (2212, 9890, 18) or (2351 or 2361, 9950, 12) or (2504, 10510 or 10570, 33) or (2505, 10510 or 10570 or 10575, 18) or (2506, 10510, 17) or (2507, 10540, 17) or (2505, 10540, 17) && !session.State.Actors[id].Pathing)
+        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) or (916, 4442, 15) or (1100 or 1018, 4888, 11) or (1914, 7300, 34) or (2212, 9890, 18) or (2351 or 2361, 9950, 12) or (2504, 10510 or 10570, 33) or (2505, 10510 or 10570 or 10575, 18) or (2506, 10510, 17) or (2507, 10540, 17) or (2505, 10540, 17) or (2605, 10860, 17) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x40, 0, -1);
         }
@@ -165,6 +172,7 @@ internal static class Ff9AutoPlayRoute
     private const int OeilvertShop = 14;
     private const int EstoGazaShop = 15;
     private const int IpsenShop = 16;
+    private const int BranBalShop = 18;
     private const int GaiaGear = 161;
     private const int ItemShop = 25;
     private const int DragonGateShop = 26;
@@ -179,6 +187,9 @@ internal static class Ff9AutoPlayRoute
             (VillageItemShop, Potion) => 40,
             (MadainShop, Potion) => 70,
             (MadainShop, 157) => 4,
+            (BranBalShop, PhoenixDown) => field == 2706 ? 20 : 16,
+            (BranBalShop, HiPotion) => field == 2706 ? 36 : 28,
+            (BranBalShop, Tent) => field == 2706 ? 2 : 0,
             (IpsenShop, GaiaGear) => 2,
             (IpsenShop, HiPotion) => 50,
             (IpsenShop, PhoenixDown) => 15,
@@ -212,6 +223,7 @@ internal static class Ff9AutoPlayRoute
             OccupiedLindblumShop => [73, 117, 154, 118, 92],
             VillageWeaponShop => [4],
             MadainShop => [157, Potion],
+            BranBalShop => [6, PhoenixDown, HiPotion, Tent],
             IpsenShop => [GaiaGear, HiPotion, PhoenixDown],
             EstoGazaShop => [76, 5, 53, PhoenixDown, HiPotion],
             // Magic is sealed inside the ruins. Reserve field cures and better physical attacks.
@@ -220,7 +232,7 @@ internal static class Ff9AutoPlayRoute
         };
         foreach (int id in priorities)
         {
-            if (session.Catalog.Shops[shop].Contains(id) && session.Catalog.Items[id].Price <= session.Progress.Gil && MissingStock(session.Progress, shop, id) > 0)
+            if (session.Catalog.Shops[shop].Contains(id) && session.Catalog.Items[id].Price <= session.Progress.Gil && MissingStock(session.Progress, shop, id, session.State.Map) > 0)
             {
                 return id;
             }
@@ -230,7 +242,7 @@ internal static class Ff9AutoPlayRoute
 
     private static int MissingStock(GameProgress progress, int shop, int item, int field = 0)
     {
-        int equipped = shop is LindblumShop or CleyraWeaponShop or OccupiedLindblumShop or VillageWeaponShop or MadainShop or OeilvertShop or EstoGazaShop or IpsenShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
+        int equipped = shop is LindblumShop or CleyraWeaponShop or OccupiedLindblumShop or VillageWeaponShop or MadainShop or OeilvertShop or EstoGazaShop or IpsenShop or BranBalShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
         return StockTarget(shop, item, field) - progress.ItemCount(item) - equipped;
     }
 
@@ -285,12 +297,37 @@ internal static class Ff9AutoPlayRoute
         return -1;
     }
 
+    private static int TradeIn(Ff9Session session)
+    {
+        // Keep equipped items and unique finds. Sell older shop gear one piece
+        // at a time until the dagger and supplies for the three fights are covered.
+        int shortfall = -session.Progress.Gil;
+        ReadOnlySpan<int> purchases = [6, PhoenixDown, HiPotion];
+        foreach (int id in purchases)
+        {
+            shortfall += Math.Max(0, MissingStock(session.Progress, BranBalShop, id)) * session.Catalog.Items[id].Price;
+        }
+        if (shortfall > 0)
+        {
+            ReadOnlySpan<int> spare = [20, 159, 64, 75, 4, 154, 106, 157];
+            foreach (int id in spare)
+            {
+                if (session.Progress.ItemCount(id) > 0 && session.Catalog.Items[id].Price > 1)
+                {
+                    return id;
+                }
+            }
+        }
+        return -1;
+    }
+
     internal static FieldInput ShopInput(Ff9Session session, ShopMenu menu, int scenario)
     {
         FieldState field = session.State;
         FieldInput Press(int button) => (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
         int item = (field.Map, scenario, menu.Shop) switch
         {
+            (2655, 10903, BranBalShop) or (2706, 10960, BranBalShop) => GearPurchase(session, menu.Shop),
             (2504, 10600, IpsenShop) => GearPurchase(session, menu.Shop),
             (2303, 9950, EstoGazaShop) => GearPurchase(session, menu.Shop),
             (2250, 9700, OeilvertShop) => GearPurchase(session, menu.Shop),
@@ -302,11 +339,20 @@ internal static class Ff9AutoPlayRoute
             (355, 2610, ItemShop) or (602, 3700, DragonGateShop) or (1054, 4700, CleyraItemShop) => SupplyPurchase(session, menu.Shop),
             _ => -1
         };
-        if (item < 0 || menu.Selling)
+        int sale = (field.Map, scenario, menu.Shop) == (2655, 10903, BranBalShop) ? TradeIn(session) : -1;
+        if (sale >= 0)
+        {
+            item = sale;
+        }
+        if (item < 0)
         {
             return Press(Ff9Session.CancelButton);
         }
 
+        if (menu.Selling != (sale >= 0))
+        {
+            return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x20);
+        }
         ShopOffer[] offers = menu.Offers(session.Catalog, session.Progress);
         int target = Array.FindIndex(offers, offer => offer.Item == item);
         if (target < 0 || offers[target].Limit(session.Progress) == 0)
@@ -317,7 +363,7 @@ internal static class Ff9AutoPlayRoute
         {
             return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x40);
         }
-        int needed = Math.Min(MissingStock(session.Progress, menu.Shop, item, field.Map), offers[target].Limit(session.Progress));
+        int needed = sale >= 0 ? 1 : Math.Min(MissingStock(session.Progress, menu.Shop, item, field.Map), offers[target].Limit(session.Progress));
         if (menu.Quantity == 0 || menu.Quantity == needed)
         {
             return Press(Ff9Session.ConfirmButton);
@@ -338,12 +384,13 @@ internal static class Ff9AutoPlayRoute
             gear.Slot = 3;
             return member.Equipment[gear.Slot] == 255 && gear.Choices(session.Catalog, session.Progress).Contains(149) ? (gear.Slot, 149) : null;
         }
-        if (scenario is >= 5670 and <= 5690 or 9700 or 9825 or 9950 or >= 10500 and <= 10700)
+        if (scenario is >= 5670 and <= 5690 or 9700 or 9825 or 9950 or >= 10500 and <= 10700 or 10950)
         {
             ReadOnlySpan<int> outfit = (scenario, member.CharacterId) switch
             {
-                (10670, 0) => [5, 255, 255, GaiaGear, 199],
-                (>= 10600 and < 10670, 0) => [5, 255, 255, GaiaGear],
+                (10950, 0) => [6, 130, 255, GaiaGear, 210],
+                (10950, _) => [],
+                (>= 10600 and <= 10670, 0) => [5, 255, 255, GaiaGear],
                 (>= 10600 and <= 10670, 5) => [255, 255, 255, GaiaGear],
                 (>= 10600 and <= 10700, 0) => [5],
                 (>= 10600 and <= 10700, 3) => [22],
@@ -442,7 +489,7 @@ internal static class Ff9AutoPlayRoute
     {
         if (scenario == 10670)
         {
-            // Reserve enough stones for High Tide, Distract and Counter against the Earth Guardian.
+            // Reserve enough stones for High Tide and Distract against the Earth Guardian.
             ReadOnlySpan<SupportAbility> unused = [SupportAbility.AutoPotion, SupportAbility.Insomniac, SupportAbility.Antibody, SupportAbility.Locomotion, SupportAbility.ClearHeaded];
             foreach (SupportAbility ability in unused)
             {
@@ -458,7 +505,9 @@ internal static class Ff9AutoPlayRoute
         }
         ReadOnlySpan<SupportAbility> priorities = (scenario, member.CharacterId) switch
         {
-            (10670, 0) => [SupportAbility.HighTide, SupportAbility.Distract, SupportAbility.Counter],
+            (10950, 0) => [SupportAbility.Distract, SupportAbility.HighTide],
+            (10950, _) => [],
+            (10670, 0) => [SupportAbility.HighTide, SupportAbility.Distract],
             (10670, 5) => [SupportAbility.HighTide],
             (9950, 0) => [SupportAbility.Antibody, SupportAbility.AutoPotion, SupportAbility.Hp10],
             (9950, 2 or 3) => [SupportAbility.Antibody],
@@ -619,7 +668,7 @@ internal static class Ff9AutoPlayRoute
         {
             return Press(cureButton);
         }
-        if (palaceGuardian || scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and <= 5690 or 6208 or 6810 or 6890 or 8000 or 9700 or 9950 or >= 10500 and <= 10700 || field.Map == 1017 && scenario == 4660)
+        if (palaceGuardian || scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and <= 5690 or 6208 or 6810 or 6890 or 8000 or 9700 or 9950 or >= 10500 and <= 10700 or 10950 || field.Map == 1017 && scenario == 4660)
         {
             GameProgress progress = session.Progress;
             PartyMember[] members = PartyMenu.Members(progress);
@@ -658,7 +707,7 @@ internal static class Ff9AutoPlayRoute
             }
         }
         bool lowerShaft = field.Map == 2361 && scenario == 9950 && (session.Machine.Globals[0x196] & 2) != 0;
-        if (lowerShaft || palaceGuardian || scenario is 6810 or 8000 or 9605 or 9615 or 9750 or 9835 or 10670)
+        if (lowerShaft || palaceGuardian || scenario is 6810 or 8000 or 9605 or 9615 or 9750 or 9835 or 10670 or 10950)
         {
             PartyMember[] members = PartyMenu.Members(session.Progress);
             // Put physical attackers up front before Oeilvert seals magic.
@@ -668,7 +717,7 @@ internal static class Ff9AutoPlayRoute
                 8000 => Array.FindIndex(members, member => member.CharacterId == 3),
                 9950 => Array.FindIndex(members, member => member.CharacterId == 2 && member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
                 9825 => Array.FindIndex(members, member => member.Row == 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
-                9750 or 9835 or 10670 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                9750 or 9835 or 10670 or 10950 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario).HasValue),
                 _ => Array.FindIndex(members, member => member.CharacterId is 0 or 3 && member.Row == 0)
             };
             if (index >= 0)
@@ -677,7 +726,7 @@ internal static class Ff9AutoPlayRoute
                 SupportAbility? support = scenario is 9605 or 9615 ? null : SupportUpgrade(session.Catalog, member, scenario);
                 bool changeRow = scenario switch
                 {
-                    9750 or 9835 or 10670 => false,
+                    9750 or 9835 or 10670 or 10950 => false,
                     9605 or 9615 or 9825 => member.Row == 0,
                     9950 => member.CharacterId == 2 && member.Row != 0,
                     _ => member.Row != 0
@@ -774,6 +823,8 @@ internal static class Ff9AutoPlayRoute
             (2204, 9812, 2, 262) => 3,
             (2204, 9812, 2, 252) => 1,
             (2351, 9950, 15, 239) => 1,
+            (2712, 10980, 16, 348) or (2713, 10980, 6, 348) => 0,
+            (2655, 10903, 8, 3) or (2706, 10960, 5, 3) => GearPurchase(session, BranBalShop) >= 0 ? 3 : 6,
             (2504, 10600, 15, 3) => GearPurchase(session, IpsenShop) >= 0 ? 3 : 6,
             // Think, then push once more when the same choices return.
             (2508, 10540, 8, 227) when repeated => 2,
@@ -788,7 +839,7 @@ internal static class Ff9AutoPlayRoute
 
     internal static bool WatchEvent(FieldState field, int scenario)
     {
-        return field.Map == 350 && scenario == 2600 && field.ActiveTimeEventIcon > 0;
+        return field.Map is 350 or 356 && scenario == 2600 && field.ActiveTimeEventIcon > 0;
     }
 
     internal sealed class Footpath
@@ -1057,13 +1108,15 @@ internal static class Ff9AutoPlayRoute
 
     internal static bool WaitForTarget(FieldState field, int scenario, string interaction)
     {
-        return (field.Map, scenario, interaction) is (657, 3700, "4/3" or "22/3") or (1202, 5075 or 5120, "14/3" or "16/3") or (1202, 5100, "15/3") or (2504, 10600, "15/3");
+        return (field.Map, scenario, interaction) is (657, 3700, "4/3" or "22/3") or (1202, 5075 or 5120, "14/3" or "16/3") or (1202, 5100, "15/3") or (2504, 10600, "15/3") or (2655, 10903, "8/3") or (2706, 10960, "5/3");
     }
 
     internal static FieldInput? FaceInteraction(FieldState field, int scenario, string interaction)
     {
         return (field.Map, scenario, interaction) switch
         {
+            // The spring is usable from inside the region while facing the water.
+            (253, 2280, "12/2") => new FieldInput(0, -1, 0),
             // The lift and trolley only show a prompt while facing the panel.
             (601, 3700, "5/2") or (2153, 9370, "6/2") or (2151, _, "3/2") => new FieldInput(0, 1, 0),
             (603, 3700, "7/2") or (2160, 9320, "6/2") => new FieldInput(0, -1, 0),
@@ -1165,6 +1218,7 @@ internal static class Ff9AutoPlayRoute
             (2211, 9835) when field.Actors[session.Machine.ControlId].Position.Y < 0 => new Vector3(4272, 127, -4025),
             (2211, 9550) when field.Actors[session.Machine.ControlId].Position.Z > 0 => new Vector3(270, -1942, 3435),
             (2250, 9700) when field.Actors[session.Machine.ControlId].Position.Z < -500 && GearPurchase(session, OeilvertShop) < 0 => new Vector3(-809, -420, -108),
+            (2713, 10980) when field.Actors[session.Machine.ControlId].Position.X > -2100 => new Vector3(-2480, -97, -665),
             _ => null
         };
     }
@@ -1243,13 +1297,14 @@ internal static class Ff9AutoPlayRoute
             (350, 2650) => "25/3",
             (350, 2660) => "22/2",
             (351, 2610 or 2640) => "18/2",
-            (351, 2650) => "16/2",
+            (351, 2600 or 2650) => "16/2",
             (352, 2610) => "19/3",
             (352, 2640) => "14/2",
             (354, 2610) when WeaponPurchase(session) >= 0 => "3/3",
             (354, 2610) => "10/2",
             (355, 2610) when SupplyPurchase(session, ItemShop) >= 0 => "16/3",
             (355, 2610) => "17/2",
+            (356, 2600) => "8/2",
             (404, 2700) when position.Y < -500 => "4/3",
             (404, 2700 or 2710 or 2711) => "6/2",
             (406, 2710 or 2711) => "8/2",
@@ -1736,10 +1791,46 @@ internal static class Ff9AutoPlayRoute
             (2602, 10830) => "2/2",
             (2603, 10830 or 10840) => "5/2",
             (2604, 10840 or 10850) => "5/2",
-            (2605, 10850 or 10860) => "8/2",
+            (2605, 10850 or 10860) => position.Y < -3000 ? "4/3" : position.X > 500 ? "9/3" : "10/3",
             (2606, 10860 or 10880) => "4/2",
             (2607, 10880 or 10890) => "5/2",
             (2650, 10890) => "2/2",
+            (2651, 10903) => FlagSet(0x1cfc) ? "7/2" : "8/3",
+            (2652, 10903) => FlagSet(0x1cfc) ? "8/3" : "12/2",
+            (2654, 10903) when !FlagSet(0x1cfc) => "11/2",
+            (2652, 10900 or 10902) => "9/2",
+            (2654, 10900 or 10902 or 10905) => "8/2",
+            (2657, 10903 or 10910) => "3/2",
+            (2654, 10903 or 10910) => "9/2",
+            (2656, 10903) => GearPurchase(session, BranBalShop) >= 0 ? "14/2" : "15/2",
+            (2653, 10903) => GearPurchase(session, BranBalShop) >= 0 ? "9/2" : "8/2",
+            (2655, 10903) when !FlagSet(0xb47) => "5/2",
+            (2655, 10903) => GearPurchase(session, BranBalShop) >= 0 ? "8/3" : "7/2",
+            (2658, 10903) => "6/3",
+            (2658, 10905) => "7/2",
+            (2656, 10905) => "13/2",
+            (2656, 10915) => "14/2",
+            (2653, 10915 or 10920) => "10/2",
+            (2652, 10920 or 10925) => "11/2",
+            (2659, 10925) => "3/2",
+            (2660, 10925) => "5/3",
+            (2700, 10930) => "7/2",
+            (2701, 10940) => "6/2",
+            (2702, 10950) => "20/2",
+            (2703, 10950) => position.X > 500 ? "7/3" : "8/3",
+            (2705, 10950) => "4/2",
+            (2706, 10960) => GearPurchase(session, BranBalShop) >= 0 ? "5/3" : "4/2",
+            (2707, 10950) => "4/2",
+            (2707, 10960) => "5/2",
+            (2708, 10950) => "2/2",
+            (2708, 10960) => "3/2",
+            (2709, 10960) => session.Progress.TimerVisible ? "4/2" : "3/3",
+            (2710, 10960 or 10970) => "2/2",
+            (2711, 10970 or 10980) => session.Machine.Globals[0x169] == 4 ? "4/2" : "5/3",
+            (2712, 10980) => position.Y > -1000 ? "10/3" : "16/3",
+            (2713, 10980) => "6/3",
+            (2714, 10980) when position.Y > -1000 => "9/3",
+            (2714, 10980) => position.Y > -2000 ? "8/3" : "17/2",
             (2250, 9700) => GearPurchase(session, OeilvertShop) >= 0 ? "4/3" : "1/2",
             (2251, 9700) => "4/2",
             (2251, 9705) => "2/2",

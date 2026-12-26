@@ -8,8 +8,6 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Battle
 {
-    internal int OpeningFrame { get; set; }
-
     internal sealed record Snapshot(int Id, bool RandomEncounter, int Pattern, BattleStartType Start, int Frame, int Phase,
         bool Initialized, int Result, bool InResult, int? PendingResult, bool VictoryPose, int? NextMap,
         EventSnapshot Machine, BattleUnit.Snapshot[] Units, BattleRewards.Snapshot Rewards,
@@ -22,7 +20,7 @@ public sealed partial class Ff9Battle
     internal sealed record Messages(DialogState? Dialog, DialogWait? Owner, string? Message, bool Title, int Priority, int Duration,
         Dictionary<int, int> Values, int? ScannedSlot, bool Detect, int Page, int Signal, int Choice);
 
-    internal sealed record Presentation(int Camera, BattleCameraSample[] CameraSamples, ScreenFade? Fade, FallState?[] Falls, int NextDeathSound, int OpeningFrame = 0, bool MusicFaded = false, BattleFigure[]? Figures = null);
+    internal sealed record Presentation(int Camera, BattleCameraSample[] CameraSamples, ScreenFade? Fade, FallState?[] Falls, int NextDeathSound, int OpeningFrame = 0, bool MusicFaded = false, BattleFigure[]? Figures = null, EntryStage Entry = EntryStage.None);
     internal sealed record EscapeState(int Hold, bool Held, bool Queued, bool Flee, int Fade);
 
     internal Snapshot Capture(bool randomEncounter)
@@ -39,7 +37,7 @@ public sealed partial class Ff9Battle
         Messages text = new(Dialog, _messageOwner, BattleMessage, BattleTitle, _messagePriority, _messageDuration,
             new(MessageValues), ScannedSlot, _detectItems, _inspectionPage, _signal, _choice);
         Presentation visuals = new(Camera, cameraSamples.Skip(cameraIndex).ToArray(), Fade,
-            _knockouts.Select(track => track?.Capture()).ToArray(), _nextDeathSound, OpeningFrame, MusicFaded, [.. figures]);
+            _knockouts.Select(track => track?.Capture()).ToArray(), _nextDeathSound, OpeningFrame, MusicFaded, [.. figures], entryStage);
         EscapeState escape = new(_escapeHold, _escapeHeld, _escapeQueued, _flee, _escapeFade);
         return new Snapshot(Resources.Id, randomEncounter, PatternIndex, StartType, Frame, Phase,
             _initialized, Result, _inResult, _pendingResult, VictoryPose, NextMap, machine,
@@ -76,7 +74,12 @@ public sealed partial class Ff9Battle
         VictoryPose = saved.VictoryPose;
         NextMap = saved.NextMap;
         Rewards = BattleRewards.Restore(Resources.Scene, saved.Rewards);
+        if (!Enum.IsDefined(saved.Visuals.Entry) || saved.Visuals.OpeningFrame < 0 || saved.Visuals.OpeningFrame > int.MaxValue - saved.Frame)
+        {
+            throw new InvalidDataException("Invalid entry camera state.");
+        }
         OpeningFrame = saved.Visuals.OpeningFrame;
+        entryStage = saved.Visuals.Entry;
 
         if (saved.Performance != null)
         {
@@ -135,6 +138,7 @@ public sealed partial class Ff9Battle
         Frame = launch.Action.Frame;
         for (int i = 0; i < Units.Count; i++)
         {
+            Units[i].StartsPaused = current[i].StartsPaused;
             Units[i].RestorePose(launch.Actors[i], _slots, current[i].AttachmentBone);
         }
         Performance = new BattlePerformance(this, launch.Action, saved.Reflection, launch.Command, saved.Timing)

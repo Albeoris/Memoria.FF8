@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/Ff9BattleTestInput.cs" Link="Ff9BattleTestInput.cs" />
     <ProjectReference Include="../../src/Memoria.FF9.Runtime/Memoria.FF9.Runtime.csproj" />
   </ItemGroup>
 </Project>

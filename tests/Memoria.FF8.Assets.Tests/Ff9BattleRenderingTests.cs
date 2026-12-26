@@ -5,6 +5,7 @@ using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.FF9.Runtime.Tests;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -196,7 +197,7 @@ public sealed class Ff9BattleRenderingTests
         Press(Ff9Session.ConfirmButton);
         Assert.Equal(1, battle.SelectedMask);
         Press(Ff9Session.ConfirmButton);
-        BattleCommandTiming timing = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "The row change did not begin after the ready pose.");
         renderer.Prepare(battle);
         Ff9BattleEffectPose initial = Assert.IsType<Ff9BattleEffectPose>(renderer.ActorPose(0));
         Assert.Equal(9, initial.Motion);
@@ -235,7 +236,10 @@ public sealed class Ff9BattleRenderingTests
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 5, 6, 7];
         Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, new byte[2048], 1);
-        ulong random = progress.Random.State;
+        GameProgress reference = new();
+        PartyState.Initialize(resources.Party, reference);
+        reference.Party.Slots = [.. progress.Party.Slots];
+        Ff9Battle headless = new(battle.Resources, reference, resources.Party, new byte[2048], 1, retainEffectGraphics: false);
         int frames = 0;
         while (renderer.AdvanceOpening(battle))
         {
@@ -243,9 +247,19 @@ public sealed class Ff9BattleRenderingTests
         }
         Assert.True(frames > 0);
         Assert.False(renderer.Opening);
-        Assert.Equal(0, battle.Frame);
+        Assert.Equal(3, battle.Frame);
+        Assert.Equal(frames, battle.Frame + battle.OpeningFrame);
+        Assert.Equal(id == 336 ? 2 : 0, battle.Units.Count(unit => unit.Hidden));
+        Assert.False(battle.Entering);
         Assert.Empty(battle.Actions);
+        while (headless.Frame < battle.Frame)
+        {
+            headless.Tick();
+        }
+        ulong random = reference.Random.State;
         Assert.Equal(random, progress.Random.State);
+        Assert.Equal(headless.ActiveMask, battle.ActiveMask);
+        Assert.Equal(headless.Units.Select(unit => unit.Atb), battle.Units.Select(unit => unit.Atb));
 
         Sink first = new();
         renderer.Draw(first, battle, 640, 440);
@@ -264,7 +278,10 @@ public sealed class Ff9BattleRenderingTests
         renderer.Draw(next, battle, 640, 440);
         Assert.NotEqual(first.Checksum, next.Checksum);
         Assert.True(first.Textures.Overlaps(next.Textures));
-        Assert.Equal(1, battle.Frame);
+        headless.Tick();
+        Assert.Equal(headless.Frame, battle.Frame);
+        Assert.Equal(reference.Random.State, progress.Random.State);
+        Assert.Equal(headless.ReadySlot, battle.ReadySlot);
     }
 
     private sealed class Sink : ITriangleRenderer

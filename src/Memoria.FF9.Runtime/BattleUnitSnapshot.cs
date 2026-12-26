@@ -46,7 +46,7 @@ public sealed partial class BattleUnit
         Hp = pose.Hp;
         statusesReset = pose.StatusesReset;
         if (pose.Stance is { } stance && (!IsPlayer || stance.Frame < 0 ||
-            (stance.Waiting ? stance.Motion is not (2 or 3 or 6 or 9 or 10 or 11 or 14) : stance.Motion is not (9 or 12 or 13 or 32))))
+            stance.Motion is not (2 or 3 or 5 or 6 or 9) && (stance.Waiting ? stance.Motion is not (10 or 11 or 14) : stance.Motion is not (12 or 13 or 32))))
         {
             throw new InvalidDataException($"Invalid saved command pose in slot {Slot}.");
         }

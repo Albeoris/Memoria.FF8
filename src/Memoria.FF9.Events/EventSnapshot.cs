@@ -2,7 +2,7 @@ namespace Memoria.FF9.Events;
 
 public sealed record EventSnapshot(string ProgramHash, byte[] Globals, byte[] MapVariables, ushort[] SystemList, int[] PartyIds, int ControlId, EventObjectSnapshot[] Objects);
 
-public sealed record EventObjectSnapshot(int Id, int ScriptId, EventObjectKind Kind, byte[] Locals, EventFrameSnapshot Current, EventFrameSnapshot[] Suspended, int BattleSlot = -1, bool PendingTurn = false);
+public sealed record EventObjectSnapshot(int Id, int ScriptId, EventObjectKind Kind, byte[] Locals, EventFrameSnapshot Current, EventFrameSnapshot[] Suspended, int BattleSlot = -1, bool PendingTurn = false, HostActionPhase HostAction = HostActionPhase.None);
 
 public sealed record EventFrameSnapshot(int Tag, int Level, int ProgramCounter, int? SenderId, int? WaitingFor, int Delay, int? Value, bool WakeSender);
 
@@ -11,7 +11,7 @@ public sealed partial class EventMachine
     /// <summary>Capture all VM state between ticks, without embedding any event resource bytes.</summary>
     public EventSnapshot Capture()
     {
-        EventObjectSnapshot[] actors = _objects.Select(actor => new EventObjectSnapshot(actor.Id, actor.ScriptId, actor.Kind, [.. actor.Locals], CaptureFrame(actor.Current), actor.Suspended.Select(CaptureFrame).ToArray(), actor.BattleSlot, actor.PendingTurn)).ToArray();
+        EventObjectSnapshot[] actors = _objects.Select(actor => new EventObjectSnapshot(actor.Id, actor.ScriptId, actor.Kind, [.. actor.Locals], CaptureFrame(actor.Current), actor.Suspended.Select(CaptureFrame).ToArray(), actor.BattleSlot, actor.PendingTurn, actor.HostAction)).ToArray();
         return new EventSnapshot(_program.Fingerprint, [.. Globals], [.. MapVariables], [.. _systemList], [.. PartyIds], ControlId, actors);
     }
 
@@ -82,6 +82,14 @@ public sealed partial class EventMachine
                 actor.Suspended.Push(RestoreFrame(actor, saved));
             }
 
+            if (state.HostAction != HostActionPhase.None)
+            {
+                if (!Enum.IsDefined(state.HostAction) || actor.Level == 0 || actor.Kind != EventObjectKind.Actor || _battle != null)
+                {
+                    throw new InvalidDataException($"Invalid suspended host action for event object {actor.Id}.");
+                }
+                actor.HostAction = state.HostAction;
+            }
             restored.Add(actor);
         }
 

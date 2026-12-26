@@ -114,6 +114,9 @@ public sealed partial class FieldActor
     public int FocusFlags { get; set; }
     public int FocusId { get; set; }
     public int FocusTarget { get; set; }
+    public Vector3? LookAt { get; set; }
+    public bool WatchingSpeaker { get; set; }
+    public bool ReturningGaze { get; set; }
     public int[] IdleSpeeds { get; set; } = [];
     public int[] Color { get; set; } = [];
     public Dictionary<int, ModelEffect> Effects { get; set; } = [];
@@ -204,11 +207,13 @@ public sealed partial class FieldState
     public ShopMenu? Shop { get; set; }
     public PartyMenu? Menu { get; set; }
     public Dictionary<int, DialogState> Dialogs { get; set; } = [];
+    public FieldSpeaker? Speaker { get; set; }
     public List<DialogWait> DialogWaits { get; set; } = [];
     public Dictionary<int, int[]> OverlayColors { get; set; } = [];
     public Dictionary<int, bool> OverlayVisibility { get; set; } = [];
     public Dictionary<int, int> MessageValues { get; set; } = [];
     public int Map { get; set; }
+    public int? MapNameMessage { get; set; }
     public int Frame { get; set; }
     public int Camera { get; set; }
     public Dictionary<int, FieldActor> Actors { get; set; } = new() { [0] = new() };

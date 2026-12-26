@@ -213,7 +213,11 @@ public static class MovementTests
         state.Frame = 34;
         Require(FieldCameraView.Resolve(camera, state, player).Center == new Vector2(300, 250), "completed pan holds its destination");
         CameraScroll eased = pan with { Interpolation = 8 };
-        Require(eased.Sample(15, default).X is > 129 and < 130 && eased.Sample(20, default).X == 200, "sinusoidal interpolation");
+        Require(eased.Sample(15, default).X == 129 && eased.Sample(20, default).X == 200, "sinusoidal interpolation truncates the integer cosine displacement");
+        CameraScroll fractional = pan with { Origin = new Vector2(100.75f, 290.5f) };
+        Require(fractional.Sample(20, default) == new Vector2(200.25f, 270.5f), "linear motion preserves the fractional origin and uses signed short distances");
+        CameraScroll relative = fractional with { Interpolation = 8 };
+        Require(relative.Sample(15, default, new Vector2(160, 112)) == new Vector2(130, 285), "eased motion truncates in camera-relative coordinates");
         CameraScroll release = pan with { Follow = true, ReleasePoint = new Vector2(200, 150) };
         Require(release.Sample(20, view.Focus) == new Vector2(150, 100) && release.Sample(31, view.Focus) == view.Focus, "release uses the captured endpoint before following the player");
         state.PausedCamera = new CameraPause(20, new(180, 130));

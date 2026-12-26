@@ -166,6 +166,7 @@ internal sealed partial class PartyTableReader
         ReadModelShifts(profile);
         profile.Tracking = ReadCameraTracking();
         profile.Attachment = ReadAttachmentOffset();
+        ReadTurnShifts(profile);
         ReadActorQueues(profile);
         return profile;
     }

@@ -129,7 +129,7 @@ internal sealed partial class Ff9BattleEffectNative
             LateUpdate finish = Bind<LateUpdate>(module, "SFX_LateUpdate");
             BeginRender begin = Bind<BeginRender>(module, "SFX_BeginRender");
             NextPacket next = Bind<NextPacket>(module, "SFX_GetPrim");
-            Bind<Configure>(module, "SFX_InitBattle")(MakeScene());
+            Bind<Configure>(module, "SFX_InitBattle")(MakeScene(battle));
             cameraNumber = sequence?.CameraAt(sequence.Timing(index).Request) ?? 0;
             Bind<Play>(module, "SFX_Play")(cue.Id, data, data?.Length ?? 0, MakeRequest(action ?? throw new InvalidOperationException()));
 

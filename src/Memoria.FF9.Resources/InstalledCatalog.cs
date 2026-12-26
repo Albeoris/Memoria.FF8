@@ -30,8 +30,8 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         Initializer battle = new(pe, metadata, "FF9BattleDB");
         Initializer models = new(pe, metadata, "ModelFactory");
         Initializer interfaceData = new(pe, metadata, "FF9UIDataTool", "Assets.Sources.Scripts.UI.Common");
-        GeometryCatalog geometry = new(battle.Strings("GEO"), models.Names("upscaleTable"), models.Names("revertUpscaleTable"));
         PartyTableReader party = new(pe);
+        GeometryCatalog geometry = new(battle.Strings("GEO"), models.Names("upscaleTable"), models.Names("revertUpscaleTable"), party);
         return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
         {
             Geometry = geometry,

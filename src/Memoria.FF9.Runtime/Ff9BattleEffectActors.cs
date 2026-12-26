@@ -8,8 +8,9 @@ namespace Memoria.FF9.Runtime;
 
 internal sealed partial class Ff9BattleEffectNative
 {
-    private byte[] MakeScene()
+    internal static byte[] MakeScene(Ff9Battle battle)
     {
+        Ff9Resources resources = battle.Resources.Assets;
         // Two camera flags, first spawn coordinates, eight 32-byte actor records
         // and the optional initial camera matrices.
         byte[] scene = new byte[352];
@@ -20,12 +21,16 @@ internal sealed partial class Ff9BattleEffectNative
         Write(scene, 4, spawn.X);
         Write(scene, 6, spawn.Z);
 
+        // The plugin receives the lead enemy's bounds for the whole formation.
+        // The spell radius and the model radius are two different measurements.
+        BattleMonster lead = battle.Resources.Scene.Monsters[spawn.MonsterIndex];
+        int geometryRadius = resources.Catalog.Geometry.Dimensions(lead.ModelId).Radius;
+
         // Records are dense even when the party contains fewer than four characters.
         // The battle mask inside each record retains the sparse gameplay slot number.
         int index = 0;
-        foreach (Actor actor in actors.Values)
+        foreach (BattleUnit unit in battle.Units)
         {
-            BattleUnit unit = actor.Unit;
             Span<byte> record = scene.AsSpan(8 + 32 * index, 32);
             index++;
             record[0] = (byte)(unit.IsPlayer ? 1 : 0);
@@ -39,9 +44,10 @@ internal sealed partial class Ff9BattleEffectNative
             {
                 record[7] = checked((byte)resources.Catalog.BattleModels.WeaponBone(member.SerialId));
             }
-            BinaryPrimitives.WriteInt32LittleEndian(record[8..], actor.Radius);
-            BinaryPrimitives.WriteInt32LittleEndian(record[12..], actor.Radius);
-            BinaryPrimitives.WriteInt32LittleEndian(record[16..], actor.Radius * 2);
+            int radius = unit.IsPlayer ? 256 : lead.Radius;
+            BinaryPrimitives.WriteInt32LittleEndian(record[8..], radius);
+            BinaryPrimitives.WriteInt32LittleEndian(record[12..], unit.IsPlayer ? radius : geometryRadius);
+            BinaryPrimitives.WriteInt32LittleEndian(record[16..], radius * 2);
             Write(record, 20, unit.Mask);
             if (unit.Monster is BattleMonster monster)
             {
@@ -140,7 +146,6 @@ internal sealed partial class Ff9BattleEffectNative
 
         public BattleUnit Unit { get; }
         public Vector3 Position { get; private set; }
-        public int Radius => Unit.Monster?.Radius ?? 256;
         public bool Modified { get; private set; }
         public bool? TranceModel { get; set; }
         public Ff9BattleEffectPose? SequencePose { get; set; }

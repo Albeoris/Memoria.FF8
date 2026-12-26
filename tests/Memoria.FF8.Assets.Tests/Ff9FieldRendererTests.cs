@@ -80,6 +80,37 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void WorldTreeHidesOnlyObjectLayersAroundAVehicleCamera()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX world geometry.");
+        using Ff9Resources resources = new(path);
+        Ff9WorldRenderer renderer = new(resources);
+        WorldResources world = resources.LoadWorld(9002, 4, 11100);
+        Vector3 eye = world.Landmarks.Tree.Center + Vector3.UnitY * 10;
+        Memoria.FF9.Runtime.WorldCamera camera = new(eye, eye - Vector3.UnitY, 60, 50, 140, world.Weather[2]) { Projection = world.Projection };
+        Ff9WorldRenderer.View view = new(camera, 640, 448);
+        FieldActor player = new() { Model = 1, Index = 1 };
+        FieldActor aircraft = new() { Model = 2, Index = 9 };
+        Capture outside = new();
+        renderer.DrawTerrain(outside, world, 10, view, [player]);
+        var groups = outside.Triangles.GroupBy(t => t.Material.Texture).OrderBy(g => g.Min(t => t.Vertex.Depth)).ToArray();
+        Assert.Equal(2, groups.Length);
+        Assert.Equal(78, groups[0].Count());
+        Assert.Equal(244, groups[1].Count());
+
+        Capture startup = new();
+        renderer.DrawTerrain(startup, world, 9, view, [player, aircraft]);
+        Assert.Equal(outside.Triangles.Count, startup.Triangles.Count);
+        Capture inside = new();
+        renderer.DrawTerrain(inside, world, 10, view, [player, aircraft]);
+        Assert.Equal(groups[1].ToArray(), inside.Triangles.ToArray());
+        Capture restored = new();
+        renderer.DrawTerrain(restored, world, 10, view, [player]);
+        Assert.Equal(outside.Triangles, restored.Triangles);
+    }
+
+    [Fact]
     public void WorldShadowFollowsTheActorSurfaceAcrossTheBridgeAndUnderpass()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

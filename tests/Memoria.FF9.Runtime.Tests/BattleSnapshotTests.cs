@@ -19,6 +19,42 @@ internal static class BattleSnapshotTests
         static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(Encode(value), SaveOptions) ?? throw new InvalidDataException("Empty snapshot.");
     }
 
+    internal static void TestEntryCamera(Ff9Resources resources, int id)
+    {
+        GameProgress progress = new() { LastBattle = id };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        Ff9Battle direct = Resume(resources, battle, progress, globals, out GameProgress headless, out byte[] variables);
+        Ff9Battle.Snapshot start = battle.Capture(false);
+        Ff9Battle legacy = Ff9Battle.Restore(resources, progress, globals, start with { Visuals = start.Visuals with { OpeningFrame = 16 } }, retainEffectGraphics: false);
+        for (int tick = 16; tick < 32; tick++)
+        {
+            Require(legacy.AdvanceOpening(32, null), "the existing opening frame counts toward the remaining camera duration");
+            if (tick is 16 or 24)
+            {
+                progress.Ticks = legacy.Frame;
+                legacy = Resume(resources, legacy, progress, globals, out progress, out globals);
+            }
+        }
+        Require(!legacy.AdvanceOpening(32, null) && legacy.Frame == 3 && legacy.OpeningFrame + legacy.Frame == 32, "the camera ends at the original deadline after both restores");
+        for (int tick = 0; tick < legacy.Frame; tick++)
+        {
+            direct.Tick();
+        }
+        Ff9Battle.Snapshot after = legacy.Capture(false);
+        Ff9Battle.Snapshot expected = direct.Capture(false);
+        Require(Encode(after.Machine).SequenceEqual(Encode(expected.Machine)) && variables.SequenceEqual(globals), "actor initialization and the first root step execute exactly once");
+        Require(headless.Random.State == progress.Random.State && after.Queue.SequenceEqual(expected.Queue), "setup consumes the same randomness and schedules the same commands with or without the camera");
+        Require(legacy.CurrentTiming == null && legacy.Actions.Count == 0, "queued attacks wait for the gameplay loop");
+        Require(legacy.Units.Where(unit => unit.Hidden).All(unit => unit.StartsPaused), "the opening offset is not added to an absent actor after a legacy restore");
+        if (id == 938)
+        {
+            Require(after.Queue is [{ Kind: BattleActionKind.ScriptSequence }], "the opening script is queued before the camera releases");
+        }
+    }
+
     internal static void ResumeOpening(Ff9Resources resources, Ff9Session session)
     {
         Ff9Battle battle = session.Battle ?? throw new InvalidOperationException("The scripted formation has not started.");

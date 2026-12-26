@@ -17,6 +17,7 @@ internal static class SessionTests
         TestMovingFloor();
         TestOverlayMovement();
         TestScriptedCorner();
+        TestScriptedFan();
         TestActorPlacement();
         TestFieldEncounters();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
@@ -28,6 +29,8 @@ internal static class SessionTests
 
         using Ff9Resources resources = new(gameRoot);
         TestSceneTransition(resources);
+        FieldGazeTests.Run(resources);
+        TestMapName(resources);
         TestBattleGroup(resources);
         TestClearAbility(resources);
         TestFrogCount(resources);
@@ -205,6 +208,23 @@ internal static class SessionTests
         Require(member.AbilityPoints[index] == 0 && !member.Abilities.Contains(ability) && game.State.Actors[0].Speed == 21, "clear AP resolves the same ability by ID and continues after the expression");
     }
 
+    private static void TestMapName(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        string original = game.MapName;
+        Require(original.Length != 0 && original == resources.LocationNames[game.State.Map], "the default field name comes from the selected language");
+        int message = game.Field.Messages.First(pair => FieldMessages.PlainText(pair.Value).Length > 0).Key;
+        byte low = (byte)message;
+        byte high = (byte)(message >> 8);
+        MovementTests.Commands(game, [0xb0, 0, low, high, 0x26, 0, 11, 4]).Tick();
+        game = Ff9Session.Restore(resources, game.Capture());
+        Require(game.MapName == FieldMessages.PlainText(game.Field.Messages[message]) && game.State.Actors[0].Speed == 11, "field name and following command survive a save");
+        MovementTests.Commands(game, [0xb1, 0x26, 0, 12, 4]).Tick();
+        Require(game.MapName == original && game.State.Actors[0].Speed == 12, "resetting the field name consumes no operand flags");
+        MovementTests.Commands(game, [0xb0, 1, 0x7d, low, high, 0x7f, 0x26, 0, 13, 4]).Tick();
+        Require(game.State.MapNameMessage == message && game.State.Actors[0].Speed == 13, "field name accepts an expression and stops after its terminator");
+    }
+
     private static void TestBattleGroup(Ff9Resources resources)
     {
         Ff9Session game = Ff9Session.NewGame(resources);
@@ -252,6 +272,24 @@ internal static class SessionTests
         Require(mesh.TryPlace(8, 8, out FieldLocation placed) && placed.FloorIndex == 1 && placed.Position.Y == -21.25f, "a scripted placement selects the highest triangle center and then interpolates the feet");
         triangles[1] = triangles[1] with { Flags = 0 };
         Require(mesh.TryPlace(8, 8, out placed) && placed.FloorIndex == 0, "a disabled upper triangle cannot receive a scripted actor");
+    }
+
+    private static void TestScriptedFan()
+    {
+        Vector3[] vertices = [new(0, 0, 0), new(80, 0, 40), new(0, 0, 100), new(-100, 0, 0), new(-100, 0, -80), new(0, 0, -100), new(80, 0, -40)];
+        FieldTriangle[] faces = new FieldTriangle[6];
+        for (int i = 0; i < 5; i++)
+        {
+            faces[i] = new FieldTriangle(1, 0, 0, -1, new(0, i + 1, i + 2), default, new(i < 4 ? i + 1 : -1, i - 1, -1), default, 0);
+        }
+        faces[5] = faces[4] with { Flags = 0, FloorIndex = 1, Neighbors = new(-1, -1, -1) };
+        FieldWalkmesh mesh = new(default, default, vertices, faces, [new FieldFloor(1, default, [0, 1, 2, 3, 4]), new FieldFloor(1, new(0, 120, 0), [5])], [], [], []);
+        FieldLocation from = new(0, 0, new(18, 0, 30));
+        Vector2 step = new(0, -60);
+        Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _), "manual input respects the edge between the tips of a fan");
+        Require(MovementGeometry.TryMove(mesh, from, step, 4, out FieldLocation land, scripted: true) && land.TriangleIndex == 4, "a unique scripted landing can lie more than three edges around the same vertex");
+        faces[5] = faces[5] with { Flags = 1 };
+        Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _, scripted: true), "overlapping landing candidates still require a nearby connected triangle");
     }
 
     private static void TestScriptedCorner()

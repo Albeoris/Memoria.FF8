@@ -36,9 +36,13 @@ public sealed partial class Ff9Session
                 continue;
             }
             actor.RiderOffset = actor.AnimationLeader.HasValue ? profile.RiderOffset(State.Map, item.ScriptId) : null;
-            if (restoring && actor.FrontCamera.HasValue)
+            if (restoring)
             {
-                continue;
+                RestoreTurnPose(actor);
+                if (actor.FrontCamera.HasValue)
+                {
+                    continue;
+                }
             }
 
             // Renderer selection runs in the event pass. The late camera update

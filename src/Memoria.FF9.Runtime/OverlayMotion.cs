@@ -64,15 +64,15 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
         // At the seam the next strip starts one displacement away. Apply that
         // change to each tile crossing the edge, including reverse motion.
         int displacement = OffsetAlongX ? DeltaX : DeltaY;
-        float start = (OffsetAlongX ? window.Height : window.Width) - extent;
-        float phase = ((OffsetAlongX ? screenOrigin.Y : screenOrigin.X) - start) % extent + start;
-        float position = phase + (OffsetAlongX ? sprite.Y : sprite.X);
-        float turns = MathF.Floor((position + 16) / extent);
-        float drift = (phase * displacement / extent) % crossExtent - turns * displacement;
-        float wrapped = position - turns * extent;
+        int start = (OffsetAlongX ? window.Height : window.Width) - extent;
+        int phase = ((short)(OffsetAlongX ? screenOrigin.Y : screenOrigin.X) - start) % extent + start;
+        int position = phase + (int)(OffsetAlongX ? sprite.Y : sprite.X);
+        int turns = position + 16 >= extent ? 1 : position <= -16 ? -1 : 0;
+        int drift = phase * displacement / extent % crossExtent - turns * displacement;
+        int wrapped = position - turns * extent;
         return OffsetAlongX
-            ? new Vector2(screenOrigin.X + sprite.X + drift, anchor.Y + window.Y + wrapped)
-            : new Vector2(anchor.X + window.X + wrapped, screenOrigin.Y + sprite.Y + drift);
+            ? new Vector2((short)screenOrigin.X + sprite.X + drift, (short)(anchor.Y + window.Y) + wrapped)
+            : new Vector2((short)(anchor.X + window.X) + wrapped, (short)screenOrigin.Y + sprite.Y + drift);
     }
 
     public Vector2 Offset(FieldOverlay overlay, Vector2 cameraDelta, int frame, OverlayWindow? viewport = null, OverlayPosition? position = null, bool subpixelParallax = false)

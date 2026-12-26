@@ -70,6 +70,12 @@ public sealed partial class Ff9Session
             case 0xaf:
                 Progress.ClearCards();
                 break;
+            case 0xb0:
+                State.MapNameMessage = args.UInt16();
+                break;
+            case 0xb1:
+                State.MapNameMessage = null;
+                break;
             case 0xb7:
             case 0xb8:
                 if (World != null)
@@ -158,7 +164,7 @@ public sealed partial class Ff9Session
                 SetFacing(opcode == 0x87 ? Actor(args.ObjectId()) : owner, args.Byte() << 4);
                 break;
             case 0x47:
-                owner.FocusFlags = args.Byte();
+                owner.FocusFlags = args.Byte() & 7;
                 break;
             case 0x4b:
                 owner.Size = args.Byte();
@@ -196,6 +202,7 @@ public sealed partial class Ff9Session
             case 0x8b:
                 owner.FocusId = args.Byte();
                 owner.FocusTarget = args.Byte();
+                owner.FocusFlags |= 3;
                 break;
             case 0x8f:
             {

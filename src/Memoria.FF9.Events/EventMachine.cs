@@ -150,7 +150,25 @@ public sealed partial class EventMachine
         // Newly appended entries are not initialized until the next tick.
         foreach (EventObject thread in _objects.ToArray())
         {
-            if (!_objects.Contains(thread) || thread.ProgramCounter < 0 || thread.WaitingFor.HasValue)
+            if (!_objects.Contains(thread))
+            {
+                continue;
+            }
+            if (thread.HostAction != HostActionPhase.None)
+            {
+                // A completed wait yields once. The return also takes its own
+                // tick, leaving the suspended script and its delay untouched.
+                if (thread.HostAction == HostActionPhase.Returning)
+                {
+                    thread.HostAction = HostActionPhase.None;
+                }
+                else if (!_host.IsWaiting(thread))
+                {
+                    thread.HostAction = HostActionPhase.Returning;
+                }
+                continue;
+            }
+            if (thread.ProgramCounter < 0 || thread.WaitingFor.HasValue)
             {
                 continue;
             }

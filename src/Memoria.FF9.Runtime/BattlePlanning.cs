@@ -73,6 +73,18 @@ public sealed partial class Ff9Battle
         {
             return recovery;
         }
+        if (enemy != null && ActiveCommands(actor).ContainsAny(8, 9) && Edible(enemy) &&
+            enemy.Monster!.BlueMagicId != 0 && !actor.Member!.Abilities.Contains(enemy.Monster.BlueMagicId))
+        {
+            foreach (BattleChoice skill in LearnedSpells(actor))
+            {
+                BattleAttack attack = _catalog.Abilities[skill.Ability];
+                if (attack.Program == 65 && CanSwallow(enemy, attack))
+                {
+                    return ChooseFromMenu(skill.Kind, skill.Ability, enemy);
+                }
+            }
+        }
         if (enemy != null && FindItem(62) >= 0)
         {
             BattleUnit? stone = Units.Where(unit => unit.IsPlayer && unit.Targetable && unit.Active && unit.Alive &&
@@ -317,16 +329,14 @@ public sealed partial class Ff9Battle
         {
             return null;
         }
-        // A foe that can reduce HP to single digits can finish the party
-        // with a single counter. Wait to see if the first attempt worked
-        // and retry while it is still safe to heal the opponent.
-        bool risk = Resources.Scene.Attacks.Any(attack => attack.Program == 93);
+        // Keep the other actors free to retry a failed status roll while
+        // a second attempt can still be made without undoing any damage.
+        int tent = FindItem(76);
         if (RestorativePending(enemy))
         {
-            return risk ? new FieldInput() : null;
+            return tent >= 0 ? new FieldInput() : null;
         }
-        int tent = FindItem(76);
-        if (tent < 0 || !risk && _actions.Any(action => action.Program == 76))
+        if (tent < 0)
         {
             return null;
         }

@@ -213,7 +213,7 @@ internal sealed class Ff9Game : GamePresentationHost
                 }
                 continue;
             }
-            if (session.Battle is { Frame: 0 } battle && scene.AdvanceBattleOpening(battle))
+            if (scene.AdvanceBattleOpening(session))
             {
                 controls.Clear();
                 continue;

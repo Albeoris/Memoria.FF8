@@ -250,6 +250,8 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             return;
         }
 
+        // A direct simulation step (including a headless resume) leaves the camera.
+        entryStage = EntryStage.None;
         TickStances();
         _progress.TickTimer();
         if (_messageDuration > 0 && --_messageDuration == 0)
@@ -283,6 +285,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _machine.Tick();
         foreach (BattleUnit unit in Units)
         {
+            if (!unit.Active || unit.Hidden)
+            {
+                continue;
+            }
             if (!unit.MotionPaused)
             {
                 unit.AnimationFrame++;

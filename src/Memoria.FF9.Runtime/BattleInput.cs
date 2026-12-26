@@ -115,6 +115,13 @@ public sealed partial class Ff9Battle
         }
     }
 
+    private ReadOnlySpan<int> ActiveCommands(BattleUnit actor)
+    {
+        int menu = actor.Member!.MenuType;
+        int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[menu] : _catalog.Menus[menu];
+        return commands.AsSpan(0, _catalog.Menus[menu].Length);
+    }
+
     private void OpenChoices(BattleUnit actor)
     {
         _choices.Clear();
@@ -136,9 +143,7 @@ public sealed partial class Ff9Battle
 
         if (!_firstCast.HasValue)
         {
-            PartyMember member = actor.Member!;
-            int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : _catalog.Menus[member.MenuType];
-            ReadOnlySpan<int> active = commands.AsSpan(0, _catalog.Menus[member.MenuType].Length);
+            ReadOnlySpan<int> active = ActiveCommands(actor);
             if (active.Contains(3) || active.Contains(12))
             {
                 int command = active.Contains(12) ? 12 : 3;
@@ -271,11 +276,11 @@ public sealed partial class Ff9Battle
 
     public int CommandAt(int index)
     {
-        if (ReadySlot is not int slot || Unit(slot).Member is not PartyMember member)
+        if (ReadySlot is not int slot || Unit(slot).Member == null)
         {
             return 0;
         }
-        int[] commands = Unit(slot).Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : _catalog.Menus[member.MenuType];
+        ReadOnlySpan<int> commands = ActiveCommands(Unit(slot));
         return index switch
         {
             0 => 1,

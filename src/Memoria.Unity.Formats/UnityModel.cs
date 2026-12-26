@@ -309,6 +309,26 @@ public sealed class UnityModel
         return (clip?.Sample(node.Path, timeSeconds, node.Rest) ?? node.Rest).Matrix;
     }
 
+    /// <summary>Apply a model-space adjustment to a joint and its descendants after sampling, before skinning.</summary>
+    public void TransformBranch(Span<Matrix4x4> transforms, int joint, Matrix4x4 adjustment)
+    {
+        if (transforms.Length != nodes.Count || (uint)joint >= nodes.Count)
+        {
+            throw new ArgumentException("Expected a complete pose and a joint in the same model.");
+        }
+        // Nodes are in parent-first order. No sibling outside the branch inherits this adjustment.
+        Span<bool> included = transforms.Length <= 256 ? stackalloc bool[transforms.Length] : new bool[transforms.Length];
+        for (int i = joint; i < transforms.Length; i++)
+        {
+            int parent = nodes[i].ParentIndex;
+            included[i] = i == joint || parent >= joint && included[parent];
+            if (included[i])
+            {
+                transforms[i] *= adjustment;
+            }
+        }
+    }
+
     /// <summary>Samples the hierarchy. For a mounted model the anchor node defines its local origin.</summary>
     public Matrix4x4[] Transforms(UnityAnimationClip? clip = null, float timeSeconds = 0, int anchor = -1)
     {

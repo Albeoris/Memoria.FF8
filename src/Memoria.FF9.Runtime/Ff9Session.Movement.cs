@@ -64,6 +64,7 @@ public sealed partial class Ff9Session
         actor.TurnTarget = target & 255;
         actor.TurnDelta = delta;
         actor.TurnRemaining = actor.TurnDuration = Math.Max(1, duration);
+        actor.TurnStep = null;
         if (duration > 5)
         {
             actor.Animation.Mode = 0;
@@ -71,6 +72,10 @@ public sealed partial class Ff9Session
             actor.Animation.Last = 255;
             actor.Animation.Start(clip, frames);
             actor.Animation.Speed = frames * 16 / duration;
+            if (World == null && actor.Model >= 0)
+            {
+                PrepareTurnPose(actor, 0);
+            }
         }
     }
 
@@ -87,6 +92,10 @@ public sealed partial class Ff9Session
         if (actor.TurnDuration > 5)
         {
             remaining = actor.Animation.Executing ? Math.Max(1, remaining) : 0;
+        }
+        if (actor.TurnStep is int step)
+        {
+            actor.TurnStep = remaining > 0 ? step + 1 : null;
         }
         actor.TurnRemaining = remaining;
         actor.Direction = (actor.TurnTarget - actor.TurnDelta * remaining / actor.TurnDuration) & 255;

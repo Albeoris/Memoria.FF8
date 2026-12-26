@@ -102,6 +102,10 @@ public sealed partial class Ff9Session
             State.InitialChoice = 0;
         }
         State.Dialogs[window] = dialog;
+        if ((flags & 0xA0) == 0x80 && State.Actors.ContainsKey(speaker))
+        {
+            State.Speaker = new FieldSpeaker(speaker, window);
+        }
         BeginPage(dialog);
     }
 
@@ -161,6 +165,10 @@ public sealed partial class Ff9Session
 
     bool IEventHost.IsWaiting(EventObject thread)
     {
+        if (thread.HostAction == HostActionPhase.Waiting)
+        {
+            return Actor(thread.Id).TurnRemaining > 0;
+        }
         if (State.ReturningFromBattle && thread.Id != 0)
         {
             return true;

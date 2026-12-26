@@ -35,6 +35,9 @@ public sealed partial class Ff9Session : IEventHost
     public GameProgress Progress { get; }
     internal PartyCatalog Catalog => resources.Party;
     public FieldResources Field { get; private set; }
+    public string MapName => State.MapNameMessage is int message
+        ? Field.Messages.TryGetValue(message, out string? text) ? FieldMessages.PlainText(text) : string.Empty
+        : resources.LocationNames.GetValueOrDefault(Field.Id, string.Empty);
     public FieldWalkmesh? Walkmesh { get; private set; }
     public EventMachine Machine { get; private set; }
     public FieldState State { get; private set; }
@@ -202,6 +205,10 @@ public sealed partial class Ff9Session : IEventHost
         {
             AdvanceActorAnimation(actor);
             AdvanceTurn(actor);
+        }
+        if (World == null)
+        {
+            AdvanceGaze();
         }
         if (State.Movie is { Playing: true, Ended: false } movie)
         {

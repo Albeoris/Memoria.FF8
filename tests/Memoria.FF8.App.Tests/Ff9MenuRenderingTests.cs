@@ -480,7 +480,7 @@ public sealed class Ff9MenuRenderingTests
         using PcmAudioOutput output = new(new PcmMixer());
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
-        for (int i = 0; i < 600 && scene.AdvanceBattleOpening(battle); i++)
+        for (int i = 0; i < 600 && scene.AdvanceBattleOpening(session); i++)
         {
         }
         for (int i = 0; i < 600 && battle.Figures.Count == 0; i++)
@@ -599,13 +599,29 @@ public sealed class Ff9MenuRenderingTests
         using PcmAudioOutput output = new(new PcmMixer());
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
-        for (int i = 0; i < 600 && scene.AdvanceBattleOpening(battle); i++)
+        long before = session.Progress.Ticks;
+        for (int i = 0; i < 600 && scene.AdvanceBattleOpening(session); i++)
         {
             Assert.True(i < 599);
+            if (i is 0 or 15)
+            {
+                session = Ff9Session.Restore(resources, session.Capture());
+                battle = Assert.IsType<Ff9Battle>(session.Battle);
+                driver = new Ff9AutoPlayController(session);
+                Assert.True(battle.Entering);
+            }
+            if (i >= 2)
+            {
+                Assert.Equal(2, battle.Units.Count(unit => unit.Hidden));
+            }
         }
+        Assert.Equal(3, battle.Frame);
+        Assert.Equal(before + battle.Frame, session.Progress.Ticks);
+        Assert.Empty(battle.Actions);
         Ff9Session opened = Ff9Session.Restore(resources, session.Capture());
-        Assert.False(scene.AdvanceBattleOpening(Assert.IsType<Ff9Battle>(opened.Battle)));
-        Assert.False(scene.AdvanceBattleOpening(battle));
+        Assert.IsType<Ff9Battle>(opened.Battle);
+        Assert.False(scene.AdvanceBattleOpening(opened));
+        Assert.False(scene.AdvanceBattleOpening(session));
         for (int i = 0; i < 600 && (battle.ReadySlot == null || battle.Message != null); i++)
         {
             session.Tick(battle.Message == null ? default : driver.NextInput());

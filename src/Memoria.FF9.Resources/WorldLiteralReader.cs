@@ -652,7 +652,7 @@ internal sealed partial class WorldLiteralReader
         Vector3 twister = Location("w_effectTwisPos");
         Vector3 core = Location("w_effectLastPos");
         Vector3 storm = Location("w_effectLastPos1");
-        return new WorldLandmarks(mill, twister, core, storm, sources, Blob("w_musicSet", 8, 1));
+        return new WorldLandmarks(mill, twister, core, storm, sources, Blob("w_musicSet", 8, 1), tables.TreeOcclusion(core));
 
         Vector3 Location(string field)
         {

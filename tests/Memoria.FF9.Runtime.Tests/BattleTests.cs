@@ -18,7 +18,31 @@ public static class BattleTests
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);
+            TestSceneBounds(gameRoot);
             TestModel(gameRoot);
+        }
+    }
+
+    public static void TestSceneBounds(string root)
+    {
+        using Ff9Resources resources = new(root);
+        GeometryCatalog geometry = resources.Catalog.Geometry;
+        Require(geometry.Dimensions(443) == new GeometryDimensions(356, 154, 19), "field model dimensions from the logical geometry");
+        Require(geometry.Dimensions(428).Radius == 449 && geometry.Dimensions(429).Radius == 264, "independent model radii");
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], seed: 1, pattern: 0);
+        byte[] init = Ff9BattleEffectNative.MakeScene(battle);
+        Require(init.Length == 352 && battle.Units.Count > 3, "battle with multiple enemy records");
+        foreach ((int index, BattleUnit unit) in battle.Units.Index())
+        {
+            ReadOnlySpan<byte> record = init.AsSpan(8 + 32 * index, 32);
+            int spell = BinaryPrimitives.ReadInt32LittleEndian(record[8..]);
+            int model = BinaryPrimitives.ReadInt32LittleEndian(record[12..]);
+            int height = BinaryPrimitives.ReadInt32LittleEndian(record[16..]);
+            Require(BinaryPrimitives.ReadInt16LittleEndian(record[20..]) == unit.Mask, "the dense record retains the sparse unit mask");
+            Require((spell, model, height) == (unit.IsPlayer ? (256, 256, 512) : (720, 449, 1440)), $"leader bounds for {unit.Slot} were {spell}, {model}, {height}");
         }
     }
 

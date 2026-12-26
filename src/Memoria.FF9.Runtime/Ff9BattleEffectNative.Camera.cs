@@ -134,7 +134,7 @@ internal sealed partial class Ff9BattleEffectNative
                 track.Add(matrix);
                 if (send(10) == 1)
                 {
-                    Bind<Configure>(module, "SFX_InitBattle")(MakeScene());
+                    Bind<Configure>(module, "SFX_InitBattle")(MakeScene(battle));
                     send(11, 0);
                     float[] rest = new float[13];
                     Marshal.Copy(camera(0), rest, 0, rest.Length);

@@ -76,8 +76,12 @@ internal sealed partial class Ff9Scene : IDisposable
         renderedTick = -1;
     }
 
-    public bool AdvanceBattleOpening(Ff9Battle battle)
+    public bool AdvanceBattleOpening(Ff9Session session)
     {
+        if (session.Battle is not { Entering: true } battle)
+        {
+            return false;
+        }
         PrepareBattleAudio(battle);
         if (battleEntry != null)
         {
@@ -94,7 +98,7 @@ internal sealed partial class Ff9Scene : IDisposable
             battleEntry = null;
             renderedTick = -1;
         }
-        if (!combat.AdvanceOpening(battle))
+        if (!combat.AdvanceOpening(battle, session))
         {
             return false;
         }

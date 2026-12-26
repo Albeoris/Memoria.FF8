@@ -20,7 +20,10 @@ public static class MovementGeometry
             // Even when a stride leaves the triangle, the radius pass still
             // operates on the proposed endpoint. It may reach a nearby floor
             // around a concave corner or push the actor back inside a wall.
-            if (mesh.TryLocate(target.X, target.Y, out FieldLocation landing, from.Position.Y, mask, player) && TouchesFloor(mesh, from.TriangleIndex, landing.TriangleIndex, mask, player, 3))
+            // The adjacency search disambiguates overlapping floors. A unique
+            // landing can be several edges away around a shared vertex.
+            if (mesh.TryLocate(target.X, target.Y, out FieldLocation landing, out int candidates, from.Position.Y, mask, player) &&
+                (candidates == 1 || TouchesFloor(mesh, from.TriangleIndex, landing.TriangleIndex, mask, player, 3)))
             {
                 location = landing;
                 landed = true;

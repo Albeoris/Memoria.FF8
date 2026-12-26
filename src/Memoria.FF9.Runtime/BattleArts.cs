@@ -170,24 +170,34 @@ public sealed partial class Ff9Battle
         return 0;
     }
 
-    private int? Eat(BattleUnit actor, BattleUnit target, BattleAttack attack)
+    private static bool Edible(BattleUnit target)
     {
-        if (target.Monster == null || target.Has(BattleCondition.EasyKill | BattleCondition.Petrify | BattleCondition.Death) || (target.Monster.Category & 1) != 0)
-        {
-            FollowMessage(29);
-            return null;
-        }
+        return target.Monster != null && !target.Has(BattleCondition.EasyKill | BattleCondition.Petrify | BattleCondition.Death) && (target.Monster.Category & 1) == 0;
+    }
+
+    private static bool CanSwallow(BattleUnit target, BattleAttack attack)
+    {
         if (attack.Power == 0)
         {
             throw new InvalidDataException("An eating ability needs a health divisor.");
         }
-        if (target.Hp > target.MaxHp / attack.Power)
+        return target.Hp <= target.MaxHp / attack.Power;
+    }
+
+    private int? Eat(BattleUnit actor, BattleUnit target, BattleAttack attack)
+    {
+        if (!Edible(target))
+        {
+            FollowMessage(29);
+            return null;
+        }
+        if (!CanSwallow(target, attack))
         {
             FollowMessage(16);
             return 0;
         }
 
-        int ability = target.Monster.BlueMagicId;
+        int ability = target.Monster!.BlueMagicId;
         PartyMember member = actor.Member!;
         PartyAbility[] skills = _catalog.Learnable[member.MenuType];
         int index = ability == 0 ? -1 : Array.FindIndex(skills, row => row.Id == ability);

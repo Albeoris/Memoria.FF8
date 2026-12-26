@@ -137,6 +137,12 @@ public sealed class Ff9AutoPlayController
         }
 
         FieldActor player = field.Actors[session.Machine.ControlId];
+        if (field.Map == 2709 && session.Progress.TimerVisible && player.Position.Z is > 650 and < 820 &&
+            field.OverlayVisibility.GetValueOrDefault(10) && field.OverlayColors.GetValueOrDefault(10)?[0] >= 128)
+        {
+            // Let the first row of lights fade before crossing the timed bridge room.
+            return default;
+        }
         if (field.Map == 1866 && scenario == 7200 && field.Bubble.HasValue && player.Position.Z > -1450)
         {
             // The ferry polls the action button directly at the end of the pier.
@@ -281,7 +287,7 @@ public sealed class Ff9AutoPlayController
         {
             return false;
         }
-        planner.Observe(new AutoPlayVisit(key, session.Field.Name), candidates);
+        planner.Observe(new AutoPlayVisit(key, session.MapName), candidates);
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
             AutoPlayPlanStep? step = planner.Plan(key, frontierPriority: (visit, item) => visit.Key == key && item.Id == objective ? -1 : 0);

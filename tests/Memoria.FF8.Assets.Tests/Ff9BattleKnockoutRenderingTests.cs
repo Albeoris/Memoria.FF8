@@ -216,7 +216,8 @@ public sealed class Ff9BattleKnockoutRenderingTests
         GameProgress progress = new();
         Ff9Battle battle = CreateBattle(resources, progress, 71);
         Sink sink = new();
-        ulong initial = progress.Random.State;
+        GameProgress reference = new();
+        Ff9Battle headless = CreateBattle(resources, reference, 71);
         renderer.Draw(sink, battle, 640, 440);
         Assert.Empty(sink.Rain);
 
@@ -245,7 +246,11 @@ public sealed class Ff9BattleKnockoutRenderingTests
         progress.RainStrength = 255;
         renderer.Draw(sink, battle, 640, 440);
         Assert.Equal(full, sink.Rain);
-        Assert.Equal(initial, progress.Random.State);
+        while (headless.Frame < battle.Frame)
+        {
+            headless.Tick();
+        }
+        Assert.Equal(reference.Random.State, progress.Random.State);
 
         Assert.True(renderer.AdvanceOpening(battle));
         renderer.Draw(sink, battle, 640, 440);

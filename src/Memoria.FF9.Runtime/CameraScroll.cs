@@ -17,22 +17,35 @@ public readonly record struct CameraScroll(int StartFrame, int X, int Y, int Dur
     public bool? ReleasedTarget { get; init; }
     internal bool UsesReleasedTarget => ReleasedTarget ?? Follow;
 
-    public Vector2 Sample(int frame, Vector2 followTarget)
+    public Vector2 Sample(int frame, Vector2 followTarget, Vector2 reference = default)
     {
         int elapsed = frame - StartFrame;
         Vector2 destination = Follow ? ReleasePoint ?? followTarget : new Vector2(X, Y);
-        if (Duration <= 0 || elapsed >= Duration)
+        if (Duration <= 0 || Follow && elapsed >= Duration)
         {
             return Follow ? followTarget : destination;
         }
-        elapsed = Math.Max(0, elapsed);
-        float fraction = elapsed / (float)Duration;
-        if (Interpolation == 8)
+
+        Vector2 start = (Origin ?? followTarget) - reference;
+        if (elapsed <= 0)
         {
-            int angle = 2048 * elapsed / Duration;
-            fraction = (4096 - (float)Math.Round(4096 * Math.Cos(angle * Math.PI / 2048))) / 8192;
+            return start + reference;
         }
-        return Vector2.Lerp(Origin ?? followTarget, destination, fraction);
+        elapsed = Math.Min(Duration, elapsed);
+        Vector2 delta = destination - reference - start;
+        int x = (short)delta.X;
+        int y = (short)delta.Y;
+        if (Interpolation != 8)
+        {
+            return start + new Vector2(x * elapsed, y * elapsed) / Duration + reference;
+        }
+
+        // The eased pan uses a 12-bit cosine. Both the scaled displacement
+        // and the resulting camera-relative coordinate truncate toward zero.
+        int angle = 2048 + 2048 * elapsed / Duration;
+        float radians = angle / 4096f * 360 * (MathF.PI / 180);
+        int weight = 4096 + (int)(MathF.Cos(radians) * 4096);
+        return new Vector2((short)(start.X + x * weight / 8192), (short)(start.Y + y * weight / 8192)) + reference;
     }
 }
 
@@ -55,7 +68,7 @@ public readonly record struct FieldCameraView(Vector2 Center, Vector2 Focus, Vec
         }
         else if (state.Scroll is { } scroll && scroll.Camera == state.Camera)
         {
-            center = scroll.Sample(state.Frame, follow);
+            center = scroll.Sample(state.Frame, follow, new Vector2(160 + camera.CenterX, 112 - camera.CenterY));
         }
         return new FieldCameraView(center, focus, follow);
     }
@@ -89,13 +102,23 @@ public sealed partial class Ff9Session
         }
 
         FieldCameraView view = CurrentView();
-        State.Scroll = new CameraScroll(State.Frame, x, y, duration == -1 ? 30 : duration, interpolation, release)
+        if (release && interpolation == -1)
+        {
+            interpolation = State.Scroll?.Interpolation ?? 0;
+        }
+        State.Scroll = new CameraScroll(State.Frame, (short)x, (short)y, release && duration == -1 ? 30 : (short)duration, interpolation, release)
         {
             Camera = State.Camera,
             ReleasedTarget = release || State.Scroll?.UsesReleasedTarget == true,
             Origin = origin ?? view.Center,
-            ReleasePoint = release ? CameraView(true).FollowTarget : null
+            ReleasePoint = release ? ReleaseEndpoint(CameraView(true).FollowTarget) : null
         };
+    }
+
+    private static Vector2 ReleaseEndpoint(Vector2 target)
+    {
+        // Release captures a projected integer point relative to the screen center.
+        return new Vector2(160 + (int)(target.X - 160), 112 + (int)(target.Y - 112));
     }
 
     private void SetCameraActive(bool active, int duration, int interpolation)
@@ -114,7 +137,7 @@ public sealed partial class Ff9Session
         }
         State.CameraActive = true;
         State.PausedCamera = null;
-        if (duration != 0)
+        if (duration > 0)
         {
             PanCamera(0, 0, duration, interpolation, true, paused?.Center);
         }

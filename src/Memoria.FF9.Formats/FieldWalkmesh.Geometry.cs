@@ -28,19 +28,25 @@ public sealed partial record FieldWalkmesh
 
     public bool TryLocate(float x, float z, out FieldLocation location, float preferredY = 0, byte attributeMask = 255, bool player = true)
     {
-        return Locate(x, z, out location, preferredY, attributeMask, player, false);
+        return Locate(x, z, out location, out _, preferredY, attributeMask, player, false);
+    }
+
+    public bool TryLocate(float x, float z, out FieldLocation location, out int candidates, float preferredY = 0, byte attributeMask = 255, bool player = true)
+    {
+        return Locate(x, z, out location, out candidates, preferredY, attributeMask, player, false);
     }
 
     // POS and DPOS project from above the field. The initial selection uses
     // the height of the triangle center before interpolating the feet.
     public bool TryPlace(float x, float z, out FieldLocation location, byte attributeMask = 255, bool player = true)
     {
-        return Locate(x, z, out location, -32768, attributeMask, player, true);
+        return Locate(x, z, out location, out _, -32768, attributeMask, player, true);
     }
 
-    private bool Locate(float x, float z, out FieldLocation location, float preferredY, byte attributeMask, bool player, bool placing)
+    private bool Locate(float x, float z, out FieldLocation location, out int candidates, float preferredY, byte attributeMask, bool player, bool placing)
     {
         location = default;
+        candidates = 0;
         if (!float.IsFinite(x) || !float.IsFinite(z) || !float.IsFinite(preferredY))
         {
             return false;
@@ -62,6 +68,7 @@ public sealed partial record FieldWalkmesh
                 continue;
             }
 
+            candidates++;
             float y = weights.Height(a, b, c);
             float reference = placing ? (a.Y + b.Y + c.Y) / 3 : y;
             double distance = Math.Abs((double)preferredY - reference);

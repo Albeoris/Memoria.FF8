@@ -5,6 +5,7 @@ using Memoria.FF8.Rendering;
 using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.FF9.Runtime.Tests;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -655,6 +656,8 @@ public sealed class Ff9BattleTargetTests
         }
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
+        BattleCommandTiming command = BattleTestInput.WaitForCommand(battle, "The selected spell did not begin after the ready pose.");
+        Assert.Equal(ability, command.Ability);
         return battle;
 
         void Press(int button)

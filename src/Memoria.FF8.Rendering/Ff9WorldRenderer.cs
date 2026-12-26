@@ -60,7 +60,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         WorldState state = session.Progress.World!;
         View view = new(camera, width, height);
         DrawSky(target, world, camera.SkyCenter, state.CloudOffset, view);
-        DrawTerrain(target, world, session.State.Frame, view);
+        DrawTerrain(target, world, session.State.Frame, view, session.WorldPlayer.HasValue ? session.State.Actors.Values : []);
         bool lateTwister = world.TwisterActive && session.WorldPlayer is Vector3 position && Vector3.Distance(position, world.Landmarks.Twister) < 51.81f;
         DrawLandmarks(target, world, state, session.State.Frame, view, lateTwister);
         DrawActors(target, session, view);
@@ -85,8 +85,10 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         return new Vector3(actor.Position.X, -actor.Position.Y, actor.Position.Z) / WorldGrid.FixedPointScale;
     }
 
-    private void DrawTerrain(ITriangleRenderer target, WorldResources world, int frame, View view)
+    internal void DrawTerrain(ITriangleRenderer target, WorldResources world, int frame, View view, IReadOnlyCollection<FieldActor> actors)
     {
+        WorldTreeOcclusion tree = world.Landmarks.Tree;
+        bool insideTree = tree.Contains(view.Eye, frame) && actors.Any(actor => actor.Index is 8 or 9 or 10 && actor.Model >= 0);
         int first = (int)MathF.Floor(view.GroundMin.X / WorldGrid.BlockSize);
         int last = (int)MathF.Floor(view.GroundMax.X / WorldGrid.BlockSize);
         int top = (int)MathF.Floor(-view.GroundMax.Y / WorldGrid.BlockSize);
@@ -105,7 +107,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                 WorldBlock block = world.Block(Wrap(column, WorldGrid.Columns), Wrap(row, WorldGrid.Rows));
                 Matrix4x4 matrix = Matrix4x4.CreateTranslation(origin) * view.Transform;
                 IReadOnlyList<WorldScenery> scenery = world.Scenery(block);
-                bool replaceObject = false;
+                bool replaceObject = insideTree && tree.Blocks.Contains(block.Row * WorldGrid.Columns + block.Column);
                 foreach (WorldScenery addition in scenery)
                 {
                     DrawScenery(target, view, matrix, addition, frame);

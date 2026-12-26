@@ -83,7 +83,9 @@ public sealed partial class Ff9FieldRenderer
             }
             Vector2 anchor = (motion.Flags & 1) != 0 ? view.OutputCenter - view.HalfSize : view.Screen(Vector2.Zero);
             bool diagonal = !loop && (motion.Flags & 128) != 0;
-            Vector4 clip = loop || diagonal ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
+            // An offset strip uses one window dimension and origin to place its seam.
+            // Its cross axis can cover the entire scene, including outside that window.
+            Vector4 clip = loop ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
             if (clip.Z <= clip.X || clip.W <= clip.Y)
             {
                 continue;

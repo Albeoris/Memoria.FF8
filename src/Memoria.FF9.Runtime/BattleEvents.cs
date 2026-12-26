@@ -208,6 +208,7 @@ public sealed partial class Ff9Battle
                 break;
             case 33:
                 unit.Active = false;
+                RemoveReady(unit);
                 goto case 34;
             case 34:
                 for (int i = _commands.Count; i > 0; i--)

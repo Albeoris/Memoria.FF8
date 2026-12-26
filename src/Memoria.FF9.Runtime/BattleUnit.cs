@@ -200,7 +200,7 @@ public sealed partial class BattleUnit
     public BattleImpact? LastImpact { get; internal set; }
 
     internal bool MotionPaused => Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop | BattleCondition.Freeze);
-    internal bool StartsPaused { get; private set; }
+    internal bool StartsPaused { get; set; }
     internal int AnimationFrame { get; set; }
     internal int TextureFrame { get; set; }
     internal int VanishedMeshes => Has(BattleCondition.Vanish) ? Monster?.Meshes[1] ?? ushort.MaxValue : 0;
@@ -258,6 +258,10 @@ public sealed partial class BattleUnit
         if (damage == null && (symbols & BattleImpactSymbol.Guard) == 0)
         {
             symbols |= BattleImpactSymbol.Miss;
+        }
+        if (IsPlayer && Alive && hitMotion)
+        {
+            Stance = new BattleStance(motion, 0, CommandIdle);
         }
         LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp, ShowZeroHp = showZeroHp, HasHitMotion = hitMotion };
     }

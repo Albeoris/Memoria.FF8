@@ -53,6 +53,53 @@ internal static class BattleSkillTests
         }
     }
 
+    internal static void CheckEatPlanning(Ff9Resources resources)
+    {
+        foreach (bool trance in new[] { false, true })
+        {
+            int ability = trance ? 184 : 183;
+            foreach (int margin in new[] { 1, 0, -1 })
+            {
+                GameProgress progress = SetupParty(resources, ability, false);
+                progress.LastBattle = 2;
+                progress.Party.Slots = [5, -1, -1, -1];
+                byte[] globals = new byte[2048];
+                Ff9Battle battle = new(resources.LoadBattle(2), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+                BattleUnit actor = battle.Units[0];
+                BattleUnit target = battle.Units[1];
+                if (trance)
+                {
+                    actor.Status |= (uint)BattleCondition.Trance;
+                    actor.Trance = 255;
+                }
+                actor.Atb = actor.MaxAtb;
+                target.Atb = 0;
+                target.Hp = target.MaxHp / resources.Party.Abilities[ability].Power + margin;
+                if (margin < 0)
+                {
+                    target.Status |= (uint)BattleCondition.EasyKill;
+                }
+                for (int tick = 0; tick < 50 && !actor.Queued; tick++)
+                {
+                    battle.Tick(battle.AutoPlayInput());
+                }
+                Ff9Battle.Command order = battle.Capture(false).Queue.Single();
+                Require(order.TargetMask == target.Mask && actor.CommandIdle, "the current opponent is selected through the input menu");
+                if (margin == 0)
+                {
+                    Require(order.Kind == BattleActionKind.Spell && order.Ability == ability, "the matching Eat or Cook command is available at its inclusive HP limit");
+                    progress.Ticks = battle.Frame;
+                    Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+                    Require(copy.Capture(false).Queue.Single() == order && !copy.Units[0].Member!.Abilities.Contains(target.Monster!.BlueMagicId), "the menu reservation does not award Blue Magic early");
+                }
+                else
+                {
+                    Require(order.Ability is not (183 or 184), "excess HP and instant death protection independently preclude eating");
+                }
+            }
+        }
+    }
+
     internal static void CheckMeteor(Ff9Resources resources, bool miss)
     {
         GameProgress progress = new() { LastBattle = 915 };

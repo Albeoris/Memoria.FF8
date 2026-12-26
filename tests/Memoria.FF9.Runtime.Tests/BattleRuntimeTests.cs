@@ -42,6 +42,7 @@ public static class BattleRuntimeTests
         }
         BattleSkillTests.CheckSummonCost(resources);
         BattleSkillTests.CheckSpellPlanning(resources);
+        BattleSkillTests.CheckEatPlanning(resources);
         BattleSkillTests.CheckRejectedOrders(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_835") == "1")
         {
@@ -74,6 +75,8 @@ public static class BattleRuntimeTests
         TestSpellChoice(resources);
         TestGuestCommands(resources);
         TestReadyQueue(resources);
+        BattleStanceTests.TestStances(resources);
+        BattleSnapshotTests.TestEntryCamera(resources, 336);
         BattleProgressTests.TestCounterReserve(resources);
         BattleProgressTests.TestDelayedOrders(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_STOP") == "1")
@@ -455,6 +458,10 @@ public static class BattleRuntimeTests
         }
 
         Require(battle.Phase == 4 && battle.Units.Where(unit => unit.Slot >= 5).All(unit => unit.Hidden && !unit.Targetable && !unit.ShadowVisible), "script setup preceding command input");
+        BattleUnit absent = battle.Units.First(unit => unit.Hidden);
+        (int, int) frozen = (absent.AnimationFrame, absent.TextureFrame);
+        battle.Tick(battle.AutoPlayInput());
+        Require(absent.Active && absent.Hidden && (absent.AnimationFrame, absent.TextureFrame) == frozen, "hidden actors remain in the script list with both animation clocks paused");
         Complete(battle);
         Require(battle.Result == 1 && lead.Hp is > 0 and <= 10000, "scripted victory before a lethal hit");
         BattleAction[] attacks = battle.Actions.Where(action => action.Kind == BattleActionKind.Attack).ToArray();
@@ -718,6 +725,8 @@ public static class BattleRuntimeTests
         Require(battle.Units[0].CommandIdle && battle.ReadySlot == 1 && battle.Actions.Count == 0, "handoff skips the knocked-out waiting actor while the defender readies");
         BattleTestInput.WaitForCommand(battle, "The defender did not take the turn.");
         Require(battle.Actions is [{ Kind: BattleActionKind.Defend, Slot: 0 }] && battle.ReadySlot == 1, "the next cursor survives command dispatch");
+        ((IBattleEventHost)battle).WriteMember(1, 33, 0);
+        Require(battle.ReadySlot == null && battle.AutoPlayInput() == default, "removing the selected actor also removes its pending input");
 
         void Press(int button)
         {

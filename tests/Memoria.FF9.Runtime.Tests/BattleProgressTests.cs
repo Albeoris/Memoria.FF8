@@ -232,12 +232,24 @@ internal static class BattleProgressTests
                 BattleScriptTests.TestEnemySkill(resources, id);
             }
         }
+        foreach (int id in new[] { 155, 160, 163 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
+            {
+                TestEnemyTurns(resources, id);
+                TestReturningParty(resources, id);
+            }
+        }
         foreach (int id in new[] { 915, 933, 938 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
             {
                 TestEnemyTurns(resources, id);
                 BattleScriptTests.TestImpactStatus(resources, id);
+                if (id == 938)
+                {
+                    BattleSnapshotTests.TestEntryCamera(resources, id);
+                }
             }
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_915") == "1")
@@ -504,6 +516,79 @@ internal static class BattleProgressTests
         progress.Party.Members[0].Equipment[0] = 15;
         progress.Party.Members[3].Equipment[0] = 25;
         return progress;
+    }
+
+    internal static void TestReturningParty(Ff9Resources resources, int id)
+    {
+        GameProgress progress = PhysicalTeam(resources, id);
+        int[] slots = id switch
+        {
+            155 => [7, 4, 0, -1],
+            160 => [0, 3, 5, -1],
+            163 => [2, 0, -1, -1],
+            _ => throw new ArgumentOutOfRangeException(nameof(id))
+        };
+        foreach (int slot in slots.Where(slot => slot >= 4))
+        {
+            progress.Party.Join(resources.Party, slot, false, slot, 0, slot);
+        }
+        progress.Party.Slots = slots;
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 7000;
+            member.Mp = member.MaxMp = 0;
+            member.Strength = 50;
+            member.Defense = 30;
+            member.MagicDefense = 50;
+            member.Level = 40;
+        }
+
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        int fullMask = battle.ActiveMask;
+        int initial = id switch
+        {
+            155 => 20,
+            160 => 22,
+            _ => 18
+        };
+        for (int i = 0; i < 32; i++)
+        {
+            Require(battle.AdvanceOpening(32, null), "the opening remains active throughout the wipe");
+            if (i >= 2)
+            {
+                Require(battle.ActiveMask == initial && battle.Frame == 3 && battle.Actions.Count == 0, $"formation {id} hides the absent members before the camera releases");
+            }
+        }
+        progress.Ticks = battle.Frame;
+        Require(!battle.Entering && battle.ActiveMask == initial, $"formation {id} starts without the reinforcements");
+        BattleUnit waiting = battle.Units.First(unit => unit.IsPlayer && !unit.Active);
+        int animation = waiting.AnimationFrame;
+        int texture = waiting.TextureFrame;
+        int gauge = waiting.Atb;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out byte[] variables);
+        List<int> masks = [initial];
+        while (!battle.Finished && battle.Frame < 5000)
+        {
+            FieldInput input = battle.AutoPlayInput();
+            battle.Tick(input);
+            copy.Tick(input);
+            progress.Ticks++;
+            resumed.Ticks++;
+            Require(battle.ActiveMask == copy.ActiveMask && battle.ReadySlot == copy.ReadySlot, $"formation {id} reactivates the saved party in the same order");
+            if (!waiting.Active)
+            {
+                Require(waiting.AnimationFrame == animation && waiting.TextureFrame == texture && waiting.Atb == gauge && !waiting.Queued, $"formation {id} preserves the absent character’s clocks");
+            }
+            if (masks[^1] != battle.ActiveMask)
+            {
+                masks.Add(battle.ActiveMask);
+            }
+        }
+        Require(masks.SequenceEqual(id == 155 ? [initial, 22, fullMask] : [initial, fullMask]), $"formation {id} adds the expected allies");
+        Require(waiting.AnimationFrame > animation && waiting.TextureFrame > texture, $"formation {id} resumes the returning actor’s animation");
+        Require(battle.Finished && copy.Finished && battle.Result == 1 && copy.Result == 1, $"formation {id} completes its scripted changes");
+        Require(battle.Actions.SequenceEqual(copy.Actions) && progress.Random.State == resumed.Random.State && globals.SequenceEqual(variables), $"formation {id} preserves attacks and event state");
     }
 
     internal static void TestDelayedOrders(Ff9Resources resources)

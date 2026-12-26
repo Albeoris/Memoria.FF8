@@ -162,6 +162,17 @@ public sealed partial class Ff9Battle
         }
         if (unit.IsPlayer)
         {
+            // Death from a spell or status can catch an actor with a
+            // raised weapon. An actual hit already replaced that pose.
+            if (hit < 0 && unit.Stance is { Motion: 32 } lowering)
+            {
+                int remaining = Rig.Clip(unit, 32).FrameCount - lowering.Frame;
+                if (remaining > 0)
+                {
+                    track.Add(32, remaining, lowering.Frame);
+                }
+            }
+            unit.Stance = null;
             if (hit != 3)
             {
                 if (!unit.FellFromLowHp)

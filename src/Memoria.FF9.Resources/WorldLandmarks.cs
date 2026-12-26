@@ -13,7 +13,7 @@ public readonly record struct WorldSoundSource(int X, int Z, int Selector)
     }
 }
 
-public sealed record WorldLandmarks(Vector3 Windmill, Vector3 Twister, Vector3 Core, Vector3 Storm, IReadOnlyList<WorldSoundSource> Sources, IReadOnlyList<int> Music)
+public sealed record WorldLandmarks(Vector3 Windmill, Vector3 Twister, Vector3 Core, Vector3 Storm, IReadOnlyList<WorldSoundSource> Sources, IReadOnlyList<int> Music, WorldTreeOcclusion Tree)
 {
     public int Track(int request, int scenario, int disc)
     {

@@ -122,6 +122,17 @@ public static partial class WorldTests
         Ff9Session alternate = StartField(resources, 1656, 6970);
         alternate.Tick();
         Require(alternate.CurrentView().Center == new Vector2(192, 160), "alternate Iifa scene keeps its default center");
+        Advance(alternate, game => game.State.Frame >= 16, 15);
+        Require(alternate.State.Scroll is { StartFrame: 6, Duration: 60, Interpolation: 8 } && alternate.CurrentView().Center == new Vector2(167, 114), "Iifa's installed pan advances in logical pixels");
+        Ff9Session scrolling = Ff9Session.Restore(resources, alternate.Capture());
+        Advance(scrolling, game => game.State.Frame >= 36, 20);
+        Require(scrolling.CurrentView().Center == new Vector2(167, 133), "restored pan reaches its exact midpoint");
+        Advance(scrolling, game => game.State.Frame >= 66, 30);
+        Require(scrolling.CurrentView().Center == new Vector2(167, 154), "restored pan keeps its destination");
+
+        Ff9Session descent = StartField(resources, 2954, 11600);
+        Advance(descent, game => game.State.Frame >= 15, 15);
+        Require(descent.State.Scroll is { Origin.Y: > 353 and < 354, Duration: 224 } && descent.CurrentView().Center == new Vector2(160, 352), "a negative pan uses signed division from a fractional origin");
 
         Ff9Session station = StartField(resources, 813, 3900);
         for (int i = 0; i < 5; i++)

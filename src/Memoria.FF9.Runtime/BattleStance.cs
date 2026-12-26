@@ -7,13 +7,18 @@ internal readonly record struct BattleStance(int Motion, int Frame, bool Waiting
 public sealed partial class BattleUnit
 {
     internal BattleStance? Stance { get; set; }
-    internal bool CommandIdle => Stance is { Waiting: true };
+    public bool CommandIdle => Stance is { Waiting: true };
 
     internal void CancelStance()
     {
         if (Stance is { Waiting: true } stance)
         {
-            Stance = Active && Alive && stance.Motion == 9 ? new BattleStance(32, 0, false) : null;
+            Stance = stance.Motion switch
+            {
+                2 or 3 or 5 or 6 => stance with { Waiting = false },
+                9 when Active => new BattleStance(32, 0, false),
+                _ => null
+            };
         }
     }
 }
@@ -28,11 +33,9 @@ public sealed partial class Ff9Battle
             13 => 14,
             _ => 10
         };
-        actor.Stance = new BattleStance(motion, 0, true);
-        if (actor.LastImpact is { HasHitMotion: true } hit && Frame - hit.Frame < Rig.Clip(actor, hit.Motion).FrameCount)
-        {
-            actor.Stance = new BattleStance(hit.Motion, Frame - hit.Frame, true);
-        }
+        actor.Stance = actor.Stance is { Motion: 2 or 3 or 5 or 6 } recovering
+            ? recovering with { Waiting = true }
+            : new BattleStance(motion, 0, true);
 
         actor.Status &= ~(uint)BattleCondition.Defend;
         actor.Queued = true;
@@ -47,20 +50,16 @@ public sealed partial class Ff9Battle
             {
                 continue;
             }
-            if (!unit.Active || !unit.Alive || stance.Motion is 12 or 13 && !unit.Has(BattleCondition.Defend))
+            if (!unit.Active || stance.Motion is 12 or 13 && !unit.Has(BattleCondition.Defend))
             {
                 unit.Stance = null;
                 continue;
             }
-            if (unit.MotionPaused || unit.CoveredAlly != null || unit.RunningAway)
+            if (!unit.Alive || unit.MotionPaused || unit.CoveredAlly != null || unit.RunningAway)
             {
                 continue;
             }
 
-            if (stance.Waiting && unit.LastImpact is { HasHitMotion: true } hit && hit.Frame == Frame - 1)
-            {
-                stance = new BattleStance(hit.Motion, 0, true);
-            }
             int frames = Rig.Clip(unit, stance.Motion).FrameCount;
             int next = stance.Frame + 1;
             if (stance.Motion is 9 or 13)
@@ -78,12 +77,14 @@ public sealed partial class Ff9Battle
                 // path back to the same command-ready stance.
                 unit.Stance = stance.Motion switch
                 {
-                    2 => new BattleStance(10, 0, true),
-                    3 => new BattleStance(6, 0, true),
-                    6 => new BattleStance(11, 0, true),
+                    2 when stance.Waiting => new BattleStance(10, 0, true),
+                    3 => new BattleStance(6, 0, stance.Waiting),
+                    6 when stance.Waiting => new BattleStance(11, 0, true),
+                    6 when Ff9BattlePose.DefaultIdle(unit) == 0 => new BattleStance(5, 0, false),
+                    5 when stance.Waiting => new BattleStance(9, 1, true),
                     10 or 11 or 14 => new BattleStance(9, 1, true),
                     12 => new BattleStance(13, 0, false),
-                    32 => null,
+                    2 or 5 or 6 or 32 => null,
                     _ => throw new InvalidDataException($"Invalid command motion {stance.Motion}.")
                 };
             }

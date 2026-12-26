@@ -5,6 +5,7 @@ using Memoria.FF8.Rendering;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.FF9.Runtime.Tests;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -730,7 +731,7 @@ public sealed class Ff9BattleEffectRenderingTests
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
 
-        BattleCommandTiming timing = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "The selected thief command did not begin after the ready pose.");
         HashSet<(int Motion, int Frame)> poses = [];
         HashSet<Vector3> roots = [];
         Sink sink = new();

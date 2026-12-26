@@ -7,10 +7,14 @@ namespace Memoria.FF9.Runtime;
 
 public sealed record FieldActorPose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World)
 {
-    public static Matrix4x4 Rotation(FieldActor actor)
+    internal static Vector3 ModelScale(FieldActor actor) => new Vector3(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z) / 64f;
+
+    public static Matrix4x4 Rotation(FieldActor actor, bool yUp = false) => Rotation(actor, actor.PoseHeading(), yUp);
+
+    internal static Matrix4x4 Rotation(FieldActor actor, float heading, bool yUp = false)
     {
-        float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
-        return Matrix4x4.CreateRotationX(actor.Pitch * MathF.Tau / 256) * Matrix4x4.CreateRotationY(heading) * Matrix4x4.CreateRotationZ(actor.Roll * MathF.Tau / 256);
+        float unit = (yUp ? -1 : 1) * MathF.Tau / 256;
+        return Matrix4x4.CreateRotationX(actor.Pitch * unit) * Matrix4x4.CreateRotationY(heading) * Matrix4x4.CreateRotationZ(actor.Roll * unit);
     }
 
     public Matrix4x4 Attachment(int boneIndex, Vector3 offset)
@@ -56,12 +60,16 @@ public sealed class FieldActorPoses
         else
         {
             // Models reflect local X. Their Y is already positive down, like the walkmesh.
-            Vector3 scale = new(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
-            world = Matrix4x4.CreateScale(scale / 64f) * FieldActorPose.Rotation(actor) * Matrix4x4.CreateTranslation(actor.Position);
+            world = Matrix4x4.CreateScale(FieldActorPose.ModelScale(actor)) * FieldActorPose.Rotation(actor) * Matrix4x4.CreateTranslation(actor.Position);
         }
 
         bool walking = moving?.Contains(id) ?? (actor.PreviousPosition.HasValue && actor.PreviousPosition.Value != actor.Position);
         Matrix4x4[] transforms = Sample(resources, field, model, actor, frame, anchor, walking);
+        if (actor.LookAt is Vector3 target)
+        {
+            int neck = resources.Catalog.Geometry.Dimensions(actor.Model).NeckBone;
+            AdjustGaze(model, transforms, world, actor, neck, target);
+        }
         if (actor.RiderOffset is Vector3 seat && actor.AnimationLeader is int leader && state.Actors.TryGetValue(leader, out FieldActor? mount) && mount.Model >= 0)
         {
             FieldActorPose carrier = Resolve(resources, field, state, leader, frame, moving);
@@ -94,6 +102,16 @@ public sealed class FieldActorPoses
                 TranslateBranch(model, transforms, root, world, Vector3.TransformNormal(direction, FieldActorPose.Rotation(actor)));
             }
         }
+        if (actor.TurnOffset is Vector3 offset && actor.PlayingTurn && actor.Animation.FrameCount > 1)
+        {
+            int root = model.FindNode("bone000");
+            if (root < 0)
+            {
+                throw new InvalidDataException($"Missing turn root on field actor {id}.");
+            }
+            float fraction = Math.Clamp(actor.Animation.Frame / (float)(actor.Animation.FrameCount - 1), 0, 1);
+            TranslateBranch(model, transforms, root, world, offset * fraction);
+        }
         FieldActorPose pose = new(model, transforms, world);
         current[id] = pose;
         return pose;
@@ -106,18 +124,31 @@ public sealed class FieldActorPoses
             return;
         }
 
-        // Nodes are in parent-first order. Sibling meshes outside the branch keep their original transform.
         Vector3 local = Vector3.TransformNormal(displacement, inverse);
-        Span<bool> shifted = transforms.Length <= 256 ? stackalloc bool[transforms.Length] : new bool[transforms.Length];
-        for (int i = bone; i < transforms.Length; i++)
+        model.TransformBranch(transforms, bone, Matrix4x4.CreateTranslation(local));
+    }
+
+    private static void AdjustGaze(UnityModel model, Matrix4x4[] transforms, Matrix4x4 world, FieldActor actor, int neck, Vector3 target)
+    {
+        int joint = model.FindNode("bone" + neck.ToString("D3", CultureInfo.InvariantCulture));
+        if (joint < 0 || !Matrix4x4.Invert(transforms[joint], out Matrix4x4 inverse))
         {
-            int parent = model.Nodes[i].ParentIndex;
-            shifted[i] = i == bone || parent >= bone && shifted[parent];
-            if (shifted[i])
-            {
-                transforms[i].Translation += local;
-            }
+            return;
         }
+
+        Matrix4x4 bind = transforms[joint];
+        Vector3 delta = target - Vector3.Transform(bind.Translation, world);
+        float horizontal = new Vector2(delta.X, delta.Z).Length();
+        float pitch = MathF.Atan2(delta.Y, horizontal);
+        int heading = actor.TurnRemaining > 0 ? actor.TurnTarget * 16 : actor.Direction * 16 + actor.WalkRemainder;
+        float yaw = heading * MathF.Tau / 4096 - MathF.Atan2(-delta.X, -delta.Z);
+
+        // Unity applies yaw in world space but pitch around the animated joint's local X.
+        // Convert through the rotation alone, without the model's reflected field scale.
+        Matrix4x4 basis = FieldActorPose.Rotation(actor, yUp: true);
+        Matrix4x4 rotated = Matrix4x4.CreateRotationX(pitch) * bind * basis * Matrix4x4.CreateRotationY(yaw) * Matrix4x4.Transpose(basis);
+        rotated.Translation = bind.Translation;
+        model.TransformBranch(transforms, joint, inverse * rotated);
     }
 
     private static Matrix4x4[] Sample(Ff9Resources resources, FieldResources field, UnityModel model, FieldActor actor, int frame, int anchor, bool moving)

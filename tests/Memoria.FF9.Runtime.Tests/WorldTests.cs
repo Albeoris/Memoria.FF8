@@ -38,6 +38,7 @@ public static partial class WorldTests
             TestScenery(resources);
             TestFieldAnimations(resources);
             TestFieldVisibility(resources);
+            TestFieldTurns(resources);
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 269709);
             TestSpecialEncounterFlags(resources);
@@ -383,7 +384,8 @@ public static partial class WorldTests
         globals[0x43e / 8] = 1 << (0x43e % 8);
         globals[0x413 / 8] = 1 << (0x413 % 8);
         Ff9Session game = StartField(resources, 2954, 11600, globals);
-        Advance(game, scene => scene.State.Frame == 5, 5);
+        // Wait for the map-index branch that assigns a different animation leader on frame seven.
+        Advance(game, scene => scene.State.Frame == 8, 8);
         Require(game.State.Actors[11].Model == 220 && game.State.Actors[26].Model == 98, "installed Chocobo's Paradise carrier and rider");
         Ff9Session alternate = Ff9Session.Restore(resources, game.Capture());
         alternate.Machine.Globals[2] = 7;
@@ -402,7 +404,7 @@ public static partial class WorldTests
         FieldActorPoses poses = new();
         FieldActorPose child = poses.Resolve(resources, restored.Field, restored.State, 26, restored.State.Frame);
         FieldActorPose carrier = poses.Resolve(resources, restored.Field, restored.State, 11, restored.State.Frame);
-        Require(child.World == carrier.Attachment(30, offset) && restored.State.Actors[11].ParentOffset == Vector3.Zero, "the stored offset survives restore without moving its carrier");
+        Require(restored.State.Actors[26].AnimationLeader == null && child.World == carrier.Attachment(30, offset) && restored.State.Actors[11].ParentOffset == Vector3.Zero, "the stored offset survives restore without moving its carrier");
     }
 
     private static void TestFieldVisibility(Ff9Resources resources)

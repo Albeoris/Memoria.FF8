@@ -6,6 +6,7 @@
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/Ff9BattleTestInput.cs" Link="Ff9BattleTestInput.cs" />
     <Compile Include="../Memoria.FF8.Runtime.Tests/NativeBattleHostedTestFixture.cs" Link="NativeBattleHostedTestFixture.cs" />
     <Compile Include="../Memoria.FF8.Runtime.Tests/NativeBattleLogicalHostFixture.cs" Link="NativeBattleLogicalHostFixture.cs" />
     <Compile Include="../Shared/NativeBattleFixtureState.cs" Link="NativeBattleFixtureState.cs" />

@@ -81,7 +81,6 @@ public sealed partial class WorldState
             {
                 bool vehicle = aircraft || profile.Kind == WorldMotionKind.Ship;
                 CameraEyeHeight = Math.Min(18383f / WorldGrid.FixedPointScale, FollowHeight(CameraEyeHeight, target, vehicle, true, correctionRate));
-                CameraEyeHeight = Math.Max(CameraEyeHeight.Value, CameraFloor(eye));
                 CameraAimHeight = FollowHeight(CameraAimHeight, aim.Y, vehicle, false, 1);
             }
             eye.Y = target;
@@ -120,17 +119,6 @@ public sealed partial class WorldState
         }
         WorldCameraPose target = world.Cameras.Select(group, terrain.AreaId, height * WorldGrid.FixedPointScale, raised);
         return PreviousCamera is WorldCameraPose source ? WorldCameraPose.Interpolate(source, target, CameraBlend / 4096f) : target;
-    }
-
-    // The local exclusion dome has a negative X origin in the camera's wrapped coordinate frame.
-    private static float CameraFloor(Vector3 eye)
-    {
-        float x = eye.X * WorldGrid.FixedPointScale + 196471;
-        const float span = WorldGrid.Width * WorldGrid.FixedPointScale;
-        x -= MathF.Round(x / span) * span;
-        float z = eye.Z * WorldGrid.FixedPointScale + 81969;
-        float square = 14000 * 14000 - x * x - z * z;
-        return square > 0 ? (MathF.Sqrt(square) - 2200) / WorldGrid.FixedPointScale : float.NegativeInfinity;
     }
 
     private float Clearance(WorldResources world, WorldMotionProfile profile, Vector3 focus, Vector3 eye, WorldCameraPose pose, bool steering, out float correctionRate)

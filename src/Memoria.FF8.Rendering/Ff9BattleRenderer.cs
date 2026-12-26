@@ -24,7 +24,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     private int? victoryFade;
 
     private int OpeningLength => Math.Max(cameraTrack.Count - 1, Ff9BattleEffectNative.WipeFrames);
-    public bool Opening => current?.Frame == 0 && openingFrame < OpeningLength;
+    public bool Opening => current is { Entering: true } && openingFrame + current.Frame < OpeningLength;
 
     public int ResultDelay(Ff9Battle battle)
     {
@@ -55,14 +55,14 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         return point.Z > 0 ? figureView.Project(point) : null;
     }
 
-    public bool AdvanceOpening(Ff9Battle battle)
+    public bool AdvanceOpening(Ff9Battle battle, Ff9Session? session = null)
     {
         Load(battle);
-        if (!Opening)
+        if (!battle.AdvanceOpening(OpeningLength, session))
         {
             return false;
         }
-        battle.OpeningFrame = ++openingFrame;
+        openingFrame = battle.OpeningFrame;
         return true;
     }
 
@@ -73,7 +73,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             LoadArena(battle.Resources.Id);
             cameraTrack = Ff9BattleEffectNative.CaptureCamera(resources, battle);
             players = battle.Units.Count(unit => unit.IsPlayer);
-            openingFrame = battle.Frame > 0 ? OpeningLength : Math.Clamp(battle.OpeningFrame, 0, OpeningLength);
+            openingFrame = battle.Entering || battle.OpeningFrame > 0 ? Math.Clamp(battle.OpeningFrame, 0, OpeningLength) : OpeningLength;
             victoryTrack = [];
             victoryFade = null;
             weapons.Clear();
@@ -91,6 +91,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
         Array.Clear(figureJoints);
         ScreenFade? wipe = null;
+        int cameraFrame = battle.Frame + openingFrame;
         const int fadeTicks = Ff9BattleEffectNative.WipeFrames;
         ReadOnlySpan<float> camera = effects.Prepare(battle).Span;
         if (ending is int elapsed)
@@ -105,13 +106,13 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
                 camera = victoryTrack.Last(sample => sample.Frame <= elapsed).Matrix;
             }
         }
-        else if (Opening && openingFrame < fadeTicks)
+        else if (Opening && cameraFrame < fadeTicks)
         {
             wipe = new ScreenFade(2, fadeTicks, 0, 0, 0, 0) { StartFrame = 0, Origin = new Vector3(255) };
         }
         if (camera.IsEmpty)
         {
-            camera = cameraTrack[Opening ? Math.Min(openingFrame, cameraTrack.Count - 1) : cameraTrack.Count - 1];
+            camera = cameraTrack[Opening ? Math.Min(cameraFrame, cameraTrack.Count - 1) : cameraTrack.Count - 1];
         }
         View view = View.Create(width, height, camera);
         figureView = view;
@@ -119,7 +120,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            int sceneFrame = battle.Frame + openingFrame + ending.GetValueOrDefault();
+            int sceneFrame = cameraFrame + ending.GetValueOrDefault();
             DrawScene(renderer, view, battle, sceneFrame);
             if (wipe == null)
             {
@@ -131,7 +132,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
                 effects.Draw(renderer, battle, width, height, ActorCenter);
                 Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
             }
-            Ff9ScreenFilter.Draw(renderer, wipe, ending ?? openingFrame, Vector2.Zero, new Vector2(width, height));
+            Ff9ScreenFilter.Draw(renderer, wipe, ending ?? cameraFrame, Vector2.Zero, new Vector2(width, height));
         }
         finally
         {
