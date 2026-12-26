@@ -31,6 +31,11 @@ public static partial class WorldTests
         Require(materials.Count == 17 && materials["Terrain"] is { Shader: "WorldMap/Terrain", Detail.Width: 512 }, "world material and detail texture bindings");
         Require(materials["Object"].TextureAt(0).Width == 1024 && materials["Stream"].OffsetAt(10).Y > 0 && materials["Falls"].OffsetAt(10).Y == 0.25f, "atlas and scrolling textures");
         WorldMaterial sea = materials["Sea1"];
+        foreach (string name in new[] { "Sea1", "Sea2", "Sea3", "Sea4", "Sea5", "Sea6", "Beach1", "Beach2", "River", "RiverJoint" })
+        {
+            Require(materials[name] is { Shader: "WorldMap/Terrain", Detail: not null } && materials[name].Properties.Floats["_DetailMinDistance"] < 1, $"water detail bindings {name}");
+        }
+        Require(materials["Stream"].Shader == "WorldMap/ScrollTexture" && materials["Falls"].Shader == "WorldMap/ScrollTexture", "scrolling stream and waterfall passes");
         Require(sea.TextureAt(0) == sea.TextureAt(9) && sea.TextureAt(10) != sea.TextureAt(0) && sea.TextureAt(35) == sea.TextureAt(0), "animated sea starts after world setup");
         WorldMaterial first = materials["Beach1"];
         WorldMaterial second = materials["Beach2"];

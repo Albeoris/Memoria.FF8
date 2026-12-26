@@ -42,7 +42,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     internal readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int CommandId = 0, bool ShortSummon = false)
     {
         public byte CurseElement { get; init; }
-        public bool Reaction => CommandId is 49 or 50 or 51;
+        public bool Reaction => CommandId is 49 or 50 or 51 or 52;
         public bool ReturnMagic => CommandId == 50;
         public bool PlayerOrder => Kind is BattleActionKind.Attack or BattleActionKind.Defend or BattleActionKind.Item or BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Jump or BattleActionKind.Spear;
         public bool UsesAbility => Kind is not (BattleActionKind.Item or BattleActionKind.Defend or BattleActionKind.Trance or BattleActionKind.ScriptSequence);
@@ -153,7 +153,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public BattleResources Resources { get; }
     public int PatternIndex { get; }
     public BattleStartType StartType { get; }
-    public BattleRewards Rewards { get; } = new();
+    public BattleRewards Rewards { get; private set; } = new();
     public int Camera { get; private set; }
     internal Ff9BattleEffectRig Rig { get; }
     internal BattlePerformance? Performance { get; private set; }
@@ -206,6 +206,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             NextInspectionPage();
         }
 
+        CheckEscape(input.Buttons);
         int pressed = input.Buttons & ~_previousButtons;
         if (Message != null)
         {
@@ -227,7 +228,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         TickSequence();
         TickCamera();
 
-        if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && (unit.CanFight || unit.Active && !unit.Alive && unit.Has(BattleCondition.AutoLife))))
+        if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && (unit.CanFight || unit.Active && !unit.Alive && unit.Has(BattleCondition.AutoLife))) && !LastPhoenixActive)
         {
             Phase = DefeatPhase;
         }
@@ -263,11 +264,15 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             return;
         }
 
-        if (Performance == null && !_inResult && _pendingResult is int result)
+        if (Phase == EscapePhase)
+        {
+            TickEscape();
+        }
+        else if (Performance == null && !_inResult && _pendingResult is int result)
         {
             StartResult(result);
         }
-        else if (Performance == null && Phase == DefeatPhase && !Units.Any(unit => unit.IsPlayer && unit.Active && Falling(unit)))
+        else if (Performance == null && Phase == DefeatPhase && !Units.Any(unit => unit.IsPlayer && unit.Active && Falling(unit)) && !TryLastPhoenix())
         {
             StartResult(Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoGameOver) ? 3 : 6);
         }

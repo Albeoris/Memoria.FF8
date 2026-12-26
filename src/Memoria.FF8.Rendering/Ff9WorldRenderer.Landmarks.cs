@@ -100,7 +100,7 @@ public sealed partial class Ff9WorldRenderer
             FogColor = view.Weather.Fog * (twister ? 0.1f : 1),
             FogStart = view.FogStart,
             FogEnd = view.FogEnd,
-            FogProfile = radial ? view.ActorFog : view.TerrainFog
+            FogProfile = radial ? view.ActorFog : view.GlobalFog
         };
         DrawMesh(target, view, transform * view.Transform, mesh.Vertices, mesh.Uvs, mesh.Indices, tint, false, Vector2.One, Vector2.Zero, material, view.Radius, pass.Cull);
     }

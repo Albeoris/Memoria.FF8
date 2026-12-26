@@ -27,7 +27,7 @@ public sealed partial class Ff9Resources
         return Language == "JP" ? ItemNames[item] + BattleLibra[8] : BattleLibra[8] + ItemNames[item];
     }
 
-    public string BattleFollowText(int message, string? value = null)
+    private string BattleFollow(int message)
     {
         battleFollow ??= ReadMenuText("etc/follow");
         int index = message + 7;
@@ -36,8 +36,14 @@ public sealed partial class Ff9Resources
             throw new InvalidDataException($"Missing battle follow message {message}.");
         }
 
-        // The leading digit is HUD priority and isn't part of the text.
-        string text = battleFollow[index][1..];
-        return value == null ? text : text.Replace("%", value);
+        return battleFollow[index];
+    }
+
+    public int BattleFollowPriority(int message) => BattleFollow(message)[0] - '0';
+
+    public string BattleFollowText(int message, string? value = null)
+    {
+        string text = BattleFollow(message)[1..];
+        return value == null ? text : text.Replace(int.TryParse(value, out _) ? "&" : "%", value);
     }
 }

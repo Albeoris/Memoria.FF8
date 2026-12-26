@@ -443,6 +443,16 @@ internal static class SessionTests
         Require(game.State.Menu != null && game.State.Dialogs.ContainsKey(window), "open menu with non-modal text");
 
         game = Ff9Session.Restore(resources, ready);
+        game.State.Dialogs[window] = new DialogState { TextId = 130, Timer = -1, Flags = 8, ChoiceCount = 4, ChoiceMask = 0b1101 };
+        game.Tick(new FieldInput(0x40));
+        Require(game.State.Dialogs[window].Selection == 2 && ((IEventHost)game).ReadSystem(9) == 2, "a script-controlled question changes the live choice and skips unavailable rows");
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(game.State.Dialogs.ContainsKey(window), "the question stays open until the script closes it");
+        MovementTests.Commands(game, [0x21, 0, window, 0x26, 1, 0x7a, 9, 0x7f, 4]).Tick();
+        Require(!game.State.Dialogs.ContainsKey(window) && game.State.Actors[0].Speed == 2, "the script reads the selected row after close and save restoration");
+
+        game = Ff9Session.Restore(resources, ready);
         game.State.MenuEnabled = true;
         game.State.Dialogs[window] = new DialogState { TextId = 67, Step = 0, WaitTicks = 2 };
         game.State.Signal = 0;

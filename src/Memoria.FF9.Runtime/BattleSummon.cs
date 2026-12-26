@@ -9,6 +9,23 @@ public sealed partial class GameProgress
 
 public sealed partial class Ff9Battle
 {
+    private BattleUnit? PhoenixCaster => Units.FirstOrDefault(unit => unit.Active && unit.Member?.SerialId is 10 or 11);
+
+    private bool LastPhoenixActive => PhoenixCaster is { } actor &&
+        (_currentCommand is { CommandId: 58 } || _commands.Any(command => command.CommandId == 58 && command.Slot == actor.Slot));
+
+    private bool TryLastPhoenix()
+    {
+        if (PhoenixCaster is not { } caster || caster.Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Zombie | BattleCondition.Stop) || _progress.ItemCount(249) <= _random.Byte())
+        {
+            return false;
+        }
+        CancelCommands();
+        _commands.Enqueue(new Command(BattleActionKind.Spell, caster.Slot, ActiveMask & 15, 73, 58));
+        Phase = ActivePhase;
+        return true;
+    }
+
     private int _eidolonOwner = -1;
     private int _eidolonAbility;
     private int _eidolonTime;

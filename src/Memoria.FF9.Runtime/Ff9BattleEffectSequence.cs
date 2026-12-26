@@ -236,6 +236,7 @@ internal sealed class Ff9BattleEffectSequence
                     }
                     break;
                 case BattleVisualOperation.Message:
+                case BattleVisualOperation.Title:
                 case BattleVisualOperation.TexturePlay:
                 case BattleVisualOperation.TextureOnce:
                 case BattleVisualOperation.TextureStop:

@@ -127,6 +127,7 @@ public sealed partial class Ff9Session
             dialog.ChoiceMask = page.Masked ? State.ChoiceMask : -1;
             dialog.CancelChoice = dialog.Available(page.Cancel) ? page.Cancel : dialog.NextChoice(0, -1);
             dialog.Selection = dialog.Available(dialog.InitialChoice) ? dialog.InitialChoice : dialog.NextChoice(-1, 1);
+            State.Choice = dialog.Selection;
         }
     }
 
@@ -204,14 +205,17 @@ public sealed partial class Ff9Session
                     continue;
                 }
 
-                if (dialog.Timer != 0)
-                {
-                    continue;
-                }
+                // A question can remain open until the script polls the
+                // buttons and closes the window. It still owns a live cursor.
                 if (dialog.ChoiceCount > 0 && (triggered & 0x50) != 0)
                 {
                     int delta = (triggered & 0x10) != 0 ? -1 : 1;
                     dialog.Selection = dialog.NextChoice(dialog.Selection, delta);
+                    State.Choice = dialog.Selection;
+                }
+                if (dialog.Timer != 0)
+                {
+                    continue;
                 }
                 bool cancel = (triggered & CancelButton) != 0 && dialog.CancelChoice >= 0;
                 if (cancel || (triggered & ConfirmButton) != 0)

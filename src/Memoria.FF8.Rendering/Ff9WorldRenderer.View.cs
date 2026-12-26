@@ -62,12 +62,15 @@ public sealed partial class Ff9WorldRenderer
         public readonly int Width;
         public readonly int Height;
         public readonly float Focal;
+        public readonly float Near;
+        private readonly float depthScale;
         public readonly float FogStart;
         public readonly float Radius;
         public readonly Vector2 GroundMin;
         public readonly Vector2 GroundMax;
         public readonly float FogEnd;
-        public readonly TriangleFogProfile? TerrainFog;
+        public readonly TriangleFogProfile? GlobalFog;
+        public readonly TriangleFogProfile TerrainFog;
         public readonly TriangleFogProfile ActorFog;
         public readonly WorldWeather Weather;
 
@@ -78,10 +81,13 @@ public sealed partial class Ff9WorldRenderer
             Eye = pose.Eye;
             Weather = pose.Weather;
             // Global distance fog starts after both the near plane and the scene's start distance.
-            float offset = 0.3f + (pose.HasMist ? 55.5f : 0);
-            FogStart = offset + (pose.HasMist ? 26.7f : 86.25f);
-            FogEnd = offset + (pose.HasMist ? 80f : 142.2f);
-            Radius = Math.Max(FogEnd, pose.FogEnd);
+            Near = pose.Projection.Near;
+            depthScale = pose.Projection.Far / (pose.Projection.Far - Near);
+            float offset = Near + (pose.HasMist ? 55.5f : 0);
+            Vector2 sceneRange = pose.HasMist ? new Vector2(26.7f, 80) : new Vector2(86.25f, 142.2f);
+            FogStart = offset + sceneRange.X;
+            FogEnd = offset + sceneRange.Y;
+            Radius = Math.Min(pose.Projection.Far, Math.Max(FogEnd, pose.FogEnd));
             Vector3 direction = pose.Aim - pose.Eye;
             Focal = height / (2 * MathF.Tan(pose.FieldOfView * MathF.PI / 360));
             float horizontal = new Vector2(direction.X, direction.Z).Length();
@@ -100,7 +106,8 @@ public sealed partial class Ff9WorldRenderer
             GroundMax = Vector2.Max(origin, center + half);
             Vector3 vertical = new(Transform.M21, Transform.M22, Transform.M23);
             float density = pose.HasMist ? 0.07f : 0;
-            TerrainFog = pose.HasMist ? new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density) : null;
+            GlobalFog = pose.HasMist ? new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density) : null;
+            TerrainFog = new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density, sceneRange);
             ActorFog = new TriangleFogProfile(Focal, vertical, Eye.Y - 29, density, new Vector2(pose.FogStart, pose.FogEnd));
         }
 
@@ -114,7 +121,8 @@ public sealed partial class Ff9WorldRenderer
         public TriangleVertex Project(CameraSpaceVertex source)
         {
             CameraSpaceScreenVertex projected = CameraSpaceTriangleSubmission.Project(source, Width, Height, Focal);
-            return new TriangleVertex(projected.Position, 1 - projected.ReciprocalZ, projected.ReciprocalZ, source.Uv, source.Color ?? Vector4.One);
+            float depth = Math.Clamp((1 - Near * projected.ReciprocalZ) * depthScale, 0, 1);
+            return new TriangleVertex(projected.Position, depth, projected.ReciprocalZ, source.Uv, source.Color ?? Vector4.One);
         }
     }
 }

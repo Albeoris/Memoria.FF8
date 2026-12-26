@@ -225,10 +225,7 @@ public sealed partial class Ff9Session : IEventHost
         }
         if (Field.Background is { } background)
         {
-            for (int i = 0; i < State.Animations.Length; i++)
-            {
-                State.Animations[i].Advance(State, background.Animations[i]);
-            }
+            OverlayAnimation.AdvanceAll(State, background);
         }
         State.LastButtons = input.Buttons;
         State.Frame++;

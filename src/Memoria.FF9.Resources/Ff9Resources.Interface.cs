@@ -33,6 +33,16 @@ public sealed partial class Ff9Resources
 
     public UnityUiAtlas ReadUiAtlas(string name)
     {
+        UnityAssetSet links = InterfaceFiles();
+        if (!atlases.TryGetValue(name, out var atlas))
+        {
+            throw new FileNotFoundException($"No installed interface atlas named {name}.");
+        }
+        return UnityUiAtlas.Read(links, atlas.File, atlas.Component);
+    }
+
+    private UnityAssetSet InterfaceFiles()
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (uiFiles == null)
         {
@@ -69,10 +79,6 @@ public sealed partial class Ff9Resources
                 }
             }
         }
-        if (!atlases.TryGetValue(name, out var atlas))
-        {
-            throw new FileNotFoundException($"No installed interface atlas named {name}.");
-        }
-        return UnityUiAtlas.Read(uiFiles, atlas.File, atlas.Component);
+        return uiFiles;
     }
 }

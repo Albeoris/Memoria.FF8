@@ -15,7 +15,11 @@ public sealed partial class Ff9Battle
             Performance = null;
             _currentCommand = null;
         }
-        if (Performance == null && _pendingResult == null && Phase != DefeatPhase && _commands.TryDequeue(out Command command))
+        if (Performance == null && _pendingResult == null && _escapeQueued)
+        {
+            BeginEscape();
+        }
+        if (Performance == null && _pendingResult == null && Phase is not (DefeatPhase or EscapePhase) && _commands.TryDequeue(out Command command))
         {
             BeginCommand(command);
         }
@@ -25,6 +29,10 @@ public sealed partial class Ff9Battle
         }
 
         BattleCommandTiming timing = performance.Timing;
+        if (performance.Titles.Contains(Frame) && _currentCommand is { PlayerOrder: true } performing)
+        {
+            ShowCommandTitle(performing);
+        }
         if (Frame == performance.TranceChangeFrame)
         {
             BattleUnit actor = Unit(timing.Slot);
@@ -71,7 +79,7 @@ public sealed partial class Ff9Battle
             return;
         }
 
-        if (step.Operation == BattleVisualOperation.Message)
+        if (step.Operation is BattleVisualOperation.Message or BattleVisualOperation.Title)
         {
             BattleScene scene = Resources.Scene;
             int message = scene.Monsters.Count;
@@ -84,7 +92,8 @@ public sealed partial class Ff9Battle
                 int monster = scene.Patterns[PatternIndex].Spawns[timing.Slot - 4].MonsterIndex;
                 message += scene.Attacks.Count + scene.Monsters.Take(monster).Sum(type => type.MessageCount) + step.Value;
             }
-            ShowBattleMessage(message);
+            bool attackTitle = (step.Value & 128) != 0;
+            ShowBattleMessage(message, attackTitle ? 1 : 3, attackTitle || step.Operation == BattleVisualOperation.Title);
             return;
         }
 
@@ -137,7 +146,12 @@ public sealed partial class Ff9Battle
             ReleaseGauge(command, actor);
             return;
         }
-        if (!actor.CanAct && command.Kind is not (BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance or BattleActionKind.Spear))
+        if (command.CommandId is 49 or 52 && Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoCloseAttacks) && (actor.Weapon!.Category & 1) != 0)
+        {
+            FollowMessage(23);
+            return;
+        }
+        if (!actor.CanAct && command.CommandId != 58 && command.Kind is not (BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance or BattleActionKind.Spear))
         {
             ReleaseGauge(command, actor);
             return;
@@ -153,7 +167,7 @@ public sealed partial class Ff9Battle
             program = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Program : ability.Program;
             int cost = command.ReturnMagic ? 0 : actor.SpellCost(ability);
             command = command with { TargetMask = command.Reaction ? SelectTargets(command.TargetMask, false, false) : SelectTargets(command.TargetMask, ability) };
-            if (command.TargetMask == 0 || command.Kind == BattleActionKind.Throw && _progress.ItemCount(command.Ability) == 0 || cost > actor.Mp || program == 63 && SwordPartner(actor) == null || actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
+            if (command.TargetMask == 0 || command.Kind == BattleActionKind.Throw && _progress.ItemCount(command.Ability) == 0 || cost > actor.Mp || program == 63 && SwordPartner(actor) == null || command.CommandId != 58 && actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
             {
                 if (command.Kind == BattleActionKind.Spear)
                 {
@@ -212,7 +226,7 @@ public sealed partial class Ff9Battle
 
     private void ReleaseGauge(Command command, BattleUnit actor)
     {
-        if (command.Reaction || command.CommandId == 57)
+        if (command.Reaction || command.CommandId is 57 or 58)
         {
             return;
         }
@@ -252,7 +266,7 @@ public sealed partial class Ff9Battle
             StartEidolon(actor, current);
             return;
         }
-        if (current.Reaction)
+        if (current.Reaction || current.CommandId == 58)
         {
             return;
         }
@@ -359,6 +373,16 @@ public sealed partial class Ff9Battle
             }
         }
 
+        if (program == 57)
+        {
+            Flee(command);
+            return;
+        }
+        if (program == 61)
+        {
+            Charge(command);
+            return;
+        }
         if (program == 45)
         {
             Sacrifice(actor, command);

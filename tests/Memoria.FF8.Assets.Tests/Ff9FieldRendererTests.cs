@@ -11,6 +11,38 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class Ff9FieldRendererTests
 {
     [Fact]
+    public void FieldMirrorUsesTheCharacterRotationAndIndependentPointAndScale()
+    {
+        FieldActor actor = new() { Position = new Vector3(1, 2, 3), Scale = new Vector3(96), Direction = 64 };
+        actor.Effects[9] = new ModelEffect(9, 17, 7, -4);
+        actor.Effects[10] = new ModelEffect(10, 4096, 0, 0);
+        Matrix4x4 reflected = Ff9FieldRenderer.Mirror(actor);
+        Assert.Equal(new Vector3(35, 12, -5), reflected.Translation);
+        Assert.Equal(-Vector3.UnitY, Vector3.TransformNormal(Vector3.UnitY, reflected));
+        Assert.InRange(Vector3.Distance(Vector3.UnitZ, Vector3.TransformNormal(Vector3.UnitX, reflected)), 0, 0.00001f);
+    }
+
+    [Fact]
+    public void WorldCameraProjectsWaterAndTerrainAtTheInstalledClipPlanes()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        WorldResources world = resources.LoadWorld();
+        Memoria.FF9.Runtime.WorldCamera camera = new(Vector3.Zero, Vector3.UnitZ, 45, 50, 140, world.Weather[0]) { HasMist = true, Projection = world.Projection };
+        Ff9WorldRenderer.View view = new(camera, 640, 448);
+        Assert.Equal(new WorldProjection(0.3f, 1000), world.Projection);
+        Assert.Equal(0, Depth(0.3f));
+        Assert.InRange(Depth(1), 0.7002f, 0.7003f);
+        Assert.InRange(Depth(1000), 0.99999f, 1);
+        Assert.Equal(new Vector2(26.7f, 80), view.TerrainFog.RadialRange);
+        Assert.Equal(new Vector2(50, 140), view.ActorFog.RadialRange);
+        Assert.Equal(Vector2.Zero, view.GlobalFog!.RadialRange);
+
+        float Depth(float z) => view.Project(new CameraSpaceVertex(new Vector3(0, 0, z), Vector2.Zero)).Depth;
+    }
+
+    [Fact]
     public void WorldRainKeepsTheCameraAndFrameStableAndPremultipliesAfterInterpolation()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -274,6 +306,13 @@ public sealed class Ff9FieldRendererTests
         Capture mirror = new();
         renderer.DrawScene(mirror, field, state, view);
         Assert.Contains(mirror.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(0.5f, 0.5f, 0.5f, 1));
+        Assert.Equal(2000, resources.MirrorQueue.Queue);
+        Assert.True(resources.MirrorQueue.Fields.SetEquals([2653, 2654]));
+        state.Map = 2653;
+        Capture beforeWater = new();
+        renderer.DrawScene(beforeWater, field, state, view);
+        Assert.Equal(TriangleSampler.LinearWrap, beforeWater.Triangles[0].Material.Sampler);
+        Assert.Equal(new Vector4(0.5f, 0.5f, 0.5f, 1), beforeWater.Triangles[0].Vertex.Color);
     }
 
     [Fact]

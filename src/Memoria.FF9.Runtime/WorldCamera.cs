@@ -9,6 +9,7 @@ public readonly record struct WorldCamera(Vector3 Eye, Vector3 Aim, float FieldO
     public Vector3 SkyCenter { get; init; }
     public bool HasMist { get; init; }
     public float Roll { get; init; }
+    public WorldProjection Projection { get; init; } = new(0.3f, 1000);
 }
 
 public sealed partial class WorldState
@@ -104,6 +105,7 @@ public sealed partial class WorldState
         {
             SkyCenter = new Vector3(focus.X, 20, focus.Z),
             HasMist = HasMist,
+            Projection = world.Projection,
             Roll = CameraBank * MathF.Tau / 4096
         };
     }

@@ -53,7 +53,13 @@ internal sealed class UnitySpriteSheet : IDisposable
         return new Vector2(sprite.Width, sprite.Height) * pixelSize;
     }
 
-    public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1)
+    public string[] AnimationFrames(string prefix)
+    {
+        string[] names = sprites.Keys.Where(name => name.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+        return names.Length != 0 ? names : throw new InvalidDataException($"No sprite frames with prefix '{prefix}'.");
+    }
+
+    public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1, float opacity = 1)
     {
         UnityUiSprite sprite = sprites[name];
         fill = Math.Clamp(fill, 0, 1);
@@ -64,7 +70,7 @@ internal sealed class UnitySpriteSheet : IDisposable
         }
         bounds.Width = width;
         Rectangle source = new(sprite.X, sprite.Y, Math.Max(1, (int)MathF.Round(sprite.Width * fill)), sprite.Height);
-        batch.Draw(texture, bounds, source, Color.White);
+        batch.Draw(texture, bounds, source, Color.White * opacity);
     }
 
     public void DrawRotated(SpriteBatch batch, string name, Vector2 position, Vector2 size, float angle, bool pivotLeft, float opacity = 1, Color? tint = null)

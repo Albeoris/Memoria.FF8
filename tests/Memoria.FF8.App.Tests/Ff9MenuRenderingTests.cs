@@ -12,6 +12,22 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9MenuRenderingTests
 {
     [Fact]
+    public void BattleCountersRetargetTheDisplayedValueAndDoNotAdvanceTwicePerTick()
+    {
+        Ff9Scene.BattleCounter counter = new();
+        Assert.Equal(100, counter.Update(1, 100, 100));
+        Assert.Equal(100, counter.Update(2, 50, 100));
+        Assert.Equal(93, counter.Update(3, 50, 100));
+        Assert.Equal(93, counter.Update(3, 50, 100));
+        Assert.Equal(86, counter.Update(4, 97, 100));
+        Assert.Equal(89, counter.Update(5, 97, 100));
+        Assert.Equal(97, counter.Update(8, 97, 100));
+        Assert.Equal(97, counter.Update(9, 96, 100));
+        Assert.Equal(96, counter.Update(10, 96, 100));
+        Assert.Equal(0, counter.Update(0, 0, 100));
+    }
+
+    [Fact]
     public void ChoicesKeepTheirSourceIndexAndRespectColorAndInlineGeometry()
     {
         DialogState state = new() { ChoiceCount = 3, ChoiceMask = 5, Selection = 2 };
@@ -254,6 +270,16 @@ public sealed class Ff9MenuRenderingTests
         }
         Ff9Battle battle = Assert.IsType<Ff9Battle>(session.Battle);
         Assert.Equal(336, battle.Resources.Id);
+        BattleHud hud = resources.BattleHud;
+        Assert.Equal(4, hud.Rows.Length);
+        Assert.Equal(60.01886f, hud.Rows[0].Center.Y - hud.Rows[1].Center.Y, 4);
+        Assert.Equal(4, hud.Captions.Count(label => !string.IsNullOrEmpty(label.Caption)));
+        Assert.Equal("battle_bar_atb", hud.Rows[0].Atb.Fill.Sprite);
+        Assert.Equal("battle_bar_trance", hud.Rows[0].Trance.Fill.Sprite);
+        Assert.Equal(0.5f, hud.Auto.Opacity(0));
+        Assert.Equal(1, hud.Auto.Opacity(0.5));
+        Assert.Equal(0.5f, hud.Auto.Opacity(1));
+        Assert.Equal(1, hud.Auto.Frame(0.5, 4));
 
         using GpuTestDevice device = new();
         using RenderTarget2D target = device.CreateTarget(960, 660);
@@ -271,6 +297,9 @@ public sealed class Ff9MenuRenderingTests
 
         Assert.NotNull(battle.ReadySlot);
         Color[] shortcut = Draw();
+        Color[] automatic = Draw(automatic: true);
+        Assert.True(Changed(shortcut, automatic, 0, 575, 140, 660) > 100);
+        Assert.Equal(0, Changed(shortcut, automatic, 400, 460, 960, 660));
         Press(Ff9Session.MenuButton);
         Color[] menu = Draw();
         Assert.True(battle.Choices.Count > 2);
@@ -283,10 +312,34 @@ public sealed class Ff9MenuRenderingTests
         Assert.True(Changed(menu, aim, 0, 360, 470, 650) > 4000);
         Assert.True(aim.AsSpan().SequenceEqual(Draw()));
 
-        Color[] Draw()
+        Assert.Equal(6, resources.BattleCommands.Buttons.Length);
+        Assert.Equal(4, resources.BattleCommands.Enemies.Length);
+        Assert.Equal(4, resources.BattleCommands.Allies.Length);
+        Assert.Equal(50f, resources.BattleAbilities.RowHeight);
+        Assert.Equal(50f, resources.BattleItems.RowHeight);
+        Assert.NotNull(resources.BattleItems.Icon);
+        Assert.Null(resources.BattleAbilities.Icon);
+        Press(Ff9Session.CancelButton);
+        Press(0x80);
+        Assert.Equal(7, battle.SelectedCommand);
+        Color[] change = Draw();
+        Assert.True(Changed(menu, change, 0, 460, 470, 650) > 4000);
+        Press(0x80);
+        Assert.Equal(14, battle.SelectedCommand);
+        Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
+        Color[] items = Draw();
+        Assert.True(Changed(change, items, 0, 460, 470, 650) > 4000);
+        Press(Ff9Session.ConfirmButton);
+        Assert.True(battle.ChoosingTarget);
+        Assert.Equal(1, battle.SelectedMask);
+        Color[] ally = Draw();
+        Assert.True(Changed(items, ally, 0, 460, 470, 650) > 4000);
+        Assert.True(ally.AsSpan().SequenceEqual(Draw()));
+
+        Color[] Draw(bool automatic = false)
         {
             device.Device.SetRenderTarget(target);
-            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            scene.Draw(session, keyboard, target.Bounds, false, automatic, TimeSpan.Zero);
             return GpuTestDevice.Read(target);
         }
 

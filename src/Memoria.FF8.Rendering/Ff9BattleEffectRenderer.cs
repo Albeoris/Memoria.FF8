@@ -51,6 +51,10 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         }
         int now = battle.Frame - 1;
         int sequenceFrame = now - performance.Timing.Start;
+        if (performance.RowChange is BattleChange change && (uint)sequenceFrame < change.Duration)
+        {
+            poses[performance.Timing.Slot] = change.Sample(sequenceFrame);
+        }
         if (performance.Sequence is Ff9BattleEffectSequence track && (uint)sequenceFrame < track.Count)
         {
             poses[track.Slot] = track[sequenceFrame];

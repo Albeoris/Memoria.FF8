@@ -23,7 +23,7 @@ public sealed partial class Ff9WorldRenderer
 
         float brightness = detail == null ? material.Properties.Floats.GetValueOrDefault("_Brightness", 1) : 1;
         Vector4 tint = new(view.Weather.SurfaceLight * brightness, 1);
-        Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, textures.Get(material.TextureAt(frame)), false, tint, 0, Vector2.One, delta, detail: detail, blend: TriangleBlend.Replace);
+        Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, textures.Get(material.TextureAt(frame)), false, tint, 0, Vector2.One, delta, detail: detail, terrain: true, blend: TriangleBlend.Replace);
     }
 
     private void DrawStream(ITriangleRenderer target, View view, Matrix4x4 transform, WorldMesh layer, WorldMaterial surface, int frame)
@@ -39,7 +39,7 @@ public sealed partial class Ff9WorldRenderer
             FogColor = view.Weather.Fog,
             FogStart = view.FogStart,
             FogEnd = view.FogEnd,
-            FogProfile = view.ActorFog
+            FogProfile = view.TerrainFog
         };
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(layer.Vertices, layer.Uvs, transform, null, Vector2.One, surface.OffsetAt(frame), true);
         for (int i = 0; i < layer.Indices.Length; i += 3)

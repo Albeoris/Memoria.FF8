@@ -5,19 +5,20 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private static Matrix4x4? Mirror(FieldActor actor)
+    private static Matrix4x4 Rotation(FieldActor actor)
     {
-        if (actor.Effects.GetValueOrDefault(8).A == 0)
-        {
-            return null;
-        }
+        float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
+        return Matrix4x4.CreateRotationX(actor.Pitch * MathF.Tau / 256) * Matrix4x4.CreateRotationY(heading) * Matrix4x4.CreateRotationZ(actor.Roll * MathF.Tau / 256);
+    }
 
+    internal static Matrix4x4 Mirror(FieldActor actor)
+    {
+        // The separate field model retains the source orientation and uses its
+        // own fixed scale. Only the translated point is flipped vertically.
         ModelEffect point = actor.Effects.GetValueOrDefault(9);
-        ModelEffect direction = actor.Effects.GetValueOrDefault(10);
-        Vector3 normal = new(direction.A, direction.B, direction.C);
-        normal = normal.LengthSquared() == 0 ? Vector3.UnitY : Vector3.Normalize(normal);
-        Plane plane = new(normal, -Vector3.Dot(normal, new Vector3(point.A, point.B, point.C)));
-        return Matrix4x4.CreateReflection(plane);
+        Vector3 origin = actor.Position with { Y = -actor.Position.Y };
+        origin += 2 * new Vector3(point.A, point.B, point.C);
+        return Matrix4x4.CreateScale(-1, -1, 1) * Rotation(actor) * Matrix4x4.CreateTranslation(origin);
     }
 
     private static int ClipSlice(ReadOnlySpan<CameraSpaceVertex> vertices, Span<CameraSpaceVertex> output, float height, Matrix4x4 camera)

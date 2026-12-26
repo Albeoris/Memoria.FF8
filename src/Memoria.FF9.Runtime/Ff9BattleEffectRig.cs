@@ -61,12 +61,19 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
 
     public static float SampleTime(UnityAnimationClip clip, Ff9BattleEffectPose pose)
     {
-        if (clip.DurationSeconds <= 0)
-        {
-            return 0;
-        }
-        float seconds = pose.MotionFrame / clip.SampleRate;
-        return pose.AnimationId.HasValue ? Math.Min(seconds, clip.DurationSeconds) : seconds % clip.DurationSeconds;
+        return SampleTime(clip, pose.MotionFrame, !pose.AnimationId.HasValue);
+    }
+
+    public static float SampleTime(UnityAnimationClip clip, int tick, bool loop = true)
+    {
+        return SampleTime(tick, clip.FrameCount, clip.DurationSeconds, loop);
+    }
+
+    internal static float SampleTime(int tick, int frameCount, float duration, bool loop)
+    {
+        // The last frame is sampled before the counter resets and advances again.
+        int frame = tick <= 0 ? 0 : loop ? (tick - 1) % frameCount + 1 : Math.Min(tick, frameCount);
+        return frame / (float)frameCount * duration;
     }
 
     public void Clear()

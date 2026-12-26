@@ -4,6 +4,7 @@ using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 [assembly: InternalsVisibleTo("Memoria.FF8.Rendering")]
+[assembly: InternalsVisibleTo("Memoria.FF8.Assets.Tests")]
 
 namespace Memoria.FF9.Runtime;
 
@@ -24,9 +25,11 @@ internal sealed class BattlePerformance
 
     private readonly Dictionary<int, int> impacts = [];
     public BattleCommandTiming Timing { get; }
+    public BattleChange? RowChange { get; }
     public bool ItemSpent { get; set; }
     public int? TranceChangeFrame { get; }
     public HashSet<int> EventSignals { get; } = [];
+    public HashSet<int> Titles { get; } = [];
     public BattleReflection? Reflection { get; }
     public Ff9BattleEffectSequence? Sequence { get; }
     public List<Playback> Effects { get; } = [];
@@ -41,10 +44,22 @@ internal sealed class BattlePerformance
         BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
         Ff9Resources resources = battle.Resources.Assets;
         BattleUnit actor = battle.Units.First(unit => unit.Slot == action.Slot);
+        if (command.CommandId == 7)
+        {
+            Titles.Add(action.Frame);
+            RowChange = new BattleChange(battle, actor);
+            int impact = action.Frame + RowChange.Impact;
+            impacts.Add(impact, actor.Mask);
+            HasCalculation = true;
+            Timing = new BattleCommandTiming(action.Kind, action.Slot, action.Ability, actor.Mask, action.Frame, impact, action.Frame + RowChange.Duration);
+            return;
+        }
+
         IReadOnlyList<BattleEffectCue> cues;
         switch (action.Kind)
         {
             case BattleActionKind.Defend:
+                Titles.Add(action.Frame);
                 cues = [];
                 break;
             case BattleActionKind.Attack:
@@ -90,7 +105,7 @@ internal sealed class BattlePerformance
             case BattleActionKind.Spell:
                 BattleAttack spell = command.ReturnMagic ? battle.Resources.Scene.Attacks[action.Ability] : resources.Party.Abilities[action.Ability];
                 bool alternate = command.ShortSummon || command.CommandId is 32 or 33 || spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask);
-                byte flags = command.CommandId == 57 ? (byte)1 : spell.Program == 63 ? (byte)4 : (byte)0;
+                byte flags = command.CommandId is 57 or 58 ? (byte)1 : spell.Program == 63 ? (byte)4 : (byte)0;
                 cues = [new BattleEffectCue(alternate ? spell.SecondaryVisualId : spell.VisualId, Flags: flags)];
                 break;
             default:
@@ -128,6 +143,11 @@ internal sealed class BattlePerformance
                 signalFinish = signalStart + signal.FinishFrame;
             }
 
+            foreach (int titleFrame in execution.TitleFrames)
+            {
+                Titles.Add(start + offset + titleFrame);
+            }
+
             foreach (int signalFrame in execution.SignalFrames)
             {
                 EventSignals.Add(start + offset + signalFrame);
@@ -163,6 +183,11 @@ internal sealed class BattlePerformance
             {
                 throw new InvalidDataException("A reflected spell ended before its return impact.");
             }
+            foreach (int titleFrame in execution.TitleFrames)
+            {
+                Titles.Add(start + offset + titleFrame);
+            }
+
             foreach (int signalFrame in execution.SignalFrames)
             {
                 EventSignals.Add(start + offset + signalFrame);

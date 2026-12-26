@@ -23,10 +23,9 @@ public sealed partial class Ff9Battle
     private int? Steal(BattleUnit thief, BattleUnit target, out bool success)
     {
         success = false;
-        _messageDuration = 60;
         if (target.StealItems.All(item => item == byte.MaxValue))
         {
-            BattleMessage = Resources.Assets.BattleFollowText(11);
+            FollowMessage(11);
             return null;
         }
 
@@ -34,7 +33,7 @@ public sealed partial class Ff9Battle
         int slot = passed ? ChooseStealSlot(target, thief.Supports(SupportAbility.MasterThief)) : -1;
         if (slot < 0 || target.StealItems[slot] == byte.MaxValue)
         {
-            BattleMessage = Resources.Assets.BattleFollowText(10);
+            FollowMessage(10);
             return null;
         }
 
@@ -42,7 +41,7 @@ public sealed partial class Ff9Battle
         int item = target.TakeStealItem(slot);
         _progress.StealCount = Math.Min(9999, _progress.StealCount + 1);
         _progress.AddItem(item, 1);
-        BattleMessage = Resources.Assets.BattleFollowText(12, Resources.Assets.ItemNames[item]);
+        FollowMessage(12, Resources.Assets.ItemNames[item]);
 
         int levels = thief.Level * target.Level;
         int? damage = null;

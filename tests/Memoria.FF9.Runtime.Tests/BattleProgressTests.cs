@@ -201,6 +201,8 @@ internal static class BattleProgressTests
         }
         TestScriptedFormation(resources);
         TestRemovedEnemy(resources);
+        BattleSkillTests.CheckShoulderEscape(resources);
+        BattleSkillTests.Check(resources, 182);
         TestRewards(resources);
         TestSupportRewards(resources);
         TestStoryBattles(resources);

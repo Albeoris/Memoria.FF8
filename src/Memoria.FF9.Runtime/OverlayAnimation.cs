@@ -66,9 +66,9 @@ public sealed class OverlayAnimation
         SetFrame(first);
         Enable(true);
         Wait[last] = -1;
-        if (first != last)
+        if (Rate > 0 && last < first || Rate < 0 && last > first)
         {
-            Rate = Math.Abs(Rate) * Math.Sign(last - first);
+            Rate = unchecked((short)-Rate);
         }
     }
 
@@ -93,11 +93,24 @@ public sealed class OverlayAnimation
         }
     }
 
-    internal void Advance(FieldState state, FieldAnimation resource)
+    internal static void AdvanceAll(FieldState state, FieldBackground background)
+    {
+        for (int i = 0; i < state.Animations.Length; i++)
+        {
+            // A terminal wait ends the service for this tick. The next layer
+            // cannot display its terminal frame until the following tick.
+            if (state.Animations[i].AdvanceUntilStop(state, background.Animations[i]))
+            {
+                return;
+            }
+        }
+    }
+
+    private bool AdvanceUntilStop(FieldState state, FieldAnimation resource)
     {
         if (resource.CameraIndex != state.Camera || (Flags & Animate) == 0 || (Flags & (Playing | Loop)) == 0 || Wait.Length == 0)
         {
-            return;
+            return false;
         }
 
         int index = Cursor >> 8;
@@ -107,22 +120,25 @@ public sealed class OverlayAnimation
             Wait[index] = 0;
             Counter = 0;
             Flags &= ~Playing;
-            return;
+            return true;
         }
         if (++Counter < Wait[index])
         {
-            return;
+            return false;
         }
         Counter = 0;
         Cursor += Rate;
         if ((uint)(Cursor >> 8) >= Wait.Length)
         {
+            bool restartAtEnd = Cursor < 0;
             if ((Flags & Reverse) != 0)
             {
-                Rate = -Rate;
+                restartAtEnd = !restartAtEnd;
+                Rate = unchecked((short)-Rate);
             }
-            Cursor = Rate < 0 ? (Wait.Length - 1) << 8 : 0;
+            Cursor = restartAtEnd ? (Wait.Length - 1) << 8 : 0;
             Flags &= ~Playing;
         }
+        return false;
     }
 }

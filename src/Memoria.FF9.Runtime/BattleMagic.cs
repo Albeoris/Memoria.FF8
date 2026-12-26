@@ -120,6 +120,13 @@ public sealed partial class Ff9Battle
                 }
                 target.Strength = Math.Min(99, target.Strength + target.Strength / ability.Power);
                 return 0;
+            case 44:
+                if (ability.Power == 0)
+                {
+                    throw new InvalidDataException("A magic increase needs a nonzero divisor.");
+                }
+                target.Magic = Math.Min(99, target.Magic + target.Magic / ability.Power);
+                return 0;
             case 46:
                 if (actor.Member?.Equipment[0] is not (>= 7 and <= 15))
                 {
@@ -156,6 +163,9 @@ public sealed partial class Ff9Battle
                 };
             case 54:
                 return Distract(actor, target);
+            case 55:
+                target.Row ^= 1;
+                return 0;
             case 59:
                 if (target.Has(BattleCondition.EasyKill))
                 {
@@ -184,6 +194,8 @@ public sealed partial class Ff9Battle
             }
             case 64:
                 return 0;
+            case 65:
+                return Eat(actor, target, ability);
             case 66:
                 return _progress.FrogCount == 0 ? 1 : Math.Min(9999, actor.Level * _progress.FrogCount);
             case 67:

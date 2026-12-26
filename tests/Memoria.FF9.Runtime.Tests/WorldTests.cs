@@ -31,7 +31,9 @@ public static partial class WorldTests
             TestPilot(resources);
             TestLandmarks(resources);
             TestLanding(resources);
+            TestUnderpass(resources);
             TestScenery(resources);
+            TestFieldAnimations(resources);
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSpecialEncounterFlags(resources);
@@ -254,6 +256,33 @@ public static partial class WorldTests
         Require(walk.RandomEncounter && walk.Battle?.RainStrength == 0, "dry world battle clears field precipitation");
         walk.Tick();
         Require(walk.Battle?.Resources.Scene.Monsters.Count > 0, "installed encounter initialized");
+    }
+
+    private static void TestFieldAnimations(Ff9Resources resources)
+    {
+        Ff9Session dali = StartField(resources, 403, 2700);
+        Advance(dali, game => game.State.Frame == 8, 8);
+        Require(dali.State.Animations[0].Wait[3] == -1 && dali.State.Animations[1].Wait[3] == -1, "both play ranges have terminal frames");
+        dali.Tick(default);
+        Require(dali.State.Animations[0].Wait[3] == 0 && dali.State.Animations[1].Wait[3] == -1 && dali.State.Animations[3].Cursor == 672, "first terminal frame ends the animation service");
+        dali = Ff9Session.Restore(resources, dali.Capture());
+        dali.Tick(default);
+        Require(dali.State.Animations[1].Wait[3] == 0 && dali.State.Animations[3].Cursor == 672, "second terminal frame resumes independently");
+        dali.Tick(default);
+        Require(dali.State.Animations[3].Cursor == 784 && dali.State.Animations[4].Cursor == 742, "later layers resume after the last terminal frame");
+
+        foreach (int field in new[] { 1053, 1103 })
+        {
+            Ff9Session session = StartField(resources, field, 4200);
+            Advance(session, game => game.State.Frame == 7, 8);
+            Require(session.State.Animations.Length == (field == 1053 ? 1 : 2), "field water layers");
+            Require(session.State.Animations.All(a => a is { Cursor: 640, Rate: 128 }), "field script selects half-speed water animation");
+            Ff9Session restored = Ff9Session.Restore(resources, session.Capture());
+            Advance(restored, game => game.State.Frame == 12, 6);
+            Require(restored.State.Animations.All(a => a.Cursor == 0), "water cycle wraps after restoration");
+            Advance(restored, game => game.State.Frame == 13, 1);
+            Require(restored.State.Animations.All(a => a.Cursor == 128), "next water frame after wrap");
+        }
     }
 
     private static void TestCavernExit(Ff9Resources resources)

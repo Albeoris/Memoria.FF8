@@ -12,12 +12,67 @@ public sealed class Ff9BattleRenderingTests
     public void BattleIdleSamplesTheEndpointBeforeTheCounterRestarts()
     {
         const int frames = 31;
-        Assert.Equal(0, Ff9BattleRenderer.IdleSample(0, frames, 1));
-        Assert.Equal(1f / frames, Ff9BattleRenderer.IdleSample(1, frames, 1));
-        Assert.Equal(30f / frames, Ff9BattleRenderer.IdleSample(30, frames, 1));
-        Assert.Equal(1, Ff9BattleRenderer.IdleSample(31, frames, 1));
-        Assert.Equal(1f / frames, Ff9BattleRenderer.IdleSample(32, frames, 1));
-        Assert.Equal(0, Ff9BattleRenderer.IdleSample(100, 1, 0));
+        Assert.Equal(0, Ff9BattleEffectRig.SampleTime(0, frames, 1, loop: true));
+        Assert.Equal(1f / frames, Ff9BattleEffectRig.SampleTime(1, frames, 1, loop: true));
+        Assert.Equal(30f / frames, Ff9BattleEffectRig.SampleTime(30, frames, 1, loop: false));
+        Assert.Equal(1, Ff9BattleEffectRig.SampleTime(31, frames, 1, loop: true));
+        Assert.Equal(1f / frames, Ff9BattleEffectRig.SampleTime(32, frames, 1, loop: true));
+        Assert.Equal(1, Ff9BattleEffectRig.SampleTime(32, frames, 1, loop: false));
+        Assert.Equal(0, Ff9BattleEffectRig.SampleTime(100, 1, 0, loop: true));
+    }
+
+    [Fact]
+    public void InstalledRowCommandMovesBeforeChangingThePhysicalRow()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources on Windows.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer renderer = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 1);
+        Memoria.FF9.Events.IBattleEventHost script = battle;
+        foreach (BattleUnit unit in battle.Units)
+        {
+            script.WriteMember(unit.Slot, 40, unit.IsPlayer ? 65535 : 0);
+        }
+        for (int tick = 0; tick < 30 && battle.ReadySlot == null; tick++)
+        {
+            battle.Tick();
+        }
+        BattleUnit actor = battle.Units[0];
+        int row = actor.Row;
+        Press(Ff9Session.MenuButton);
+        Press(0x80);
+        Assert.Equal(7, battle.SelectedCommand);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(1, battle.SelectedMask);
+        Press(Ff9Session.ConfirmButton);
+        BattleCommandTiming timing = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        renderer.Prepare(battle);
+        Ff9BattleEffectPose initial = Assert.IsType<Ff9BattleEffectPose>(renderer.ActorPose(0));
+        Assert.Equal(9, initial.Motion);
+        while (battle.Frame < timing.Impact)
+        {
+            battle.Tick();
+        }
+        renderer.Prepare(battle);
+        Ff9BattleEffectPose step = Assert.IsType<Ff9BattleEffectPose>(renderer.ActorPose(0));
+        Assert.Equal(29 + row, step.Motion);
+        Assert.Equal(row, actor.Row);
+        Assert.Equal(row == 0 ? 400 : -400, step.Position.Z - initial.Position.Z);
+        battle.Tick();
+        renderer.Prepare(battle);
+        Assert.Equal(32, renderer.ActorPose(0)?.Motion);
+        Assert.Equal(row ^ 1, actor.Row);
+        Assert.Equal(row, progress.Party.Members[0].Row);
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
     }
 
     [Theory]

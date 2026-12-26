@@ -39,7 +39,38 @@ public sealed partial class Ff9Battle
                 }
                 break;
         }
+        if (attack.Cursor == 11)
+        {
+            command = command with { TargetMask = RandomLivingTarget(false) };
+            return command.TargetMask != 0;
+        }
         return true;
+    }
+
+    private void Charge(Command command)
+    {
+        bool issued = false;
+        foreach (BattleUnit unit in Units)
+        {
+            if (!unit.CanReact || !unit.Targetable || !unit.Has(BattleCondition.LowHp) || unit.Has(BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Sleep))
+            {
+                continue;
+            }
+
+            int target = RandomLivingTarget(false);
+            if (target == 0)
+            {
+                break;
+            }
+            QueueReaction(new Command(BattleActionKind.Attack, unit.Slot, target, 176, 52));
+            issued = true;
+        }
+
+        if (!issued)
+        {
+            FollowMessage(26);
+        }
+        Record(command, 61, missed: !issued);
     }
 
     private int RandomLivingTarget(bool players)
@@ -50,8 +81,7 @@ public sealed partial class Ff9Battle
 
     private void FollowMessage(int id, string? value = null)
     {
-        BattleMessage = Resources.Assets.BattleFollowText(id, value);
-        _messageDuration = 60;
+        SetBattleText(Resources.Assets.BattleFollowText(id, value), Resources.Assets.BattleFollowPriority(id));
     }
 
     private int SpareChange(BattleUnit actor, BattleAttack attack)
@@ -134,6 +164,44 @@ public sealed partial class Ff9Battle
             return null;
         }
         target.Heading = actor.Heading;
+        return 0;
+    }
+
+    private int? Eat(BattleUnit actor, BattleUnit target, BattleAttack attack)
+    {
+        if (target.Monster == null || target.Has(BattleCondition.EasyKill | BattleCondition.Petrify | BattleCondition.Death) || (target.Monster.Category & 1) != 0)
+        {
+            FollowMessage(29);
+            return null;
+        }
+        if (attack.Power == 0)
+        {
+            throw new InvalidDataException("An eating ability needs a health divisor.");
+        }
+        if (target.Hp > target.MaxHp / attack.Power)
+        {
+            FollowMessage(16);
+            return 0;
+        }
+
+        int ability = target.Monster.BlueMagicId;
+        PartyMember member = actor.Member!;
+        PartyAbility[] skills = _catalog.Learnable[member.MenuType];
+        int index = ability == 0 ? -1 : Array.FindIndex(skills, row => row.Id == ability);
+        if (index >= 0 && member.AbilityPoints[index] < skills[index].MaxAp)
+        {
+            member.AbilityPoints[index] = skills[index].MaxAp;
+            if (!member.Abilities.Contains(ability))
+            {
+                member.Abilities = [.. member.Abilities, ability];
+            }
+            FollowMessage(17, Resources.Assets.AbilityNames[ability]);
+        }
+        else
+        {
+            FollowMessage(18);
+        }
+        target.Hp = 0;
         return 0;
     }
 

@@ -6,6 +6,28 @@ namespace Memoria.FF9.Runtime.Tests;
 
 public static partial class WorldTests
 {
+    private static void TestUnderpass(Ff9Resources resources)
+    {
+        Ff9Session session = Vehicle(resources, 0, 5990);
+        FieldActor actor = session.State.Actors[session.Machine.ControlId];
+        actor.Position = new Vector3(229500, -749, -90846);
+        Require(session.World!.TryProject(actor.Position.X / 256, actor.Position.Z / 256, out var bridge) && bridge.Terrain.Code == 0x1bee, "sky probe hits the object over the road");
+        Require(session.WorldPosition?.Terrain.Code == 0x1b44, "grounded actor sees the road below the bridge");
+        Require(session.World.TryProject(bridge.Position.X, bridge.Position.Z, out var above, actorHeight: bridge.Position.Y) && above == bridge, "a probe from above still hits the bridge");
+        Require(session.World.TryProject(bridge.Position.X, bridge.Position.Z, out var fromFlight, flying: true, actorHeight: 3) && fromFlight == bridge, "flight casts from the sky");
+        for (int i = 0; i < 30; i++)
+        {
+            session.Tick(session.Progress.World!.Steer(0, 1));
+            Require(session.WorldPosition?.Terrain.Code == 0x1b44, "underpass traversal keeps the lower surface");
+            if (session.State.Frame == 17)
+            {
+                session = Ff9Session.Restore(resources, session.Capture());
+                actor = session.State.Actors[session.Machine.ControlId];
+            }
+        }
+        Require(actor.Position.Z > -89000 && Math.Abs(actor.Position.X - 229500) <= 1, "walk out of the underpass after restoration");
+    }
+
     private static void TestLanding(Ff9Resources resources)
     {
         Ff9Session ship = Vehicle(resources, 7);

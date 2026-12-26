@@ -40,6 +40,14 @@ public sealed record BattleEffectGroup(int Bank, IReadOnlyList<BattleEffectSecti
         }
     }
 
+    public IEnumerable<EffectSupplement> ReadAttachments()
+    {
+        foreach (ReadOnlyMemory<byte> data in ReadSupplements())
+        {
+            yield return EffectSupplement.Read(data);
+        }
+    }
+
     public IEnumerable<ReadOnlyMemory<byte>> ReadSupplements()
     {
         foreach (BattleEffectSection section in Sections)

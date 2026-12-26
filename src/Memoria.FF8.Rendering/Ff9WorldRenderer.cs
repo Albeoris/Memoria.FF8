@@ -129,7 +129,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                     TriangleDetail? detail = Detail(material);
                     float brightness = detail == null ? material.Properties.Floats.GetValueOrDefault("_Brightness", 1) : 1;
                     Vector4 color = new(view.Weather.SurfaceLight * brightness, 1);
-                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, 0, scale, offset, detail: detail, blend: TriangleBlend.Replace);
+                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, 0, scale, offset, detail: detail, terrain: true, blend: TriangleBlend.Replace);
                 }
             }
         }
@@ -167,7 +167,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             if (session.Machine.ControlId == id)
             {
                 Vector3 ground = Vector3.Transform(position, view.Transform);
-                if (ground.Z >= 1)
+                if (ground.Z >= view.Near)
                 {
                     PlayerPosition = view.Project(new CameraSpaceVertex(ground, Vector2.Zero)).Position;
                 }
@@ -177,7 +177,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                     top.Y = Math.Max(top.Y, Vector3.Transform(joint.Translation, pose.Root).Y);
                 }
                 Vector3 camera = Vector3.Transform(top, view.Transform);
-                if (camera.Z >= 1)
+                if (camera.Z >= view.Near)
                 {
                     PromptAnchor = view.Project(new CameraSpaceVertex(camera, Vector2.Zero)).Position;
                 }
@@ -257,7 +257,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         return position;
     }
 
-    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, TriangleDetail? detail = null, bool radial = false, TriangleBlend blend = TriangleBlend.Alpha)
+    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, TriangleDetail? detail = null, bool radial = false, bool terrain = false, TriangleBlend blend = TriangleBlend.Alpha)
     {
         TriangleMaterial material = new(texture, blend, TriangleDepthComparison.LessEqual, depthWrite, cutoff, TriangleSampler.LinearWrap)
         {
@@ -266,7 +266,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             FogColor = view.Weather.Fog,
             FogStart = view.FogStart,
             FogEnd = view.FogEnd,
-            FogProfile = radial ? view.ActorFog : view.TerrainFog
+            FogProfile = terrain ? view.TerrainFog : radial ? view.ActorFog : view.GlobalFog
         };
         DrawMesh(target, view, transform, source, uvs, indices, color, flipV, scale, offset, material, view.Radius);
     }
@@ -295,7 +295,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             return;
         }
         Span<CameraSpaceVertex> clipped = stackalloc CameraSpaceVertex[4];
-        int count = CameraSpaceTriangleSubmission.ClipNear([a, b, c], clipped);
+        int count = CameraSpaceTriangleSubmission.ClipNear([a, b, c], clipped, view.Near);
         for (int j = 2; j < count; j++)
         {
             TriangleVertex v0 = view.Project(clipped[0]);

@@ -8,7 +8,7 @@ public readonly record struct CameraSpaceScreenVertex(Vector2 Position, float Re
 /// <summary>Common camera-space clipping and perspective projection, before raster backend selection.</summary>
 public static class CameraSpaceTriangleSubmission
 {
-    public static int ClipNear(ReadOnlySpan<CameraSpaceVertex> input, Span<CameraSpaceVertex> clipped)
+    public static int ClipNear(ReadOnlySpan<CameraSpaceVertex> input, Span<CameraSpaceVertex> clipped, float near = 1)
     {
         if (input.Length != 3 || clipped.Length < 4)
         {
@@ -18,11 +18,11 @@ public static class CameraSpaceTriangleSubmission
         CameraSpaceVertex previous = input[^1];
         foreach (CameraSpaceVertex current in input)
         {
-            bool currentInside = current.Position.Z >= 1;
-            bool previousInside = previous.Position.Z >= 1;
+            bool currentInside = current.Position.Z >= near;
+            bool previousInside = previous.Position.Z >= near;
             if (currentInside != previousInside)
             {
-                float fraction = (1 - previous.Position.Z) / (current.Position.Z - previous.Position.Z);
+                float fraction = (near - previous.Position.Z) / (current.Position.Z - previous.Position.Z);
                 Vector4? color = previous.Color is { } first && current.Color is { } second ? Vector4.Lerp(first, second, fraction) : null;
                 clipped[clippedCount++] = new CameraSpaceVertex(Vector3.Lerp(previous.Position, current.Position, fraction), Vector2.Lerp(previous.Uv, current.Uv, fraction), color);
             }

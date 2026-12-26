@@ -13,11 +13,46 @@ public static class BattleTests
         TestEffectDirectory();
         TestTexturePage();
         TestMotion();
+        TestObjectPackets();
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);
             TestModel(gameRoot);
         }
+    }
+
+    private static void TestObjectPackets()
+    {
+        byte[] geometry = new byte[304];
+        geometry[2] = geometry[3] = 1;
+        Word(12, 20);
+        Word(16, 24);
+        for (int kind = 0; kind < 8; kind++)
+        {
+            Word(26 + 2 * kind, 1);
+        }
+        Word(44, 64);
+        Word(48, 68);
+        Word(52, 100);
+        Word(56, 272);
+        Word(60, 300);
+        Word(64, 4);
+        geometry[300] = 211;
+        PsgFace[] faces = PsgObject.Read(geometry).Model.Meshes.Single().Faces;
+        Require(faces.Length == 8 && faces.Count(f => f.D.HasValue) == 4 && faces.Count(f => f.Texture.HasValue) == 4, "all PSG primitive kinds");
+        Require(faces.Select(f => f.A.Color.X).SequenceEqual([0f, 0, 211, 211, 211, 211, 0, 0]), "shared and inline PSG colors");
+        Word(100 + 24 + 20 + 16, 1);
+        try
+        {
+            PsgObject.Read(geometry);
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Accepted an invalid PSG vertex color index.");
+
+        void Word(int offset, ushort value) => BinaryPrimitives.WriteUInt16LittleEndian(geometry.AsSpan(offset), value);
     }
 
     private static void TestTexturePage()
@@ -99,6 +134,11 @@ public static class BattleTests
         Require(bank.Pages[0] == new PsgPage(147, 128, 14736) && bank.Pages[1] == new PsgPage(147, 0, 14800), "PSG image bands and separate CLUT rows");
         Require(bank.Textures.DecodeRgba32(bank.Pages[0].Page, bank.Pages[0].Palette).Count(value => value != 0) == 249240, "PSG packed page upload");
         Require(group.ReadSupplements().Count() == 16, "effect supplement offsets end before the sector padding");
+        PsgObject shaded = ((EffectSupplement.Geometry)group.ReadAttachments().ElementAt(6)).Object;
+        Require(shaded.UsesTextureList && shaded.Surfaces[1] == new PsgSurface(149, 15872, default), "SO surface and palette addresses");
+        PsgFace face = shaded.Model.Meshes[0].Faces[72];
+        Require(face.Gouraud && face.Texture.HasValue && face.A.Uv.Y == 111 && face.A.Color.X == 128 && face.D?.Color.X == 192, "SO shaded quad colors and UVs");
+        TestAttachments(resources);
         byte[] directory = group.Sections.Single(s => s.Kind == BattleEffectSectionKind.ModelTextures).Primary.ToArray();
         ReadOnlyMemory<byte> geometry = group.Sections.Single(s => s.Kind == BattleEffectSectionKind.Model).Primary;
         Array.Clear(directory, 384, 4);
@@ -111,6 +151,38 @@ public static class BattleTests
             return;
         }
         throw new InvalidOperationException("Accepted a PSH motion overlapping the directory.");
+    }
+
+    private static void TestAttachments(Ff9Resources resources)
+    {
+        BattleEffectGroup paths = BattleEffectArchive.Read(resources.ReadBattleEffect(210)!).Groups.Single();
+        EffectSupplement[] records = paths.ReadAttachments().ToArray();
+        var points = (EffectSupplement.Samples)records[0];
+        Require(points.Tracks.Length == 9 && points.Tracks[0].Count == 7 && points.Tracks[0].Sample(0).SequenceEqual<short>([68, 0, -1094]), "nested three-axis paths");
+        var poses = (EffectSupplement.Samples)records[16];
+        Require(poses.Tracks.Length == 6 && poses.Tracks[0].Count == 16 && poses.Tracks[0].Sample(0).SequenceEqual<short>([1191, 6, -2000, 0, 2049, 0]), "paired effect vectors");
+        var factors = (EffectSupplement.Samples)records[15];
+        Require(factors.Tracks.Single().Sample(0)[0] == 4096, "scalar effect samples");
+
+        BattleEffectGroup particles = BattleEffectArchive.Read(resources.ReadBattleEffect(494)!).Groups.Single();
+        FieldTextureTrack[] animations = particles.ReadModels().Single().TextureAnimations;
+        Require(animations.Length == 9 && animations.All(track => track.Destination == 2) && animations[3].Frames.Length == 3, "summon texture animation directory and page binding");
+        EffectEmitter[] emitters = particles.ReadAttachments().Cast<EffectEmitter>().ToArray();
+        Require(emitters[3].Slots[0] is { Primary.Image: EffectGradient, Secondary.Image: EffectCells }, "paired particle graphics");
+        EffectEmitterSlot[] slots = emitters[4].Slots;
+        Require(slots[0].Primary.Image is EffectScaledSprite && ReferenceEquals(slots[0].Primary, slots[1].Primary), "shared particle sprite");
+        EffectRing ring = (EffectRing)slots[2].Secondary!.Image;
+        Require(ring.Map is { Page: 155, Palette: 15936 } && ring.Directions.Length == 41 && ring.Directions[0] == ring.Directions[^1], "textured ring geometry starts after per-frame shifts");
+        byte[] truncated = particles.ReadSupplements().Last()[..^4].ToArray();
+        try
+        {
+            EffectSupplement.Read(truncated);
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Accepted a truncated effect ring.");
     }
 
     private static void TestEffectDirectory()

@@ -15,7 +15,7 @@ internal static class Ff9BattlePose
             BattleUnit line = unit.CoveredAlly ?? unit;
             int x = (players - 1) * spacing / 2 - line.Slot * spacing;
             int z = (line.Row == 0 ? -1960 : -1560) - (unit.Covered ? 400 : 0);
-            return new Vector3(x, unit.Has(BattleCondition.Float) ? FloatY(frame) : 0, z);
+            return new Vector3(x, unit.Has(BattleCondition.Float) ? FloatY(frame) : 0, z - unit.EscapeDistance);
         }
         BattleSpawn spawn = pattern.Spawns[unit.Slot - 4];
         return new Vector3(spawn.X, unit.Has(BattleCondition.Float) ? FloatY(frame) : spawn.Y, spawn.Z);
@@ -27,6 +27,10 @@ internal static class Ff9BattlePose
 
     public static int DefaultIdle(BattleUnit unit)
     {
+        if (unit.RunningAway)
+        {
+            return 17;
+        }
         if (unit.CoveredAlly != null)
         {
             return 15;

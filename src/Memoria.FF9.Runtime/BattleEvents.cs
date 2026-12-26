@@ -6,10 +6,40 @@ public sealed partial class Ff9Battle
 {
     bool IEventHost.IsWaiting(EventObject thread) => _messageOwner == thread.Id;
 
-    private void ShowBattleMessage(int id)
+    private int _messagePriority;
+    public bool BattleTitle { get; private set; }
+
+    private void ShowBattleMessage(int id, int priority = 3, bool title = false)
     {
-        BattleMessage = Resources.Messages.TryGetValue(id, out string? text) ? text : throw new InvalidDataException($"Missing battle message {id}.");
-        _messageDuration = 60;
+        string text = Resources.Messages.TryGetValue(id, out string? value) ? value : throw new InvalidDataException($"Missing battle message {id}.");
+        SetBattleText(text, priority, title);
+    }
+
+    private void ShowCommandTitle(Command command)
+    {
+        if (command.ReturnMagic)
+        {
+            ShowBattleMessage(Resources.Scene.Monsters.Count + command.Ability, 1, true);
+            return;
+        }
+
+        string? title = command.Kind is BattleActionKind.Item or BattleActionKind.Throw
+            ? _progress.ItemName(Resources.Assets, command.Ability)
+            : Resources.Assets.BattleCommandTitle(command.Ability);
+        SetBattleText(title, 1, true);
+    }
+
+    private void SetBattleText(string? text, int priority, bool title = false)
+    {
+        if (string.IsNullOrEmpty(text) || priority < _messagePriority)
+        {
+            return;
+        }
+
+        _messagePriority = priority;
+        BattleTitle = title;
+        BattleMessage = text;
+        _messageDuration = Resources.Assets.BattleMessageTicks * Ff9Session.FieldTicksPerSecond / 15;
     }
 
     int IEventHost.ReadSystem(int index)
@@ -28,7 +58,7 @@ public sealed partial class Ff9Battle
             28 or 36 or 37 => ReadAction(index),
             29 => _currentCommand?.Ability ?? 0,
             41 => Rewards.Experience,
-            42 => Units.Any(unit => unit.Member?.SerialId is 10 or 11) ? throw new NotSupportedException("Last Phoenix command status.") : 0,
+            42 => LastPhoenixActive ? 1 : 0,
             44 => Rewards.AbilityPoints,
             30 or 34 => Phase,
             31 => PatternIndex,

@@ -644,7 +644,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             {
                 effect.CurrentTechnique = effect.Techniques["DetailTriangleTechnique"];
                 effect.Parameters["DetailUv"].SetValue(new Vector4(detail.Scale.X, detail.Scale.Y, detail.Offset.X, detail.Offset.Y));
-                effect.Parameters["DetailParameters"].SetValue(new Vector4(detail.Range, detail.Strength, detail.Brightness, detail.Luminance ? 1 : 0));
+                effect.Parameters["DetailParameters"].SetValue(new Vector4(detail.Range, detail.Strength, detail.Brightness, detail.Luminance ? 1 : detail.ProjectedDepth ? -1 : 0));
                 BindTexture(DetailSlot, detail.Texture, false);
             }
             if (pcTail is { } captured)

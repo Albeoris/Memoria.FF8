@@ -17,6 +17,8 @@ public sealed partial class Ff9Battle
 
     private void NextInspectionPage()
     {
+        _messagePriority = 0;
+        BattleTitle = false;
         BattleMessage = null;
         if (ScannedSlot is not int slot)
         {
@@ -24,14 +26,10 @@ public sealed partial class Ff9Battle
         }
 
         BattleUnit target = Unit(slot);
-        BattleMessage = _detectItems ? NextHeldItem(target) : NextScanDetail(target);
+        SetBattleText(_detectItems ? NextHeldItem(target) : NextScanDetail(target), 3);
         if (BattleMessage == null)
         {
             ScannedSlot = null;
-        }
-        else
-        {
-            _messageDuration = 2 * Ff9Session.FieldTicksPerSecond;
         }
     }
 

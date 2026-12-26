@@ -18,6 +18,7 @@ public sealed partial class Ff9FieldRenderer
 
     private void DrawActors(ITriangleRenderer target, FieldState state, FieldBackground scene, View view, int queue, bool masked)
     {
+        int mirrorQueue = passes.Mirror.Fields.Contains(state.Map) ? passes.Mirror.Queue : passes.Actor[0].Queue;
         foreach ((int id, FieldActor actor) in state.Actors)
         {
             if (actor.Model < 0 || (actor.Flags & 1) == 0)
@@ -27,13 +28,15 @@ public sealed partial class Ff9FieldRenderer
 
             int blend = actor.Effects.TryGetValue(0, out ModelEffect transparency) ? transparency.A & 255 : -1;
             UnityRenderState pass = masked ? passes.MaskedActor : passes.Actor[blend is >= 0 and <= 3 ? blend + 1 : 0];
-            if (queue != pass.Queue)
+            bool drawActor = queue == pass.Queue;
+            bool drawMirror = queue == mirrorQueue && actor.Effects.GetValueOrDefault(8).A != 0;
+            if (!drawActor && !drawMirror)
             {
                 continue;
             }
 
             ActorPose pose = ResolvePose(state, id);
-            Matrix4x4? reflection = Mirror(actor);
+            Matrix4x4? reflection = drawMirror ? Mirror(actor) : null;
             float? slice = actor.Effects.TryGetValue(4, out ModelEffect cut) && cut.A != 0 ? cut.B : null;
             FieldActorLight light = lighting.Sample(actor.Model, actor.Floor, (actor.Attributes & 4) != 0);
             Vector4 color = (actor.Attributes & FieldActor.ColorActive) != 0 ? Shade(actor.Color) : new Vector4(light.Color / 128, 1);
@@ -60,16 +63,22 @@ public sealed partial class Ff9FieldRenderer
                 }
 
                 PixelImage? image = textures.Image(part);
-                TriangleMaterial material = pass.Material with { Texture = image, ClipRectangle = view.Clip };
-                DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, pass.Cull, slice);
-                if (reflection is { } plane)
+                if (drawActor)
                 {
-                    Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? new Vector4(mirror.A, mirror.B, mirror.C, 128) / 128 : Vector4.One;
+                    TriangleMaterial material = pass.Material with { Texture = image, ClipRectangle = view.Clip };
+                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, pass.Cull, slice);
+                }
+                if (reflection is { } mirrored)
+                {
+                    Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? new Vector4((byte)mirror.A, (byte)mirror.B, (byte)mirror.C, 128) / 128 : Vector4.One;
                     TriangleMaterial mirrorMaterial = passes.Actor[0].Material with { Texture = image, ClipRectangle = view.Clip };
-                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World * plane, tint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
+                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, mirrored, tint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
                 }
             }
-            shadows.Add((actor, pose, light));
+            if (drawActor)
+            {
+                shadows.Add((actor, pose, light));
+            }
         }
     }
 
@@ -108,9 +117,7 @@ public sealed partial class Ff9FieldRenderer
         {
             // Models reflect local X. Their Y is already positive down, like the walkmesh.
             Vector3 scale = new(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
-            float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
-            Matrix4x4 rotation = Matrix4x4.CreateRotationX(actor.Pitch * MathF.Tau / 256) * Matrix4x4.CreateRotationY(heading) * Matrix4x4.CreateRotationZ(actor.Roll * MathF.Tau / 256);
-            world = Matrix4x4.CreateScale(scale / 64f) * rotation * Matrix4x4.CreateTranslation(actor.Position);
+            world = Matrix4x4.CreateScale(scale / 64f) * Rotation(actor) * Matrix4x4.CreateTranslation(actor.Position);
         }
 
         Matrix4x4[] transforms = SampleActor(model, id, actor, state.Frame, anchor);

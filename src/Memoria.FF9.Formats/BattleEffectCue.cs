@@ -24,6 +24,7 @@ public enum BattleVisualOperation
     Show,
     Scale,
     Message,
+    Title,
     CameraNumber,
     Camera,
     ForcedCamera,
@@ -174,7 +175,8 @@ public sealed record BattleVisualSequence(IReadOnlyList<BattleEffectCue> Effects
                 case 33:
                     BattleVisualOperation operation = opcode switch
                     {
-                        14 or 33 => BattleVisualOperation.Message,
+                        14 => BattleVisualOperation.Message,
+                        33 => BattleVisualOperation.Title,
                         16 => BattleVisualOperation.CameraNumber,
                         17 => BattleVisualOperation.Idle,
                         18 => BattleVisualOperation.Camera,

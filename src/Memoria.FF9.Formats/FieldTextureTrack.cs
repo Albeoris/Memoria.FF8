@@ -20,6 +20,16 @@ public sealed record FieldTextureTrack(int Destination, int Source, int Rate, in
 
     public static FieldTextureTrack[] Parse(ReadOnlySpan<byte> table, string? bindings)
     {
+        return Parse(table, bindings, null);
+    }
+
+    internal static FieldTextureTrack[] ParsePages(ReadOnlySpan<byte> table, int pageCount)
+    {
+        return Parse(table, null, pageCount);
+    }
+
+    private static FieldTextureTrack[] Parse(ReadOnlySpan<byte> table, string? bindings, int? pageCount)
+    {
         int count = Word(table, 0);
         if (table.Length < 4 + count * 20)
         {
@@ -42,6 +52,17 @@ public sealed record FieldTextureTrack(int Destination, int Source, int Rate, in
             }
 
             int header = 4 + i * 20;
+            if (pageCount.HasValue)
+            {
+                int copies = table[header + 12];
+                int texture = table[header + 13];
+                if (copies != 1 || texture >= pageCount.Value)
+                {
+                    throw new InvalidDataException("Invalid model texture page binding.");
+                }
+                source = texture;
+                destination = texture;
+            }
             int rate = (short)Word(table, header + 2);
             int min = Word(table, header + 4);
             int max = Word(table, header + 6);

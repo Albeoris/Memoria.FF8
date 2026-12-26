@@ -12,6 +12,7 @@ public sealed class Ff9AutoPlayController
     private readonly Ff9Session session;
     private readonly AutoPlayPlanner<IAutoPlayParticipantPolicyDeferral> planner = new();
     private readonly Queue<FieldInput> path = [];
+    private readonly Ff9AutoPlayRoute.Footpath worldPath = new();
     private string? visitKey;
     private string? pending;
     private FieldActor? contactActor;
@@ -132,7 +133,7 @@ public sealed class Ff9AutoPlayController
 
         if (session.Progress.World is WorldState world)
         {
-            return Ff9AutoPlayRoute.WorldInput(session, world, scenario, confirm);
+            return Ff9AutoPlayRoute.WorldInput(session, world, scenario, confirm, worldPath);
         }
 
         FieldActor player = field.Actors[session.Machine.ControlId];

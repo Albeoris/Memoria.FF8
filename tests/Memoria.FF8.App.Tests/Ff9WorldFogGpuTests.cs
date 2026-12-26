@@ -1,4 +1,5 @@
 using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
 using Color = Microsoft.Xna.Framework.Color;
 
@@ -7,6 +8,32 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff9WorldFogGpuTests
 {
+    [Fact]
+    public void DetailDepthInterpolatesPerVertexProjection()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        PixelImage white = new(1, 1, [new Rgba32(255, 255, 255)]);
+        PixelImage black = new(1, 1, [new Rgba32(0, 0, 0)]);
+        TriangleDetail layer = new(black, Vector2.One, Vector2.Zero, 1, 1, 1);
+        TriangleVertex a = new(Vector2.Zero, 0, 1, Vector2.Zero, Vector4.One);
+        TriangleVertex b = new(new Vector2(66, 0), 0.5f, 0.5f, Vector2.Zero, Vector4.One);
+        TriangleVertex c = b with { Position = new Vector2(0, 66) };
+
+        // At the center reciprocal W is 3/4. The interpolated complement of
+        // projected depth is (1/2 + 1/8) / (3/4), or 5/6.
+        Assert.InRange(Red(layer), 63, 65);
+        Assert.InRange(Red(layer with { ProjectedDepth = true }), 41, 44);
+
+        int Red(TriangleDetail detail)
+        {
+            gpu.Begin(33, 33, Vector4.One);
+            gpu.Draw(a, b, c, new TriangleMaterial(white) { Detail = detail });
+            gpu.End();
+            return GpuTestDevice.Read(gpu.Target)[16 * 33 + 16].R;
+        }
+    }
+
     [Fact]
     public void HeightFogIntegratesOnlyBelowThePlaneAndComposesWithRadialFog()
     {

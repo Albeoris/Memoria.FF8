@@ -12,7 +12,7 @@ float4 FogParameters; // start, end, perspective depth, optional inverse focal l
 float4 FogHeight; // world up in camera XYZ, eye height above plane
 float3 FogRadial; // fade start, fade end, half height density
 float4 DetailUv; // scale and offset relative to the primary texture
-float4 DetailParameters; // projected range, strength, near brightness, luminance mode
+float4 DetailParameters; // range, strength, near brightness, mode (-1 projected depth, 0 reciprocal W, 1 luminance)
 float4 TextureFilters0;
 float4 TextureFilters4;
 float3 FogColor;
@@ -144,6 +144,13 @@ VSOutput VertexMain(VSInput input)
     return output;
 }
 struct ScreenVSInput { float3 Position : POSITION0; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float TextureSlot : TEXCOORD7; float4 LinearTint : TEXCOORD8; };
+VSOutput DetailVertexMain(VSInput input)
+{
+    VSOutput output = VertexMain(input);
+    // The unlit detail pass has a spare field-lighting interpolator.
+    output.WorldPosition.x = (1 - input.Position.z) * input.Uv.z;
+    return output;
+}
 VSOutput ScreenVertexMain(ScreenVSInput input)
 {
     VSInput expanded = (VSInput)0;
@@ -630,7 +637,8 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bo
             }
             else
             {
-                float weight = saturate(input.Uv.z * DetailParameters.x);
+                float depthWeight = DetailParameters.w < 0 ? input.WorldPosition.x / input.Uv.z : input.Uv.z;
+                float weight = saturate(depthWeight * DetailParameters.x);
                 color.rgb *= lerp(1, layer, weight * DetailParameters.y) * lerp(1, DetailParameters.z, weight);
             }
         }
@@ -742,7 +750,7 @@ technique DetailTriangleTechnique
 {
     pass P0
     {
-        VertexShader = compile vs_6_0 VertexMain();
+        VertexShader = compile vs_6_0 DetailVertexMain();
         PixelShader = compile ps_6_0 DetailPixelMain();
     }
 }

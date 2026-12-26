@@ -5,13 +5,29 @@ namespace Memoria.FF9.Formats;
 
 public readonly record struct PsgBone(int Parent, short Length);
 public readonly record struct PsgVertex(int Bone, Vector3 Position, ushort Attribute);
-public readonly record struct PsgCorner(int Vertex, Vector2 Uv);
-public readonly record struct PsgFace(PsgCorner A, PsgCorner B, PsgCorner C, PsgCorner? D, byte Texture, Vector3 Color, byte Flags);
+public readonly record struct PsgCorner(int Vertex, Vector2 Uv, Vector3 Color);
+public readonly record struct PsgFace(PsgCorner A, PsgCorner B, PsgCorner C, PsgCorner? D, byte? Texture, bool Gouraud, byte Flags);
 public sealed record PsgMesh(PsgVertex[] Vertices, PsgFace[] Faces);
 
 /// <summary>Unrelocated effect geometry. The part offsets are relative to the start of the model.</summary>
 public sealed record PsgModel(PsgBone[] Bones, PsgMesh[] Meshes, int Length)
 {
+    // Counts are stored in packet order. Textured records address a shared UV
+    // array. Shaded records index RGB words immediately after the aligned UVs.
+    private readonly record struct Packet(int Stride, int Corners, int Flags, int? Texture, int? Uv, int? ColorIndices, int? FlatRgb);
+
+    private static readonly Packet[] Packets =
+    [
+        new(24, 4, 21, 19, 8, null, 16),
+        new(20, 3, 18, 6, 12, null, 8),
+        new(32, 4, 28, 29, 8, 16, null),
+        new(24, 3, 15, 22, 6, 16, null),
+        new(24, 4, 20, null, null, 8, null),
+        new(20, 3, 19, null, null, 8, null),
+        new(16, 4, 13, null, null, null, 8),
+        new(12, 3, 11, null, null, null, 8)
+    ];
+
     public static PsgModel Read(ReadOnlyMemory<byte> data)
     {
         if (data.Length < 20 || (data.Span[0] & 1) != 0 || data.Span[2] == 0 || data.Span[3] == 0)
@@ -42,11 +58,19 @@ public sealed record PsgModel(PsgBone[] Bones, PsgMesh[] Meshes, int Length)
         for (int i = 0; i < parts.Length; i++)
         {
             int part = directory + i * 40;
-            int quads = Word(part + 2);
-            int triangles = Word(part + 4);
-            if (data.Span.Slice(part + 6, 12).ContainsAnyExcept((byte)0))
+            int faceCount = 0;
+            int faceBytes = 0;
+            int uvCount = 0;
+            for (int kind = 0; kind < Packets.Length; kind++)
             {
-                throw new NotSupportedException("Unsupported PSG primitive layout.");
+                Packet packet = Packets[kind];
+                int count = Word(part + 2 + kind * 2);
+                faceCount += count;
+                faceBytes += count * packet.Stride;
+                if (packet.Uv.HasValue)
+                {
+                    uvCount += count * packet.Corners;
+                }
             }
 
             int counts = Offset(part + 20);
@@ -54,9 +78,8 @@ public sealed record PsgModel(PsgBone[] Bones, PsgMesh[] Meshes, int Length)
             int faces = Offset(part + 28);
             int uvs = Offset(part + 32);
             int limit = Offset(part + 36);
-            int corners = quads * 4 + triangles * 3;
             if (counts != end || positions != Align(counts + 2 * bones.Length) || faces < positions || (faces - positions) % 8 != 0 ||
-                uvs != faces + 24L * quads + 20L * triangles || limit != Align(uvs + corners * 2) || limit > data.Length)
+                uvs != faces + (long)faceBytes || limit != Align(uvs + uvCount * 2) || limit > data.Length)
             {
                 throw new InvalidDataException($"Invalid extents of PSG part {i}.");
             }
@@ -82,32 +105,58 @@ public sealed record PsgModel(PsgBone[] Bones, PsgMesh[] Meshes, int Length)
                 throw new InvalidDataException("Missing PSG vertex bindings.");
             }
 
-            PsgFace[] polygons = new PsgFace[quads + triangles];
+            PsgFace[] polygons = new PsgFace[faceCount];
             int record = faces;
-            for (int j = 0; j < polygons.Length; j++)
+            int faceIndex = 0;
+            end = limit;
+            for (int kind = 0; kind < Packets.Length; kind++)
             {
-                bool quad = j < quads;
-                int rgb = record + (quad ? 16 : 8);
-                Vector3 color = new(data.Span[rgb], data.Span[rgb + 1], data.Span[rgb + 2]);
-                byte texture = data.Span[record + (quad ? 19 : 6)];
-                byte flags = data.Span[record + (quad ? 21 : 18)];
-                polygons[j] = new PsgFace(Corner(0), Corner(1), Corner(2), quad ? Corner(3) : null, texture, color, flags);
-                record += quad ? 24 : 20;
+                Packet packet = Packets[kind];
+                int count = Word(part + 2 + kind * 2);
+                for (int face = 0; face < count; face++)
+                {
+                    byte? texture = packet.Texture is int offset ? data.Span[record + offset] : null;
+                    polygons[faceIndex++] = new PsgFace(Corner(0), Corner(1), Corner(2), packet.Corners == 4 ? Corner(3) : null, texture, packet.ColorIndices.HasValue, data.Span[record + packet.Flags]);
+                    record += packet.Stride;
+                }
 
                 PsgCorner Corner(int index)
                 {
                     int vertex = Word(record + 2 * index);
-                    int uv = Word(record + (quad ? 8 : 12) + 2 * index);
-                    if (vertex >= vertexCount || uv >= corners)
+                    if (vertex >= vertexCount)
                     {
-                        throw new InvalidDataException("PSG polygon index outside its part.");
+                        throw new InvalidDataException("PSG vertex outside its part.");
                     }
-                    int offset = uvs + uv * 2;
-                    return new PsgCorner(vertex, new Vector2(data.Span[offset], data.Span[offset + 1]));
+                    Vector2 uv = default;
+                    if (packet.Uv is int coordinates)
+                    {
+                        int key = Word(record + coordinates + 2 * index);
+                        if (key >= uvCount)
+                        {
+                            throw new InvalidDataException("PSG texture coordinate outside its part.");
+                        }
+                        int address = uvs + key * 2;
+                        uv = new Vector2(data.Span[address], data.Span[address + 1]);
+                    }
+                    int rgb;
+                    if (packet.ColorIndices is int colors)
+                    {
+                        int key = Word(record + colors + 2 * index);
+                        if (key >= (data.Length - limit) / 4)
+                        {
+                            throw new InvalidDataException("PSG color outside its part.");
+                        }
+                        rgb = limit + key * 4;
+                        end = Math.Max(end, rgb + 4);
+                    }
+                    else
+                    {
+                        rgb = record + packet.FlatRgb!.Value;
+                    }
+                    return new PsgCorner(vertex, uv, new Vector3(data.Span[rgb], data.Span[rgb + 1], data.Span[rgb + 2]));
                 }
             }
             parts[i] = new PsgMesh(vertices, polygons);
-            end = limit;
         }
         return new PsgModel(bones, parts, end);
 

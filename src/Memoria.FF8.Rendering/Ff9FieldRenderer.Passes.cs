@@ -15,6 +15,7 @@ public sealed partial class Ff9FieldRenderer
         public readonly UnityRenderState[] Sprite = new UnityRenderState[5];
         public readonly UnityRenderState MaskedActor;
         public readonly UnityRenderState Shadow;
+        public readonly FieldMirrorQueue Mirror;
         public readonly record struct Layer(int Queue, bool Actors, bool Sprites);
         public readonly Layer[] Layers;
 
@@ -37,7 +38,9 @@ public sealed partial class Ff9FieldRenderer
             }
             MaskedActor = Pass("FieldMapActorMBGMask", TriangleSampler.LinearWrap, 0.1f);
             Shadow = Pass("FieldMapActorShadow", TriangleSampler.LinearClamp, 0, 0.01f);
-            Layers = queues.Select(queue => new Layer(queue, MaskedActor.Queue == queue || Actor.Any(pass => pass.Queue == queue), Sprite.Any(pass => pass.Queue == queue))).ToArray();
+            Mirror = resources.MirrorQueue;
+            queues.Add(Mirror.Queue);
+            Layers = queues.Select(queue => new Layer(queue, Mirror.Queue == queue || MaskedActor.Queue == queue || Actor.Any(pass => pass.Queue == queue), Sprite.Any(pass => pass.Queue == queue))).ToArray();
 
             UnityRenderState Pass(string name, TriangleSampler sampler, float alpha, float minimumColor = 0, bool halfAlpha = false)
             {

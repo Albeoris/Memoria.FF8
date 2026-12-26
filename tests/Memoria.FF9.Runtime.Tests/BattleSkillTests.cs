@@ -7,13 +7,17 @@ internal static class BattleSkillTests
 {
     internal static void Selected(Ff9Resources resources)
     {
-        foreach (int ability in new[] { 5, 6, 15, 22, 117, 119, 120, 122, 123, 124, 130, 138, 141, 142, 143, 144, 145, 146, 147, 151 })
+        foreach (int ability in new[] { 5, 6, 15, 22, 23, 78, 80, 82, 85, 87, 88, 93, 94, 95, 99, 101, 103, 106, 117, 119, 120, 122, 123, 124, 126, 129, 130, 134, 137, 138, 141, 142, 143, 144, 145, 146, 147, 148, 151, 183, 184, 188 })
         {
             int effect = resources.Party.Abilities[ability].VisualId;
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
             {
                 Check(resources, ability);
             }
+        }
+        if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{resources.Party.Abilities[73].VisualId}") == "1")
+        {
+            CheckLastPhoenix(resources);
         }
         foreach (int command in new[] { 16, 20 })
         {
@@ -43,25 +47,155 @@ internal static class BattleSkillTests
 
     internal static void Check(Ff9Resources resources, int ability, bool shortSummon = false)
     {
+        GameProgress progress = SetupParty(resources, ability, shortSummon);
+        Ff9Battle battle = Cast(resources, progress, ability);
+        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected skill did not start.");
+        BattleAction action = battle.Actions.Single();
+        PartyMember caster = progress.Party.Members[progress.Party.Slots[0]];
+        IBattleEventHost script = battle;
+        BattleUnit actor = battle.Units[0];
+        BattleUnit partner = battle.Units[1];
+        BattleUnit first = battle.Units[2];
+        BattleUnit second = battle.Units[3];
+        if (ability == 101)
+        {
+            int before = progress.Gil;
+            while (battle.Frame < timing.End && !battle.Finished)
+            {
+                battle.Tick();
+            }
+            Require(battle.Result == 0 && progress.Gil == before, "Flee waits for the command to finish");
+            VerifyEscape(battle, progress, before - 17);
+            Require(battle.BattleMessage?.Contains("17") == true, "Flee formats the dropped gil in the localized message");
+            return;
+        }
+        if (ability == 148)
+        {
+            int gauge = partner.Atb;
+            while (battle.Actions.Count < 2 && battle.Frame < timing.End + 200 && !battle.Finished)
+            {
+                battle.Tick();
+            }
+            Require(battle.Actions is [_, { Kind: BattleActionKind.Attack, Slot: 1, Ability: 176, Damage: > 0 }] && partner.Atb > gauge, "Charge directs the ally in critical health to attack without taking the next ordinary turn");
+            return;
+        }
+        if (ability is >= 49 and <= 74)
+        {
+            var attack = resources.Party.Abilities[ability];
+            Require(actor.Mp == 100 - attack.MpCost && progress.SeenSummons.Contains(ability), "the summon spends MP once and registers the chosen variant");
+            if (ability is >= 68 and <= 71)
+            {
+                uint status = resources.Party.AddedStatuses[attack.AddedStatus] | (shortSummon ? 0u : 1u << 23);
+                Require(action.TargetMask == 3 && actor.Status == status && partner.Status == status, "full Carbuncle adds Protect to the selected jewel effect");
+                return;
+            }
+            if (ability == 49 && shortSummon)
+            {
+                int trance = actor.Trance;
+                while (battle.Frame < timing.End + 700 && battle.Actions.Count < 2 && !battle.Finished)
+                {
+                    foreach (BattleUnit unit in battle.Units.Skip(1))
+                    {
+                        script.WriteMember(unit.Slot, 40, 0);
+                    }
+                    battle.Tick();
+                }
+                Require(battle.Actions is [_, { Ability: 153, TargetMask: 48, Damage: > 0 }] && actor.Trance == trance - 70 && actor.Mp == 76 && battle.ReadySlot == 0, "the periodic Eidolon strikes again without consuming a second command, MP or gauge");
+            }
+        }
+        bool correct = ability switch
+        {
+            5 => partner.Hp == 125 && partner.Alive && action.TargetMask == 2,
+            6 => partner.Hp == 500 && partner.Alive && actor.Mp == 76,
+            15 => (first.Status & (1u << 28)) != 0,
+            22 => actor.Strength == caster.Strength + caster.Strength / 4,
+            23 => progress.ItemCount(254) == 1,
+            49 => action.Damage == (shortSummon ? 1074 : 1612) && timing.Impact - timing.Start == (shortSummon ? 169 : 339),
+            55 => action.Damage == (shortSummon ? 1536 : 2304),
+            58 => action.Damage > 0 && (!first.Alive || !second.Alive),
+            72 => partner.Hp == 250 && first.Hp < 3000 && second.Hp < 3100 && action.TargetMask == 51,
+            74 => action.Damage == (shortSummon ? 2634 : 3952),
+            >= 49 and <= 74 => first.Hp < 3000 && second.Hp < 3100 && action.TargetMask == 48,
+            78 => !first.Alive && second.Alive,
+            80 => first.Defense == 2 && first.MagicDefense == 7,
+            82 => !first.Alive && second.Alive && action.TargetMask == first.Mask,
+            85 => first.Hp == 1,
+            87 => action.Damage == 9999 && !first.Alive,
+            88 => action.Damage == 1000 && first.Hp == 2000,
+            93 => actor.Status == 0 && partner.Status == 0 && progress.ItemCount(247) == 0,
+            94 => action.Damage == 420,
+            95 => actor.Hp == 746 && partner.Hp == 500,
+            99 => first.Mp == 154 && first.LastImpact?.MpDamage == 18,
+            103 => first.Heading == 180 && second.Heading == 180,
+            106 => actor is { Hp: 0, Mp: 0 } && partner.Hp == partner.MaxHp && partner.Mp == partner.MaxMp,
+            117 => first is { Hp: 2758, Mp: 157, LastImpact.MpDamage: 15 },
+            119 => first.Hp == 2800 && second.Hp == 2900,
+            120 => actor.Mp == 66 && partner.Mp == 4 && partner.LastImpact?.MpDamage == -2,
+            122 => actor.Mp == actor.MaxMp && partner.Mp == partner.MaxMp,
+            123 => first.Hp == 2626 && second.Hp == 2692,
+            124 => action.Damage == 121,
+            126 => action.Damage == 874 && first.Hp == 2126 && progress.Gil == 8985,
+            129 => first.Elements.Weak == 17 && !string.IsNullOrEmpty(battle.BattleMessage),
+            134 => action.Damage == 874 && first.Hp == 2563 && second.Hp == 2663 && progress.Gil == 8985,
+            137 => first.Elements.Weak == 17 && (second.Elements.Weak & 16) != 0,
+            130 => partner.Hp == 200 && partner.Alive && action.TargetMask == 2,
+            138 => partner.Hp == 200 && actor.Hp == 480 && action.TargetMask == 3,
+            141 => actor is { Hp: 380, LastImpact.Damage: 100 } && action.Damage == 156,
+            142 => action.Damage == actor.MaxHp - actor.Hp,
+            143 => !first.Alive,
+            144 => first.Strength == 6,
+            145 => first.Defense == 5,
+            146 => first.MagicDefense == 5,
+            147 => first.Magic == 6,
+            151 => first.Hp == 2636 && second.Hp == 2708,
+            182 => actor.Row != caster.Row && timing.Impact - timing.Start == 29 && timing.End - timing.Start == 35,
+            183 or 184 => !first.Alive && second.Alive && caster.Abilities.Contains(first.Monster!.BlueMagicId) && !string.IsNullOrEmpty(battle.BattleMessage),
+            188 => actor.Magic == 31 && action.TargetMask == 1,
+            _ => throw new ArgumentOutOfRangeException(nameof(ability))
+        };
+        Require(correct, $"unexpected result for skill {ability}");
+        if (ability is 183 or 184)
+        {
+            int learned = first.Monster!.BlueMagicId;
+            int index = Array.FindIndex(resources.Party.Learnable[caster.MenuType], entry => entry.Id == learned);
+            Require(caster.AbilityPoints[index] == resources.Party.Learnable[caster.MenuType][index].MaxAp, "the blue skill persists at its installed mastery threshold");
+            script.WriteMember(second.Slot, 36, 0);
+            for (int tick = 0; tick < 300 && !battle.Finished; tick++)
+            {
+                battle.Tick();
+            }
+            Require(battle.Result == 1 && battle.Finished, "the party commits its permanent state after the victory");
+            var restored = System.Text.Json.JsonSerializer.Deserialize<GameProgress>(System.Text.Json.JsonSerializer.Serialize(progress))!;
+            restored.Party.ValidateAndRestore(resources.Party);
+            Require(restored.Party.Members[caster.Slot].Abilities.Contains(learned), "learned blue magic survives rebuilding party data");
+        }
+    }
+
+    private static GameProgress SetupParty(Ff9Resources resources, int ability, bool shortSummon)
+    {
         int slot = ability switch
         {
             5 or 15 or >= 49 and <= 64 => 2,
-            6 or 22 or >= 66 and <= 74 => 6,
-            130 or 138 => 7,
+            6 or 22 or 23 or >= 66 and <= 74 => 6,
+            >= 78 and <= 99 => 5,
+            101 or 103 or 106 or 182 => 0,
+            183 or 184 => 5,
+            188 => 1,
+            >= 126 and <= 138 => 7,
             >= 140 => 3,
             _ => 4
         };
         GameProgress progress = new() { DragonCount = 11 };
         PartyState.Initialize(resources.Party, progress);
-        progress.Party.Slots = [slot, 1, -1, -1];
-        if (slot is 6 or 7)
+        progress.Party.Slots = [slot, slot == 1 ? 0 : 1, -1, -1];
+        if (slot is 5 or 6 or 7)
         {
             progress.Party.Join(resources.Party, slot, false, slot, slot == 6 ? 2 : 0, slot);
         }
         PartyMember caster = progress.Party.Members[slot];
-        caster.Level = 15;
-        caster.Abilities = [ability == 138 ? 130 : ability];
-        caster.Hp = 480;
+        caster.Level = ability == 85 ? 99 : 15;
+        caster.Abilities = ability >= 182 ? [] : [ability is 134 or 137 or 138 ? ability - 8 : ability];
+        caster.Hp = ability == 87 ? 1 : 480;
         caster.MaxHp = 800;
         caster.Mp = 100;
         caster.MaxMp = 150;
@@ -100,21 +234,48 @@ internal static class BattleSkillTests
             progress.AddItem(225, 6);
             progress.AddItem(233, 5);
         }
-        if (ability == 138 || ability == 49 && shortSummon)
+        if (ability is 23 or >= 78 and <= 106 or 126 or 129 or 134 or 137)
+        {
+            caster.Magic = 25;
+            caster.Spirit = 40;
+            progress.ChangeGil(10000);
+            progress.RemoveItem(247, progress.ItemCount(247));
+            progress.AddItem(247, 2);
+            progress.FrogCount = 28;
+        }
+        if (ability == 188)
+        {
+            caster.Magic = 25;
+        }
+        if (ability is 134 or 137 or 138 or 184 || ability == 49 && shortSummon)
         {
             caster.Status = 1 << 14;
             caster.Trance = 255;
         }
 
-        PartyMember ally = progress.Party.Members[1];
+        PartyMember ally = progress.Party.Members[progress.Party.Slots[1]];
         ally.Spirit = 20;
         ally.MaxHp = 500;
         ally.Hp = ability is 5 or 6 or 72 or 130 or 138 ? 0 : 300;
         ally.Mp = 2;
+        if (ability == 148)
+        {
+            ally.Hp = 10;
+        }
+        if (ability == 93)
+        {
+            caster.Status = 16;
+            ally.Status = 16;
+        }
 
+        return progress;
+    }
+
+    private static Ff9Battle Cast(Ff9Resources resources, GameProgress progress, int ability)
+    {
         byte[] globals = new byte[2048];
         globals[16] = 1;
-        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, 1, 1);
+        Ff9Battle battle = new(resources.LoadBattle(ability == 80 ? 96 : 305), progress, resources.Party, globals, 1, ability == 80 ? 0 : 1);
         IBattleEventHost script = battle;
         foreach (BattleUnit unit in battle.Units)
         {
@@ -122,7 +283,13 @@ internal static class BattleSkillTests
             if (!unit.IsPlayer)
             {
                 script.WriteMember(unit.Slot, 35, 3200);
-                script.WriteMember(unit.Slot, 36, unit.Slot == 4 ? 3000 : 3100);
+                int hp = ability switch
+                {
+                    183 => 700,
+                    184 => 1500,
+                    _ => 3000
+                };
+                script.WriteMember(unit.Slot, 36, unit.Slot == 4 ? hp : 3100);
             }
         }
 
@@ -137,10 +304,7 @@ internal static class BattleSkillTests
         }
         Require(battle.SelectedAbility == ability, "the current command list includes the learned skill");
         Press(Ff9Session.ConfirmButton);
-        if (summon)
-        {
-            progress.Random.State = 49;
-        }
+        progress.Random.State = 49;
         Press(Ff9Session.ConfirmButton);
         BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected skill did not start.");
         while (battle.Frame < timing.Impact && !battle.Finished)
@@ -152,75 +316,116 @@ internal static class BattleSkillTests
             battle.Tick();
         }
         Require(battle.Actions.Count == 0, "the skill waits for its own effect callback");
+        if (ability == 93)
+        {
+            Require(battle.AvailableItemCount(247) == 0 && progress.ItemCount(247) == 2, "Angel’s Snack reserves a remedy per recipient until impact");
+        }
         progress.Random.State = 49;
         battle.Tick();
         BattleAction action = battle.Actions.Single();
         Require(action.Frame == timing.Impact && !action.Miss, "the skill resolves on its scheduled frame");
-        BattleUnit actor = battle.Units[0];
-        BattleUnit partner = battle.Units[1];
-        BattleUnit first = battle.Units[2];
-        BattleUnit second = battle.Units[3];
-        if (summon)
-        {
-            var attack = resources.Party.Abilities[ability];
-            Require(actor.Mp == 100 - attack.MpCost && progress.SeenSummons.Contains(ability), "the summon spends MP once and registers the chosen variant");
-            if (ability is >= 68 and <= 71)
-            {
-                uint status = resources.Party.AddedStatuses[attack.AddedStatus] | (shortSummon ? 0u : 1u << 23);
-                Require(action.TargetMask == 3 && actor.Status == status && partner.Status == status, "full Carbuncle adds Protect to the selected jewel effect");
-                return;
-            }
-            if (ability == 49 && shortSummon)
-            {
-                int trance = actor.Trance;
-                while (battle.Frame < timing.End + 700 && battle.Actions.Count < 2 && !battle.Finished)
-                {
-                    foreach (BattleUnit unit in battle.Units.Skip(1))
-                    {
-                        script.WriteMember(unit.Slot, 40, 0);
-                    }
-                    battle.Tick();
-                }
-                Require(battle.Actions is [_, { Ability: 153, TargetMask: 48, Damage: > 0 }] && actor.Trance == trance - 70 && actor.Mp == 76 && battle.ReadySlot == 0, "the periodic Eidolon strikes again without consuming a second command, MP or gauge");
-            }
-        }
-        bool correct = ability switch
-        {
-            5 => partner.Hp == 125 && partner.Alive && action.TargetMask == 2,
-            6 => partner.Hp == 500 && partner.Alive && actor.Mp == 76,
-            15 => (first.Status & (1u << 28)) != 0,
-            22 => actor.Strength == caster.Strength + caster.Strength / 4,
-            49 => action.Damage == (shortSummon ? 1074 : 1612) && timing.Impact - timing.Start == (shortSummon ? 169 : 339),
-            55 => action.Damage == (shortSummon ? 1536 : 2304),
-            58 => action.Damage > 0 && (!first.Alive || !second.Alive),
-            72 => partner.Hp == 250 && first.Hp < 3000 && second.Hp < 3100 && action.TargetMask == 51,
-            74 => action.Damage == (shortSummon ? 2634 : 3952),
-            >= 49 and <= 74 => first.Hp < 3000 && second.Hp < 3100 && action.TargetMask == 48,
-            117 => first is { Hp: 2758, Mp: 157, LastImpact.MpDamage: 15 },
-            119 => first.Hp == 2800 && second.Hp == 2900,
-            120 => actor.Mp == 66 && partner.Mp == 4 && partner.LastImpact?.MpDamage == -2,
-            122 => actor.Mp == actor.MaxMp && partner.Mp == partner.MaxMp,
-            123 => first.Hp == 2626 && second.Hp == 2692,
-            124 => action.Damage == 121,
-            130 => partner.Hp == 200 && partner.Alive && action.TargetMask == 2,
-            138 => partner.Hp == 200 && actor.Hp == 480 && action.TargetMask == 3,
-            141 => actor is { Hp: 380, LastImpact.Damage: 100 } && action.Damage == 156,
-            142 => action.Damage == actor.MaxHp - actor.Hp,
-            143 => !first.Alive,
-            144 => first.Strength == 6,
-            145 => first.Defense == 5,
-            146 => first.MagicDefense == 5,
-            147 => first.Magic == 6,
-            151 => first.Hp == 2636 && second.Hp == 2708,
-            _ => throw new ArgumentOutOfRangeException(nameof(ability))
-        };
-        Require(correct, $"unexpected result for skill {ability}");
+        return battle;
 
         void Press(int buttons)
         {
             battle.Tick(new FieldInput(buttons));
             battle.Tick();
         }
+    }
+
+    internal static void CheckLastPhoenix(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [6, 1, -1, -1];
+        progress.Party.Join(resources.Party, 6, false, 6, 2, 6);
+        progress.AddItem(249, 99);
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 1);
+        IBattleEventHost script = battle;
+        IEventHost system = battle;
+        Require(system.ReadSystem(42) == 0, "Eiko in the party does not imply a pending Phoenix");
+        foreach (BattleUnit unit in battle.Units.Where(unit => unit.IsPlayer))
+        {
+            script.WriteMember(unit.Slot, 36, 0);
+        }
+        for (int tick = 0; tick < 100 && !battle.Finished && system.ReadSystem(42) == 0; tick++)
+        {
+            progress.Random.State = 49;
+            Advance();
+        }
+        Require(system.ReadSystem(42) == 1 && battle.CurrentTiming == null, "battle scripts observe a queued Phoenix as soon as the fall finishes");
+        Advance();
+        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The queued Phoenix never started.");
+        Require(timing is { Ability: 73, TargetMask: 3 } && system.ReadSystem(42) == 1, "the current system command keeps the selector set");
+        while (battle.Frame < timing.Impact && !battle.Finished)
+        {
+            Advance();
+        }
+        Require(!battle.Units[0].Alive && !battle.Units[1].Alive, "the party remains down before the effect callback");
+        Advance();
+        Require(battle.Units[0].Alive && battle.Units[1].Alive && progress.ItemCount(249) == 99, "Phoenix revives both members without spending a pinion");
+        while (battle.Frame <= timing.End && !battle.Finished)
+        {
+            Advance();
+        }
+        Require(system.ReadSystem(42) == 0 && battle.Result == 0 && battle.Actions is [{ Ability: 73 }], "the selector resets and ordinary combat resumes");
+
+        void Advance()
+        {
+            foreach (BattleUnit unit in battle.Units)
+            {
+                script.WriteMember(unit.Slot, 40, 0);
+            }
+            battle.Tick();
+        }
+    }
+
+    internal static void CheckShoulderEscape(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        PartyMember leader = progress.Party.Members[0];
+        leader.Level = 99;
+        leader.EquippedSupport = 1UL << (int)SupportAbility.FleeGil;
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 1);
+        IBattleEventHost script = battle;
+        foreach (BattleUnit unit in battle.Units)
+        {
+            script.WriteMember(unit.Slot, 40, 0);
+        }
+
+        FieldInput held = new(0xC00);
+        for (int tick = 0; tick < Ff9Session.FieldTicksPerSecond; tick++)
+        {
+            battle.Tick(held);
+        }
+        Require(progress.EscapeCount == 0, "holding for exactly one second has not rolled escape yet");
+        battle.Tick();
+        for (int tick = 0; tick < Ff9Session.FieldTicksPerSecond; tick++)
+        {
+            battle.Tick(held);
+        }
+        Require(progress.EscapeCount == 0, "releasing either shoulder resets the hold timer");
+        VerifyEscape(battle, progress, progress.Gil + 17, held);
+        Require(battle.Actions.Count == 0, "manual escape consumes no battle command or ATB turn");
+    }
+
+    private static void VerifyEscape(Ff9Battle battle, GameProgress progress, int expectedGil, FieldInput controls = default)
+    {
+        List<int> sounds = [];
+        battle.Sound += sound => sounds.Add(sound.Id);
+        battle.Tick(controls);
+        Require(battle.Phase == 5 && battle.Units[0].SequenceFade == 32 && battle.Units[1].SequenceFade == 30, "the running members start the shared escape fade");
+        for (int frame = 0; frame < 15; frame++)
+        {
+            battle.Tick();
+        }
+        Require(battle.Finished && battle.Result == 4 && progress.EscapeCount == 1, "escape completes once the running members disappear");
+        Require(sounds.SequenceEqual([2906, 2907, 2908]) && battle.Units.Take(2).All(unit => unit.Hidden), "the escape starts one sound group and hides both members");
+        Require(!battle.Rewards.Paid && battle.Rewards.AbilityPoints == 0 && progress.Gil == expectedGil, "escape clears normal rewards and applies the correct gil change");
+        battle.Tick();
+        Require(progress.Gil == expectedGil && progress.EscapeCount == 1, "the escape outcome is final");
     }
 
     private static void Require(bool condition, string message)

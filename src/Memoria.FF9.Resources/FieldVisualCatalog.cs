@@ -48,6 +48,8 @@ public sealed partial class Ff9Resources
     private FieldVisualCatalog? fieldVisuals;
     private FieldVisualCatalog FieldVisuals => fieldVisuals ??= ReadFieldVisuals();
 
+    public FieldMirrorQueue MirrorQueue => FieldVisuals.Mirror;
+
     public FieldMapManifest FieldMaps => FieldVisuals.Manifest;
 
     private FieldVisualCatalog ReadFieldVisuals()
@@ -78,9 +80,11 @@ public sealed partial class Ff9Resources
     }
 }
 
+public sealed record FieldMirrorQueue(IReadOnlySet<int> Fields, int Queue);
+
 internal sealed record FieldDepthOverride(int Field, int FirstOverlay, int LastOverlay, int Depth);
 
-internal sealed record FieldVisualCatalog(FieldMapManifest Manifest, string Language, string Background, int Overlay, int Sprite, IReadOnlySet<int> Fields, int Slot, int Depth, IReadOnlySet<(int Field, int Reference)> FullRange, float FullDivisor, FieldDepthOverride Absolute);
+internal sealed record FieldVisualCatalog(FieldMapManifest Manifest, string Language, string Background, int Overlay, int Sprite, IReadOnlySet<int> Fields, int Slot, int Depth, IReadOnlySet<(int Field, int Reference)> FullRange, float FullDivisor, FieldDepthOverride Absolute, FieldMirrorQueue Mirror);
 
 internal sealed partial class PartyTableReader
 {
@@ -119,6 +123,31 @@ internal sealed partial class PartyTableReader
         Open("FieldSPS", "_GenerateSPSPrims");
         (HashSet<(int, int)> pairs, float divisor) = SpriteColorRanges();
         index = 0x597;
+        (HashSet<int> fields, int skip) = VisualFields();
+        Expect(Ldarg_0);
+        Method(Call, "get_name");
+        string slotName = Text() ?? throw Invalid();
+        if (!slotName.StartsWith("SPS_", StringComparison.Ordinal) || !int.TryParse(slotName.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int slot))
+        {
+            throw Invalid();
+        }
+        Method(Callvirt, "Equals");
+        if (BranchTarget(Brfalse) != skip)
+        {
+            throw Invalid();
+        }
+        Expect(Ldarg_0);
+        int depth = Number();
+        ExpectField(Stfld, "FieldSPS", "zOffset");
+        if (index != skip)
+        {
+            throw Invalid();
+        }
+        return new FieldVisualCatalog(manifest, language, background, overlay, sprite, fields, slot, depth, pairs, divisor, ReadDepthOverride(), ReadMirrorQueue());
+    }
+
+    private (HashSet<int> Fields, int Skip) VisualFields()
+    {
         HashSet<int> fields = [];
         int matched = -1;
         int skip;
@@ -148,26 +177,24 @@ internal sealed partial class PartyTableReader
         {
             throw Invalid();
         }
-        Expect(Ldarg_0);
-        Method(Call, "get_name");
-        string slotName = Text() ?? throw Invalid();
-        if (!slotName.StartsWith("SPS_", StringComparison.Ordinal) || !int.TryParse(slotName.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int slot))
+        return (fields, skip);
+    }
+
+    private FieldMirrorQueue ReadMirrorQueue()
+    {
+        Open("fldchar", "FF9FieldCharDispatch");
+        index = 0x20f;
+        (HashSet<int> fields, int skip) = VisualFields();
+        Expect(Ldloc_s);
+        ExpectLocal(6);
+        Method(Callvirt, "get_material");
+        int queue = Number();
+        Method(Callvirt, "set_renderQueue");
+        if (index != skip || queue is < 0 or > 5000)
         {
             throw Invalid();
         }
-        Method(Callvirt, "Equals");
-        if (BranchTarget(Brfalse) != skip)
-        {
-            throw Invalid();
-        }
-        Expect(Ldarg_0);
-        int depth = Number();
-        ExpectField(Stfld, "FieldSPS", "zOffset");
-        if (index != skip)
-        {
-            throw Invalid();
-        }
-        return new FieldVisualCatalog(manifest, language, background, overlay, sprite, fields, slot, depth, pairs, divisor, ReadDepthOverride());
+        return new FieldMirrorQueue(fields, queue);
     }
 
     private FieldDepthOverride ReadDepthOverride()

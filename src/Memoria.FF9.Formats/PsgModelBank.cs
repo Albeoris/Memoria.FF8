@@ -6,7 +6,7 @@ namespace Memoria.FF9.Formats;
 public readonly record struct PsgPage(int Page, int Y, int Palette);
 
 /// <summary>Linked texture, model and skeletal motion sections of an effect.</summary>
-public sealed record PsgModelBank(PsgModel Model, PshMotion[] Motions, PsgPage[] Pages, FieldTextureBank Textures, ReadOnlyMemory<byte> Attributes)
+public sealed record PsgModelBank(PsgModel Model, PshMotion[] Motions, PsgPage[] Pages, FieldTextureBank Textures, FieldTextureTrack[] TextureAnimations)
 {
     public static PsgModelBank Read(ReadOnlyMemory<byte> images, ReadOnlyMemory<byte> geometry)
     {
@@ -67,7 +67,8 @@ public sealed record PsgModelBank(PsgModel Model, PshMotion[] Motions, PsgPage[]
             textures.Upload(images.Span, header + i * pageSize, (page & 15) * 64, (page & 16) * 16 + y, 64, 128);
             transfers[i] = new PsgPage(page, y, (230 + i) * 64 + 16);
         }
-        return new PsgModelBank(model, motions, transfers, textures, attributes);
+        FieldTextureTrack[] animations = attributes.IsEmpty ? [] : FieldTextureTrack.ParsePages(attributes.Span, pages);
+        return new PsgModelBank(model, motions, transfers, textures, animations);
 
         int Word(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(images.Span[offset..]);
         int Int(int offset) => BinaryPrimitives.ReadInt32LittleEndian(images.Span[offset..]);

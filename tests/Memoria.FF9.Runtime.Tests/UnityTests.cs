@@ -14,6 +14,7 @@ public static partial class UnityTests
         TestBundle();
         TestPixels();
         TestTypeTrees();
+        TestRotationTiming();
         TestShaderLayouts();
         TestFieldMapManifest();
         TestCardSheets();

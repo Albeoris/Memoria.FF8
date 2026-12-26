@@ -71,6 +71,8 @@ public enum SceneAlphaCoverage
 public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness)
 {
     public bool Luminance { get; init; }
+    /// <summary>Use the perspective-correct interpolation of (1 - vertex depth) instead of reciprocal W.</summary>
+    public bool ProjectedDepth { get; init; }
 }
 
 /// <summary>Fog density rises linearly below a horizontal plane. The camera height is relative to that plane.

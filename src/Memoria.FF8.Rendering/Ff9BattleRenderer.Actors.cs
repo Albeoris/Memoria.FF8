@@ -159,7 +159,7 @@ public sealed partial class Ff9BattleRenderer
         int motion = effect?.Motion ?? StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
         int tick = unit.AnimationFrame + (unit.StartsPaused ? 0 : openingFrame) + (unit.MotionPaused ? 0 : victoryFrame.GetValueOrDefault());
-        float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : IdleSample(tick, clip.FrameCount, clip.DurationSeconds);
+        float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : Ff9BattleEffectRig.SampleTime(clip, tick);
         float intensity = 1;
         if (victoryFrame is int elapsedTicks)
         {
@@ -178,7 +178,7 @@ public sealed partial class Ff9BattleRenderer
         else if (unit.Knockout is { } fall)
         {
             clip = effects.Rig.Clip(unit, fall.Motion);
-            sample = clip.DurationSeconds * Math.Min(1, fall.Frame / (float)clip.FrameCount);
+            sample = Ff9BattleEffectRig.SampleTime(clip, fall.Frame, loop: false);
             intensity = (fall.FadeRate ?? 32) / 32f;
         }
         else if (effect == null && unit.LastImpact is { Damage: > 0 } impact)
@@ -188,7 +188,7 @@ public sealed partial class Ff9BattleRenderer
             if (elapsed < hit.FrameCount)
             {
                 clip = hit;
-                sample = hit.DurationSeconds * elapsed / hit.FrameCount;
+                sample = Ff9BattleEffectRig.SampleTime(hit, elapsed, loop: false);
             }
         }
         if (unit.SequenceFade is int fadeLevel)
@@ -198,13 +198,6 @@ public sealed partial class Ff9BattleRenderer
         Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity);
         actors[unit.Slot] = pose;
         return pose;
-    }
-
-    internal static float IdleSample(int tick, int frameCount, float duration)
-    {
-        // The player samples the terminal frame before resetting and incrementing the counter.
-        int frame = tick <= 0 ? 0 : (tick - 1) % frameCount + 1;
-        return frame / (float)frameCount * duration;
     }
 
     private static int StandMotion(BattleUnit unit)
