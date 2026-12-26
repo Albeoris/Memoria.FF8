@@ -15,11 +15,15 @@ internal sealed partial class PartyTableReader(PEReader pe)
     private int index;
     private string method = "";
 
-    public void Open(string type, string name = ".cctor", string? afterField = null)
+    public void Open(string type, string name = ".cctor", string? afterField = null, int? parameterCount = null)
     {
         method = type + "." + name;
         TypeDefinition definition = FindType(type);
-        MethodDefinitionHandle handle = definition.GetMethods().Single(m => metadata.StringComparer.Equals(metadata.GetMethodDefinition(m).Name, name));
+        MethodDefinitionHandle handle = definition.GetMethods().Single(m =>
+        {
+            MethodDefinition candidate = metadata.GetMethodDefinition(m);
+            return metadata.StringComparer.Equals(candidate.Name, name) && (!parameterCount.HasValue || candidate.GetParameters().Count == parameterCount);
+        });
         code = pe.GetMethodBody(metadata.GetMethodDefinition(handle).RelativeVirtualAddress).GetILBytes() ?? throw Invalid();
         index = 0;
         if (afterField is not null)

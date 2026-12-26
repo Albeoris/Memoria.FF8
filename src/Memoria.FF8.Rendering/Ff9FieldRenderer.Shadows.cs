@@ -10,7 +10,7 @@ public sealed partial class Ff9FieldRenderer
     private FieldLighting lighting = new();
     private PixelImage? shadow;
 
-    private void DrawShadow(ITriangleRenderer target, View view, int depthShift, FieldActor actor, ActorPose pose, FieldActorLight light)
+    private void DrawShadow(ITriangleRenderer target, View view, int depthShift, FieldActor actor, FieldActorPose pose, FieldActorLight light)
     {
         if (actor.ShadowDisabled || (actor.Attributes & 16) != 0)
         {

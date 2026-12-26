@@ -141,11 +141,11 @@ public sealed partial class BattleUnit
     public int Row { get; internal set; }
     public int Level { get; }
     public int MaxHp { get; internal set; }
-    public int MaxMp { get; }
+    public int MaxMp { get; internal set; }
     public int Hp { get; internal set; }
     public int Mp { get; internal set; }
     public uint Status { get; internal set; }
-    public bool GaugeEnabled { get; }
+    public bool GaugeEnabled { get; private set; }
     public int Trance { get; internal set; }
     public bool TranceModel { get; internal set; }
     public BattleElementDefense Elements { get; internal set; }
@@ -168,7 +168,7 @@ public sealed partial class BattleUnit
     public BattleImpact? LastImpact { get; internal set; }
 
     internal bool MotionPaused => Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop | BattleCondition.Freeze);
-    internal bool StartsPaused { get; }
+    internal bool StartsPaused { get; private set; }
     internal int AnimationFrame { get; set; }
     internal int TextureFrame { get; set; }
     internal int VanishedMeshes => Has(BattleCondition.Vanish) ? Monster?.Meshes[1] ?? ushort.MaxValue : 0;
@@ -184,7 +184,7 @@ public sealed partial class BattleUnit
     public byte TargetBone { get; internal set; }
     internal bool BonusRegistered { get; set; }
     public int HiddenMeshes { get; internal set; }
-    internal bool EnteredAlive { get; }
+    internal bool EnteredAlive { get; private set; }
     public bool Expelled { get; internal set; }
     public BattleKnockoutPose? Knockout { get; internal set; }
     internal bool FellFromLowHp { get; private set; }

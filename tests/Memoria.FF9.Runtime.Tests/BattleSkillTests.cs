@@ -171,6 +171,32 @@ internal static class BattleSkillTests
         }
     }
 
+    internal static void CheckSummonCost(Ff9Resources resources)
+    {
+        Require(Cost(0, false) == 24, "normal summon cost");
+        Require(Cost(1, false) == 96, "the story's summon penalty is reflected in the menu");
+        Require(Cost(1, true) == 48, "Half MP applies after the story modifier");
+
+        int Cost(byte penalty, bool half)
+        {
+            GameProgress progress = SetupParty(resources, 49, false);
+            if (half)
+            {
+                progress.Party.Members[2].EquippedSupport |= 1UL << (int)SupportAbility.HalfMp;
+            }
+            byte[] globals = new byte[2048];
+            globals[18] = penalty;
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, 1, 1);
+            ((IBattleEventHost)battle).WriteMember(0, 40, battle.Units[0].MaxAtb);
+            for (int tick = 0; tick < 10 && battle.ReadySlot == null; tick++)
+            {
+                battle.Tick();
+            }
+            battle.Tick(new FieldInput(Ff9Session.MenuButton));
+            return battle.Choices.Single(choice => choice.Kind == BattleActionKind.Spell && choice.Ability == 49).Cost;
+        }
+    }
+
     private static GameProgress SetupParty(Ff9Resources resources, int ability, bool shortSummon)
     {
         int slot = ability switch
@@ -307,6 +333,7 @@ internal static class BattleSkillTests
         progress.Random.State = 49;
         Press(Ff9Session.ConfirmButton);
         BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected skill did not start.");
+        int? title = battle.BattleTitle ? battle.Frame - 1 : null;
         while (battle.Frame < timing.Impact && !battle.Finished)
         {
             foreach (BattleUnit unit in battle.Units.Skip(1))
@@ -314,6 +341,14 @@ internal static class BattleSkillTests
                 script.WriteMember(unit.Slot, 40, 0);
             }
             battle.Tick();
+            if (battle.BattleTitle)
+            {
+                title ??= battle.Frame - 1;
+            }
+        }
+        if (ability is 182 or 188)
+        {
+            Require(title != null && battle.BattleMessage == resources.BattleCommandTitle(ability), $"localized title for {ability} at {title} ({timing.Start}–{timing.Impact})");
         }
         Require(battle.Actions.Count == 0, "the skill waits for its own effect callback");
         if (ability == 93)

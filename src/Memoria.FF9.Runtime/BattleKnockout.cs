@@ -5,9 +5,11 @@ public readonly record struct BattleKnockoutPose(int Motion, int Frame, int? Fad
 
 public sealed partial class Ff9Battle
 {
+    internal readonly record struct Segment(int Start, int End, int Motion);
+    internal sealed record FallState(bool Down, int End, int Sound, int Fade, int StoppedMotion, Segment[] Clips);
+
     private sealed class KnockoutTrack(int start, bool down)
     {
-        private readonly record struct Segment(int Start, int End, int Motion);
         private readonly List<Segment> clips = [];
         private int stoppedMotion;
 
@@ -15,6 +17,20 @@ public sealed partial class Ff9Battle
         public int End { get; private set; } = start;
         public int Sound { get; set; } = -1;
         public int Fade { get; private set; } = -1;
+
+        public FallState Capture() => new(Down, End, Sound, Fade, stoppedMotion, [.. clips]);
+
+        public static KnockoutTrack Restore(FallState saved)
+        {
+            if (saved.End < 0 || saved.Clips == null || saved.Clips.Any(clip => clip.Start < 0 || clip.Start > clip.End || clip.End > saved.End) ||
+                saved.Fade >= 0 && (saved.Clips.Length == 0 || saved.Fade != saved.End - 16))
+            {
+                throw new InvalidDataException("Invalid saved knockout track.");
+            }
+            KnockoutTrack track = new(saved.End, saved.Down) { Sound = saved.Sound, Fade = saved.Fade, stoppedMotion = saved.StoppedMotion };
+            track.clips.AddRange(saved.Clips);
+            return track;
+        }
 
         public void Add(int motion, int length)
         {

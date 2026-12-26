@@ -34,6 +34,7 @@ public static partial class WorldTests
             TestUnderpass(resources);
             TestScenery(resources);
             TestFieldAnimations(resources);
+            TestFieldVisibility(resources);
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSpecialEncounterFlags(resources);
@@ -256,6 +257,46 @@ public static partial class WorldTests
         Require(walk.RandomEncounter && walk.Battle?.RainStrength == 0, "dry world battle clears field precipitation");
         walk.Tick();
         Require(walk.Battle?.Resources.Scene.Monsters.Count > 0, "installed encounter initialized");
+    }
+
+    private static void TestFieldVisibility(Ff9Resources resources)
+    {
+        Ff9Session session = StartField(resources, 2924, 11000);
+        Advance(session, game => game.State.Frame == 8, 8);
+        FieldActor actor = session.State.Actors[8];
+        Require(actor.RenderQueue == 2000 && actor.CameraVisible, "actor queue before field light shafts");
+        FieldCamera camera = session.Field.Background!.Cameras[session.State.Camera];
+        Matrix4x4 projection = camera.WorldToCamera;
+        Vector3 position = actor.Position;
+        actor.Position += new Vector3(projection.M13, projection.M23, projection.M33) * 32000;
+        session.Tick(default);
+        Require(actor.CameraVisible && actor.FrontCamera == false, "late update records the next camera flag");
+        session = Ff9Session.Restore(resources, session.Capture());
+        actor = session.State.Actors[8];
+        actor.Position = position;
+        session.Tick(default);
+        Require(!actor.CameraVisible && actor.FrontCamera == true, "event pass consumes the previous camera flag after restore");
+        session.Tick(default);
+        Require(actor.CameraVisible, "camera visibility resumes on the next frame");
+        actor.RenderQueue = null;
+        actor.FrontCamera = null;
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.State.Actors[8] is { CameraVisible: true, FrontCamera: true, RenderQueue: 2000 }, "absent presentation state derives from the restored actor");
+
+        Ff9Session street = StartField(resources, 2052, 9400);
+        Advance(street, game => game.State.Frame == 2, 2);
+        FieldActor carried = street.State.Actors[4];
+        Require(carried is { ParentId: 22, ParentBone: 16, Model: 555 }, "street prop attachment");
+        FieldActorPoses poses = new();
+        FieldActorPose prop = poses.Resolve(resources, street.Field, street.State, 4, street.State.Frame);
+        FieldCamera streetCamera = street.Field.Background!.Cameras[street.State.Camera];
+        float Depth(Vector3 point) => Vector3.Transform(point, streetCamera.WorldToCamera).Z / 4 + streetCamera.DepthOffset;
+        Require(Depth(carried.Position) < 0 && Depth(prop.World.Translation) is > 2343 and < 2345 && carried.FrontCamera == true, "visibility uses the carrier bone instead of the off-camera event coordinate");
+        street = Ff9Session.Restore(resources, street.Capture());
+        street.Tick(default);
+        poses.Clear();
+        FieldActorPose next = poses.Resolve(resources, street.Field, street.State, 4, street.State.Frame);
+        Require(street.State.Actors[4].CameraVisible && Depth(next.World.Translation) is > 2349 and < 2351, "attached actor advances on the restored pose");
     }
 
     private static void TestFieldAnimations(Ff9Resources resources)

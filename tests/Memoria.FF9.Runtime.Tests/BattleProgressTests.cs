@@ -17,6 +17,9 @@ internal static class BattleProgressTests
             5, 0xD4, 0, 121, 3, 41, 57, 125, 64, 0, 41, 57, 34, 44, 127,
             5, 0xD4, 1, 121, 3, 41, 57, 125, 16, 0, 41, 57, 35, 44, 127,
             5, 0xD4, 2, 121, 3, 41, 36, 125, 64, 0, 41, 36, 30, 44, 127,
+            5, 0xD4, 3, 122, 42, 125, 1, 0, 32, 44, 127,
+            5, 0xD4, 4, 122, 38, 125, 1, 0, 36, 44, 127,
+            5, 0xD4, 5, 122, 39, 125, 1, 0, 36, 44, 127,
             4
         ];
         byte[] program = new byte[142 + body.Length];
@@ -33,8 +36,15 @@ internal static class BattleProgressTests
         var snapshot = machine.Capture();
         machine.Tick();
         Require(machine.Globals[0] == 64 && machine.Globals[1] == 64 && machine.Globals[2] == 192, "nested member comparison and operand order");
+        Require(machine.Globals[3] == 0, "inactive Last Phoenix does not satisfy the script comparison");
+        Require(machine.Globals[4] == 1 && machine.Globals[5] == 0, "the weapon fire bit comes from the attacker");
+        host.Phoenix = true;
+        host.Weapon = 4;
+        host.Magic = 65;
         machine.Restore(snapshot);
         machine.Tick();
+        Require(machine.Globals[4] == 0 && machine.Globals[5] == 1, "the current spell has a separate elemental mask");
+        Require(machine.Globals[3] == 1, "the restored script sees a newly queued Last Phoenix");
         Require(machine.Globals[0] == 64 && machine.Globals[1] == 64 && machine.Globals[2] == 192, "nested comparison restored before execution");
     }
 
@@ -55,7 +65,18 @@ internal static class BattleProgressTests
         public void WriteMember(int slot, int property, int value) => throw new InvalidOperationException();
         public EventResult Execute(EventObject actor, int opcode, EventArguments args) => throw new InvalidOperationException();
         public int Evaluate(EventObject actor, int operation, int[] operands) => throw new InvalidOperationException();
-        public int ReadSystem(int index) => throw new InvalidOperationException();
+        public bool Phoenix { get; set; }
+        public int Weapon { get; set; } = 3;
+        public int Magic { get; set; }
+
+        public int ReadSystem(int index) => index switch
+        {
+            38 => Weapon,
+            39 => Magic,
+            42 => Convert.ToInt32(Phoenix),
+            _ => throw new InvalidOperationException()
+        };
+
         public int ReadObject(int id, int property) => throw new InvalidOperationException();
     }
 
@@ -198,6 +219,15 @@ internal static class BattleProgressTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_74") == "1")
         {
             TestInterrupt(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_112") == "1")
+        {
+            TestEnemyTurns(resources, 112);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_116") == "1")
+        {
+            TestEnemyTurns(resources, 116);
+            TestElementReaction(resources);
         }
         TestScriptedFormation(resources);
         TestRemovedEnemy(resources);
@@ -391,23 +421,52 @@ internal static class BattleProgressTests
     {
         foreach (int id in new[] { 67, 304, 305, 306, 309, 310, 22, 23, 24, 27, 28, 29 })
         {
-            BattleResources encounter = resources.LoadBattle(id);
-            int lower = 0;
-            for (int pattern = 0; pattern < encounter.Scene.Patterns.Count && lower < 100; pattern++)
-            {
-                int upper = Math.Min(100, lower + encounter.Scene.Patterns[pattern].Rate);
-                if (upper <= lower)
-                {
-                    continue;
-                }
-
-                CheckEnemyTurn(resources, encounter, pattern, lower, upper);
-                lower = upper;
-            }
+            TestEnemyTurns(resources, id);
 
             Ff9Battle battle = Fight(resources, id, Party(resources, 0, 1, 2, 3), 1);
             Require(battle.Result == 1 && battle.Rewards.Paid && battle.Actions.Any(action => action.Kind == BattleActionKind.Attack), $"formation {id} completed with commands");
         }
+    }
+
+    internal static void TestEnemyTurns(Ff9Resources resources, int id)
+    {
+        BattleResources encounter = resources.LoadBattle(id);
+        int lower = 0;
+        for (int pattern = 0; pattern < encounter.Scene.Patterns.Count && lower < 100; pattern++)
+        {
+            int upper = Math.Min(100, lower + encounter.Scene.Patterns[pattern].Rate);
+            if (upper <= lower)
+            {
+                continue;
+            }
+
+            CheckEnemyTurn(resources, encounter, pattern, lower, upper);
+            lower = upper;
+        }
+    }
+
+    internal static void TestElementReaction(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 3);
+        PartyMember knight = progress.Party.Members[3];
+        knight.Equipment[0] = 23;
+        knight.Hp = knight.MaxHp = 9000;
+        Ff9Battle battle = new(resources.LoadBattle(116), progress, resources.Party, new byte[2048], seed: 1);
+        IBattleEventHost script = battle;
+        IEventHost host = battle;
+        Require(host.ReadSystem(38) == -1 && host.ReadSystem(39) == -1, "no current weapon or spell before the first command");
+        script.WriteMember(0, 40, battle.Units[0].MaxAtb);
+        for (int tick = 0; tick < 300 && !battle.Finished && battle.Actions.Count < 2; tick++)
+        {
+            battle.Tick(battle.Actions.Count == 0 ? battle.AutoPlayInput() : default);
+            if (battle.Actions.Count == 1 && battle.Actions[0].Frame == tick)
+            {
+                Require(host.ReadSystem(38) == 1 && host.ReadSystem(39) == 0, "the attacking weapon is the only source of fire");
+                Require(!string.IsNullOrEmpty(battle.BattleMessage) && !battle.BattleTitle, "the fire reaction uses a full-width message");
+            }
+        }
+        Require(battle.Actions is [{ Kind: BattleActionKind.Attack }, { Kind: BattleActionKind.Counter, Slot: 4, Ability: 2, TargetMask: 1 }], "the enemy script countered the fire weapon");
+        Require(host.ReadSystem(38) == -1 && host.ReadSystem(39) == 1, "the enemy responds with fire and has no weapon");
     }
 
     private static void CheckEnemyTurn(Ff9Resources resources, BattleResources encounter, int pattern, int lower, int upper)

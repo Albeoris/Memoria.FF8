@@ -4,7 +4,7 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Battle
 {
-    bool IEventHost.IsWaiting(EventObject thread) => _messageOwner == thread.Id;
+    bool IEventHost.IsWaiting(EventObject thread) => _messageOwner?.Actor == thread.Id && _messageOwner.Level == thread.Level;
 
     private int _messagePriority;
     public bool BattleTitle { get; private set; }
@@ -48,6 +48,8 @@ public sealed partial class Ff9Battle
         {
             0 => _random.Byte(),
             6 or 33 => _progress.Gil,
+            8 => _signal,
+            9 => _choice,
             17 => _progress.TimerSeconds,
             20 => (int)Math.Min(8388607, _progress.Ticks / Ff9Session.FieldTicksPerSecond),
             21 => _progress.TimerVisible ? 1 : 0,
@@ -55,7 +57,8 @@ public sealed partial class Ff9Battle
             25 => SequencePlaying ? 1 : 0,
             26 => _inResult ? 1 : 0,
             27 => Result,
-            28 or 36 or 37 => ReadAction(index),
+            28 or 36 or 37 or 38 or 39 => ReadAction(index),
+            32 => (int)StartType,
             29 => _currentCommand?.Ability ?? 0,
             41 => Rewards.Experience,
             42 => LastPhoenixActive ? 1 : 0,
@@ -71,13 +74,18 @@ public sealed partial class Ff9Battle
     {
         if (_currentCommand is not Command current)
         {
-            return 0;
+            return index == 28 ? 0 : -1;
         }
 
         return index switch
         {
             36 => 1 << current.Slot,
             37 => current.TargetMask,
+            38 => Unit(current.Slot).Weapon?.Element ?? -1,
+            39 when Unit(current.Slot).Supports(SupportAbility.MagicElementNull) => 0,
+            39 when current.Kind == BattleActionKind.Item => BattleItem(current.Ability)?.Element ?? -1,
+            39 when !current.UsesAbility => 0,
+            39 => ResolveAbility(current).Element,
             _ when current.Reaction => current.CommandId,
             _ => current.Kind switch
             {
@@ -190,6 +198,9 @@ public sealed partial class Ff9Battle
                 unit.Hp = Math.Clamp(value, 0, unit.MaxHp);
                 unit.UpdateHealth();
                 break;
+            case 37:
+                unit.MaxMp = (short)value;
+                break;
             case 38:
                 unit.Mp = Math.Clamp(value, 0, unit.MaxMp);
                 break;
@@ -261,6 +272,18 @@ public sealed partial class Ff9Battle
             case 77:
                 unit.MagicEvasion = (byte)value;
                 break;
+            case 78:
+                _awaitingSummon = false;
+                unit.Atb = unit.MaxAtb;
+                unit.Queued = true;
+                unit.Status &= ~(uint)BattleCondition.Defend;
+                _commands.Enqueue(new Command(BattleActionKind.Spell, slot, (ushort)value, 187, 20));
+                if (ReadySlot == slot)
+                {
+                    ReadySlot = null;
+                    ResetSelection();
+                }
+                break;
             default:
                 throw new NotSupportedException($"Unsupported battle member write {property}.");
         }
@@ -276,13 +299,12 @@ public sealed partial class Ff9Battle
             case 0x1F:
             case 0x20:
             {
-                args.Byte();
-                args.Byte();
-                int id = args.UInt16();
-                Message = Resources.Messages.TryGetValue(id, out string? text) ? text : throw new InvalidDataException($"Missing battle message {id}.");
+                int window = args.Byte();
+                int flags = args.Byte();
+                OpenDialog(args.UInt16(), actor.Id, flags);
                 if (opcode == 0x1F)
                 {
-                    _messageOwner = actor.Id;
+                    _messageOwner = new DialogWait(actor.Id, actor.Level, window);
                     return EventResult.Yield;
                 }
 
@@ -334,8 +356,7 @@ public sealed partial class Ff9Battle
                 Finished = true;
                 return EventResult.Stop;
             case 0xEB:
-                Message = null;
-                _messageOwner = null;
+                CloseDialog();
                 break;
             case 0xEC:
                 Fade = new ScreenFade(args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte()).Begin(Frame, Fade);
@@ -386,6 +407,7 @@ public sealed partial class Ff9Battle
                 if (Phase == ScriptPhase)
                 {
                     Phase = ActivePhase;
+                    _awaitingSummon = _machine.Globals[193] != 0;
                 }
 
                 break;

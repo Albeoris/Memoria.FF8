@@ -61,11 +61,15 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void PaintMessage(Ff9MessageLayout layout, Rectangle content, float size, int? selection = null)
+    private void PaintMessage(Ff9MessageLayout layout, Rectangle content, float size, int? selection = null, int remaining = int.MaxValue)
     {
         float lineHeight = layout.LineHeight;
         foreach (Ff9MessageLine entry in layout.Lines)
         {
+            if (remaining == 0)
+            {
+                return;
+            }
             DialogueVisualLine line = entry.Line;
             Vector2 start = new Vector2(content.X, content.Y) + entry.Position;
             if (entry.Centered)
@@ -79,7 +83,12 @@ internal sealed partial class Ff9Scene
 
             foreach (DialoguePlacedRun placed in line.Runs)
             {
+                if (remaining == 0)
+                {
+                    return;
+                }
                 DialogueRun run = placed.Run;
+                string visible = remaining == int.MaxValue ? run.Text : ButtonPrompt.VisibleText(run, ref remaining);
                 Vector2 origin = start + new Vector2(placed.X, 0);
                 if (run.IsButton)
                 {
@@ -100,8 +109,8 @@ internal sealed partial class Ff9Scene
                         origin.Y += lineHeight * 0.28f;
                     }
                     Color color = run.Icon == 179 ? Accent : run.Color;
-                    text.DrawLineClipped(batch, run.Text, em, origin + new Vector2(Math.Max(1, em / 20)), Color.Black, content);
-                    text.DrawLineClipped(batch, run.Text, em, origin, color, content);
+                    text.DrawLineClipped(batch, visible, em, origin + new Vector2(Math.Max(1, em / 20)), Color.Black, content);
+                    text.DrawLineClipped(batch, visible, em, origin, color, content);
                 }
             }
         }

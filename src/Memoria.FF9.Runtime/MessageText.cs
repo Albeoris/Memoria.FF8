@@ -50,7 +50,7 @@ public sealed partial class GameProgress
         return output.ToString().Trim();
     }
 
-    public IReadOnlyList<MessagePart> MessageParts(Ff9Resources resources, FieldResources field, string source, IReadOnlyDictionary<int, int> values, Func<string, string>? button = null)
+    public IReadOnlyList<MessagePart> MessageParts(Ff9Resources resources, FieldResources? field, string source, IReadOnlyDictionary<int, int> values, Func<string, string>? button = null)
     {
         List<MessagePart> parts = [];
         int position = 0;
@@ -75,21 +75,9 @@ public sealed partial class GameProgress
                 continue;
             }
 
-            int character = tag switch
+            if (FieldMessages.TryCharacter(tag, out int index, out bool partySlot))
             {
-                "ZDNE" => 0,
-                "VIVI" => 1,
-                "DGGR" => 2,
-                "STNR" => 3,
-                "FRYA" => 4,
-                "QUIN" => 5,
-                "EIKO" => 6,
-                "AMRT" => 7,
-                "PTY1" or "PTY2" or "PTY3" or "PTY4" => Math.Max(0, Party.Slots[tag[3] - '1']),
-                _ => -1
-            };
-            if (character >= 0)
-            {
+                int character = partySlot ? Math.Max(0, Party.Slots[index]) : index;
                 AddText(CharacterName(resources, Party.Members[character]));
                 continue;
             }
@@ -118,7 +106,7 @@ public sealed partial class GameProgress
                     break;
                 case "TEXT":
                     int comma = args.IndexOf(',');
-                    if (comma > 0 && int.TryParse(args[..comma], CultureInfo.InvariantCulture, out int table) && (uint)table < field.TextTables.Length)
+                    if (field != null && comma > 0 && int.TryParse(args[..comma], CultureInfo.InvariantCulture, out int table) && (uint)table < field.TextTables.Length)
                     {
                         string[] options = field.TextTables[table];
                         int choice = Value(args[(comma + 1)..]);
@@ -138,6 +126,23 @@ public sealed partial class GameProgress
                     break;
                 case "XTAB":
                     parts.Add(new MessagePart(MessagePartKind.Tab, "", int.Parse(args, CultureInfo.InvariantCulture)));
+                    break;
+                case "MOVE":
+                    int split = args.IndexOf(',');
+                    if (split <= 0)
+                    {
+                        throw new InvalidDataException("A text offset requires two coordinates.");
+                    }
+                    int x = int.Parse(args[..split], CultureInfo.InvariantCulture) - 4;
+                    int y = int.Parse(args[(split + 1)..], CultureInfo.InvariantCulture);
+                    if (x != 0)
+                    {
+                        parts.Add(new MessagePart(MessagePartKind.Feed, "", x));
+                    }
+                    if (y != 0)
+                    {
+                        parts.Add(new MessagePart(MessagePartKind.Vertical, "", y));
+                    }
                     break;
                 case "FEED":
                     parts.Add(new MessagePart(MessagePartKind.Feed, "", int.Parse(args, CultureInfo.InvariantCulture)));

@@ -65,6 +65,8 @@ internal static class SessionTests
         Ff9Session after = Ff9Session.Restore(resources, resumed.Capture());
         TestPrompts(resources, resumed.Capture());
         TestDialogFocus(resources, resumed.Capture());
+        TestFloorCommands(resources, resumed.Capture());
+        TestAttachment(resources, resumed.Capture());
         after.Tick(new FieldInput(0, 0, 1));
         Require(after.State.Actors[17].Position.Z > before.Z && after.State.Actors[17].Triangle >= 0, "walk after field restore");
         AdvanceUntil(resumed, state => state.Naming.HasValue, 512);
@@ -72,17 +74,7 @@ internal static class SessionTests
         AdvanceUntil(resumed, _ => resumed.Battle != null, 1024);
         Require(resumed.Battle?.Resources.Id == 336, "event selected first encounter");
         int battleFrame = resumed.State.Frame;
-        bool rejected = false;
-        try
-        {
-            resumed.Capture();
-        }
-        catch (InvalidOperationException)
-        {
-            rejected = true;
-        }
-        Require(rejected, "no field-only checkpoint inside battle");
-        AdvanceUntil(resumed, _ => resumed.Battle == null, 4096);
+        BattleSnapshotTests.ResumeOpening(resources, resumed);
         Require(resumed.State.Frame == battleFrame && resumed.Progress.BattleResult == 1, "victory resumes the suspended field");
         Ff9Session returned = Ff9Session.Restore(resources, resumed.Capture());
         Require(returned.State.ReturningFromBattle && returned.Machine.Find(0)?.Tag == 10, "battle continuation retained by save");
@@ -270,9 +262,43 @@ internal static class SessionTests
         Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _), "manual input cannot walk across the indentation");
         Require(MovementGeometry.TryMove(mesh, from, step, 4, out FieldLocation land, player: false, scripted: true) && land.TriangleIndex == 1 && land.Position == new Vector3(4, 0, -32), "a scripted step can land on the adjoining triangle across a corner");
         Require(MovementGeometry.TryMove(mesh, from, new Vector2(6, -64), 4, out FieldLocation corrected, player: false, scripted: true) && corrected.TriangleIndex == 1 && corrected.Position.X < 10, "clearance is checked from the scripted landing");
+        Require(MovementGeometry.TryMove(mesh, from, new Vector2(9, 0), 4, out FieldLocation deflected, player: false, scripted: true) && deflected.Position.X is > 4 and < 12 && deflected.Position.Z > 32, "a scripted stride slightly beyond a wall is corrected against that wall");
         Require(!MovementGeometry.TryMove(mesh, from, new Vector2(32, -64), 4, out _, player: false, scripted: true), "scripted motion cannot finish outside the walkmesh");
         triangles[1] = triangles[1] with { Flags = 0 };
         Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _, player: false, scripted: true), "scripted motion cannot finish on a disabled floor");
+    }
+
+    private static void TestAttachment(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session game = Ff9Session.Restore(resources, ready);
+        FieldActor prop = game.State.Actors[0];
+        prop.Model = 223;
+        MovementTests.Commands(game, [0x4c, 0, 0, 255, 13, 0x26, 0, 21, 4]).Tick();
+        Require(prop.ParentId == null && prop.Speed == 21, "a missing carrier bone cannot create a self-reference");
+        game.State.Actors[1] = new FieldActor { Model = 98 };
+        MovementTests.Commands(game, [0x4c, 0, 0, 1, 13, 0x4c, 0, 0, 1, 254, 4]).Tick();
+        Require(prop is { ParentId: 1, ParentBone: 13 }, "a missing attachment point preserves an existing valid parent");
+        MovementTests.Commands(game, [0x4d, 0, 0, 4]).Tick();
+        Require(prop.ParentId == null, "detach releases the prop");
+    }
+
+    private static void TestFloorCommands(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session game = Ff9Session.Restore(resources, ready);
+        MovementTests.Commands(game, [
+            0xff, 3, 0, 0, 255,
+            0xff, 4, 0, 0, 0,
+            0xff, 5, 2, 0, 0x7d, 0, 2, 0x7f,
+            0xff, 6, 0, 0, 1,
+            0xff, 7, 0, 0, 0xfe, 0xff, 6, 0,
+            0xff, 8, 0, 0, 1,
+            0xff, 2, 0, 0, 1,
+            0x26, 0, 17, 4]).Tick();
+        FieldFloorMotion motion = game.State.FloorSimulation!.Tracks[0];
+        Require(motion is { Flags: 31, Axis: 1, Rate: 512, Phase: 512, Minimum: -2, Maximum: 6, Current: 2 } && game.State.Actors[0].Speed == 17, "extended floor commands read expression flags and signed ranges and sample the cosine on activation");
+        game.Tick();
+        game = Ff9Session.Restore(resources, game.Capture());
+        Require(game.State.FloorSimulation!.Tracks[0] is { Phase: 1024, Current: 6, Previous: 2 }, "floor simulation advances once after script execution and survives restoration");
     }
 
     private static void TestMovingFloor()
@@ -304,6 +330,29 @@ internal static class SessionTests
         Require(resumed.Mesh.Triangles[0].Neighbors.A == 2 && resumed.Mesh.Edges[0].CloneIndex == 2, "reverse links to the moving floor survive a save");
         resumed.SetFrame(0, 0);
         Require(restored.Actors[0].Position == new Vector3(32, 0, 64) && resumed.Mesh.Triangles[0].Neighbors.A == 1, "the next platform step restores the original position and link");
+
+        FieldFloorMotion motion = resumed.Motion(2);
+        motion.Floor = 1;
+        motion.Axis = 1;
+        motion.Maximum = 4;
+        motion.Rate = 512;
+        motion.SetMode(24);
+        motion.SetActive(true);
+        resumed.AdvanceFloors();
+        Require(resumed.Mesh.Floors[1].Position.Y == -2 && restored.Actors[0].Position.Y == -2 && source.Floors[1].Position.Y == 0, "a simulated floor and its occupant apply the first sample together");
+        snapshot = JsonSerializer.SerializeToUtf8Bytes(restored, options);
+        restored = JsonSerializer.Deserialize<FieldState>(snapshot, options)!;
+        resumed = new FieldWalkmeshController(source, restored);
+        motion = resumed.Motion(2);
+        Require(resumed.Mesh.GetTriangle(1).A.Y == -2 && motion.Current == 4 && motion.Previous == 2, "restore the applied geometry separately from the next displacement");
+        resumed.AdvanceFloors();
+        Require(restored.Actors[0].Position.Y == -4 && motion.Rate == -512, "a reversing track changes direction at its upper bound");
+        resumed.AdvanceFloors();
+        resumed.AdvanceFloors();
+        Require(restored.Actors[0].Position.Y == -1, "the loop continues in the opposite direction");
+        motion.SetActive(false);
+        resumed.AdvanceFloors();
+        Require(restored.Actors[0].Position.Y == -1, "stopping a track preserves its last displayed sample");
     }
 
     private static void TestContact()
@@ -422,9 +471,20 @@ internal static class SessionTests
         DialogPage first = pages[0];
         Require(pages.Length == 2 && first.Steps.Length == 3 && !first.TakesFocus && first.Timer == -1, "timed non-modal message");
         Require(first is { Tail: DialogTail.UpperLeft, ForceTail: true } && first.Offset == new Vector3(5, -10, 15), "dialog tail and eye offset");
-        Require(first.Steps[0] is { Wait: 30, Signal: null } && first.Steps[1] is { Wait: 25, Signal: 1 } && first.Steps[2] is { Wait: 0, Signal: null, Increments: 1 }, "defer script signals until the corresponding wait expires");
+        Require(first.Steps[0] is { Wait: 30, Signals: [] } && first.Steps[1] is { Wait: 25, Signals: [{ Seconds: 0, Value: 1 }] } && first.Steps[2] is { Wait: 0, Signals: [{ Seconds: 0, Value: null }] }, "defer script signals until the corresponding wait expires");
         Require(first.Source[first.Steps[0].VisibleLength - 1] == 'A' && first.Source[first.Steps[1].VisibleLength - 1] == 'B', "visible text at each delay");
         Require(pages[1] is { Choices: 3, Masked: true, Cancel: 1, TakesFocus: true } && pages[1].Position == (4, 10), "choice and layout are scoped to one page");
+
+        DialogPage timed = DialogPage.Parse("[SIGL=0][SPED=2]AB[INCS][SPED=-1]C[SIGL=3]")[0];
+        Require(timed.Steps[0].Signals is [{ Seconds: 0, Value: 0 }, { Seconds: 0.5, Value: null }, { Seconds: 0.53125, Value: 3 }], "each signal follows the elapsed text at the active speed");
+        DialogPage immediate = DialogPage.Parse("[IMME][SIGL=0]AB[SIGL=1]")[0];
+        Require(immediate.Steps[0].Signals is [{ Seconds: 0, Value: 0 }, { Seconds: 0, Value: 1 }], "immediate text signals fire in order at opening");
+        Require(immediate.Steps[0].VisibleCharacters(0) == int.MaxValue, "immediate text is fully visible");
+        Require(timed.Steps[0].VisibleCharacters(0) == 1 && timed.Steps[0].VisibleCharacters(0.25) == 2 && timed.Steps[0].VisibleCharacters(0.5) == 3, "the current speed controls glyphs and signals");
+        DialogPage name = DialogPage.Parse("[SPED=2][ZDNE]A\u0301\n[ICON=27][INCS][WAIT=4]BCD")[0];
+        DialogStep[] measured = name.ResolveTiming(_ => 5);
+        Require(measured[0].Signals.Single().Seconds == 1.75 && measured[0].VisibleCharacters(1.5) == 7, "name length, combining mark and icon count before a signal");
+        Require(measured[1].VisibleCharacters(0.25) == 9 && measured[1].Duration == 0.75, "speed persists across waits and the final run is included");
     }
 
     private static void TestDialogFocus(Ff9Resources resources, byte[] ready)
@@ -441,6 +501,23 @@ internal static class SessionTests
         game = Ff9Session.Restore(resources, visible);
         game.Tick(new FieldInput(Ff9Session.MenuButton));
         Require(game.State.Menu != null && game.State.Dialogs.ContainsKey(window), "open menu with non-modal text");
+
+        game = Ff9Session.Restore(resources, ready);
+        game.State.Signal = 5;
+        MovementTests.Commands(game, [0x20, 0, window, 128, 105, 0, 0x26, 1, 0x7a, 8, 0x7f, 4]).Tick();
+        Require(game.State.Actors[0].Speed == 5 && game.State.Signal == 5, "opening a scripted message does not emit a trailing increment");
+        game.Tick();
+        int shown = game.VisibleCharacters(game.State.Dialogs[window], game.Field.Page(105, 0));
+        game = Ff9Session.Restore(resources, game.Capture());
+        Require(shown > 0 && shown == game.VisibleCharacters(game.State.Dialogs[window], game.Field.Page(105, 0)), "restoring a half-printed message keeps the visible prefix");
+        for (int tick = 0; tick < Ff9Session.FieldTicksPerSecond && game.State.Signal == 5; tick++)
+        {
+            game.Tick();
+        }
+        Require(game.State.Signal == 6 && game.State.Dialogs.ContainsKey(window), "pending increment completes after restoration and leaves the message open");
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Tick();
+        Require(game.State.Signal == 6, "a completed increment does not replay");
 
         game = Ff9Session.Restore(resources, ready);
         game.State.Dialogs[window] = new DialogState { TextId = 130, Timer = -1, Flags = 8, ChoiceCount = 4, ChoiceMask = 0b1101 };

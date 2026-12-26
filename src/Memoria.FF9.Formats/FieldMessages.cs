@@ -6,6 +6,24 @@ namespace Memoria.FF9.Formats;
 /// <summary>Message numbers advance at each STRT marker. TXID selects a new base in sparse banks.</summary>
 public static class FieldMessages
 {
+    public static bool TryCharacter(ReadOnlySpan<char> tag, out int index, out bool partySlot)
+    {
+        partySlot = tag is "PTY1" or "PTY2" or "PTY3" or "PTY4";
+        index = partySlot ? tag[3] - '1' : tag switch
+        {
+            "ZDNE" => 0,
+            "VIVI" => 1,
+            "DGGR" => 2,
+            "STNR" => 3,
+            "FRYA" => 4,
+            "QUIN" => 5,
+            "EIKO" => 6,
+            "AMRT" => 7,
+            _ => -1
+        };
+        return index >= 0;
+    }
+
     public static string[][] ReadTables(IReadOnlyDictionary<int, string> messages)
     {
         List<string[]> tables = [];

@@ -2,11 +2,22 @@ using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Runtime;
 
+public sealed partial class Ff9Battle
+{
+    private int SpellCost(BattleUnit actor, BattleAttack attack)
+    {
+        int cost = attack.MpCost;
+        if (_machine.Globals[18] != 0 && (attack.Type & 4) != 0)
+        {
+            cost *= 4;
+        }
+        return actor.Supports(SupportAbility.HalfMp) ? cost / 2 : cost;
+    }
+}
+
 public sealed partial class BattleUnit
 {
     internal bool Supports(SupportAbility ability) => Member?.HasSupport(ability) == true;
-
-    internal int SpellCost(BattleAttack spell) => Supports(SupportAbility.HalfMp) ? spell.MpCost / 2 : spell.MpCost;
 
     private (uint Permanent, uint Immune) SupportStatuses()
     {

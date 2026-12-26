@@ -21,7 +21,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     private IReadOnlyList<BattleCameraSample> victoryTrack = [];
     private int? victoryFade;
 
-    public bool Opening => current?.Frame == 0 && openingFrame < Math.Max(cameraTrack.Count - 1, Ff9BattleEffectNative.WipeFrames);
+    private int OpeningLength => Math.Max(cameraTrack.Count - 1, Ff9BattleEffectNative.WipeFrames);
+    public bool Opening => current?.Frame == 0 && openingFrame < OpeningLength;
 
     public int RewardDelay(Ff9Battle battle)
     {
@@ -49,7 +50,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         {
             return false;
         }
-        openingFrame++;
+        battle.OpeningFrame = ++openingFrame;
         return true;
     }
 
@@ -60,7 +61,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             LoadArena(battle.Resources.Id);
             cameraTrack = Ff9BattleEffectNative.CaptureCamera(resources, battle);
             players = battle.Units.Count(unit => unit.IsPlayer);
-            openingFrame = 0;
+            openingFrame = battle.Frame > 0 ? OpeningLength : Math.Clamp(battle.OpeningFrame, 0, OpeningLength);
             victoryTrack = [];
             victoryFade = null;
             weapons.Clear();
@@ -100,7 +101,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             camera = cameraTrack[Opening ? Math.Min(openingFrame, cameraTrack.Count - 1) : cameraTrack.Count - 1];
         }
         View view = View.Create(width, height, camera);
-        PrepareCapture(battle);
+        PrepareCapture(renderer, battle);
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {

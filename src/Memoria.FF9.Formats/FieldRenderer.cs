@@ -11,6 +11,19 @@ public static class FieldRenderer
     private const int Pitch = Tile + 2 * Gutter;
     public const int Scale = Tile / 16;
 
+    public static float MinimumAlpha(FieldBlend mode) => mode == FieldBlend.Add ? 0.01f : 0.1f;
+
+    private static int Layer(FieldBlend mode)
+    {
+        return mode switch
+        {
+            FieldBlend.Normal => 0,
+            FieldBlend.Alpha => 1,
+            FieldBlend.Add or FieldBlend.Subtract or FieldBlend.AddQuarter => 2,
+            _ => throw new InvalidDataException("Unsupported field sprite blend.")
+        };
+    }
+
     // Select the requested frame of each background sequence for a preview. The event runtime
     // can instead supply its own overlay poses to Compose, including visibility and scrolling.
     public static FieldFrame Render(FieldBackground background, int atlasWidth, int atlasHeight, ReadOnlySpan<byte> atlasRgba, int cameraIndex = 0, int frame = 0)
@@ -95,19 +108,27 @@ public static class FieldRenderer
             output.Rgba[i] = 255;
         }
 
-        // Stable ordering preserves the original atlas order for coplanar sprites.
-        foreach (DrawTile tile in tiles.OrderByDescending(t => t.Depth))
+        // The normal and alpha queues can occlude later passes even for
+        // fractional coverage. A single queue only needs back-to-front order.
+        int[]? depth = null;
+        if (tiles.Count != 0 && tiles.Any(t => Layer(t.Sprite.Blend) != Layer(tiles[0].Sprite.Blend)))
+        {
+            depth = new int[width * height];
+            Array.Fill(depth, int.MaxValue);
+        }
+        foreach (DrawTile tile in tiles.OrderBy(t => Layer(t.Sprite.Blend)).ThenByDescending(t => t.Depth).ThenBy(t => t.Sprite.AtlasIndex))
         {
             int sourceX = tile.Sprite.AtlasIndex % columns * Pitch + Gutter;
             int sourceY = tile.Sprite.AtlasIndex / columns * Pitch + Gutter;
-            Draw(output, tile, atlasRgba, atlasWidth, sourceX, sourceY);
+            Draw(output, tile, atlasRgba, atlasWidth, sourceX, sourceY, depth);
         }
 
         return output;
     }
 
-    private static void Draw(FieldFrame output, DrawTile tile, ReadOnlySpan<byte> atlas, int atlasWidth, int sourceX, int sourceY)
+    private static void Draw(FieldFrame output, DrawTile tile, ReadOnlySpan<byte> atlas, int atlasWidth, int sourceX, int sourceY, int[]? depth)
     {
+        int threshold = (int)MathF.Ceiling(MinimumAlpha(tile.Sprite.Blend) * 255);
         int left = Math.Max(0, -tile.X);
         int right = Math.Min(Tile, output.Width - tile.X);
         int bottom = Math.Min(Tile, output.Height - tile.Y);
@@ -118,9 +139,13 @@ public static class FieldRenderer
             for (int x = left; x < right; x++, src += 4, dst += 4)
             {
                 int alpha = atlas[src + 3];
-                if (alpha < 26)
+                if (alpha < threshold || depth != null && tile.Depth > depth[dst / 4])
                 {
                     continue;
+                }
+                if (depth != null && tile.Sprite.Blend != FieldBlend.Add)
+                {
+                    depth[dst / 4] = tile.Depth;
                 }
 
                 if (alpha == 255 && tile.Sprite.Blend == FieldBlend.Normal)
@@ -137,9 +162,10 @@ public static class FieldRenderer
                     {
                         FieldBlend.Normal => foreground + (background * (255 - alpha) + 127) / 255,
                         FieldBlend.Alpha => (foreground * alpha + background * (255 - alpha) + 127) / 255,
-                        FieldBlend.Add => background + foreground,
+                        // ABR 3 sets output alpha to a quarter. Its One/One
+                        // factors use the full premultiplied color.
+                        FieldBlend.Add or FieldBlend.AddQuarter => background + foreground,
                         FieldBlend.Subtract => background - foreground,
-                        FieldBlend.AddQuarter => background + foreground / 4,
                         _ => throw new InvalidDataException("Unsupported field sprite blend.")
                     };
                     output.Rgba[dst + channel] = (byte)Math.Clamp(value, 0, 255);

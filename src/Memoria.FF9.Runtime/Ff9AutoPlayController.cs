@@ -122,7 +122,7 @@ public sealed class Ff9AutoPlayController
             {
                 return new FieldInput(hint.PromptButton);
             }
-            bool prompted = field.Bubble.HasValue || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && (dialog.Flags == 0 || dialog.RaiseOffset != 0 && dialog.WaitTicks == 0));
+            bool prompted = field.Bubble.HasValue || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && (dialog.Flags is 0 or 16 || dialog.RaiseOffset != 0 && dialog.WaitTicks == 0));
             return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (prompted ? confirm : default);
         }
 

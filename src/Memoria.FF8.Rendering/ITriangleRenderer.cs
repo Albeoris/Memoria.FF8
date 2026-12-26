@@ -81,6 +81,8 @@ public sealed record TriangleFogProfile(float FocalLength, Vector3 VerticalAxis,
 
 public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlend Blend = TriangleBlend.Replace, TriangleDepthComparison DepthComparison = TriangleDepthComparison.LessEqual, bool DepthWrite = true, float MinimumAlpha = 1f / 255, TriangleSampler Sampler = TriangleSampler.PointWrap)
 {
+    /// <summary>A device-local copy of a previous draw, mutually exclusive with Texture.</summary>
+    public IFramebufferTexture? Framebuffer { get; init; }
     public TriangleDetail? Detail { get; init; }
     public bool DynamicTexture { get; init; }
     public bool TextureSelectsAlpha { get; init; } = true;
@@ -146,6 +148,27 @@ public interface INativeBattlePcFramebufferCaptureSource
 public interface IBattlePcFramebufferTailRenderer
 {
     INativeBattlePcFramebufferCaptureSource? TryDrawBattlePcFramebufferTail(INativeBattlePcFramebufferCaptureSource? previous, NativeBattlePcFramebufferCaptureProfile profile, NativeBattlePcRenderViewport viewport, ReadOnlySpan<TriangleVertex> vertices, TriangleBlend blend, uint diffuseArgb);
+}
+
+/// <summary>A retained screen texture. The caller owns its lifetime through the last submission that samples it.</summary>
+public interface IFramebufferTexture : IDisposable
+{
+    int Width { get; }
+    int Height { get; }
+}
+
+public enum FramebufferFormat
+{
+    Rgba32,
+    Rgb24,
+    Rgb565
+}
+
+/// <summary>Samples pixel centres on the rendering device without a round trip through system memory.</summary>
+public interface IFramebufferTextureRenderer
+{
+    IFramebufferTexture CreateFramebufferTexture(int width, int height);
+    void CaptureTexture(PixelBounds source, IFramebufferTexture destination, FramebufferFormat format = FramebufferFormat.Rgba32, bool flipY = false);
 }
 
 /// <summary>Optional readback of the active scene after pending triangles have been submitted.</summary>

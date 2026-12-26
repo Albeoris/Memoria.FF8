@@ -1,5 +1,6 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Runtime;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -16,19 +17,23 @@ public sealed partial class Ff9BattleEffectRenderer
     {
         public int Frame = -1;
         public Ff9BattleGroundCapture? Request;
-        public PixelImage? Ground;
+        public CapturedPage? Ground;
         public ScreenSample? DisplayCopy;
-        public PixelImage? Previous;
-        public readonly List<PixelImage> Writes = [];
-        public PixelImage? Latest => Writes.Count == 0 ? Previous : Writes[^1];
+        public ScreenSample? Snapshot;
+        public CapturedPage? Previous;
+        public readonly List<CapturedPage> Writes = [];
+        public CapturedPage? Latest => Writes.Count == 0 ? Previous : Writes[^1];
     }
 
     private readonly Dictionary<BattlePerformance.Playback, TargetState> targets = new(ReferenceEqualityComparer.Instance);
     private BattlePerformance? targetOwner;
     private ITriangleRenderer? offscreen;
 
-    internal void PrepareCapture(Ff9Battle battle, Action<ITriangleRenderer, Ff9BattleGroundCapture, int, float>? drawGround)
+    private bool devicePages;
+
+    internal void PrepareCapture(ITriangleRenderer display, Ff9Battle battle, Action<ITriangleRenderer, Ff9BattleGroundCapture, int, float>? drawGround)
     {
+        devicePages = display is IFramebufferTextureRenderer;
         if (targetOwner == null)
         {
             return;
@@ -60,7 +65,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 {
                     if (drawGround == null)
                     {
-                        state.Ground = new PixelImage(256, 256);
+                        state.Ground = new CapturedPage(new PixelImage(256, 256), null);
                     }
                     else
                     {
@@ -110,9 +115,9 @@ public sealed partial class Ff9BattleEffectRenderer
         return offscreen;
     }
 
-    private static void RestoreTarget(ITriangleRenderer renderer, PixelImage image)
+    private static void RestoreTarget(ITriangleRenderer renderer, CapturedPage page)
     {
-        TriangleMaterial material = new(image, TriangleBlend.Replace, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp);
+        TriangleMaterial material = new(page.Image, TriangleBlend.Replace, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp) { Framebuffer = page.Texture };
         TriangleVertex Corner(Vector2 uv) => new(uv * new Vector2(TargetWidth, 256), 0, 1, uv, Vector4.One);
         TriangleVertex a = Corner(Vector2.Zero);
         TriangleVertex b = Corner(Vector2.UnitX);
@@ -122,9 +127,15 @@ public sealed partial class Ff9BattleEffectRenderer
         renderer.Draw(c, b, d, material);
     }
 
-    private static PixelImage ReadTarget(ITriangleRenderer renderer, bool generated)
+    private CapturedPage ReadTarget(ITriangleRenderer renderer, bool generated)
     {
         int width = generated ? TargetWidth : 256;
+        if (devicePages && renderer is IFramebufferTextureRenderer gpu)
+        {
+            IFramebufferTexture surface = AcquireScreen(gpu, width, 256);
+            gpu.CaptureTexture(new PixelBounds(0, 0, width, 256), surface, generated ? FramebufferFormat.Rgb565 : FramebufferFormat.Rgba32, flipY: !generated);
+            return new CapturedPage(null, surface);
+        }
         if (!((IFramebufferCaptureRenderer)renderer).TryCaptureArgb(out uint[] pixels) || pixels.Length != width * 256)
         {
             throw new InvalidDataException("Unable to read the battle effect render target.");
@@ -144,6 +155,6 @@ public sealed partial class Ff9BattleEffectRenderer
                 ? new Rgba32((byte)((r & 248) | r >> 5), (byte)((g & 252) | g >> 6), (byte)((b & 248) | b >> 5), 255)
                 : new Rgba32(r, g, b, (byte)(pixel >> 24));
         }
-        return image;
+        return new CapturedPage(image, null);
     }
 }

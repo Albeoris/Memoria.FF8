@@ -24,6 +24,18 @@ public sealed partial class Ff9Battle
         {
             return ChooseItem(item, enemy);
         }
+        // In solo combat the final actor cannot rely on another healer or a revival.
+        // Keep the full restore for the last third of HP after potions run out.
+        if (actor.Hp * 3 <= actor.MaxHp && !actor.Has(BattleCondition.Zombie | BattleCondition.Petrify) &&
+            !Units.Any(unit => unit.IsPlayer && unit != actor && unit.Active && unit.EnteredAlive) &&
+            !RestorativePending(actor) && FindItem(69) < 0)
+        {
+            int elixir = FindItem(71);
+            if (elixir >= 0)
+            {
+                return ChooseItem(elixir, actor);
+            }
+        }
         if (_choices.Count > 0)
         {
             return PressMenu(Ff9Session.CancelButton);
@@ -268,7 +280,7 @@ public sealed partial class Ff9Battle
             // Compare only damage still needed to defeat this target. When
             // both spells finish it, keep the extra MP for the next turn.
             int amount = ExpectedDamage(actor, enemy, ability);
-            if (amount > damage || amount == damage && best >= 0 && choice.Cost < actor.SpellCost(_catalog.Abilities[best]))
+            if (amount > damage || amount == damage && best >= 0 && choice.Cost < SpellCost(actor, _catalog.Abilities[best]))
             {
                 damage = amount;
                 best = choice.Ability;
@@ -279,7 +291,7 @@ public sealed partial class Ff9Battle
 
     // Base output before variance or critical rolls. Planning is read-only
     // and must not consume any numbers from the battle random stream.
-    private static int ExpectedDamage(BattleUnit actor, BattleUnit enemy, BattleAttack? ability)
+    private int ExpectedDamage(BattleUnit actor, BattleUnit enemy, BattleAttack? ability)
     {
         if (ability != null && !actor.Supports(SupportAbility.ReflectNull) && Reflects(enemy, ability))
         {
@@ -294,7 +306,7 @@ public sealed partial class Ff9Battle
             9 => ability.Power,
             19 => weapon.Power * ability.Power / 10,
             63 => weapon.Power + ability.Power,
-            _ => weapon.Power
+            _ => WeaponPower(actor, weapon.Power)
         };
         if (magic && enemy.Has(BattleCondition.Shell))
         {
@@ -302,7 +314,7 @@ public sealed partial class Ff9Battle
         }
         if (ability == null)
         {
-            if (actor.Supports(SupportAbility.Healer) && !IsUndead(enemy))
+            if (CannotReach(actor) || (weapon.Program == 6 ? IsUndead(enemy) : actor.Supports(SupportAbility.Healer) && !IsUndead(enemy)))
             {
                 return 0;
             }

@@ -224,11 +224,6 @@ internal sealed class Ff9Game : GamePresentationHost
         {
             return;
         }
-        if (session.Battle != null)
-        {
-            scene.Notice("Save after the battle ends.");
-            return;
-        }
 
         try
         {

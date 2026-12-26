@@ -1,3 +1,4 @@
+using System.Numerics;
 using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Runtime;
@@ -8,13 +9,28 @@ public sealed class FieldWalkmeshController
     private readonly FieldState state;
     private readonly FieldTriangle[] triangles;
     private readonly FieldEdge[] edges;
+    private readonly IReadOnlyList<FieldFloor> origins;
+    private readonly FieldFloor[] floors;
 
     public FieldWalkmeshController(FieldWalkmesh source, FieldState state)
     {
         this.state = state;
         triangles = [.. source.Triangles];
         edges = [.. source.Edges];
-        Mesh = source with { Triangles = triangles, Edges = edges };
+        origins = source.Floors;
+        floors = [.. origins];
+        Mesh = source with { Triangles = triangles, Edges = edges, Floors = floors };
+        if (state.FloorSimulation is { } simulation)
+        {
+            foreach ((int floor, Vector3 position) in simulation.Positions)
+            {
+                if ((uint)floor >= floors.Length)
+                {
+                    throw new InvalidDataException($"Invalid simulated floor {floor}.");
+                }
+                floors[floor] = floors[floor] with { Position = position };
+            }
+        }
         foreach ((int index, bool enabled) in state.ActiveTriangles)
         {
             ApplyTriangle(index, enabled);
@@ -66,6 +82,60 @@ public sealed class FieldWalkmeshController
         foreach (int triangle in Mesh.Floors[index].Triangles)
         {
             SetTriangle(triangle, enabled);
+        }
+    }
+
+    public FieldFloorMotion Motion(int index)
+    {
+        if ((uint)index >= FieldFloorMotion.Capacity)
+        {
+            throw new InvalidDataException($"Invalid floor simulation {index}.");
+        }
+        FloorSimulation simulation = state.FloorSimulation ??= new FloorSimulation();
+        if (!simulation.Tracks.TryGetValue(index, out FieldFloorMotion? track))
+        {
+            track = new FieldFloorMotion();
+            simulation.Tracks.Add(index, track);
+        }
+        return track;
+    }
+
+    public void AdvanceFloors()
+    {
+        if (state.FloorSimulation is not { } simulation)
+        {
+            return;
+        }
+
+        foreach ((int index, FieldFloorMotion track) in simulation.Tracks)
+        {
+            if (!track.IsMoving)
+            {
+                continue;
+            }
+            int floor = track.Floor;
+            int axis = track.Axis;
+            if ((uint)index >= FieldFloorMotion.Capacity || (uint)floor >= floors.Length || (uint)axis >= 3)
+            {
+                throw new InvalidDataException($"Invalid floor simulation {index} for floor {floor}, axis {axis}.");
+            }
+
+            // Floor placement is absolute relative to the original geometry.
+            // Occupants move by the difference between the two samples.
+            Vector3 position = floors[floor].Position;
+            position[axis] = (short)(origins[floor].Position[axis] - track.Current);
+            simulation.Positions[floor] = position;
+            floors[floor] = floors[floor] with { Position = position };
+            foreach (FieldActor actor in state.Actors.Values)
+            {
+                if (actor.Pathing && actor.Floor == floor && actor.Triangle >= 0)
+                {
+                    Vector3 point = actor.Position;
+                    point[axis] -= track.Current - track.Previous;
+                    actor.Position = point;
+                }
+            }
+            track.Evaluate();
         }
     }
 

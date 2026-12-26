@@ -7,7 +7,7 @@ namespace Memoria.FF9.Runtime;
 public sealed record BattleMemberReward(int Experience, int Levels, int[] Mastered);
 
 /// <summary>Bonuses registered during a fight, before the result script decides the payout.</summary>
-public sealed class BattleRewards
+public sealed partial class BattleRewards
 {
     private readonly HashSet<(BattleMonster Monster, int Slot)> _taken = [];
     private readonly List<int> _items = [];

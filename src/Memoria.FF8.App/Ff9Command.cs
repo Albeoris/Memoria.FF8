@@ -116,7 +116,7 @@ internal static class Ff9Command
             Console.Error.WriteLine("Game over.");
             return 3;
         }
-        if (output != null && session.Battle == null)
+        if (output != null)
         {
             session.Save(output);
         }

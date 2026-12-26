@@ -27,7 +27,7 @@ public sealed partial class Ff9BattleEffectRenderer
 
     // Each draw area has its own blend order. Preserve stream order inside
     // the flat, textured and line groups and flush before sampling a target.
-    private void FlushPrimitives(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, float scale, ScreenSample? screen, PixelImage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
+    private void FlushPrimitives(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
     {
         foreach (List<Primitive> batch in batches)
         {
@@ -78,10 +78,15 @@ public sealed partial class Ff9BattleEffectRenderer
             throw new InvalidDataException($"Missing presentation parameters for effect {effect}.");
         }
         BattleEffectStyle style = resources.BattleEffectStyles[effect];
+        if (!style.SubtractKeys.IsEmpty)
+        {
+            style = style with { SubtractOrder = style.SubtractOrderAt(frame.NativeFrame) };
+        }
+        ScreenSample? sample = style.Transfer == EffectImageTransfer.Capture ? state?.Snapshot : writing ? pending : source;
         int page = 0;
         bool inArea = false;
         int write = 0;
-        PixelImage? generated = state?.Previous;
+        CapturedPage? generated = state?.Previous;
         Vector2 offset = default;
         foreach (List<Primitive> batch in batches)
         {
@@ -106,7 +111,7 @@ public sealed partial class Ff9BattleEffectRenderer
             }
             if (command == 0xE4)
             {
-                FlushPrimitives(renderer, frame, scale, writing ? pending : source, generated, state, pages, style);
+                FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style);
                 bool opening = Word(packet, 10) != 0;
                 if (opening)
                 {
@@ -140,10 +145,10 @@ public sealed partial class Ff9BattleEffectRenderer
         {
             throw new InvalidDataException("Unclosed battle effect drawing area.");
         }
-        FlushPrimitives(renderer, frame, scale, writing ? pending : source, generated, state, pages, style);
+        FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style);
     }
 
-    private void DrawPrimitive(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, ReadOnlySpan<byte> packet, int texturePage, Vector2 start, float scale, ScreenSample? screen, PixelImage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
+    private void DrawPrimitive(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, ReadOnlySpan<byte> packet, int texturePage, Vector2 start, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
     {
         Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
         int command = packet[7];
@@ -171,6 +176,7 @@ public sealed partial class Ff9BattleEffectRenderer
         Vector2 uvSize = new(256);
         Vector2 uvOffset = default;
         PixelImage? target = null;
+        CapturedPage? capture = null;
         EffectPageKey key = PageKey(texturePage, palette);
         if (textured && pages != null && pages.TryGetValue(key, out EffectTexture? binding))
         {
@@ -182,7 +188,7 @@ public sealed partial class Ff9BattleEffectRenderer
         }
         else if (feedback)
         {
-            target = screen?.Image ?? throw new NotSupportedException("The selected effect has no captured scene to sample.");
+            capture = screen?.Page ?? throw new NotSupportedException("The selected effect has no captured scene to sample.");
             uvSize = new Vector2(320, 240);
             uvOffset.Y = copy ? -1 : -0.5f;
         }
@@ -192,23 +198,23 @@ public sealed partial class Ff9BattleEffectRenderer
             int pageY = (texturePage & 16) * 16;
             if (frame.Screen is { } display && (uint)(pageX - display.X) < display.Width && (uint)(pageY - display.Y) < display.Height)
             {
-                target = state?.DisplayCopy?.Image ?? throw new NotSupportedException("The selected effect has no display copy to sample.");
+                capture = state?.DisplayCopy?.Page ?? throw new NotSupportedException("The selected effect has no display copy to sample.");
                 uvOffset = new Vector2(display.SourceX + pageX - display.X, display.SourceY + pageY - display.Y);
                 uvSize = new Vector2(320, 220);
             }
             else if (state?.Request is { } ground && (texturePage & 31) == ((ground.X >> 6) | (ground.Y >> 8 << 4)))
             {
-                target = state.Ground;
+                capture = state.Ground;
             }
             else if (generated != null)
             {
-                target = generated;
+                capture = generated;
                 uvOffset.X = pageX - TargetX;
                 uvSize.X = TargetWidth;
             }
             else if (style.Screen is { } redirected && key == redirected.Key)
             {
-                target = screen?.Image ?? throw new NotSupportedException("Missing the preceding battle image for a mapped screen page.");
+                capture = screen?.Page ?? throw new NotSupportedException("Missing the preceding battle image for a mapped screen page.");
                 uvOffset = redirected.Origin - new Vector2(0.5f, redirected.Size.Y + 0.5f);
                 uvSize = new Vector2(redirected.Size.X, -redirected.Size.Y);
             }
@@ -291,10 +297,10 @@ public sealed partial class Ff9BattleEffectRenderer
 
         int pass = !semi ? 0 : abr == 2 ? 2 : 1;
         TriangleBlend blend = effectBlends[pass, textured ? 1 : 0];
-        PixelImage? image = target ?? (textured ? frame.Memory.Texture(texturePage, palette) : null);
+        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? frame.Memory.Texture(texturePage, palette) : null);
         TriangleSampler sampler = point ? TriangleSampler.PointClamp : TriangleSampler.LinearClamp;
         float cutoff = !semi && textured ? style.Threshold : 0;
-        TriangleMaterial material = new(image, blend, TriangleDepthComparison.Always, false, cutoff, sampler);
+        TriangleMaterial material = new(image, blend, TriangleDepthComparison.Always, false, cutoff, sampler) { Framebuffer = capture?.Texture };
         renderer.Draw(vertices[0], vertices[1], vertices[2], material);
         if (count == 4)
         {

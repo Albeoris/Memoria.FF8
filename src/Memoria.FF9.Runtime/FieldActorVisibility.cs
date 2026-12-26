@@ -1,0 +1,51 @@
+using System.Numerics;
+using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class FieldActor
+{
+    public bool? FrontCamera { get; set; }
+    public bool CameraVisible { get; set; } = true;
+    public int? RenderQueue { get; set; }
+}
+
+public sealed partial class Ff9Session
+{
+    private readonly FieldActorPoses carrierPoses = new();
+
+    private void UpdateFieldVisibility(FieldBackground background, bool restoring = false)
+    {
+        carrierPoses.Clear();
+        FieldCamera camera = background.Cameras[State.Camera];
+        FieldActorDisplay profile = resources.FieldActors;
+        foreach (EventObject item in Machine.Objects)
+        {
+            if (!State.Actors.TryGetValue(item.Id, out FieldActor? actor) || actor.Model < 0 || restoring && actor.FrontCamera.HasValue)
+            {
+                continue;
+            }
+
+            // Renderer selection runs in the event pass. The late camera update
+            // supplies the latch for the next event pass, even for hidden meshes.
+            bool previous = actor.FrontCamera ?? true;
+            Vector3 position = actor.Position;
+            if (actor.ParentId is int parent && State.Actors.TryGetValue(parent, out FieldActor? carrier) && carrier.Model >= 0)
+            {
+                int frame = restoring ? State.Frame : State.Frame + 1;
+                FieldActorPose pose = carrierPoses.Resolve(resources, Field, State, parent, frame);
+                position = pose.Attachment(actor.ParentBone, actor.ParentOffset).Translation;
+            }
+            float z = Vector3.Transform(position, camera.WorldToCamera).Z;
+            float depth = MathF.ScaleB(z, -background.DepthShift) + camera.DepthOffset;
+            actor.FrontCamera = profile.InFront(State.Map, item.ScriptId, depth, previous);
+            actor.CameraVisible = restoring ? actor.FrontCamera.Value : previous;
+            if (restoring)
+            {
+                actor.RenderQueue ??= profile.PositionQueue(State.Map, item.Id, actor.Position) ?? profile.InitialQueue(State.Map, item.ScriptId);
+            }
+        }
+    }
+}

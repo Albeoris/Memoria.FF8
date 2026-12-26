@@ -114,6 +114,9 @@ public static class BattleTests
         Require(styles.Length == 511 && resources.BattleEffectAlpha.SequenceEqual([63, 127, 127, 31]), "installed blend settings");
         Require(styles[1] == new BattleEffectStyle(2, 0.0295f, false, 2), "default effect style");
         Require(styles[86].Threshold == 0.05f && styles[381] is { Intensity: 1.5f, SubtractOrder: 0 }, "effect coverage and intensity");
+        Require(styles[149].Transfer == EffectImageTransfer.Ignore && styles[274].Transfer == EffectImageTransfer.Capture && styles[293].Transfer == EffectImageTransfer.Move, "image transfers and one-shot snapshots");
+        BattleEffectStyle track = styles[381];
+        Require(track.SubtractOrderAt(1003) == 0 && track.SubtractOrderAt(1004) == 2 && track.SubtractOrderAt(1192) == 2 && track.SubtractOrderAt(1193) == 0, "native frame boundaries of the subtractive pass");
         Require(styles[490] is { AddFirst: true, SubtractOrder: 1 }, "combination of independent render-order flags");
         const string name = "GEO_MON_B3_196";
         PsgModel model = resources.ReadEffectModel(name);

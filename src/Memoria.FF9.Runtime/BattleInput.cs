@@ -94,7 +94,7 @@ public sealed partial class Ff9Battle
             _choices.Add(new BattleChoice(BattleActionKind.Defend, 4, _catalog.Commands[4].Ability, 0, 0));
         }
 
-        int reserved = _firstCast is { } first ? actor.SpellCost(_catalog.Abilities[first.Ability]) : 0;
+        int reserved = _firstCast is { } first ? SpellCost(actor, _catalog.Abilities[first.Ability]) : 0;
         foreach (BattleChoice choice in LearnedSpells(actor))
         {
             if (_firstCast is { } cast && (cast.CommandId != choice.CommandId || choice.Cost + reserved > actor.Mp))
@@ -288,7 +288,7 @@ public sealed partial class Ff9Battle
         {
             return true;
         }
-        int other = _firstCast is { } first ? actor.SpellCost(_catalog.Abilities[first.Ability]) : 0;
+        int other = _firstCast is { } first ? SpellCost(actor, _catalog.Abilities[first.Ability]) : 0;
         return choice.Cost + other <= actor.Mp && LearnedSpells(actor).Contains(choice);
     }
 
@@ -343,7 +343,7 @@ public sealed partial class Ff9Battle
                 }
                 _firstCast = null;
             }
-            else if (actor.Mp >= actor.SpellCost(_catalog.Abilities[ability]) * 2)
+            else if (actor.Mp >= SpellCost(actor, _catalog.Abilities[ability]) * 2)
             {
                 _firstCast = action;
             }
@@ -423,7 +423,7 @@ public sealed partial class Ff9Battle
             {
                 int ability = current[i] == 20 ? SummonVariant(member, abilities[j]) : abilities[j];
                 BattleAttack attack = _catalog.Abilities[ability];
-                if (actor.SpellCost(attack) > actor.Mp || actor.Has(BattleCondition.Silence) && (attack.Category & 2) != 0)
+                if (SpellCost(actor, attack) > actor.Mp || (attack.Category & 2) != 0 && (actor.Has(BattleCondition.Silence) || Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic)))
                 {
                     continue;
                 }
@@ -432,7 +432,7 @@ public sealed partial class Ff9Battle
                     : member.Abilities.Contains(standard[j]);
                 if (learned && attack.Cursor is not (9 or 10 or 14 or 15) && attack.Program is >= 9 and <= 41 or 43 or 45 or 46 or >= 49 and <= 54 or 57 or 59 or 60 or 61 or 63 or >= 66 and <= 68 or >= 84 and <= 87 or 103 or 108 or 109)
                 {
-                    yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, actor.SpellCost(attack), 0);
+                    yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, SpellCost(actor, attack), 0);
                 }
             }
         }

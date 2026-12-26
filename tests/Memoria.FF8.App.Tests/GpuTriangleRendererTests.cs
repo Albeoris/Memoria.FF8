@@ -222,6 +222,35 @@ public sealed class GpuTriangleRendererTests
     }
 
     [Fact]
+    public void Retained_framebuffer_textures_survive_rebinding_and_keep_draw_order_without_readback()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        using IFramebufferTexture first = renderer.CreateFramebufferTexture(8, 8);
+        using IFramebufferTexture second = renderer.CreateFramebufferTexture(4, 4);
+        TriangleMaterial copy = new(null, TriangleBlend.Replace, TriangleDepthComparison.Always, false, 0) { Framebuffer = first, PreserveTargetAlpha = false };
+        renderer.Begin(16, 16, Vector4.Zero);
+        Quad(renderer, new(null), new Vector4(1, 0, 0, 1));
+        renderer.CaptureTexture(new PixelBounds(0, 0, 16, 16), first, FramebufferFormat.Rgb24);
+        Quad(renderer, new(null), new Vector4(0, 1, 0, 1));
+        renderer.CaptureTexture(new PixelBounds(1, 2, 8, 10), second);
+        Quad(renderer, copy, Vector4.One);
+        Quad(renderer, copy with { Framebuffer = second, Blend = TriangleBlend.Add, PreserveTargetAlpha = true }, Vector4.One);
+        renderer.End();
+        Assert.Equal(0, renderer.FrameReadbacks);
+        Assert.Equal(0, renderer.FrameTextureUploads);
+        Assert.All(GpuTestDevice.Read(renderer.Target), pixel => Assert.Equal(new Color(255, 255, 0, 255), pixel));
+
+        renderer.Begin(16, 16, Vector4.One);
+        Quad(renderer, copy with { Framebuffer = second }, Vector4.One);
+        renderer.CaptureTexture(new PixelBounds(0, 0, 16, 16), first);
+        Quad(renderer, copy, Vector4.One);
+        renderer.End();
+        Assert.Equal(0, renderer.FrameReadbacks);
+        Assert.All(GpuTestDevice.Read(renderer.Target), pixel => Assert.Equal(new Color(0, 255, 0, 0), pixel));
+    }
+
+    [Fact]
     public void Ordered_material_runs_share_an_upload_and_readback_splits_the_stream()
     {
         using GpuTestDevice device = new();

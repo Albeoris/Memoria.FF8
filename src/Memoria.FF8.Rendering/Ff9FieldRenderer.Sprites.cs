@@ -58,7 +58,7 @@ public sealed partial class Ff9FieldRenderer
                     continue;
                 }
 
-                ActorPose pose = ResolvePose(state, attachment.A);
+                FieldActorPose pose = ResolvePose(state, attachment.A);
                 int bone = pose.Model.FindNode("bone" + attachment.B.ToString("D3", CultureInfo.InvariantCulture));
                 if (bone < 0)
                 {

@@ -145,6 +145,67 @@ public sealed class Ff9BattleTargetTests
     }
 
     [Fact]
+    public void InstalledSummonMovesTheSubtractivePassAtTheNativeFrameBoundary()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_381") == "1", "Select the installed FFIX summon.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Battle battle = Cast(resources, 2, 64, out _, mp: 240);
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        Assert.Equal(381, resources.Party.Abilities[command.Ability].VisualId);
+        Pass capture = new();
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer scene = new(resources, () => capture);
+        while (battle.Frame < command.Start + 1192)
+        {
+            battle.Tick();
+        }
+        scene.Draw(gpu, battle, 320, 220);
+        Assert.Equal([TriangleBlend.Replace, TriangleBlend.Alpha, TriangleBlend.AlphaAdd, TriangleBlend.Subtract], capture.Blends);
+        battle.Tick();
+        scene.Draw(gpu, battle, 320, 220);
+        Assert.Equal([TriangleBlend.Replace, TriangleBlend.Subtract, TriangleBlend.Alpha, TriangleBlend.AlphaAdd], capture.Blends);
+        while (battle.Frame < command.End)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(command.Impact, Assert.Single(battle.Actions, action => action.Kind == BattleActionKind.Spell).Frame);
+    }
+
+    [Fact]
+    public void InstalledGeneratedPagesMatchTheirQuantizedReadbackAfterSkippedFrames()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_11_GPU") == "1", "Select the installed FFIX generated spell texture.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Battle battle = Cast(resources, 6, 10, out _);
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer reference = new(resources, () => new GpuTriangleRenderer(device.Device));
+        Display display = new(gpu);
+        GpuTriangleRenderer? offscreen = null;
+        using Ff9BattleRenderer direct = new(resources, () => offscreen = new GpuTriangleRenderer(device.Device));
+        foreach (int frame in new[] { 60, 62, 62, 65 })
+        {
+            while (battle.Frame <= command.Start + frame)
+            {
+                battle.Tick();
+            }
+            reference.Draw(display, battle, 640, 440);
+            Assert.True(display.Generated);
+            var expected = GpuTestDevice.Read(gpu.Target);
+            direct.Draw(gpu, battle, 640, 440);
+            Assert.Equal(0, gpu.FrameReadbacks);
+            Assert.Equal(0, offscreen?.FrameReadbacks);
+            Assert.True(expected.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        }
+    }
+
+    [Fact]
     public void InstalledDemiUsesRenderedFloor()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_98_GPU") == "1", "Select the installed FFIX Demi GPU check.");
@@ -176,6 +237,62 @@ public sealed class Ff9BattleTargetTests
         display.SuppressGenerated = false;
         scene.Draw(display, battle, 640, 440);
         Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        GpuTriangleRenderer? offscreen = null;
+        using Ff9BattleRenderer direct = new(resources, () => offscreen = new GpuTriangleRenderer(device.Device));
+        direct.Draw(gpu, battle, 640, 440);
+        Assert.Equal(0, gpu.FrameReadbacks);
+        Assert.Equal(0, offscreen?.FrameReadbacks);
+        Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+    }
+
+    [Theory]
+    [InlineData(45, 274)]
+    [InlineData(338, 293)]
+    public void InstalledFeedbackKeepsTheSelectedSceneAcrossRepeatedPresentations(int id, int effect)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1", "Select the installed FFIX feedback effect.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = id == 45 ? [3, 0, 1, 2] : [0, 5, 6, 7];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 3000;
+        }
+
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, new byte[2048], seed: 1);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer reference = new(resources);
+        using Ff9BattleRenderer direct = new(resources);
+        Display display = new(gpu);
+        int samples = 0;
+        while (battle.Frame < 2400 && !battle.Finished && samples < 5)
+        {
+            battle.Tick(id == 45 || battle.Frame < 225 ? default : battle.AutoPlayInput());
+            if (battle.CurrentTiming is not { Kind: BattleActionKind.EnemyCommand } active || resources.ReadBattleEffectCue(id, active.Ability)?.Id != effect)
+            {
+                continue;
+            }
+            int before = display.Copies;
+            reference.Draw(display, battle, 640, 440);
+            if (display.Copies == before && samples == 0)
+            {
+                continue;
+            }
+            var expected = GpuTestDevice.Read(gpu.Target);
+            for (int repeat = 0; repeat < 2; repeat++)
+            {
+                direct.Draw(gpu, battle, 640, 440);
+                Assert.Equal(0, gpu.FrameReadbacks);
+                Assert.True(expected.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+            }
+            samples++;
+        }
+        Assert.Equal(5, samples);
+        Assert.Equal(effect == 274 ? 1 : samples, display.Copies);
     }
 
     [Fact]
@@ -200,6 +317,7 @@ public sealed class Ff9BattleTargetTests
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
         using Ff9BattleRenderer scene = new(resources, () => new GpuTriangleRenderer(device.Device));
+        using Ff9BattleRenderer direct = new(resources, () => new GpuTriangleRenderer(device.Device));
         Display display = new(gpu);
         Present(57);
         Assert.Equal(1, display.Copies);
@@ -225,6 +343,13 @@ public sealed class Ff9BattleTargetTests
                 battle.Tick();
             }
             scene.Draw(display, battle, 320, 220);
+            if (!display.SuppressScreen)
+            {
+                var reference = GpuTestDevice.Read(gpu.Target);
+                direct.Draw(gpu, battle, 320, 220);
+                Assert.Equal(0, gpu.FrameReadbacks);
+                Assert.True(reference.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+            }
         }
     }
 
@@ -295,7 +420,7 @@ public sealed class Ff9BattleTargetTests
         }
     }
 
-    private static Ff9Battle Cast(Ff9Resources resources, int caster, int ability, out GameProgress progress)
+    private static Ff9Battle Cast(Ff9Resources resources, int caster, int ability, out GameProgress progress, int? mp = null)
     {
         progress = new GameProgress();
         PartyState.Initialize(resources.Party, progress);
@@ -304,6 +429,10 @@ public sealed class Ff9BattleTargetTests
             progress.Party.Join(resources.Party, 10, true, 6, resources.Party.Categories[6], 6);
         }
         progress.Party.Slots = [caster, -1, -1, -1];
+        if (mp is int value)
+        {
+            progress.Party.Members[caster].Mp = progress.Party.Members[caster].MaxMp = value;
+        }
         progress.Party.Members[caster].Abilities = [ability];
         Ff9Battle battle = new(resources.LoadBattle(226), progress, resources.Party, new byte[2048], seed: 1);
         ((IBattleEventHost)battle).WriteMember(0, 40, ushort.MaxValue);
@@ -341,12 +470,14 @@ public sealed class Ff9BattleTargetTests
         public int Restored { get; private set; }
         public int Textured { get; private set; }
         public int Writes { get; private set; }
+        public List<TriangleBlend> Blends { get; } = [];
         public Vector2? FirstTile { get; private set; }
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
             Assert.False(Active);
             Active = true;
+            Blends.Clear();
             this.width = width;
         }
 
@@ -375,6 +506,10 @@ public sealed class Ff9BattleTargetTests
             {
                 GroundTriangles++;
                 return;
+            }
+            if (Blends.Count == 0 || Blends[^1] != material.Blend)
+            {
+                Blends.Add(material.Blend);
             }
             if (material.DepthComparison != TriangleDepthComparison.Always)
             {

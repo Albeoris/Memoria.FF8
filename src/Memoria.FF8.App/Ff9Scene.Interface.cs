@@ -149,7 +149,7 @@ internal sealed partial class Ff9Scene
         if ((battle.Message ?? battle.BattleMessage) is { } message)
         {
             IReadOnlyList<MessagePart> parts = session.Progress.MessageParts(resources, session.Field, message, battle.MessageValues, code => ButtonLabel(keyboard, code));
-            DrawBattleMessage(bounds, parts);
+            DrawBattleMessage(bounds, parts, battle.Message == null && battle.BattleTitle, message.Contains('\n'), battle.Dialog, battle.VisibleCharacters);
         }
         if (battle.Message == null && battle.ReadySlot.HasValue)
         {

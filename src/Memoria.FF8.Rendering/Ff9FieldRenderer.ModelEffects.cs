@@ -5,12 +5,6 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private static Matrix4x4 Rotation(FieldActor actor)
-    {
-        float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
-        return Matrix4x4.CreateRotationX(actor.Pitch * MathF.Tau / 256) * Matrix4x4.CreateRotationY(heading) * Matrix4x4.CreateRotationZ(actor.Roll * MathF.Tau / 256);
-    }
-
     internal static Matrix4x4 Mirror(FieldActor actor)
     {
         // The separate field model retains the source orientation and uses its
@@ -18,27 +12,35 @@ public sealed partial class Ff9FieldRenderer
         ModelEffect point = actor.Effects.GetValueOrDefault(9);
         Vector3 origin = actor.Position with { Y = -actor.Position.Y };
         origin += 2 * new Vector3(point.A, point.B, point.C);
-        return Matrix4x4.CreateScale(-1, -1, 1) * Rotation(actor) * Matrix4x4.CreateTranslation(origin);
+        return Matrix4x4.CreateScale(-1, -1, 1) * FieldActorPose.Rotation(actor) * Matrix4x4.CreateTranslation(origin);
     }
 
-    private static int ClipSlice(ReadOnlySpan<CameraSpaceVertex> vertices, Span<CameraSpaceVertex> output, float height, Matrix4x4 camera)
+    internal readonly record struct FieldVertex(Vector2 Position, float Depth, Vector2 Uv, float Y)
     {
-        // Field coordinates are positive down. The script cuts away the part
-        // below a horizontal plane, independently of the camera's orientation.
+        public bool InFront { get; } = true;
+
+        public TriangleVertex Vertex(Vector4 color) => new(Position, Depth, 1, Uv, color);
+    }
+
+    internal static int ClipSlice(ReadOnlySpan<FieldVertex> vertices, Span<FieldVertex> output, float height)
+    {
+        // Positive field Y points down. The fragment program compares this
+        // interpolated height to the slice plane after screen projection.
         int count = 0;
-        CameraSpaceVertex previous = vertices[^1];
-        foreach (CameraSpaceVertex current in vertices)
+        FieldVertex previous = vertices[^1];
+        foreach (FieldVertex current in vertices)
         {
-            bool inside = current.Position.Y <= height;
-            if (inside != (previous.Position.Y <= height))
+            bool inside = current.Y <= height;
+            if (inside != (previous.Y <= height))
             {
-                float t = (height - previous.Position.Y) / (current.Position.Y - previous.Position.Y);
-                Vector3 crossing = Vector3.Lerp(previous.Position, current.Position, t);
-                output[count++] = new CameraSpaceVertex(Vector3.Transform(crossing, camera), Vector2.Lerp(previous.Uv, current.Uv, t));
+                float t = (height - previous.Y) / (current.Y - previous.Y);
+                Vector2 screen = Vector2.Lerp(previous.Position, current.Position, t);
+                float depth = previous.Depth + (current.Depth - previous.Depth) * t;
+                output[count++] = new FieldVertex(screen, depth, Vector2.Lerp(previous.Uv, current.Uv, t), height);
             }
             if (inside)
             {
-                output[count++] = new CameraSpaceVertex(Vector3.Transform(current.Position, camera), current.Uv);
+                output[count++] = current;
             }
             previous = current;
         }

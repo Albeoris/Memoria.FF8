@@ -4,7 +4,7 @@ using Memoria.FF9.Events;
 namespace Memoria.FF9.Runtime;
 
 public sealed record DialogWait(int Actor, int Level, int Window);
-public sealed class DialogState
+public sealed partial class DialogState
 {
     private const int BaseDepth = 68;
     private const int RaiseDistance = 22;
@@ -15,6 +15,11 @@ public sealed class DialogState
     public int Page { get; set; }
     public int? Step { get; set; }
     public int WaitTicks { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? SignalFrame { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? SubstitutionLengths { get; set; }
+    internal DialogStep[]? Timing { get; set; }
     public int InitialChoice { get; set; }
     public int TextId { get; set; }
     public int PromptButton { get; set; }
@@ -103,32 +108,32 @@ public sealed partial class Ff9Session
     private void BeginPage(DialogState dialog)
     {
         DialogPage page = Field.Page(dialog.TextId, dialog.Page);
+        dialog.Timing = null;
+        dialog.SubstitutionLengths = null;
         dialog.Timer = page.Timer;
         dialog.PromptButton = 0;
         dialog.ChoiceCount = 0;
         dialog.CancelChoice = -1;
-        BeginStep(dialog, page, 0);
+        Timing(dialog, page);
+        int signal = State.Signal;
+        int choice = State.Choice;
+        dialog.BeginStep(page, 0, State.ChoiceMask, ref signal, ref choice);
+        State.Signal = signal;
+        State.Choice = choice;
     }
 
-    private void BeginStep(DialogState dialog, DialogPage page, int index)
+    public int VisibleCharacters(DialogState dialog, DialogPage page)
     {
-        DialogStep step = page.Steps[index];
-        dialog.Step = index;
-        dialog.WaitTicks = step.Wait;
-        State.Signal = (step.Signal ?? State.Signal) + step.Increments;
-        if (step.Wait > 0)
+        if (dialog.SignalFrame != null)
         {
-            return;
+            Timing(dialog, page);
         }
-        dialog.PromptButton = ButtonFor(page.Button);
-        dialog.ChoiceCount = page.Choices;
-        if (page.Choices > 0)
-        {
-            dialog.ChoiceMask = page.Masked ? State.ChoiceMask : -1;
-            dialog.CancelChoice = dialog.Available(page.Cancel) ? page.Cancel : dialog.NextChoice(0, -1);
-            dialog.Selection = dialog.Available(dialog.InitialChoice) ? dialog.InitialChoice : dialog.NextChoice(-1, 1);
-            State.Choice = dialog.Selection;
-        }
+        return dialog.VisibleCharacters;
+    }
+
+    private DialogStep[] Timing(DialogState dialog, DialogPage page)
+    {
+        return dialog.ResolveTiming(page, Progress, resources, Field, State.MessageValues);
     }
 
     private void AdvanceDialog(int window, DialogState dialog)
@@ -142,7 +147,7 @@ public sealed partial class Ff9Session
         BeginPage(dialog);
     }
 
-    private static int ButtonFor(string? name)
+    internal static int ButtonFor(string? name)
     {
         return name switch
         {
@@ -191,41 +196,19 @@ public sealed partial class Ff9Session
         {
             foreach ((int window, DialogState dialog) in State.Dialogs.ToArray())
             {
-                if (dialog.WaitTicks > 0)
+                DialogPage page = Field.Page(dialog.TextId, dialog.Page);
+                if (dialog.SignalFrame != null || dialog.WaitTicks > 0)
                 {
-                    if (--dialog.WaitTicks == 0)
-                    {
-                        BeginStep(dialog, Field.Page(dialog.TextId, dialog.Page), dialog.Step.GetValueOrDefault() + 1);
-                    }
-                    continue;
+                    Timing(dialog, page);
                 }
-                if (dialog.Timer > 0 && --dialog.Timer == 0)
+                int signal = State.Signal;
+                int choice = State.Choice;
+                bool advance = dialog.Advance(page, State.ChoiceMask, ref triggered, ref signal, ref choice);
+                State.Signal = signal;
+                State.Choice = choice;
+                if (advance)
                 {
                     AdvanceDialog(window, dialog);
-                    continue;
-                }
-
-                // A question can remain open until the script polls the
-                // buttons and closes the window. It still owns a live cursor.
-                if (dialog.ChoiceCount > 0 && (triggered & 0x50) != 0)
-                {
-                    int delta = (triggered & 0x10) != 0 ? -1 : 1;
-                    dialog.Selection = dialog.NextChoice(dialog.Selection, delta);
-                    State.Choice = dialog.Selection;
-                }
-                if (dialog.Timer != 0)
-                {
-                    continue;
-                }
-                bool cancel = (triggered & CancelButton) != 0 && dialog.CancelChoice >= 0;
-                if (cancel || (triggered & ConfirmButton) != 0)
-                {
-                    if (dialog.ChoiceCount > 0)
-                    {
-                        State.Choice = cancel ? dialog.CancelChoice : dialog.Selection;
-                    }
-                    AdvanceDialog(window, dialog);
-                    triggered = 0;
                 }
             }
         }

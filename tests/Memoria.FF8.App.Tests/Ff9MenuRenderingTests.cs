@@ -75,6 +75,29 @@ public sealed class Ff9MenuRenderingTests
         dialog.TextId--;
         Assert.True(first.AsSpan().SequenceEqual(Draw()));
 
+        messages.Add(65532, "[STRT=100,1][SPED=2]A[ICON=131]M");
+        session.State.Dialogs[0] = dialog = new DialogState { TextId = 65532, Step = 0, SignalFrame = 0 };
+        Color[] letter = Draw();
+        dialog.SignalFrame = 7;
+        Assert.True(letter.AsSpan().SequenceEqual(Draw()));
+        dialog.SignalFrame = 8;
+        Color[] icon = Draw();
+        dialog.SignalFrame = 15;
+        Color[] complete = Draw();
+        dialog.SignalFrame = null;
+        Assert.True(complete.AsSpan().SequenceEqual(Draw()));
+        // The frame stays still and each glyph touches only its own horizontal range.
+        int[] addedIcon = ChangedColumns(letter, icon);
+        int[] addedLetter = ChangedColumns(icon, complete);
+        Assert.NotEmpty(addedIcon);
+        Assert.NotEmpty(addedLetter);
+        Assert.True(addedIcon.Max() < addedLetter.Max() && addedIcon.Min() < addedLetter.Min());
+
+        int[] ChangedColumns(Color[] before, Color[] after)
+        {
+            return Enumerable.Range(0, before.Length).Where(i => before[i] != after[i]).Select(i => i % target.Width).ToArray();
+        }
+
         Color[] Draw()
         {
             device.Device.SetRenderTarget(target);
@@ -256,6 +279,57 @@ public sealed class Ff9MenuRenderingTests
     }
 
     [Fact]
+    public void BattleResultTextResumesWithTheSameVisibleCharacters()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? entry = Environment.GetEnvironmentVariable("MEMORIA_FF9_BATTLE_ENTRY");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path) && File.Exists(entry), "Select installed FFIX resources and a standalone field save before the first encounter.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.Restore(resources, File.ReadAllBytes(entry));
+        Ff9AutoPlayController driver = new(session);
+        for (int i = 0; i < 1200 && session.Battle == null; i++)
+        {
+            session.Tick(driver.NextInput());
+        }
+        Ff9Battle battle = Assert.IsType<Ff9Battle>(session.Battle);
+        Assert.Equal(336, battle.Resources.Id);
+        ((Memoria.FF9.Events.IBattleEventHost)battle).WriteMember(0, 36, 1);
+        for (int i = 0; i < 4000 && session.Battle != null && battle.Message == null; i++)
+        {
+            session.Tick(battle.AutoPlayInput());
+        }
+
+        Assert.Equal(battle.Resources.Messages[19], battle.Message);
+        Assert.Equal(1, battle.VisibleCharacters);
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Color[] first = Draw();
+        session = Ff9Session.Restore(resources, session.Capture());
+        battle = Assert.IsType<Ff9Battle>(session.Battle);
+        scene.Invalidate();
+        Assert.Equal(1, battle.VisibleCharacters);
+        Assert.True(first.AsSpan().SequenceEqual(Draw()));
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Assert.NotNull(battle.Message);
+        Assert.Equal(int.MaxValue, battle.VisibleCharacters);
+        Color[] revealed = Draw();
+        Assert.True(Enumerable.Range(0, 960 * 110).Count(i => first[i] != revealed[i]) > 50);
+        session.Tick();
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Assert.Null(battle.Message);
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
+    [Fact]
     public void BattleListAndTargetsUseTheSameCommandSelection()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -276,6 +350,13 @@ public sealed class Ff9MenuRenderingTests
         Assert.Equal(4, hud.Captions.Count(label => !string.IsNullOrEmpty(label.Caption)));
         Assert.Equal("battle_bar_atb", hud.Rows[0].Atb.Fill.Sprite);
         Assert.Equal("battle_bar_trance", hud.Rows[0].Trance.Fill.Sprite);
+        HudBox title = Ff9Scene.MessageBounds(hud, hud.MessageFrame.Bounds, true, false);
+        HudBox longMessage = Ff9Scene.MessageBounds(hud, hud.MessageFrame.Bounds, false, true);
+        Assert.Equal(617, title.Size.X);
+        Assert.Equal(1157, longMessage.Size.X);
+        Assert.Equal(445, title.Center.Y);
+        Assert.Equal(405, longMessage.Center.Y);
+        Assert.Equal(200, longMessage.Size.Y);
         Assert.Equal(0.5f, hud.Auto.Opacity(0));
         Assert.Equal(1, hud.Auto.Opacity(0.5));
         Assert.Equal(0.5f, hud.Auto.Opacity(1));
@@ -290,6 +371,9 @@ public sealed class Ff9MenuRenderingTests
         {
             Assert.True(i < 599);
         }
+        Ff9Session opened = Ff9Session.Restore(resources, session.Capture());
+        Assert.False(scene.AdvanceBattleOpening(Assert.IsType<Ff9Battle>(opened.Battle)));
+        Assert.False(scene.AdvanceBattleOpening(battle));
         for (int i = 0; i < 600 && (battle.ReadySlot == null || battle.Message != null); i++)
         {
             session.Tick(battle.Message == null ? default : driver.NextInput());
@@ -335,6 +419,15 @@ public sealed class Ff9MenuRenderingTests
         Color[] ally = Draw();
         Assert.True(Changed(items, ally, 0, 460, 470, 650) > 4000);
         Assert.True(ally.AsSpan().SequenceEqual(Draw()));
+        session = Ff9Session.Restore(resources, session.Capture());
+        battle = Assert.IsType<Ff9Battle>(session.Battle);
+        Assert.True(battle.ChoosingTarget);
+        Assert.Equal(1, battle.SelectedMask);
+        scene.Invalidate();
+        Assert.True(ally.AsSpan().SequenceEqual(Draw()));
+        Press(Ff9Session.CancelButton);
+        Assert.False(battle.ChoosingTarget);
+        Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
 
         Color[] Draw(bool automatic = false)
         {

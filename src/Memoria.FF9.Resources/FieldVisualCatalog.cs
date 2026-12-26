@@ -10,6 +10,8 @@ public sealed partial record FieldResources
 {
     internal FieldVisualCatalog? Visuals { get; init; }
 
+    public float LoopOffsetX => Visuals?.Layers is { } display && string.Equals(BackgroundId, display.ScrollingMap, StringComparison.OrdinalIgnoreCase) ? display.ScrollOffsetX : 0;
+
     public int MoveDepth(int overlay, int origin, int delta)
     {
         if (Visuals != null && BackgroundId != null)
@@ -76,7 +78,8 @@ public sealed partial class Ff9Resources
             }
         }
         bool exclude = Language == FieldVisuals.Language && string.Equals(background, FieldVisuals.Background, StringComparison.OrdinalIgnoreCase);
-        return FieldMaps.ApplyDepth(background, scene, exclude ? (FieldVisuals.Overlay, FieldVisuals.Sprite) : null);
+        scene = FieldMaps.ApplyDepth(background, scene, exclude ? (FieldVisuals.Overlay, FieldVisuals.Sprite) : null);
+        return FieldVisuals.Layers.Apply(background, scene);
     }
 }
 
@@ -84,7 +87,7 @@ public sealed record FieldMirrorQueue(IReadOnlySet<int> Fields, int Queue);
 
 internal sealed record FieldDepthOverride(int Field, int FirstOverlay, int LastOverlay, int Depth);
 
-internal sealed record FieldVisualCatalog(FieldMapManifest Manifest, string Language, string Background, int Overlay, int Sprite, IReadOnlySet<int> Fields, int Slot, int Depth, IReadOnlySet<(int Field, int Reference)> FullRange, float FullDivisor, FieldDepthOverride Absolute, FieldMirrorQueue Mirror);
+internal sealed record FieldVisualCatalog(FieldMapManifest Manifest, string Language, string Background, int Overlay, int Sprite, IReadOnlySet<int> Fields, int Slot, int Depth, IReadOnlySet<(int Field, int Reference)> FullRange, float FullDivisor, FieldDepthOverride Absolute, FieldMirrorQueue Mirror, FieldActorDisplay Actors, FieldOverlayDisplay Layers);
 
 internal sealed partial class PartyTableReader
 {
@@ -143,7 +146,7 @@ internal sealed partial class PartyTableReader
         {
             throw Invalid();
         }
-        return new FieldVisualCatalog(manifest, language, background, overlay, sprite, fields, slot, depth, pairs, divisor, ReadDepthOverride(), ReadMirrorQueue());
+        return new FieldVisualCatalog(manifest, language, background, overlay, sprite, fields, slot, depth, pairs, divisor, ReadDepthOverride(), ReadMirrorQueue(), ReadActorDisplay(), ReadOverlayDisplay());
     }
 
     private (HashSet<int> Fields, int Skip) VisualFields()

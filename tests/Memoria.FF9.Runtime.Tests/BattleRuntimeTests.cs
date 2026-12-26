@@ -23,6 +23,24 @@ public static class BattleRuntimeTests
         TestPhysicalTargets(opening, resources.Party);
         TestRevival(opening, resources.Party);
         TestBlindRecovery(opening, resources.Party);
+        BattleScriptTests.TestDialog(resources);
+        BattleScriptTests.TestRestrictions(resources);
+        foreach (int encounter in new[] { 116, 246 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_DRAIN_{encounter}") == "1")
+            {
+                BattleScriptTests.TestDrain(resources, encounter);
+            }
+        }
+        BattleSkillTests.CheckSummonCost(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_835") == "1")
+        {
+            BattleScriptTests.TestSummonRay(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_132") == "1")
+        {
+            BattleScriptTests.TestSoloRecovery(resources);
+        }
         BattleSkillTests.Selected(resources);
         foreach (int id in new[] { 236, 238, 239, 240, 242, 244, 253 })
         {

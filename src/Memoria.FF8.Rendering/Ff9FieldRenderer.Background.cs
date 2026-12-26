@@ -76,6 +76,10 @@ public sealed partial class Ff9FieldRenderer
             }
 
             bool loop = (motion.Flags & 4) != 0;
+            if (loop)
+            {
+                origin.X += loaded?.LoopOffsetX ?? 0;
+            }
             Vector2 anchor = (motion.Flags & 1) != 0 ? view.OutputCenter - view.HalfSize : view.Screen(Vector2.Zero);
             bool diagonal = !loop && (motion.Flags & 128) != 0;
             Vector4 clip = loop || diagonal ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
@@ -142,10 +146,11 @@ public sealed partial class Ff9FieldRenderer
         {
             Tile tile = tiles[index++];
             FieldSprite sprite = tile.Sprite;
-            TriangleMaterial material = passes.Background[(int)sprite.Blend].Material with { Texture = atlas, ClipRectangle = tile.Clip };
-            Vector2 cell = new(sprite.AtlasIndex % columns * Pitch + Padding, sprite.AtlasIndex / columns * Pitch + Padding);
+            TriangleMaterial material = passes.Background[(int)sprite.Blend].Material with { Texture = atlas, Sampler = atlasSampler, ClipRectangle = tile.Clip };
+            // Both edges of the upscaled cell carry the same half-texel shift.
+            Vector2 cell = new(sprite.AtlasIndex % columns * Pitch + Padding - 0.5f, sprite.AtlasIndex / columns * Pitch + Padding - 0.5f);
             Vector2 end = (cell + new Vector2(TileSize)) / extent;
-            TrianglePrimitives.Quad(target, tile.Start, size, Depth(tile.Depth), tile.Color, material, end, cell / extent, pointSampleRectangle: true);
+            TrianglePrimitives.Quad(target, tile.Start, size, Depth(tile.Depth), tile.Color, material, end, cell / extent);
         }
     }
 

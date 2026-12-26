@@ -34,9 +34,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private int _previousX;
     private bool _inResult;
     private int? _pendingResult;
-    private int? _messageOwner;
+    private DialogWait? _messageOwner;
     private Command? _currentCommand;
     private bool _initialized;
+    private bool _awaitingSummon;
     private int _messageDuration;
 
     internal readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int CommandId = 0, bool ShortSummon = false)
@@ -49,6 +50,11 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     }
 
     public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1)
+        : this(resources, progress, catalog, globals, seed, pattern, null)
+    {
+    }
+
+    private Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed, int pattern, Snapshot? saved)
     {
         Resources = resources;
         Rig = new Ff9BattleEffectRig(resources.Assets);
@@ -64,19 +70,25 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _machine = new EventMachine(_program, this, globals, this);
         BattleSceneFlags flags = resources.Scene.Flags;
         Phase = flags.HasFlag(BattleSceneFlags.SpecialStart) ? ScriptPhase : ActivePhase;
-        // A scripted sub-map overrides the weighted draw after consuming it.
-        int rolled = ChoosePattern(resources.Scene.Patterns);
-        PatternIndex = pattern == -1 ? rolled : (uint)pattern < resources.Scene.Patterns.Count ? pattern : 0;
-        bool ambush = flags.HasFlag(BattleSceneFlags.BackAttack);
-        bool preemptive = false;
-        if (Phase == ActivePhase)
+        _awaitingSummon = globals[193] != 0;
+        if (saved == null)
         {
-            // A back attack consumes the first roll and skips the pre-emptive check.
-            int chance = PartyHas(SupportAbility.Alert) ? 0 : ambush ? byte.MaxValue : 24;
-            ambush = _random.Byte() < chance;
-            preemptive = !ambush && _random.Byte() < (PartyHas(SupportAbility.Initiative) ? 85 : 16);
+            // A scripted sub-map overrides the weighted draw after consuming it.
+            int rolled = ChoosePattern(resources.Scene.Patterns);
+            PatternIndex = pattern == -1 ? rolled : (uint)pattern < resources.Scene.Patterns.Count ? pattern : 0;
+            StartType = ChooseStartType(flags);
         }
-        StartType = ambush ? BattleStartType.BackAttack : preemptive ? BattleStartType.Preemptive : BattleStartType.Normal;
+        else
+        {
+            if ((uint)saved.Pattern >= resources.Scene.Patterns.Count || !Enum.IsDefined(saved.Start))
+            {
+                throw new InvalidDataException("Invalid saved battle formation.");
+            }
+            PatternIndex = saved.Pattern;
+            StartType = saved.Start;
+        }
+        bool ambush = StartType == BattleStartType.BackAttack;
+        bool preemptive = StartType == BattleStartType.Preemptive;
 
         BattlePattern formation = resources.Scene.Patterns[PatternIndex];
         Rewards.AbilityPoints = checked((int)formation.AbilityPoints);
@@ -121,6 +133,12 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         Units = Array.AsReadOnly(_slots.OfType<BattleUnit>().ToArray());
         Actions = _actions.AsReadOnly();
+        if (saved != null)
+        {
+            RestoreState(saved);
+            return;
+        }
+
         // The enemy formation consumes its initial gauge rolls before the party.
         foreach (BattleUnit unit in Units.OrderBy(unit => unit.IsPlayer))
         {
@@ -143,6 +161,20 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 }
             }
         }
+    }
+
+    private BattleStartType ChooseStartType(BattleSceneFlags flags)
+    {
+        bool ambush = flags.HasFlag(BattleSceneFlags.BackAttack);
+        bool preemptive = false;
+        if (Phase == ActivePhase)
+        {
+            // A back attack consumes the first roll and skips the pre-emptive check.
+            int chance = PartyHas(SupportAbility.Alert) ? 0 : ambush ? byte.MaxValue : 24;
+            ambush = _random.Byte() < chance;
+            preemptive = !ambush && _random.Byte() < (PartyHas(SupportAbility.Initiative) ? 85 : 16);
+        }
+        return ambush ? BattleStartType.BackAttack : preemptive ? BattleStartType.Preemptive : BattleStartType.Normal;
     }
 
     private bool PartyHas(SupportAbility ability)
@@ -208,13 +240,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         CheckEscape(input.Buttons);
         int pressed = input.Buttons & ~_previousButtons;
-        if (Message != null)
+        if (Dialog is { } dialog)
         {
-            if ((pressed & Ff9Session.ConfirmButton) != 0)
-            {
-                Message = null;
-                _messageOwner = null;
-            }
+            TickDialog(dialog, pressed);
         }
         else if (ReadySlot is int slot)
         {
@@ -407,7 +435,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             {
                 unit.Queued = _machine.RequestBattleAction(unit.Slot, BattleEvent.Turn);
             }
-            else if (ReadySlot == null)
+            else if (ReadySlot == null && !_awaitingSummon)
             {
                 ReadySlot = unit.Slot;
                 ResetSelection();

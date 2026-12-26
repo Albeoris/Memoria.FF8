@@ -12,12 +12,12 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 {
     private const float ViewWidth = 320;
     private const float ViewHeight = 224;
-    private readonly Dictionary<int, UnityModel> models = [];
     private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Vector3> positions = [];
     private readonly HashSet<int> moving = [];
     private FieldResources? loaded;
     private PixelImage? atlas;
+    private TriangleSampler atlasSampler;
     private int previousFrame = -1;
 
     public Vector2? PromptAnchor(Ff9Session session, int width, int height)
@@ -118,14 +118,15 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         PixelImage? next = null;
         if (field.Background is { } scene && field.BackgroundId is { } id)
         {
-            next = UnityTextureCache.Decode(resources.ReadAtlas(id));
+            UnityTexture2D texture = resources.ReadAtlas(id);
+            next = UnityTextureCache.Decode(texture);
+            atlasSampler = texture.Sampler();
             PrepareAtlas(scene, next);
         }
 
         atlas = next;
         lighting = resources.ReadLighting(field);
         loaded = field;
-        models.Clear();
         textures.Clear();
         positions.Clear();
         moving.Clear();

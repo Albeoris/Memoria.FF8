@@ -10,6 +10,7 @@ public static class FieldTests
     public static void Run(string? gameRoot)
     {
         BackgroundTables();
+        BackgroundCoverage();
         MovieCameraAndMask();
         WalkmeshQueries();
         if (gameRoot is not null)
@@ -47,6 +48,33 @@ public static class FieldTests
         MovieMask.ReadSheet(json, 3, frames);
         Require(frames[1] == new MovieMask(3, 4, 1, 8, 4, 22, 20, 32, 24), "Trimmed mask relative to movie frame");
         RejectInvalid(() => MovieMask.ReadSheet(json, 4, frames));
+    }
+
+    private static void BackgroundCoverage()
+    {
+        FieldCamera camera = new(16, 16, 100, 0, 0, 0, 0, 0, 0, 0, Matrix4x4.Identity);
+        byte[] atlas = new byte[72 * 36 * 4];
+        int front = (72 * 2 + 2) * 4;
+        int back = front + 36 * 4;
+        atlas[front] = 128;
+        atlas[front + 3] = 255;
+        atlas[back + 2] = 128;
+        atlas[back + 3] = 255;
+        Require(Pixel(FieldBlend.AddQuarter, 10).SequenceEqual<byte>([128, 0, 128, 255]), "ABR 3 uses full premultiplied RGB");
+        atlas[front + 3] = 20;
+        Require(Pixel(FieldBlend.Add, 10).SequenceEqual<byte>([10, 0, 128, 255]), "ABR 1 retains coverage down to one percent");
+        Require(Pixel(FieldBlend.AddQuarter, 10).SequenceEqual<byte>([0, 0, 128, 255]), "ABR 3 rejects coverage below ten percent");
+        atlas[front + 3] = 255;
+        atlas[back + 3] = 128;
+        Require(Pixel(FieldBlend.Add, 30).SequenceEqual<byte>([0, 0, 64, 255]), "covered background writes depth before the additive queue");
+
+        ReadOnlySpan<byte> Pixel(FieldBlend mode, int depth)
+        {
+            FieldOverlay layer = new(0, 2, 16, 16, 0, 0, depth, 0, 0, 0, [new FieldSprite(0, 0, 0, 0, mode, 0, 0)]);
+            FieldOverlay normal = layer with { Depth = 20, Sprites = [new FieldSprite(1, 0, 0, 0, FieldBlend.Normal, 0, 0)] };
+            FieldBackground scene = new(0, 0, 0, 2, [camera], [layer, normal], [], []);
+            return FieldRenderer.Render(scene, 72, 36, atlas).Rgba.AsSpan(0, 4);
+        }
     }
 
     private static void BackgroundTables()

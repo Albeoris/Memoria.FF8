@@ -11,7 +11,7 @@ internal sealed record Ff9BattleScreenCapture(int Frame, int SourceX, int Source
 
 internal sealed record Ff9BattleGroundCapture(int Frame, int X, int Y, int Width, int Height, int CameraX, int CameraY, int CameraZ);
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea, Ff9BattleScreenCapture? Screen);
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea, Ff9BattleScreenCapture? Screen, int NativeFrame, int? Snapshot);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -32,6 +32,7 @@ internal sealed partial class Ff9BattleEffectNative
     private int light = 128;
     private Ff9BattleGroundCapture? ground;
     private Ff9BattleScreenCapture? screen;
+    private int? snapshot;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
     public List<int> SignalFrames { get; } = [];
@@ -192,7 +193,7 @@ internal sealed partial class Ff9BattleEffectNative
                 }
 
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
-                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea, screen));
+                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea, screen, counter, snapshot));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
@@ -288,7 +289,17 @@ internal sealed partial class Ff9BattleEffectNative
                     memory.Transfer(a, b, c, d, address, store: true);
                     return 0;
                 case 102:
-                    WritableMemory().Move(a, b, address);
+                    switch (resources.BattleEffectStyles[cue.Id].Transfer)
+                    {
+                        case EffectImageTransfer.Move:
+                            WritableMemory().Move(a, b, address);
+                            break;
+                        case EffectImageTransfer.Capture:
+                            snapshot = frames.Count;
+                            break;
+                        case EffectImageTransfer.Ignore:
+                            break;
+                    }
                     return 0;
                 case 110:
                     cameraTransition = true;

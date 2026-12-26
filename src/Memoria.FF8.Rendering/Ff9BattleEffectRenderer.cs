@@ -32,6 +32,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
 
         if (battle != current)
         {
+            ReleaseScreens();
             pageBindings.Clear();
             boundTextures.Clear();
             current = battle;
@@ -40,6 +41,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         {
             targets.Clear();
             targetOwner = battle.Performance;
+            ReleaseScreens();
         }
         statusTextureInUse = false;
         BackgroundIntensity = 1;
@@ -121,6 +123,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
             DrawPackets(renderer, effect.EffectId, frame, origin, scale, state, writing: false);
         }
         KeepScreen(renderer, battle, performance, width, height);
+        ReleaseUnusedCaptures();
     }
 
     private static Vector2 Project(float[] matrix, Vector3 point)
@@ -139,8 +142,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
     public void Dispose()
     {
         Array.Clear(poses);
-        source = null;
-        pending = null;
+        ReleaseScreens();
         targets.Clear();
         targetOwner = null;
         (offscreen as IDisposable)?.Dispose();

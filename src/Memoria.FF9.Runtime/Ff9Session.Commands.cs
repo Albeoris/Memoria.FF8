@@ -96,6 +96,10 @@ public sealed partial class Ff9Session
                 owner.Model = args.UInt16();
                 owner.Flags |= 1;
                 owner.EyeHeight = args.Byte() * 4;
+                if (Field.Background != null)
+                {
+                    owner.RenderQueue = resources.FieldActors.InitialQueue(State.Map, actor.ScriptId);
+                }
                 break;
             case 0x33:
                 owner.Idle = args.UInt16();
@@ -178,10 +182,15 @@ public sealed partial class Ff9Session
             case 0xa1:
             case 0xad:
             {
-                FieldActor target = opcode == 0xad ? Actor(args.ObjectId()) : owner;
+                int id = opcode == 0xad ? args.ObjectId() : actor.Id;
+                FieldActor target = Actor(id);
                 int x = args.Int16();
                 int y = args.Int16();
                 Place(target, x, args.Int16(), y);
+                if (Field.Background != null && resources.FieldActors.PositionQueue(State.Map, id, target.Position) is int queue)
+                {
+                    target.RenderQueue = queue;
+                }
                 break;
             }
             case 0xa9:
@@ -478,6 +487,31 @@ public sealed partial class Ff9Session
             case 0xcb:
                 Navigation.SetFloor(args.Byte(), args.Byte() != 0);
                 break;
+            case 0x102:
+                Navigation.Motion(args.Byte()).SetActive(args.Byte() != 0);
+                break;
+            case 0x103:
+                Navigation.Motion(args.Byte()).SetMode(args.Byte());
+                break;
+            case 0x104:
+                Navigation.Motion(args.Byte()).Floor = args.Byte();
+                break;
+            case 0x105:
+                Navigation.Motion(args.Byte()).Rate = (short)args.Int16();
+                break;
+            case 0x106:
+                Navigation.Motion(args.Byte()).Algorithm = args.Byte();
+                break;
+            case 0x107:
+            {
+                FieldFloorMotion motion = Navigation.Motion(args.Byte());
+                motion.Minimum = (short)args.Int16();
+                motion.Maximum = (short)args.Int16();
+                break;
+            }
+            case 0x108:
+                Navigation.Motion(args.Byte()).Axis = args.Byte();
+                break;
             case 0x10a:
                 Navigation.SetFrame(args.Byte(), args.Byte());
                 break;
@@ -694,9 +728,26 @@ public sealed partial class Ff9Session
             case 0x4c:
             {
                 FieldActor child = Actor(args.ObjectId());
-                child.ParentId = args.ObjectId();
-                child.ParentBone = args.Byte();
-                child.ParentOffset = Actor(child.ParentId.Value).ParentOffset;
+                int parentId = args.ObjectId();
+                FieldActor parent = Actor(parentId);
+                int bone = args.Byte();
+                if (World == null)
+                {
+                    if (child.Model < 0 || parent.Model < 0)
+                    {
+                        break;
+                    }
+                    // Attachment is conditional on the carrier's transform lookup.
+                    // A missing transform must leave any current parent intact.
+                    var model = Field.Motions?.ReadModel(parent.Model) ?? resources.ReadModel(resources.Catalog.Geometry.Resolve(parent.Model));
+                    if (model.FindNode(FormattableString.Invariant($"bone{bone:D3}")) < 0)
+                    {
+                        break;
+                    }
+                }
+                child.ParentId = parentId;
+                child.ParentBone = bone;
+                child.ParentOffset = parent.ParentOffset;
                 break;
             }
             case 0x4d:

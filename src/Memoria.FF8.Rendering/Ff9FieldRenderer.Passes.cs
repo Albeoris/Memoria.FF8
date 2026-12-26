@@ -25,7 +25,7 @@ public sealed partial class Ff9FieldRenderer
             for (int i = 0; i < 5; i++)
             {
                 string mode = i == 0 ? "None" : (i - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                Background[i] = Pass("FieldMap_Abr_" + mode, TriangleSampler.PointClamp, i == 2 ? 0.01f : 0.1f);
+                Background[i] = Pass("FieldMap_Abr_" + mode, TriangleSampler.LinearClamp, Memoria.FF9.Formats.FieldRenderer.MinimumAlpha((FieldBlend)i));
                 Sprite[i] = Pass("FieldSPS_Abr_" + mode, TriangleSampler.PointWrap, i == 2 ? 0 : 0.1f, i == 2 ? 0.035f : 0);
                 Actor[i] = i switch
                 {
@@ -40,7 +40,9 @@ public sealed partial class Ff9FieldRenderer
             Shadow = Pass("FieldMapActorShadow", TriangleSampler.LinearClamp, 0, 0.01f);
             Mirror = resources.MirrorQueue;
             queues.Add(Mirror.Queue);
-            Layers = queues.Select(queue => new Layer(queue, Mirror.Queue == queue || MaskedActor.Queue == queue || Actor.Any(pass => pass.Queue == queue), Sprite.Any(pass => pass.Queue == queue))).ToArray();
+            HashSet<int> actorQueues = [.. resources.FieldActors.Queues, Mirror.Queue, MaskedActor.Queue, .. Actor.Select(pass => pass.Queue)];
+            queues.UnionWith(actorQueues);
+            Layers = queues.Select(queue => new Layer(queue, actorQueues.Contains(queue), Sprite.Any(pass => pass.Queue == queue))).ToArray();
 
             UnityRenderState Pass(string name, TriangleSampler sampler, float alpha, float minimumColor = 0, bool halfAlpha = false)
             {

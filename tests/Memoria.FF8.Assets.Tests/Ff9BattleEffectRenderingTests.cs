@@ -354,7 +354,12 @@ public sealed class Ff9BattleEffectRenderingTests
         {
             Assert.True(lighting.Count > 1);
         }
-        if (effect is 293 or 274)
+        if (effect == 274)
+        {
+            Assert.True(feedback > 0);
+            Assert.Equal(1, sink.Captures);
+        }
+        else if (effect == 293)
         {
             Assert.True(feedback > 0 && sink.Captures > 1);
         }

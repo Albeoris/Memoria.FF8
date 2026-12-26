@@ -8,7 +8,33 @@ public enum DialogTail
     Auto, LowerLeft, LowerRight, UpperLeft, UpperRight, LowerCenter, UpperCenter, Center
 }
 
-public readonly record struct DialogStep(int VisibleLength, int Wait, int? Signal, int Increments);
+public readonly record struct DialogSignal(double Seconds, int? Value);
+
+public readonly record struct DialogRun(double Start, int Speed, int First, int Count);
+
+public readonly record struct DialogStep(int VisibleLength, int Wait, DialogSignal[] Signals, DialogRun[] Runs, double Duration)
+{
+    public int VisibleCharacters(double seconds)
+    {
+        if (Runs.Length == 0)
+        {
+            return int.MaxValue;
+        }
+        foreach (DialogRun run in Runs)
+        {
+            int count = 1 + (int)Math.Floor(Math.Max(0, seconds - run.Start) * run.Speed);
+            if (count < run.Count)
+            {
+                return run.First + count;
+            }
+            if (seconds < run.Start + (double)run.Count / run.Speed)
+            {
+                return run.First + run.Count;
+            }
+        }
+        return Runs[^1].First + Runs[^1].Count;
+    }
+}
 
 /// <summary>One message page, with timed control commands in display order.</summary>
 public sealed class DialogPage
@@ -25,18 +51,36 @@ public sealed class DialogPage
     public int Cancel { get; private set; } = -1;
     public DialogStep[] Steps { get; private set; } = [];
     public string? Button { get; private set; }
+    public bool HasSubstitutions { get; private set; }
 
     public static DialogPage[] Parse(string text)
     {
-        return text.Split("[PAGE]", StringSplitOptions.None).Select(ParsePage).ToArray();
+        return text.Split("[PAGE]", StringSplitOptions.None).Select(source => ParsePage(source, null)).ToArray();
     }
 
-    private static DialogPage ParsePage(string source)
+    public DialogStep[] ResolveTiming(Func<string, int> measure)
+    {
+        return HasSubstitutions ? ParsePage(Source, measure).Steps : Steps;
+    }
+
+    public static int CharacterCount(string value)
+    {
+        return StringInfo.ParseCombiningCharacters(value.Replace("\n", "").Replace("\r", "")).Length;
+    }
+
+    private static DialogPage ParsePage(string source, Func<string, int>? measure)
     {
         DialogPage page = new() { Source = source };
         List<DialogStep> steps = [];
-        int? signal = null;
-        int increments = 0;
+        // A signal follows the text before it, even when there is no explicit WAIT.
+        // SPED specifies half the number of characters per second.
+        const int defaultSpeed = 32;
+        int speed = defaultSpeed;
+        bool immediate = source.Contains("[IMME]", StringComparison.Ordinal);
+        List<DialogSignal> signals = [];
+        List<DialogRun> runs = [];
+        int characters = 0;
+        double elapsed = 0;
         int buttons = 0;
         int offset = 0;
         while (source.IndexOf('[', offset) is int start && start >= 0)
@@ -45,6 +89,10 @@ public sealed class DialogPage
             if (end < 0)
             {
                 break;
+            }
+            if (!immediate && start > offset)
+            {
+                Append(CharacterCount(source[offset..start]));
             }
             offset = end + 1;
             string[] tag = source[(start + 1)..end].Split('=', ',');
@@ -86,26 +134,60 @@ public sealed class DialogPage
                     int wait = Number(tag[1]);
                     if (wait > 0)
                     {
-                        steps.Add(new DialogStep(start, wait, signal, increments));
-                        signal = null;
-                        increments = 0;
+                        AddStep(start, wait);
                     }
                     break;
-                case "SIGL":
-                    signal = Number(tag[1]);
-                    increments = 0;
+                case "SPED":
+                    int value = Number(tag[1]);
+                    speed = value == -1 ? defaultSpeed : Math.Max(1, checked(value * 2));
                     break;
+                case "SIGL":
                 case "INCS":
-                    increments++;
+                    signals.Add(new DialogSignal(elapsed, tag[0] == "SIGL" ? Number(tag[1]) : null));
                     break;
                 case "DBTN":
                     page.Button = ++buttons == 1 ? tag[1] : null;
+                    Append(1);
+                    break;
+                case "CBTN":
+                case "ICON":
+                    Append(1);
+                    break;
+                case "ITEM" or "TEXT" or "NUMB":
+                case string code when FieldMessages.TryCharacter(code, out _, out _):
+                    if (!immediate)
+                    {
+                        page.HasSubstitutions = true;
+                        Append(measure?.Invoke(source[start..offset]) ?? 0);
+                    }
                     break;
             }
         }
-        steps.Add(new DialogStep(source.Length, 0, signal, increments));
+        if (!immediate && offset < source.Length)
+        {
+            Append(CharacterCount(source[offset..]));
+        }
+        AddStep(source.Length, 0);
         page.Steps = steps.ToArray();
         return page;
+
+        void Append(int count)
+        {
+            if (count > 0 && !immediate)
+            {
+                runs.Add(new DialogRun(elapsed, speed, characters, count));
+                characters += count;
+                elapsed += (double)count / speed;
+            }
+        }
+
+        void AddStep(int length, int wait)
+        {
+            steps.Add(new DialogStep(length, wait, signals.ToArray(), runs.ToArray(), elapsed));
+            signals.Clear();
+            runs.Clear();
+            elapsed = 0;
+        }
 
         static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
     }

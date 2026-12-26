@@ -44,7 +44,7 @@ public sealed partial class Ff9Battle
 
     private bool UseShortSummon(BattleUnit actor, int ability, BattleAttack attack)
     {
-        bool first = _progress.SeenSummons.Add(ability);
+        bool first = ability != 187 && _progress.SeenSummons.Add(ability);
         // The wind form of Fenrir uses the opposite history test.
         bool full = ability == 67 ? !first : first;
         if (full || actor.Supports(SupportAbility.Boost))

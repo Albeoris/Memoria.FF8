@@ -9,19 +9,26 @@ public static class MovementGeometry
     public static bool TryMove(FieldWalkmesh mesh, FieldLocation from, Vector2 displacement, float radius, out FieldLocation location, byte mask = 255, bool player = true, bool scripted = false)
     {
         Vector2 target = Horizontal(from.Position) + displacement;
-        if (!mesh.TryMove(from, target.X, target.Y, out location, mask, player))
+        bool landed = mesh.TryMove(from, target.X, target.Y, out location, mask, player);
+        if (!landed)
         {
-            // A scripted stride can step over a concave corner. The controller
-            // still evaluates the proposed endpoint and selects its active floor.
-            if (!scripted || !mesh.TryLocate(target.X, target.Y, out FieldLocation landing, from.Position.Y, mask, player) || !TouchesFloor(mesh, from.TriangleIndex, landing.TriangleIndex, mask, player, 3))
+            if (!scripted || (uint)from.TriangleIndex >= mesh.Triangles.Count)
             {
                 return false;
             }
-            location = landing;
+
+            // Even when a stride leaves the triangle, the radius pass still
+            // operates on the proposed endpoint. It may reach a nearby floor
+            // around a concave corner or push the actor back inside a wall.
+            if (mesh.TryLocate(target.X, target.Y, out FieldLocation landing, from.Position.Y, mask, player) && TouchesFloor(mesh, from.TriangleIndex, landing.TriangleIndex, mask, player, 3))
+            {
+                location = landing;
+                landed = true;
+            }
         }
         if (radius <= 0)
         {
-            return true;
+            return landed;
         }
 
         // A disc may touch a wall belonging to another connected triangle.
@@ -44,7 +51,7 @@ public static class MovementGeometry
         HashSet<Vector2> corrections = sides.Count > 0 ? sides : corners;
         if (corrections.Count == 0)
         {
-            return true;
+            return landed;
         }
         Vector2 correction = Vector2.Zero;
         foreach (Vector2 offset in corrections)

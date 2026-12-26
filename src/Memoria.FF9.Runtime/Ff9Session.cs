@@ -204,6 +204,7 @@ public sealed partial class Ff9Session : IEventHost
             movie.Ticks++;
         }
         Machine.Tick();
+        navigation?.AdvanceFloors();
         if (World != null)
         {
             UpdateWorldRiders(World);
@@ -225,6 +226,7 @@ public sealed partial class Ff9Session : IEventHost
         }
         if (Field.Background is { } background)
         {
+            UpdateFieldVisibility(background);
             OverlayAnimation.AdvanceAll(State, background);
         }
         State.LastButtons = input.Buttons;
@@ -297,22 +299,18 @@ public sealed partial class Ff9Session : IEventHost
 
     public byte[] Capture()
     {
-        if (Battle != null)
-        {
-            throw new InvalidOperationException("Field saves are unavailable in battle.");
-        }
         if (failed)
         {
             throw new InvalidOperationException("A standalone save requires a completed event tick.");
         }
-        Snapshot save = new(1, resources.Language, Progress, State, Machine.Capture());
+        Snapshot save = new(Battle == null ? 1 : 2, resources.Language, Progress, State, Machine.Capture(), Battle?.Capture(RandomEncounter));
         return JsonSerializer.SerializeToUtf8Bytes(save, SaveOptions);
     }
 
     public static string ReadSaveLanguage(Stream save)
     {
         SaveHeader? header = JsonSerializer.Deserialize<SaveHeader>(save, SaveOptions);
-        if (header?.Version != 1 || !Ff9Resources.SupportsLanguage(header.Language))
+        if (header?.Version is not (1 or 2) || !Ff9Resources.SupportsLanguage(header.Language))
         {
             throw new InvalidDataException("Unsupported FFIX save version or event language.");
         }
@@ -322,7 +320,7 @@ public sealed partial class Ff9Session : IEventHost
     public static Ff9Session Restore(Ff9Resources resources, ReadOnlySpan<byte> bytes)
     {
         Snapshot snapshot = JsonSerializer.Deserialize<Snapshot>(bytes, SaveOptions) ?? throw new InvalidDataException("Empty FFIX save.");
-        if (snapshot.Version != 1 || snapshot.Language != resources.Language)
+        if (snapshot.Version != (snapshot.Battle == null ? 1 : 2) || snapshot.Language != resources.Language)
         {
             throw new InvalidDataException("Unsupported FFIX save version or event language.");
         }
@@ -342,6 +340,15 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);
         session.Machine.Restore(snapshot.Machine);
+        if (snapshot.Battle is { } battle)
+        {
+            session.RandomEncounter = battle.RandomEncounter;
+            session.Battle = Ff9Battle.Restore(resources, session.Progress, session.Machine.Globals, battle);
+        }
+        if (session.Field.Background is { } background)
+        {
+            session.UpdateFieldVisibility(background, restoring: true);
+        }
         foreach (DialogState dialog in session.State.Dialogs.Values)
         {
             DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);
@@ -350,6 +357,14 @@ public sealed partial class Ff9Session : IEventHost
             if ((uint)step >= page.Steps.Length || (uint)dialog.WaitTicks > page.Steps[step].Wait || (dialog.WaitTicks == 0) != (page.Steps[step].Wait == 0))
             {
                 throw new InvalidDataException($"Invalid wait in message {dialog.TextId}.");
+            }
+            if (dialog.SignalFrame is int frame)
+            {
+                if (frame < 0)
+                {
+                    throw new InvalidDataException($"Invalid playback frame in message {dialog.TextId}.");
+                }
+                session.Timing(dialog, page);
             }
             dialog.PromptButton = dialog.WaitTicks == 0 ? ButtonFor(page.Button) : 0;
         }
@@ -382,7 +397,7 @@ public sealed partial class Ff9Session : IEventHost
     }
 
     private record SaveHeader(int Version, string Language);
-    private sealed record Snapshot(int Version, string Language, GameProgress Progress, FieldState Field, EventSnapshot Machine) : SaveHeader(Version, Language);
+    private sealed record Snapshot(int Version, string Language, GameProgress Progress, FieldState Field, EventSnapshot Machine, Ff9Battle.Snapshot? Battle = null) : SaveHeader(Version, Language);
 
     void IEventHost.OnCreated(EventObject actor)
     {

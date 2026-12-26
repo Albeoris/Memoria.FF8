@@ -18,7 +18,7 @@ internal readonly record struct GpuTriangleBatchMetrics(long Draws, long Vertice
 }
 
 /// <summary>Ordered hardware triangle rasterizer; scene decoding remains in the shared rendering library.</summary>
-public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRenderer, IFramebufferCaptureRenderer, IBattlePcFramebufferCaptureRenderer, IBattlePcFramebufferTailRenderer, IWorldTerrainRenderer, IFieldLightingRenderer, IDisposable
+public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRenderer, IFramebufferCaptureRenderer, IFramebufferTextureRenderer, IBattlePcFramebufferCaptureRenderer, IBattlePcFramebufferTailRenderer, IWorldTerrainRenderer, IFieldLightingRenderer, IDisposable
 {
     internal enum FlushReason { Other, TextureCapacity, MaterialChange, PrimitiveKindChange, Capacity, Capture, End }
 
@@ -124,6 +124,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal long PresentationVersion { get; private set; }
     internal bool IsCurrentPresentation(long version) => PresentationVersion == version && target is { IsDisposed: false };
     internal int FrameDrawCalls { get; private set; }
+    internal int FrameReadbacks { get; private set; }
     internal int FrameTextureUploads { get; private set; }
     internal long FrameTextureUploadBytes { get; private set; }
     internal bool ObserveTriangleBatches { get; set; }
@@ -184,6 +185,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         nativePageUploadFrame++;
         ClearStream();
         FrameDrawCalls = 0;
+        FrameReadbacks = 0;
         FrameTextureUploads = 0;
         FrameTextureUploadBytes = 0;
         FrameTerrainUploads = 0;
@@ -384,7 +386,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
-    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget, bool readback = false)
+    private bool TryRenderCentreCapture(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, Vector4? nativeSampling, RenderTarget2D captureTarget, bool readback = false, FramebufferFormat format = FramebufferFormat.Rgba32, bool flipY = false)
     {
         ObjectDisposedException.ThrowIf(captureTarget.IsDisposed, captureTarget);
         Flush(FlushReason.Capture);
@@ -419,6 +421,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             centreCaptureEffect.Parameters["InverseSize"].SetValue(new Vector2(1f / sourceWidth, 1f / sourceHeight));
             centreCaptureEffect.Parameters["CentreBounds"].SetValue(new Vector4(sourceBounds.X, sourceBounds.Y, sourceBounds.Width, sourceBounds.Height));
             centreCaptureEffect.Parameters["CentreDestinationSize"].SetValue(new Vector2(destinationWidth, destinationHeight));
+            centreCaptureEffect.Parameters["CentreOutput"].SetValue(new Vector2((int)format, flipY ? 1 : 0));
             centreCaptureBatch!.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone, centreCaptureEffect);
             try
             {
@@ -504,6 +507,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private int PrepareBatch(PrimitiveType kind, in TriangleMaterial source, int addedVertices, out Vector4 linearTint)
     {
+        if (source.Framebuffer != null && source.Texture != null)
+        {
+            throw new ArgumentException("Only one base texture may be supplied.", nameof(source));
+        }
         // The streamed vertex carries the exact flat tint, so adjacent lit faces can share their pipeline state.
         linearTint = source.ColorGrade.LinearTint is { } tint ? new Vector4(tint.X, tint.Y, tint.Z, 1) : Vector4.Zero;
         TriangleMaterial material = source with { ColorGrade = source.ColorGrade with { LinearTint = null } };
@@ -639,7 +646,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             effect.CurrentTechnique = effect.Techniques[pcTail.HasValue ? compact ? "ScreenNativePcTailTechnique" : "NativePcTailTechnique" : fieldShadowPass ? "FieldShadowTechnique" : batch.Material.FieldLighting != FieldLightingPass.None ? "FieldLightingTechnique" : compact ? "ScreenTriangleTechnique" : "TriangleTechnique"];
             ReadOnlySpan<TriangleSampler> samplers = bindingSamplers.AsSpan(batch.BindingStart, batch.BindingCount);
-            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue, samplers);
+            SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue || batch.Material.Framebuffer != null, samplers);
             if (batch.Material.Detail is { } detail)
             {
                 effect.CurrentTechnique = effect.Techniques["DetailTriangleTechnique"];
@@ -651,8 +658,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             {
                 effect.Parameters["NativePcCaptureMaximum"].SetValue(captured.ChannelMaximum);
                 effect.Parameters["NativePcCaptureDiffuse"].SetValue(captured.Diffuse);
-                effect.Parameters[TextureNames[0]].SetValue(captured.Texture);
-                effect.Parameters[TextureSizeNames[0]].SetValue(new Vector2(captured.Texture.Width, captured.Texture.Height));
+                BindFramebuffer(captured.Texture);
+            }
+            else if (batch.Material.Framebuffer is { } framebuffer)
+            {
+                BindFramebuffer(GetTarget(framebuffer));
             }
             for (int slot = 0; slot < batch.BindingCount; slot++)
             {
@@ -1117,6 +1127,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private void RecordReadback(int pixelCount)
     {
+        FrameReadbacks++;
         long bytes = checked((long)pixelCount * 4);
         NativeBattleTelemetry.Record(2003, NativeBattleTrafficKind.GpuReadback, bytes);
         if (BattleTrace is { } trace)

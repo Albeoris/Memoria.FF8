@@ -23,7 +23,12 @@ internal sealed class BattlePerformance
 {
     internal sealed record Playback(int EffectId, int Start, bool Overlay, int TargetSlot, Vector3 Target, IReadOnlyList<Ff9BattleEffectFrame> Frames);
 
+    internal sealed record Launch(BattleAction Action, Ff9Battle.Command Command, BattleUnit.Appearance[] Actors);
+    internal sealed record Snapshot(Launch Opening, BattleCommandTiming Timing, BattleReflection? Reflection, bool ItemSpent, bool Miss, int? Sacrifice);
+
     private readonly Dictionary<int, int> impacts = [];
+    private readonly Launch opening;
+    public Snapshot Capture() => new(opening, Timing, Reflection, ItemSpent, Miss, Sacrifice);
     public BattleCommandTiming Timing { get; }
     public BattleChange? RowChange { get; }
     public bool ItemSpent { get; set; }
@@ -40,6 +45,7 @@ internal sealed class BattlePerformance
 
     public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command)
     {
+        opening = new Launch(action, command, battle.Units.Select(unit => unit.CapturePose()).ToArray());
         Reflection = reflection;
         BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
         Ff9Resources resources = battle.Resources.Assets;

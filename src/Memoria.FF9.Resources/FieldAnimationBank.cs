@@ -8,6 +8,7 @@ public sealed class FieldAnimationBank
 {
     private readonly Ff9Resources resources;
     private readonly Dictionary<int, int> models = [];
+    private readonly Dictionary<int, UnityModel> geometry = [];
     private readonly Dictionary<string, (UnityObject Asset, UnityAnimationClip? Clip)> motions = new(StringComparer.Ordinal);
 
     internal FieldAnimationBank(Ff9Resources resources, FieldAnimationManifest manifest)
@@ -27,6 +28,16 @@ public sealed class FieldAnimationBank
     public int ModelFile(int logicalId)
     {
         return models.TryGetValue(logicalId, out int file) ? file : resources.Catalog.Geometry.Resolve(logicalId);
+    }
+
+    public UnityModel ReadModel(int logicalId)
+    {
+        int file = ModelFile(logicalId);
+        if (!geometry.TryGetValue(file, out UnityModel? model))
+        {
+            geometry.Add(file, model = resources.ReadModel(file));
+        }
+        return model;
     }
 
     public UnityAnimationClip Read(int id)

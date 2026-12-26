@@ -162,22 +162,33 @@ internal sealed partial class Ff9Scene
         DrawHudLabel(viewport, auto.Caption, default, resources.InterfaceText["Auto"], opacity: auto.Opacity(seconds));
     }
 
-    private void DrawBattleMessage(Rectangle bounds, IReadOnlyList<MessagePart> parts)
+    internal static HudBox MessageBounds(BattleHud hud, HudBox box, bool title, bool multiline)
+    {
+        // The script resizes the parent widget. Preserve the anchored padding of each child.
+        HudBox frame = hud.MessageFrame.Bounds;
+        int width = (title ? 128 : 240) * 1543 / 320;
+        int height = !title && multiline ? 200 : 120;
+        Point2 center = new(title ? 0 : -10, 505 - height / 2);
+        return new HudBox(center + box.Center - frame.Center, new Point2(width, height) + box.Size - frame.Size);
+    }
+
+    private void DrawBattleMessage(Rectangle bounds, IReadOnlyList<MessagePart> parts, bool title, bool multiline, DialogState? dialog, int visibleCharacters)
     {
         BattleViewport viewport = new(bounds);
         BattleHud hud = resources.BattleHud;
-        Rectangle content = viewport.Area(hud.Message.Bounds);
+        Rectangle Area(HudBox box) => viewport.Area(MessageBounds(hud, box, title, multiline));
+        Rectangle content = Area(hud.Message.Bounds);
         float size = hud.Message.FontSize * viewport.Scale;
-        Ff9MessageLayout layout = MeasureMessage(parts, null, content.Width, size);
+        Ff9MessageLayout layout = MeasureMessage(parts, dialog, content.Width, size);
         if (layout.Width <= 0)
         {
             return;
         }
 
-        windows.Draw(batch, hud.MessageBody.Sprite, viewport.Area(hud.MessageBody.Bounds));
-        windows.DrawSliced(batch, hud.MessageFrame.Sprite, viewport.Area(hud.MessageFrame.Bounds), viewport.Scale);
+        windows.Draw(batch, hud.MessageBody.Sprite, Area(hud.MessageBody.Bounds));
+        windows.DrawSliced(batch, hud.MessageFrame.Sprite, Area(hud.MessageFrame.Bounds), viewport.Scale);
         int width = Math.Min(content.Width, (int)MathF.Ceiling(layout.Width));
         int height = Math.Min(content.Height, (int)MathF.Ceiling(layout.Height));
-        PaintMessage(layout, new Rectangle(content.Center.X - width / 2, content.Center.Y - height / 2, width, height), size);
+        PaintMessage(layout, new Rectangle(content.Center.X - width / 2, content.Center.Y - height / 2, width, height), size, dialog?.Selection, visibleCharacters);
     }
 }

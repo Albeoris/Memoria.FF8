@@ -146,9 +146,10 @@ public sealed partial class Ff9Battle
             ReleaseGauge(command, actor);
             return;
         }
-        if (command.CommandId is 49 or 52 && Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoCloseAttacks) && (actor.Weapon!.Category & 1) != 0)
+        if (command.Kind == BattleActionKind.Attack && command.TargetMask > 15 && CannotReach(actor))
         {
             FollowMessage(23);
+            ReleaseGauge(command, actor);
             return;
         }
         if (!actor.CanAct && command.CommandId != 58 && command.Kind is not (BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance or BattleActionKind.Spear))
@@ -165,7 +166,7 @@ public sealed partial class Ff9Battle
         {
             BattleAttack ability = ResolveAbility(command);
             program = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Program : ability.Program;
-            int cost = command.ReturnMagic ? 0 : actor.SpellCost(ability);
+            int cost = command.ReturnMagic ? 0 : SpellCost(actor, ability);
             command = command with { TargetMask = command.Reaction ? SelectTargets(command.TargetMask, false, false) : SelectTargets(command.TargetMask, ability) };
             if (command.TargetMask == 0 || command.Kind == BattleActionKind.Throw && _progress.ItemCount(command.Ability) == 0 || cost > actor.Mp || program == 63 && SwordPartner(actor) == null || command.CommandId != 58 && actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
             {
@@ -356,7 +357,7 @@ public sealed partial class Ff9Battle
             program = weapon.Program;
             power = weapon.Power;
             shortRange = (weapon.Category & 3) == 1;
-            if (program is not (1 or 2 or 3 or 4 or 5 or 7))
+            if (program is < 1 or > 7)
             {
                 throw new NotSupportedException($"Unsupported weapon program {program} with element {weapon.Element}.");
             }
@@ -431,6 +432,10 @@ public sealed partial class Ff9Battle
             {
                 result = ApplyAbility(actor, target, ability, out mpDamage);
             }
+            else if (program == 6 && (target == actor || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
+            {
+                result = null;
+            }
             else if (program != 107 && target.Has(BattleCondition.Freeze) && !target.Has(BattleCondition.Petrify))
             {
                 result = target.Hp;
@@ -443,7 +448,13 @@ public sealed partial class Ff9Battle
                     result = Damage(actor, target, program, power, shortRange, out targetCritical, element);
                     critical |= targetCritical;
                     target.Status &= ~(uint)BattleCondition.Sleep;
-                    if (command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.AddStatus) && actor.Weapon!.Rate > _random.Word() % 100)
+                    if (program == 6)
+                    {
+                        actor.Hp = Math.Clamp(actor.Hp + result.Value, 0, actor.MaxHp);
+                        actor.UpdateHealth();
+                        actor.ShowImpact(Frame, -result.Value, false, 0);
+                    }
+                    else if (command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.AddStatus) && actor.Weapon!.Rate > _random.Word() % 100)
                     {
                         AlterStatus(target, _catalog.AddedStatuses[actor.Weapon.AddedStatus]);
                     }
@@ -660,13 +671,27 @@ public sealed partial class Ff9Battle
         return Math.Min(9999, Math.Max(1, strength) * power);
     }
 
+    private bool CannotReach(BattleUnit actor)
+    {
+        return Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoCloseAttacks) && (actor.Weapon!.Category & 1) != 0;
+    }
+
+    private int WeaponPower(BattleUnit actor, int power)
+    {
+        if (actor.Weapon!.Program == 7)
+        {
+            power += actor.Level;
+        }
+        return Resources.Scene.Flags.HasFlag(BattleSceneFlags.ReverseAttack) ? Math.Max(1, 60 - power) : power;
+    }
+
     private int Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0)
     {
         int spread = (actor.Level + actor.Strength) >> (program is 8 or 100 or 102 or 107 ? 2 : 3);
         int variation = _random.Word() % (spread + 1);
         int basis = program switch
         {
-            1 or 7 or 8 or 19 or 100 or 102 or 107 => actor.Strength,
+            1 or 6 or 7 or 8 or 19 or 100 or 102 or 107 => actor.Strength,
             2 => (actor.Strength + actor.Spirit) / 2,
             3 => (actor.Strength + actor.Dexterity) / 2,
             4 => (actor.Strength + actor.Magic) / 2,
@@ -674,15 +699,11 @@ public sealed partial class Ff9Battle
             _ => throw new NotSupportedException($"Unsupported attack program {program}.")
         };
 
-        if (program == 7)
-        {
-            power += actor.Level;
-        }
-
         int strength = basis + variation;
         bool weaponStrike = program is >= 1 and <= 7;
         if (weaponStrike)
         {
+            power = WeaponPower(actor, power);
             strength = actor.WeaponPowerMultiplier(target, strength);
             if (actor.Mp > 0 && actor.Supports(SupportAbility.MpAttack))
             {
@@ -692,7 +713,7 @@ public sealed partial class Ff9Battle
         }
         strength = PhysicalStatusMultiplier(actor, target, strength);
 
-        if (weaponStrike && actor.Member?.Slot == 3 && actor.Has(BattleCondition.Trance))
+        if (weaponStrike && program != 6 && actor.Member?.Slot == 3 && actor.Has(BattleCondition.Trance))
         {
             strength *= 2;
         }
@@ -725,6 +746,10 @@ public sealed partial class Ff9Battle
         }
 
         int amount = Math.Min(9999, Math.Max(1, power - defense) * Math.Max(1, strength));
+        if (program == 6)
+        {
+            return IsUndead(target) ? -amount : amount;
+        }
         if (weaponStrike && actor.Supports(SupportAbility.Healer) && !IsUndead(target))
         {
             target.FaceOpponent();

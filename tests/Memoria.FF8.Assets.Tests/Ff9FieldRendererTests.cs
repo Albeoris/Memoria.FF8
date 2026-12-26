@@ -109,6 +109,9 @@ public sealed class Ff9FieldRendererTests
         TriangleMaterial[] passes = capture.Triangles.Where((_, index) => index % 2 == 0).Select(t => t.Material).ToArray();
         Assert.Equal(5, passes.Length);
         Assert.All(passes, pass => Assert.True(pass.PremultiplyAlpha));
+        Assert.All(passes, pass => Assert.Equal(TriangleSampler.LinearClamp, pass.Sampler));
+        Assert.Equal(new Vector2(1.5f) / 2048, capture.Triangles[0].Vertex.Uv);
+        Assert.Equal(Vector4.Zero, capture.Triangles[0].Vertex.TextureScreenRectangle);
         Assert.Equal(TriangleBlend.PremultipliedAlpha, passes[0].Blend);
         Assert.Equal(TriangleBlend.Alpha, passes[1].Blend);
         Assert.Equal(TriangleBlend.Add, passes[2].Blend);
@@ -274,8 +277,9 @@ public sealed class Ff9FieldRendererTests
         Ff9FieldRenderer renderer = new(resources);
         Capture first = new();
         renderer.DrawScene(first, field, state, view);
-        Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.PointClamp && t.Material.DepthWrite);
+        Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.LinearClamp && t.Material.DepthWrite && t.Material.Texture?.Width == 2048);
         Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(13, 12, 12, 16) / 16);
+        Assert.All(first.Triangles.Where(t => t.Material.Sampler == TriangleSampler.LinearWrap), t => Assert.Equal(1, t.Vertex.ReciprocalW));
         Assert.Contains(first.Triangles, t => t.Material.Blend == TriangleBlend.Subtract && t.Material.Texture?.Width == 64 && !t.Material.DepthWrite);
         Assert.Contains(first.Triangles, t => t.Material.Blend == TriangleBlend.Add && t.Material.Texture?.Width == 256 && !t.Material.DepthWrite);
 
@@ -343,6 +347,101 @@ public sealed class Ff9FieldRendererTests
         Capture hidden = new();
         renderer.DrawScene(hidden, field, state, view);
         Assert.Empty(hidden.Triangles);
+    }
+
+    [Fact]
+    public void FieldOverlayOverridesAffectTheSelectedMaterialAndTheLoopingPathOnly()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX field resources.");
+        using Ff9Resources resources = new(path);
+        FieldOverlay layer = resources.LoadField(2259).Background!.Overlays[14];
+        Assert.Equal(153, layer.Sprites.Count);
+        Assert.All(layer.Sprites, sprite =>
+        {
+            Assert.NotEqual(0u, sprite.TextureRegion & (1u << 28));
+            Assert.Equal(FieldBlend.Normal, sprite.Blend);
+        });
+
+        FieldResources field = resources.LoadField(1000);
+        FieldSprite tile = new(0, 0, 0, 0, FieldBlend.Add, 0, 0);
+        FieldOverlay strip = new(0, 6, 336, 496, 0, 0, 0, 256, 0, 0, [tile]);
+        field = field with { Background = new FieldBackground(0, 0, 0, 2, [field.Background!.Cameras[0]], [strip], [], []) };
+        FieldState state = new() { Map = field.Id };
+        FieldCameraView view = new(new Vector2(160, 112), Vector2.Zero, Vector2.Zero);
+        Ff9FieldRenderer renderer = new(resources);
+        Capture capture = new();
+        renderer.DrawScene(capture, field, state, view);
+        Assert.Equal(16, capture.Triangles[0].Vertex.Position.X);
+        capture.Triangles.Clear();
+        state.OverlayMotions[0] = new OverlayMotion(2, 0, 0, 0);
+        renderer.DrawScene(capture, field, state, view);
+        Assert.Equal(0, capture.Triangles[0].Vertex.Position.X);
+    }
+
+    [Fact]
+    public void FieldSliceInterpolatesProjectedPositionsWithTheSameWeightAsHeightAndUv()
+    {
+        Ff9FieldRenderer.FieldVertex a = new(new Vector2(10, 4), 0.25f, Vector2.Zero, -2);
+        Ff9FieldRenderer.FieldVertex b = new(new Vector2(90, 4), 0.75f, Vector2.UnitX, 6);
+        Ff9FieldRenderer.FieldVertex c = new(new Vector2(10, 24), 0.25f, Vector2.UnitY, -2);
+        Span<Ff9FieldRenderer.FieldVertex> result = stackalloc Ff9FieldRenderer.FieldVertex[4];
+        int size = Ff9FieldRenderer.ClipSlice([a, b, c], result, 0);
+        Assert.Equal(4, size);
+        Assert.Equal(a, result[0]);
+        Assert.Equal(new Vector2(30, 4), result[1].Position);
+        Assert.Equal(new Vector2(0.25f, 0), result[1].Uv);
+        Assert.Equal(0.375f, result[1].Depth);
+        Assert.Equal(new Vector2(30, 19), result[2].Position);
+        Assert.Equal(c, result[3]);
+    }
+
+    [Fact]
+    public void ActorOrderingAndAdditiveMaterialsUseTheInstalledFieldProfile()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX field resources.");
+        using Ff9Resources resources = new(path);
+        FieldActorDisplay profile = resources.FieldActors;
+        Assert.Equal(2000, profile.InitialQueue(2924, 8));
+        Assert.Null(profile.InitialQueue(2924, 7));
+        Assert.Equal(2000, profile.PositionQueue(1606, 9, new Vector3(-171, -641, 1042)));
+        Assert.Null(profile.PositionQueue(1606, 9, new Vector3(-171, 641, 1042)));
+        Assert.Equal(20, profile.DepthOffset(2510, 8));
+        Assert.Equal(20, profile.DepthOffset(2363, 33));
+        Assert.Equal(0, profile.DepthOffset(2363, 32));
+        Assert.True(profile.InFront(50, 1, 100, false));
+        Assert.True(profile.InFront(50, 1, 3996, false));
+        Assert.False(profile.InFront(50, 1, 99, true));
+        Assert.False(profile.InFront(50, 1, 3997, true));
+        Assert.True(profile.InFront(1413, 12, 5000, false));
+        Assert.False(profile.InFront(1413, 13, 5000, true));
+        Assert.True(profile.InFront(1707, 7, 99, true));
+
+        FieldResources field = resources.LoadField(50);
+        FieldState state = new() { Map = field.Id };
+        FieldActor actor = new() { Flags = 1, Model = 395, ShadowDisabled = true };
+        state.Actors[8] = actor;
+        FieldCameraView view = FieldCameraView.Resolve(field.Background!.Cameras[0], state, actor);
+        Ff9FieldRenderer renderer = new(resources);
+        Capture capture = new();
+        renderer.DrawScene(capture, field, state, view);
+        Assert.Contains(capture.Triangles, t => t.Material is { Sampler: TriangleSampler.LinearWrap, Blend: TriangleBlend.Add, DepthWrite: false });
+        actor.Effects[0] = new ModelEffect(0, 255, 0, 0);
+        actor.RenderQueue = profile.InitialQueue(2924, 8);
+        capture.Triangles.Clear();
+        renderer.DrawScene(capture, field, state, view);
+        Assert.Equal(TriangleSampler.LinearWrap, capture.Triangles[0].Material.Sampler);
+        Assert.True(capture.Triangles[0].Material.DepthWrite);
+        float depth = capture.Triangles[0].Vertex.Depth;
+        state.Map = 2510;
+        capture.Triangles.Clear();
+        renderer.DrawScene(capture, field, state, view);
+        Assert.Equal(depth + 20 / 65536f, capture.Triangles[0].Vertex.Depth);
+        actor.CameraVisible = false;
+        capture.Triangles.Clear();
+        renderer.DrawScene(capture, field, state, view);
+        Assert.DoesNotContain(capture.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap);
     }
 
     private sealed class Capture : ITriangleRenderer

@@ -5,9 +5,9 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
-    private void PrepareCapture(Ff9Battle battle)
+    private void PrepareCapture(ITriangleRenderer display, Ff9Battle battle)
     {
-        effects.PrepareCapture(battle, ground.Count == 0 ? null : DrawGround);
+        effects.PrepareCapture(display, battle, ground.Count == 0 ? null : DrawGround);
     }
 
     private void DrawGround(ITriangleRenderer renderer, Ff9BattleGroundCapture capture, int frame, float intensity)

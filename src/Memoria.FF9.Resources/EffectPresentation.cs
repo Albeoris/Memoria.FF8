@@ -6,9 +6,34 @@ namespace Memoria.FF9.Resources;
 
 public readonly record struct EffectScreenPage(EffectPageKey Key, Vector2 Origin, Vector2 Size);
 
+public enum EffectImageTransfer
+{
+    Move,
+    Ignore,
+    Capture
+}
+
+public readonly record struct EffectOrderKey(int Frame, int Order);
+
 public readonly record struct BattleEffectStyle(float Intensity, float Threshold, bool AddFirst, int SubtractOrder)
 {
     public EffectScreenPage? Screen { get; init; }
+    public EffectImageTransfer Transfer { get; init; }
+    public ReadOnlyMemory<EffectOrderKey> SubtractKeys { get; init; }
+
+    public int SubtractOrderAt(int frame)
+    {
+        int order = SubtractOrder;
+        foreach (EffectOrderKey key in SubtractKeys.Span)
+        {
+            if (frame < key.Frame)
+            {
+                break;
+            }
+            order = key.Order;
+        }
+        return order;
+    }
 }
 
 internal sealed record EffectPresentation(BattleEffectStyle[] Styles, int[] Alpha, Dictionary<int, EffectPageBinding[]> Bindings);
@@ -76,6 +101,8 @@ internal sealed partial class PartyTableReader
             styles[i] = new BattleEffectStyle(strength, (value & (1 << 29)) != 0 ? 0.05f : 0.0295f, (value & (1 << 28)) != 0, order == 0 ? subtract : order - 1);
         }
         ReadScreenPage(styles);
+        ReadImageTransfers(styles);
+        ReadOrderTrack(styles);
         return new EffectPresentation(styles, alpha, ReadEffectBindings());
 
         int Flag() => flags.TryGetValue(Token(Ldsfld), out int value) ? value : throw Invalid();
@@ -88,6 +115,67 @@ internal sealed partial class PartyTableReader
             Field(Stsfld, fallback);
             return value;
         }
+    }
+
+    private void ReadImageTransfers(BattleEffectStyle[] styles)
+    {
+        Open("PSXTextureMgr", "MoveImage", parameterCount: 3);
+        int ignored = Selector();
+        Expect(Ret);
+        int captured = Selector();
+        Expect(Ldc_i4_1);
+        Field(Stsfld, "isCaptureSS");
+        Expect(Ret);
+        styles[ignored] = styles[ignored] with { Transfer = EffectImageTransfer.Ignore };
+        styles[captured] = styles[captured] with { Transfer = EffectImageTransfer.Capture };
+
+        int Selector()
+        {
+            Field(Ldsfld, "currentEffectID");
+            int effect = Number();
+            Branch(Bne_un);
+            return (uint)effect < styles.Length ? effect : throw Invalid();
+        }
+    }
+
+    private void ReadOrderTrack(BattleEffectStyle[] styles)
+    {
+        Open("SFX", "UpdatePlugin");
+        LocateField(Ldsfld, "currentEffectID", "SFX");
+        Expect(Stloc_0);
+        Expect(Ldloc_0);
+        int frozen = Number();
+        Branch(Beq);
+        Branch(Br);
+        Expect(Ldc_i4_0);
+        Field(Stsfld, "isCaptureBlur");
+        if ((uint)frozen >= styles.Length || styles[frozen].Transfer != EffectImageTransfer.Capture || styles[frozen].Screen == null)
+        {
+            throw Invalid();
+        }
+
+        LocateField(Ldsfld, "currentEffectID", "SFX");
+        int effect = Number();
+        Branch(Bne_un);
+        List<EffectOrderKey> keys = [];
+        while (Next(Ldsfld))
+        {
+            Field(Ldsfld, "frameIndex");
+            int frame = Number();
+            Branch(Bne_un);
+            int order = Number();
+            Field(Stsfld, "subOrder");
+            if (frame < 0 || keys.Count > 0 && frame <= keys[^1].Frame || (uint)order > 2)
+            {
+                throw Invalid();
+            }
+            keys.Add(new EffectOrderKey(frame, order));
+        }
+        if (keys.Count == 0 || (uint)effect >= styles.Length)
+        {
+            throw Invalid();
+        }
+        styles[effect] = styles[effect] with { SubtractKeys = keys.ToArray() };
     }
 
     private void ReadScreenPage(BattleEffectStyle[] styles)
