@@ -10,8 +10,46 @@ namespace Memoria.FF9.Resources;
 
 internal sealed record WorldPlacement(int Block, int Disc, string Path, Vector3 Offset, bool SecondForm, bool ReplaceObject);
 
+internal sealed record WorldScrollRates(float Cloud, IReadOnlyDictionary<string, float> Materials);
+
 internal sealed partial class WorldLiteralReader
 {
+    internal WorldScrollRates ScrollRates()
+    {
+        TypeDefinition tweak = Type("WMTweaker");
+        TypeDefinition loader = Type("WMWorld");
+        float cloud = Speed("CloudSpeed");
+        Dictionary<string, float> materials = new(StringComparer.Ordinal);
+        Add("Quicksand");
+        Add("WaterShrine");
+        return new WorldScrollRates(cloud, materials);
+
+        void Add(string name)
+        {
+            code = Method(loader, "Load" + name + "Material");
+            cursor = 0;
+            Expect(Ldarg_0);
+            Expect(Ldstr);
+            string path = metadata.GetUserString(MetadataTokens.UserStringHandle(Word() & 0x00ffffff));
+            const string prefix = "WorldMap/Materials/";
+            if (!path.StartsWith(prefix, StringComparison.Ordinal) || path.Length <= prefix.Length)
+            {
+                throw Invalid();
+            }
+            materials.Add(path[prefix.Length..], Speed(name + "ScrollSpeed"));
+        }
+
+        float Speed(string property)
+        {
+            code = Method(tweak, "Awake");
+            cursor = 0;
+            Find(Call, MetadataTokens.GetToken(MethodHandle(tweak, "set_" + property)));
+            cursor -= 11;
+            Expect(Ldarg_0);
+            return Float();
+        }
+    }
+
     /// <summary>Extract additional scenery placed after the walkable layers are registered.</summary>
     internal WorldPlacement[] Placements()
     {
@@ -153,7 +191,10 @@ public sealed partial class WorldResources
                     part.Vertices[i] -= origin;
                 }
 
-                model = (part, new WorldMaterial(properties, shader, material.Layers.GetValueOrDefault("_DetailTex"), [texture]));
+                WorldTextureScroll? scroll = tables.ScrollRates.Materials.TryGetValue(properties.Name, out float speed)
+                    ? new WorldTextureScroll(properties.Textures["_MainTex"].Offset.Y, speed)
+                    : null;
+                model = (part, new WorldMaterial(properties, shader, material.Layers.GetValueOrDefault("_DetailTex"), [texture], scroll: scroll));
                 sceneryModels.Add(placement.Path, model);
             }
             parts ??= [];

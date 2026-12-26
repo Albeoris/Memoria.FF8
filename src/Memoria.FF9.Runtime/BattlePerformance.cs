@@ -22,6 +22,11 @@ public sealed record Ff9BattleEffectPose(Vector3 Position, float Heading, int Mo
 
 public sealed record BattleCommandTiming(BattleActionKind Kind, int Slot, int Ability, int TargetMask, int Start, int Impact, int End);
 
+internal readonly record struct BattleStatusReset(int Frame, int Slot, bool Initialize)
+{
+    public const uint Removable = ~(uint)(BattleCondition.EasyKill | BattleCondition.Death | BattleCondition.LowHp | BattleCondition.Stop);
+}
+
 /// <summary>One command's visual and combat timeline, shared by interactive and headless simulation.</summary>
 internal sealed class BattlePerformance
 {
@@ -38,6 +43,7 @@ internal sealed class BattlePerformance
     public BattleChange? RowChange { get; }
     public bool ItemSpent { get; set; }
     public int? TranceChangeFrame { get; }
+    public List<BattleStatusReset> StatusResets { get; } = [];
     public HashSet<int> EventSignals { get; } = [];
     public HashSet<int> Titles { get; } = [];
     public BattleReflection? Reflection { get; }
@@ -67,6 +73,10 @@ internal sealed class BattlePerformance
 
     private void AddEvents(Ff9BattleEffectNative execution, int start)
     {
+        foreach (BattleStatusReset reset in execution.StatusResets)
+        {
+            StatusResets.Add(reset with { Frame = start + reset.Frame });
+        }
         foreach (int titleFrame in execution.TitleFrames)
         {
             Titles.Add(start + titleFrame);
@@ -86,7 +96,7 @@ internal sealed class BattlePerformance
         }
     }
 
-    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command)
+    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command, BattleCommandTiming? restoredTiming = null)
     {
         opening = new Launch(action, command, battle.Units.Select(unit => unit.CapturePose()).ToArray());
         Reflection = reflection;
@@ -166,12 +176,20 @@ internal sealed class BattlePerformance
 
         int start = action.Frame;
         int duration = 1;
+        if (action.Kind == BattleActionKind.Defend)
+        {
+            // A guard already in progress in an older save retains its recorded end.
+            duration = restoredTiming?.End == start + 1 ? 1 : battle.Rig.Clip(actor, 12).FrameCount;
+        }
         int? signalStart = null;
         int? signalFinish = null;
         for (int i = 0; i < cues.Count; i++)
         {
             BattleEffectCue cue = cues[i];
-            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, first, cue, reflection?.Sources ?? 0);
+            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, first, cue, reflection?.Sources ?? 0)
+            {
+                AutoPotion = command.CommandId == 51
+            };
             IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(Sequence, i);
             Sequence?.Finish(i, frames.Count);
             int offset = Sequence?.Timing(i).Request ?? 0;

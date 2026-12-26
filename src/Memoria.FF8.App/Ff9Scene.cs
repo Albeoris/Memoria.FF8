@@ -198,8 +198,8 @@ internal sealed partial class Ff9Scene : IDisposable
         {
             DisposeQuadMist();
         }
-        bool showMovie = !cards && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
-        bool showMap = ShowingResult || !cards && !session.GameOver && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
+        bool showMovie = !cards && !session.GameOver && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
+        bool showMap = ShowingResult || !cards && !session.GameOver && session.State.Ending == null && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
         bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.Track.CameraAt(movie.MediaFrame) != null;
         if (composite && (renderedMovieFrame != movie!.MediaFrame || session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
@@ -281,6 +281,7 @@ internal sealed partial class Ff9Scene : IDisposable
         CloseMovie();
         DisposeBattleAudio();
         DisposeNaming();
+        endingText?.Dispose();
         battleEntry?.Dispose();
         combat.Dispose();
         windows.Dispose();

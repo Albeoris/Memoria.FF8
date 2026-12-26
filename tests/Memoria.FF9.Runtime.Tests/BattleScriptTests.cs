@@ -303,6 +303,101 @@ internal static class BattleScriptTests
         }
     }
 
+    internal static void TestImpactStatus(Ff9Resources resources, int encounter)
+    {
+        int program = encounter switch
+        {
+            915 => 8,
+            933 => 106,
+            938 => 105,
+            _ => throw new ArgumentOutOfRangeException(nameof(encounter))
+        };
+        GameProgress progress = new() { LastBattle = encounter };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [2, 3, -1, -1];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 8000;
+            member.Mp = member.MaxMp = 300;
+            member.Level = 70;
+        }
+        byte[] globals = new byte[2048];
+        globals[16] = 1;
+        Ff9Battle initial = new(resources.LoadBattle(encounter), progress, resources.Party, globals, seed: 26, retainEffectGraphics: false);
+        while (initial.Frame < 700 && (initial.Frame < 6 || initial.Phase != 4 || initial.SequencePlaying))
+        {
+            foreach (BattleUnit unit in initial.Units)
+            {
+                unit.Atb = 0;
+            }
+            initial.Tick(new FieldInput(initial.Frame % 2 == 0 ? Ff9Session.ConfirmButton : 0));
+        }
+
+        int ability = initial.Resources.Scene.Attacks.ToList().FindIndex(attack => attack.Program == program);
+        Require(initial.Phase == 4 && ability >= 0, $"encounter {encounter} entered command mode");
+        Ff9Battle.Command enemy = new(BattleActionKind.EnemyCommand, 4, 1, ability);
+        BattleUnit patient = initial.Units[0];
+        if (program == 8)
+        {
+            patient.Status |= (uint)BattleCondition.Freeze;
+            patient.StatusTime[25] = 10000;
+        }
+        else if (program == 106)
+        {
+            patient.Status |= (uint)(BattleCondition.Trance | BattleCondition.Blind);
+            patient.Trance = 255;
+            patient.Hp = 7500;
+        }
+        progress.Ticks = initial.Frame;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with { Queue = [enemy] };
+        if (program == 106)
+        {
+            saved = saved with
+            {
+                EidolonOwner = 0,
+                EidolonAbility = 153,
+                EidolonTime = -1,
+                Queue = [enemy, new Ff9Battle.Command(BattleActionKind.Spell, 0, 16, 153, 57)]
+            };
+        }
+
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        while (battle.Frame < 1200 && (battle.CurrentTiming == null || battle.CurrentTiming.Impact > battle.Frame))
+        {
+            foreach (BattleUnit unit in battle.Units)
+            {
+                unit.Atb = 0;
+            }
+            battle.Tick();
+        }
+        Require(battle.CurrentTiming is { Kind: BattleActionKind.EnemyCommand } timing && timing.Impact == battle.Frame, "the selected command reaches its contact");
+        progress.Ticks = battle.Frame;
+        progress.Random.State = 54;
+        Ff9Battle restored = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        battle.Tick();
+        restored.Tick();
+        BattleUnit target = battle.Units[0];
+        Require(BattleSnapshotTests.Encode(battle.Capture(false)).SequenceEqual(BattleSnapshotTests.Encode(restored.Capture(false))) &&
+            BattleSnapshotTests.Encode(progress).SequenceEqual(BattleSnapshotTests.Encode(resumed)), "a loaded contact produces identical combat and party state");
+
+        switch (program)
+        {
+            case 8:
+                Require(!target.Alive && battle.BattleMessage == resources.BattleFollowText(19), "physical contact shatters a frozen target");
+                Require(target.LastImpact is { Damage: 0, HasHitMotion: false } && battle.Figures.Count == 0, "shattering does not display remaining HP as a damage roll");
+                break;
+            case 106:
+                Ff9Battle.Snapshot result = battle.Capture(false);
+                Require(target is { Expelled: true, Active: false, Hidden: true } && result is { EidolonOwner: -1, EidolonAbility: 0, EidolonTime: 0, Queue.Length: 0 }, "expulsion cancels the queued Eidolon and its timer");
+                Require(progress.Party.Members[2] is { Hp: 7500, Trance: 0, Status: (int)BattleCondition.Blind }, "the expelled character immediately retains current HP and lasting ailments");
+                break;
+            case 105:
+                Require(target.Hp == 1 && target.Has(BattleCondition.Sleep) && target.Trance == 6, "Grand Cross rolls HP, remaining ailments and the reaction in order");
+                Require(target.LastImpact is { Damage: 7999, DirectHp: true, HasHitMotion: true } && battle.Figures.Count == 0, "direct HP loss triggers a pose without numeric damage");
+                break;
+        }
+    }
+
     internal static void TestPeriodicFigures(Ff9Resources resources)
     {
         GameProgress progress = new() { LastBattle = 915 };
@@ -468,7 +563,7 @@ internal static class BattleScriptTests
             Require(battle.SelectedAbility == ability, "the caster learned the transfer spell");
             Press(Ff9Session.ConfirmButton);
             Press(Ff9Session.ConfirmButton);
-            BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected spell did not start.");
+            BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "The selected spell did not start.");
             while (battle.Frame < timing.Impact)
             {
                 script.WriteMember(4, 40, 0);

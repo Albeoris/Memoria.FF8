@@ -8,7 +8,7 @@ public sealed partial class BattleUnit
     // can subsequently change the very stance, status or target masks it sampled.
     internal readonly record struct Appearance(int Slot, bool Active, int Heading, int Row, int Hp, uint Status, bool TranceModel,
         bool Targetable, bool Hidden, int HiddenMeshes, int Scale, int StandAnimation, int? AttachedTo, byte TargetBone,
-        int? CoveredAlly, bool Covered, bool RunningAway, int EscapeDistance, int AnimationFrame, int? AttachmentBone = null, int? ShadowScale = null);
+        int? CoveredAlly, bool Covered, bool RunningAway, int EscapeDistance, int AnimationFrame, int? AttachmentBone = null, int? ShadowScale = null, bool StatusesReset = false, BattleStance? Stance = null);
 
     internal sealed record Snapshot(Appearance Pose, int? Member, int MaxHp, int MaxMp, int Mp, bool GaugeEnabled, int Trance,
         BattleElementDefense Elements, int[] StatusTime, int[] PulseTime, int Strength, int Magic, int Defense, int Evasion,
@@ -20,7 +20,7 @@ public sealed partial class BattleUnit
     internal Appearance CapturePose()
     {
         return new Appearance(Slot, Active, Heading, Row, Hp, Status, TranceModel, Targetable, Hidden, HiddenMeshes,
-            Scale, StandAnimation, AttachedTo, TargetBone, CoveredAlly?.Slot, Covered, RunningAway, EscapeDistance, AnimationFrame, AttachedTo.HasValue ? AttachmentBone : null, ShadowScale);
+            Scale, StandAnimation, AttachedTo, TargetBone, CoveredAlly?.Slot, Covered, RunningAway, EscapeDistance, AnimationFrame, AttachedTo.HasValue ? AttachmentBone : null, ShadowScale, statusesReset, Stance);
     }
 
     internal Snapshot Capture()
@@ -44,6 +44,13 @@ public sealed partial class BattleUnit
         Heading = pose.Heading;
         Row = pose.Row;
         Hp = pose.Hp;
+        statusesReset = pose.StatusesReset;
+        if (pose.Stance is { } stance && (!IsPlayer || stance.Frame < 0 ||
+            (stance.Waiting ? stance.Motion is not (2 or 3 or 6 or 9 or 10 or 11 or 14) : stance.Motion is not (9 or 12 or 13 or 32))))
+        {
+            throw new InvalidDataException($"Invalid saved command pose in slot {Slot}.");
+        }
+        Stance = pose.Stance;
         Status = pose.Status;
         TranceModel = pose.TranceModel;
         Targetable = pose.Targetable;

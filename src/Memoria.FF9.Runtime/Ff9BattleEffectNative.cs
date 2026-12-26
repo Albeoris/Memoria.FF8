@@ -35,12 +35,14 @@ internal sealed partial class Ff9BattleEffectNative
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
     public List<(int Frame, int TargetMask)> Figures { get; } = [];
     public List<int> SignalFrames { get; } = [];
+    public List<BattleStatusReset> StatusResets { get; } = [];
     public List<int> TitleFrames { get; } = [];
     public int StartFrame { get; private set; }
     public int? TranceChangeFrame { get; private set; }
     public Vector3 Target { get; }
     public int TargetSlot { get; }
     public bool Overlay { get; private set; }
+    public bool AutoPotion { get; init; }
 
     private Ff9BattleEffectNative(Ff9Resources resources, Ff9Battle battle, Ff9BattleEffectRig? rig = null)
     {
@@ -308,10 +310,29 @@ internal sealed partial class Ff9BattleEffectNative
             int operation = code >>> 24;
             switch (operation)
             {
-                case 18 when cue.Id == resources.Catalog.BattleModels.EffectMotions.PauseOnDisappear:
+                case 8:
+                    // Auto-Potion uses a reaction slot and may interrupt an ordinary order.
+                    return AutoPotion && actors.TryGetValue(code & 255, out Actor? drinker) && drinker.Unit.CommandIdle ? 1 : 0;
+                case 18 when cue.Id == resources.Catalog.BattleModels.EffectActorRules.PauseOnDisappear:
                     if (actors.TryGetValue(code & 255, out Actor? paused))
                     {
                         paused.Handle(13, 1, 0, 0, 0, address);
+                    }
+                    return 0;
+                case 20 when a == 1 && cue.Id == resources.Catalog.BattleModels.EffectActorRules.ProbeMissingTarget:
+                    // The initial plugin roster can still contain a unit removed by an event.
+                    actors.TryGetValue(code & 255, out Actor? candidate);
+                    if (candidate?.Unit.Active != true && ((uint)(c << 16 | b) & resources.Catalog.BattleModels.EffectActorRules.MissingTargetStatus) != 0)
+                    {
+                        return 1;
+                    }
+                    return candidate?.Handle(operation, a, b, c, d, address) ?? 0;
+                case 20 when a is 2 or 3:
+                    if (actors.TryGetValue(code & 255, out Actor? affected))
+                    {
+                        BattleStatusReset reset = new(frames.Count, affected.Unit.Slot, a == 3);
+                        affected.ResetStatuses(reset);
+                        StatusResets.Add(reset);
                     }
                     return 0;
                 case 23:

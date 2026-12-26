@@ -42,6 +42,7 @@ public static class BattleRuntimeTests
         }
         BattleSkillTests.CheckSummonCost(resources);
         BattleSkillTests.CheckSpellPlanning(resources);
+        BattleSkillTests.CheckRejectedOrders(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_835") == "1")
         {
             BattleScriptTests.TestSummonRay(resources);
@@ -106,6 +107,24 @@ public static class BattleRuntimeTests
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SUPPORT") == "1")
         {
             BattleSupportTests.Run(resources);
+        }
+        foreach (int effect in new[] { 8, 141 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleEffectStatusTests.CheckPotion(resources, effect);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_237") == "1")
+        {
+            BattleEffectStatusTests.CheckRoulette(resources);
+        }
+        foreach (int effect in new[] { 431, 432, 438, 439, 497 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleEffectStatusTests.Check(resources, effect);
+            }
         }
         foreach (int effect in new[] { 393, 388, 389 })
         {
@@ -301,6 +320,10 @@ public static class BattleRuntimeTests
     {
         BattleImpact legacy = JsonSerializer.Deserialize<BattleImpact>("""{"Frame":12,"Damage":null,"Critical":false,"Motion":2}""");
         Require(legacy.Symbols == BattleImpactSymbol.Miss && legacy.Frame == 12, "an older impact with no amount still shows a miss");
+        BattleImpact hit = JsonSerializer.Deserialize<BattleImpact>("""{"Frame":12,"Damage":321,"Critical":false,"Motion":2}""");
+        Require(hit.HasHitMotion && !legacy.HasHitMotion, "older impacts derive the pose from positive damage");
+        BattleImpact covered = hit with { HasHitMotion = false };
+        Require(JsonSerializer.Deserialize<BattleImpact>(JsonSerializer.Serialize(covered)) == covered, "an explicit cover pose takes priority over numeric damage");
         BattleImpact guarded = legacy with { Symbols = BattleImpactSymbol.Guard };
         Require(JsonSerializer.Deserialize<BattleImpact>(JsonSerializer.Serialize(guarded)) == guarded, "an immune target keeps the distinct guard marker");
     }
@@ -419,7 +442,7 @@ public static class BattleRuntimeTests
     {
         GameProgress progress = OpeningParty(catalog);
         int gil = progress.Gil;
-        byte[] inventory = JsonSerializer.SerializeToUtf8Bytes(progress.Inventory);
+        OrderedDictionary<int, int> inventory = new(progress.Inventory);
         int[] points = progress.Party.Members.SelectMany(member => member.AbilityPoints).ToArray();
         int[] experience = progress.Party.Members.Select(member => member.Experience).ToArray();
         byte[] globals = new byte[2048];
@@ -447,7 +470,11 @@ public static class BattleRuntimeTests
         }
 
         Require(points.SequenceEqual(progress.Party.Members.SelectMany(member => member.AbilityPoints)) && experience.SequenceEqual(progress.Party.Members.Select(member => member.Experience)), "after-event victory does not apply formation AP or experience");
-        Require(inventory.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(progress.Inventory)) && progress.Gil == gil, "scripted victory without a defeated enemy does not award loot");
+        foreach (BattleAction item in battle.Actions.Where(action => action.Kind == BattleActionKind.Item))
+        {
+            inventory[item.Ability]--;
+        }
+        Require(inventory.SequenceEqual(progress.Inventory) && progress.Gil == gil, "scripted victory preserves inventory except for items spent during battle");
         int lastFrame = battle.Frame;
         int actionCount = battle.Actions.Count;
         battle.Tick(new FieldInput(Ff9Session.ConfirmButton));
@@ -688,7 +715,9 @@ public static class BattleRuntimeTests
         ((IBattleEventHost)battle).WriteMember(2, 36, 0);
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
-        Require(battle.Actions is [{ Kind: BattleActionKind.Defend, Slot: 0 }] && battle.ReadySlot == 1, "handoff skips the knocked-out waiting actor");
+        Require(battle.Units[0].CommandIdle && battle.ReadySlot == 1 && battle.Actions.Count == 0, "handoff skips the knocked-out waiting actor while the defender readies");
+        BattleTestInput.WaitForCommand(battle, "The defender did not take the turn.");
+        Require(battle.Actions is [{ Kind: BattleActionKind.Defend, Slot: 0 }] && battle.ReadySlot == 1, "the next cursor survives command dispatch");
 
         void Press(int button)
         {
@@ -716,6 +745,8 @@ public static class BattleRuntimeTests
         battle.Tick();
         Require(battle.ReadySlot == ready && battle.SelectedTarget == 4, "a newly available target can be selected without losing the turn");
         battle.Tick(new FieldInput(Ff9Session.CancelButton));
+        Require(battle.Units[ready].CommandIdle && battle.Actions.All(action => action.Kind != BattleActionKind.Defend), "the actor prepares before guarding");
+        BattleTestInput.WaitForCommand(battle, "The defender did not take the turn.");
         Require(battle.Actions.Any(action => action.Kind == BattleActionKind.Defend && action.Slot == ready), "defend command");
         Complete(battle);
         Require(battle.Result == 1 && battle.Actions.Any(action => action.Kind == BattleActionKind.Attack && action.Slot == ready), "defender returns to the command queue");

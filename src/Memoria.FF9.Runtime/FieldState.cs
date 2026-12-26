@@ -135,6 +135,7 @@ public sealed class MovieState
     public MovieTiming Timing { get; set; }
 
     public int Frame => (int)Math.Min(Timing.FrameCount, (long)Ticks * Timing.RateNumerator / (Ff9Session.FieldTicksPerSecond * (long)Timing.RateDenominator));
+    public int TotalTicks => checked((int)(((long)Timing.FrameCount * Ff9Session.FieldTicksPerSecond * Timing.RateDenominator + Timing.RateNumerator - 1) / Timing.RateNumerator));
     public bool Ended => Frame == Timing.FrameCount;
 }
 
@@ -229,6 +230,8 @@ public sealed partial class FieldState
     public int[] InputMasks { get; set; } = [0, 0];
     public bool MovementMasked => (InputMasks[0] & 0xf0) != 0;
     public MovieState? Movie { get; set; }
+    public EndingState? Ending { get; set; }
+    public bool ScriptGameOver { get; set; }
     public ScreenFade? Fade { get; set; }
     public Dictionary<int, OverlayAttachment> Attachments { get; set; } = [];
 }

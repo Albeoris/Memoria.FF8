@@ -62,6 +62,9 @@ public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical
 public sealed partial class BattleUnit
 {
     private readonly uint clearOnDeath;
+    private readonly uint innatePermanent;
+    private readonly uint innateImmunity;
+    private bool statusesReset;
 
     internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge)
     {
@@ -69,8 +72,8 @@ public sealed partial class BattleUnit
         MasterSlot = slot;
         Position = position;
         Member = member;
-        (PermanentStatuses, ImmuneStatuses) = SupportStatuses();
-        clearOnDeath = catalog.Statuses[8].Clear & ~PermanentStatuses;
+        (innatePermanent, innateImmunity) = SupportStatuses();
+        clearOnDeath = catalog.Statuses[8].Clear;
         Row = backAttack ? member.Row ^ 1 : member.Row;
         Heading = backAttack ? 0 : 180;
         Level = member.Level;
@@ -116,7 +119,7 @@ public sealed partial class BattleUnit
     {
         Slot = slot;
         MasterSlot = spawn.Multiple ? 4 : slot;
-        clearOnDeath = catalog.Statuses[8].Clear & ~monster.PermanentStatuses;
+        clearOnDeath = catalog.Statuses[8].Clear;
         Position = slot;
         Heading = ((spawn.Rotation + (preemptive ? 180 : 0)) & 4095) % 360;
         Monster = monster;
@@ -125,10 +128,10 @@ public sealed partial class BattleUnit
         Level = monster.Level;
         MaxHp = Hp = monster.MaxHp;
         MaxMp = Mp = monster.MaxMp;
-        PermanentStatuses = monster.PermanentStatuses;
+        innatePermanent = monster.PermanentStatuses;
         Status = monster.InitialStatuses | PermanentStatuses;
         Elements = monster.Elements;
-        ImmuneStatuses = monster.ImmuneStatuses;
+        innateImmunity = monster.ImmuneStatuses;
         Dexterity = monster.Dexterity;
         Strength = monster.Strength;
         Magic = monster.Magic;
@@ -179,8 +182,8 @@ public sealed partial class BattleUnit
     public bool TranceModel { get; internal set; }
     public BattleElementDefense Elements { get; internal set; }
     public int ElementBoost { get; }
-    public uint ImmuneStatuses { get; }
-    public uint PermanentStatuses { get; }
+    public uint ImmuneStatuses => statusesReset ? 0 : innateImmunity;
+    public uint PermanentStatuses => statusesReset ? 0 : innatePermanent;
     internal int[] StatusTime { get; } = new int[32];
     internal int[] PulseTime { get; } = new int[32];
     public int Dexterity { get; }
@@ -259,6 +262,14 @@ public sealed partial class BattleUnit
         LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp, ShowZeroHp = showZeroHp, HasHitMotion = hitMotion };
     }
 
+    internal void ResetStatuses()
+    {
+        statusesReset = true;
+        Status = 0;
+        Array.Clear(StatusTime);
+        Array.Clear(PulseTime);
+    }
+
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
 
     internal event Action<BattleUnit>? LifeChanged;
@@ -273,7 +284,7 @@ public sealed partial class BattleUnit
         Status &= ~(uint)(BattleCondition.Death | BattleCondition.LowHp);
         if (Hp == 0)
         {
-            Status = (Status & ~clearOnDeath) | (uint)BattleCondition.Death;
+            Status = (Status & (~clearOnDeath | PermanentStatuses)) | (uint)BattleCondition.Death;
             Atb = 0;
         }
         else if (IsPlayer && Hp * 6 <= MaxHp)
@@ -304,7 +315,7 @@ public sealed partial class BattleUnit
         {
             Member.Hp = Hp;
             Member.Mp = Mp;
-            Member.Status = Supports(SupportAbility.GuardianMog) ? 0 : (int)(Status & 127);
+            Member.Status = !Expelled && Supports(SupportAbility.GuardianMog) ? 0 : (int)(Status & 127);
             Member.Trance = Has(BattleCondition.Trance) ? 0 : Trance;
         }
     }

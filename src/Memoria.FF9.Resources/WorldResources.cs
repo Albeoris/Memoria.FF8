@@ -84,7 +84,7 @@ public sealed partial class Ff9Resources
         WorldLiteralReader motion = new(pe);
         WorldScene scene = ReadWorldScene(motion.OceanPrefab());
         WorldWeather[] weather = motion.Weather().Select(scene.ApplyLights).ToArray();
-        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), weather, motion.Sounds(), motion.Destinations(), motion.Landmarks(reader), motion.Placements(), motion.LandingZones(), motion.Rider(), motion.RayStartOffset(), scene);
+        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), weather, motion.Sounds(), motion.Destinations(), motion.Landmarks(reader), motion.Placements(), motion.LandingZones(), motion.Rider(), motion.RayStartOffset(), motion.ScrollRates(), scene);
 
         static ulong Mask(int[] parts)
         {
@@ -95,7 +95,7 @@ public sealed partial class Ff9Resources
 
 public sealed record WorldSound(int Attributes, IReadOnlyList<int> Ids);
 
-internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks, WorldPlacement[] Placements, WorldLandingZone[] LandingZones, WorldRider Rider, float RayStartOffset, WorldScene Scene);
+internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks, WorldPlacement[] Placements, WorldLandingZone[] LandingZones, WorldRider Rider, float RayStartOffset, WorldScrollRates ScrollRates, WorldScene Scene);
 
 public sealed record WorldBlock(WorldBlockPlacement Placement, WorldBlockPrefab Prefab, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
 {
@@ -121,6 +121,7 @@ public sealed partial class WorldResources
     public IReadOnlyList<WorldLandingZone> LandingZones => tables.LandingZones;
     public WorldRider Rider => tables.Rider;
     public WorldScene Scene => tables.Scene;
+    public float CloudSpeed => tables.ScrollRates.Cloud;
     public WorldProjection Projection => new(Scene.Camera.Near, Scene.Camera.Far);
     public int ActiveForms { get; }
     public bool TwisterActive => Disc == 1 && (ActiveForms & (1 << 5)) == 0;

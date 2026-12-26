@@ -11,7 +11,7 @@ internal sealed partial class Ff9Scene
 {
     private void DrawBattleCommands(Ff9Battle battle, GameProgress progress, KeyboardInput keyboard, Rectangle bounds, int gap, string confirm, string cancel)
     {
-        BattleViewport viewport = new(bounds);
+        HudViewport viewport = new(bounds);
         BattleCommandHud hud = resources.BattleCommands;
         int command = battle.SelectedCommand;
         if (battle.ChoosingTarget)
@@ -63,7 +63,7 @@ internal sealed partial class Ff9Scene
         DrawHudLabel(viewport, caption, new Point2(0, caption.Bounds.Size.Y), hint, Color.LightBlue);
     }
 
-    private void DrawMenuFrame(BattleViewport viewport, BattleMenuFrame frame)
+    private void DrawMenuFrame(HudViewport viewport, BattleMenuFrame frame)
     {
         windows.Draw(batch, frame.Body.Sprite, viewport.Area(frame.Body.Bounds));
         windows.DrawSliced(batch, frame.Border.Sprite, viewport.Area(frame.Border.Bounds), viewport.Scale);
@@ -76,7 +76,7 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void DrawTargetTable(BattleViewport viewport, Ff9Battle battle, BattleCommandHud hud)
+    private void DrawTargetTable(HudViewport viewport, Ff9Battle battle, BattleCommandHud hud)
     {
         DrawMenuFrame(viewport, hud.Targets);
         int mask = battle.SelectedMask;
@@ -105,7 +105,7 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void DrawMenuButton(BattleViewport viewport, BattleMenuButton button, string name, bool enabled, bool selected)
+    private void DrawMenuButton(HudViewport viewport, BattleMenuButton button, string name, bool enabled, bool selected)
     {
         Rectangle area = viewport.Area(button.Highlight.Bounds);
         if (selected)
@@ -127,7 +127,7 @@ internal sealed partial class Ff9Scene
         general.Draw(batch, "cursor_hand_choice", new Rectangle(area.Left - width / 2, area.Center.Y - height / 2, width, height));
     }
 
-    private void DrawBattleChoices(BattleViewport viewport, Ff9Battle battle, GameProgress progress, int command)
+    private void DrawBattleChoices(HudViewport viewport, Ff9Battle battle, GameProgress progress, int command)
     {
         bool items = command is 14 or 15;
         BattleChoiceHud list = items ? resources.BattleItems : resources.BattleAbilities;

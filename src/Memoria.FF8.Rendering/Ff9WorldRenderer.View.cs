@@ -43,14 +43,23 @@ public sealed partial class Ff9WorldRenderer
         }
     }
 
-    private void DrawShadow(ITriangleRenderer target, WorldResources world, View view, FieldActor actor, Vector3 anchor, int control)
+    internal void DrawShadow(ITriangleRenderer target, WorldResources world, View view, FieldActor actor, Vector3 anchor, int control)
     {
         WorldActorProfile profile = world.Actors[actor.Index];
-        if (actor.Index is 8 or 14 || actor.Index is 1 or 2 && control is >= 1 and <= 6 || profile.ShadowSize == 0 || !world.TryProject(anchor.X, anchor.Z, out WorldLocation ground))
+        if (actor.Index is 8 or 14 || actor.Index is 1 or 2 && control is >= 1 and <= 6 || profile.ShadowSize == 0)
         {
             return;
         }
-        int height = Math.Max(0, -((int)actor.Position.Y) - (int)(ground.Position.Y * WorldGrid.FixedPointScale));
+
+        // Shadows use the actor's terrain contact, including the road under a bridge.
+        // The visibility test uses the continuous slice. Size uses a signed difference
+        // after quantizing the actor's altitude to event units.
+        if (!world.TryProject(anchor.X, anchor.Z, out WorldLocation ground, flying: profile.Flight != 0, actorHeight: anchor.Y) ||
+            (anchor.Y - ground.Position.Y) * WorldGrid.FixedPointScale < -3)
+        {
+            return;
+        }
+        int height = (int)(ground.Position.Y * WorldGrid.FixedPointScale - (int)(anchor.Y * WorldGrid.FixedPointScale));
         int size = profile.ShadowSize * (4096 - height / 4) >> 11;
         if (size <= 0)
         {

@@ -10,6 +10,8 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
     public IReadOnlyDictionary<(int Field, bool Player), int?> PositionCopies { get; private init; } = null!;
     public IReadOnlyDictionary<int, int?> FullSteps { get; private init; } = null!;
     public FieldExpressionGuard ExpressionGuard { get; private init; } = null!;
+    public EndingSequence Ending { get; private init; } = null!;
+    public MovieSoundNames MovieSounds { get; private init; } = null!;
     public BattleModelCatalog BattleModels { get; private init; } = null!;
     public GeometryCatalog Geometry { get; private init; } = null!;
     public IReadOnlyList<string> CharacterNames { get; private init; } = [];
@@ -33,6 +35,8 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
         {
             Geometry = geometry,
+            Ending = party.ReadEnding(),
+            MovieSounds = party.ReadMovieSounds(language),
             BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), geometry, battle.Strings("Animation"), models.NamedNumbers("defaultWeaponTable"), models.NamedNumbers("defaultWeaponBoneTable")),
             CharacterNames = party.CharacterNames(language),
             Portraits = party.Portraits(),

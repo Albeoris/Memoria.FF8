@@ -9,8 +9,7 @@ public sealed partial class Ff9Battle
         bool party = actor.Has(BattleCondition.Confuse) && (_random.Byte() & 1) != 0;
         BattleUnit[] targets = Units.Where(unit => unit.IsPlayer == party && unit.Active && unit.Alive && unit.Targetable).ToArray();
         int mask = targets.Length == 0 ? 0 : targets[_random.Byte() % targets.Length].Mask;
-        actor.Status &= ~(uint)BattleCondition.Defend;
-        actor.Queued = true;
+        PrepareOrder(actor);
         _commands.Enqueue(new Command(BattleActionKind.Attack, actor.Slot, mask, _catalog.Commands[1].Ability, 1));
     }
 
@@ -52,6 +51,7 @@ public sealed partial class Ff9Battle
             else if (!order.Reaction && order.Kind != BattleActionKind.Counter)
             {
                 actor.Queued = false;
+                actor.CancelStance();
                 if (actor.IsPlayer)
                 {
                     actor.Atb = 0;

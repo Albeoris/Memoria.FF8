@@ -11,6 +11,57 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff9MenuRenderingTests
 {
+    [Theory]
+    [InlineData("US")]
+    [InlineData("FR")]
+    public void EndingLayersFadeAcrossTheCreditsAndRestoreTheLastFrame(string language)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path, language);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.State.Ending = new EndingState { Phase = EndingPhase.Captions };
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Assert.Equal(0, Brightness());
+        Step(30);
+        long first = Brightness();
+        Step(30);
+        Assert.True(first > 0 && first < Brightness());
+        Step(571);
+        Assert.Equal(EndingPhase.Credits, session.State.Ending.Phase);
+        Assert.True(Brightness() > 0);
+        Step(240);
+        Assert.Equal(0, Brightness());
+        session.SkipMovie();
+        Step(31);
+        long half = Brightness();
+        Step(30);
+        Assert.True(session.GameCompleted);
+        long full = Brightness();
+        Assert.True(half > 0 && half < full);
+        session = Ff9Session.Restore(resources, session.Capture());
+        Assert.Equal(full, Brightness());
+
+        void Step(int ticks)
+        {
+            for (int tick = 0; tick < ticks; tick++)
+            {
+                session.Tick();
+            }
+        }
+
+        long Brightness()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target).Sum(color => (long)color.R + color.G + color.B);
+        }
+    }
+
     [Fact]
     public void BattleCountersRetargetTheDisplayedValueAndDoNotAdvanceTwicePerTick()
     {

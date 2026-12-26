@@ -38,11 +38,12 @@ public sealed class WorldMaterial
     {
         Vector2 offset = Properties.Textures["_MainTex"].Offset;
         int elapsed = Math.Max(frame, WorldResources.StartupFrames) - WorldResources.StartupFrames;
-        if (scroll != null)
+        if (scroll == null)
         {
-            return offset + new Vector2(0, scroll.At(elapsed));
+            return offset;
         }
-        return Name is "WaterShrine_mat" or "quicksand_mat" ? offset + new Vector2(0, elapsed * 0.007f % 1) : offset;
+        float y = scroll.At(elapsed);
+        return new Vector2(offset.X, scroll.IsMainOffset ? y : offset.Y + y);
     }
 
     public UnityTexture2D TextureAt(int frame)

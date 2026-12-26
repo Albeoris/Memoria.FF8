@@ -130,6 +130,8 @@ internal sealed partial class Ff9BattleEffectNative
         private Vector3? rotation;
         private Vector3? axisScale;
         private bool scaled;
+        private uint status;
+        private uint permanent;
         private Actor? parent;
         private Actor? modelOwner;
         private int parentJoint;
@@ -148,6 +150,8 @@ internal sealed partial class Ff9BattleEffectNative
             this.frame = frame;
             this.rig = rig;
             Unit = unit;
+            status = unit.Status;
+            permanent = unit.PermanentStatuses;
             motion = Ff9BattlePose.StandMotion(unit);
             motionFrame = Ff9BattlePose.AnimationTick(unit, openingFrame);
             hidden = unit.Hidden;
@@ -243,6 +247,20 @@ internal sealed partial class Ff9BattleEffectNative
             }
             int current = motionOverride ? motion : SequencePose?.Motion ?? motion;
             return Math.Max(1, rig.Clip(Unit, current).FrameCount);
+        }
+
+        // The plugin asks about earlier callbacks while generating the timeline.
+        // Only the timeline consumer may alter the live unit.
+        public void ResetStatuses(BattleStatusReset reset)
+        {
+            if (reset.Initialize)
+            {
+                status = permanent = 0;
+            }
+            else
+            {
+                status &= ~BattleStatusReset.Removable | permanent;
+            }
         }
 
         public int Handle(int operation, int a, int b, int c, int d, nint address)
@@ -343,8 +361,10 @@ internal sealed partial class Ff9BattleEffectNative
                     weaponHidden = a == 0;
                     break;
                 case 20 when a is 0 or 1:
-                    uint statuses = Unit.Status | (a == 1 ? Unit.PermanentStatuses : 0);
+                    uint statuses = status | (a == 1 ? permanent : 0);
                     return (statuses & (uint)((c << 16) | b)) != 0 ? 1 : 0;
+                case 21:
+                    return Unit.CommandIdle ? 1 : 0;
                 case 22:
                     return Unit.MasterSlot == Unit.Slot ? 0 : 1;
                 case 25 when a is 0 or 1 or 2:

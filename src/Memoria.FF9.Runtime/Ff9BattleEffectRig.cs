@@ -10,7 +10,7 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
 {
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
     private readonly Dictionary<int, UnityModel> models = [];
-    public BattleEffectMotions Motions => resources.Catalog.BattleModels.EffectMotions;
+    public BattleEffectActorRules Motions => resources.Catalog.BattleModels.EffectActorRules;
 
     public UnityAnimationClip Clip(BattleUnit actor, int motion)
     {

@@ -50,7 +50,7 @@ public sealed partial class Ff9Resources
         {
             UnityManagedTypes types = UnityManagedTypes.Read(Directory.EnumerateFiles(Path.Combine(data, "Managed"), "*.dll"));
             uiFiles = new UnityAssetSet(types, data);
-            foreach (string path in Directory.EnumerateFiles(data, "sharedassets*.assets").Order(StringComparer.Ordinal))
+            foreach (string path in Directory.EnumerateFiles(data, "sharedassets*.assets").Order(StringComparer.Ordinal).Append(Path.Combine(data, "resources.assets")))
             {
                 UnityArchive file = uiFiles.Open(path);
                 foreach (UnityObject item in file.Objects.Values)
@@ -60,7 +60,7 @@ public sealed partial class Ff9Resources
                         continue;
                     }
                     UnityGameObject owner = file.ReadGameObject(item);
-                    if (!owner.Name.EndsWith(" Atlas", StringComparison.Ordinal))
+                    if (!owner.Name.EndsWith(" Atlas", StringComparison.Ordinal) && !owner.Name.EndsWith("_Atlas", StringComparison.Ordinal))
                     {
                         continue;
                     }

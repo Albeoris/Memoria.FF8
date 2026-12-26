@@ -33,6 +33,10 @@ internal sealed partial class Ff9Scene
         {
             DrawResult(result, keyboard, bounds, margin, size);
         }
+        else if (session.State.Ending is { } ending)
+        {
+            DrawEnding(ending, session.State.Movie, bounds);
+        }
         else if (session.Battle is { } battle)
         {
             DrawBattle(session, battle, keyboard, bounds, size, margin, confirm, cancel);
@@ -82,13 +86,12 @@ internal sealed partial class Ff9Scene
                     bottom = DrawDialog(session, dialog, page, message, bounds, bottom, margin, size);
                 }
             }
-
-            if (movieError != null)
-            {
-                DrawPanel($"Movie unavailable. {movieError}\n{confirm}  Skip movie", bounds, bottom, margin, size, Accent);
-            }
         }
 
+        if (movieError != null)
+        {
+            DrawPanel($"Movie unavailable. {movieError}\n{confirm}  Skip movie", bounds, bottom, margin, size, Accent);
+        }
         DrawStatus(session, keyboard, bounds, paused, automatic, margin, size);
     }
 
@@ -174,7 +177,7 @@ internal sealed partial class Ff9Scene
 
     private void DrawImpacts(Ff9Battle battle, Rectangle bounds)
     {
-        BattleViewport viewport = new(bounds);
+        HudViewport viewport = new(bounds);
         foreach (BattleFigure figure in battle.Figures)
         {
             int age = battle.Frame - figure.Frame - 1;

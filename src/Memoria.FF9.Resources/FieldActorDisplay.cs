@@ -1,12 +1,15 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using static System.Reflection.Metadata.ILOpCode;
 
 namespace Memoria.FF9.Resources;
 
 /// <summary>Character visibility, shader and ordering rules read from the selected field player.</summary>
-public sealed class FieldActorDisplay
+public sealed partial class FieldActorDisplay
 {
     internal float MinimumDepth { get; init; }
+    internal FieldCameraTracking? Tracking { get; set; }
+    internal (int Field, int Address, int Value, Vector3 Offset) Attachment { get; set; }
     internal float MaximumDepth { get; init; }
     internal HashSet<int> KeepVisibility { get; } = [];
     internal Dictionary<int, int> AlwaysVisibleScripts { get; } = [];
@@ -41,6 +44,11 @@ public sealed class FieldActorDisplay
         var key = (field, id);
         Vector3 offset = ShadowOffsets.GetValueOrDefault(key) - Vector3.UnitY * ShadowHeight;
         return new FieldShadowDisplay(offset, ShadowAtOrigin.Contains(key), ScaledShadow == key);
+    }
+
+    public Vector3 AttachmentOffset(int field, ReadOnlySpan<byte> globals, Vector3 inherited)
+    {
+        return field == Attachment.Field && BinaryPrimitives.ReadInt16LittleEndian(globals[Attachment.Address..]) == Attachment.Value ? Attachment.Offset : inherited;
     }
 
     public int? InitialQueue(int field, int script)
@@ -154,8 +162,59 @@ internal sealed partial class PartyTableReader
             }
         }
         ReadShadowRules(profile);
+        ReadRiderRules(profile);
+        ReadModelShifts(profile);
+        profile.Tracking = ReadCameraTracking();
+        profile.Attachment = ReadAttachmentOffset();
         ReadActorQueues(profile);
         return profile;
+    }
+
+    private (int Field, int Address, int Value, Vector3 Offset) ReadAttachmentOffset()
+    {
+        Open("EBin", afterField: "SC_COUNTER_SVR");
+        int variable = Number();
+        ExpectField(Stsfld, "EBin", "MAP_INDEX_SVR");
+        if ((variable & 255) != 0xd8 || (uint)variable > ushort.MaxValue)
+        {
+            throw Invalid();
+        }
+
+        Open("FieldMapActor", "GeoAttach");
+        index = 0x12f;
+        int field = FieldMapNumber();
+        int other = BranchTarget(Bne_un);
+        Method(Call, "get_Instance");
+        Field(Ldfld, "eBin");
+        ExpectField(Ldsfld, "EBin", "MAP_INDEX_SVR");
+        Method(Callvirt, "getVarManually");
+        int value = Number();
+        Expect(Ceq, Br_s);
+        if (Take(1)[0] != 1 || index != other)
+        {
+            throw Invalid();
+        }
+        Expect(Ldc_i4_0, Stloc_s);
+        byte local = Take(1)[0];
+        Expect(Ldarg_0);
+        Field(Ldfld, "_geoAttachData");
+        Expect(Ldarg_1);
+        Field(Ldfld, "_geoAttachData");
+        Field(Ldfld, "attachOffset");
+        Field(Stfld, "attachOffset");
+        Expect(Ldloc_s);
+        ExpectLocal(local);
+        int useParent = BranchTarget(Brfalse);
+        Expect(Ldarg_0);
+        Field(Ldfld, "_geoAttachData");
+        Vector3 offset = new(FloatValue(), FloatValue(), FloatValue());
+        Method(Newobj, ".ctor");
+        Field(Stfld, "attachOffset");
+        if (index != useParent)
+        {
+            throw Invalid();
+        }
+        return (field, variable >> 8, value, offset);
     }
 
     private void ReadActorQueues(FieldActorDisplay profile)

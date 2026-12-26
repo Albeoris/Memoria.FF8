@@ -308,8 +308,108 @@ public static partial class WorldTests
         Require(walk.Battle?.Resources.Scene.Monsters.Count > 0, "installed encounter initialized");
     }
 
+    private static void TestFieldModelShifts(Ff9Resources resources)
+    {
+        FieldActorDisplay profile = resources.FieldActors;
+        Require(profile.RootShift(951, 294, -1) == -Vector3.UnitZ * 240 && profile.RootShift(1402, 306, -1) == -Vector3.UnitZ * 190, "gargant variants have distinct local displacements");
+        Require(profile.RootShift(116, 22, -1) == new Vector3(0, 40, 25) && profile.RootShift(115, 22, -1) == Vector3.Zero, "ladder correction is scoped to the authored background");
+        Require(profile.RootShift(2458, 488, -0.5f) == Vector3.Zero, "intermediate model scale selects neither reflection");
+        for (int model = 235; model <= 237; model++)
+        {
+            Require(profile.RootShift(1606, model, -1) == -Vector3.UnitZ * 20 && profile.RootShift(1607, model, -1) == Vector3.Zero, "field prop variants");
+        }
+
+        Ff9Session harbor = StartField(resources, 2458, 10200);
+        Advance(harbor, game => game.State.Frame == 5, 5);
+        CheckRoot(harbor, 6, 220, 8.70f);
+        CheckRoot(harbor, 9, 130, -5.14f);
+        Ff9Session dock = StartField(resources, 551, 3140);
+        Advance(dock, game => game.State.Frame == 5, 5);
+        CheckRoot(dock, 12, 650, -24.62f);
+
+        void CheckRoot(Ff9Session game, int id, float length, float vertical)
+        {
+            FieldActor actor = game.State.Actors[id];
+            FieldActorPose pose = new FieldActorPoses().Resolve(resources, game.Field, game.State, id, game.State.Frame);
+            int root = pose.Model.FindNode("bone000");
+            UnityAnimationClip clip = game.Field.Motions!.Read(actor.Animation.Clip);
+            Matrix4x4 sampled = pose.Model.TransformNode(root, clip, actor.Animation.SampleTime(clip, game.State.Frame));
+            Vector3 from = (sampled * pose.World).Translation;
+            Vector3 to = (pose.Transforms[root] * pose.World).Translation;
+            Require(pose.World.Translation == actor.Position && Math.Abs(Vector3.Distance(from, to) - length) < 0.001f, "translation moves only the animated root and descendants");
+            FieldCamera camera = game.Field.Background!.Cameras[game.State.Camera];
+            Require(camera.TryProject(from, out Vector3 start) && camera.TryProject(to, out Vector3 end) && Math.Abs(end.Y - start.Y - vertical) < 0.01f, "projected displacement follows the animated local axis");
+        }
+    }
+
+    private static void TestFieldRiderPose(Ff9Resources resources)
+    {
+        Ff9Session riding = StartField(resources, 2951, 11600);
+        Advance(riding, game => game.State.Actors.GetValueOrDefault(29)?.AnimationLeader == 9, 10);
+        FieldActor rider = riding.State.Actors[29];
+        Require(rider.Animation is { Clip: 12750, FrameCount: 40 }, "rider starts on the idle clip");
+        CheckSeat(riding);
+        Advance(riding, game => game.State.Actors[29].Animation.Clip == 12782, 10);
+        Require(rider.Animation.Frame == 1 && rider.Animation.FrameCount == 24, "rider starts the new clip on its own first step");
+        Ff9Session resumed = Ff9Session.Restore(resources, riding.Capture());
+        CheckSeat(resumed);
+        for (int i = 0; i < 10; i++)
+        {
+            riding.Tick();
+            resumed.Tick();
+            CheckSeat(resumed);
+            Require(resumed.State.Actors[29].Animation.Frame == riding.State.Actors[29].Animation.Frame, "restored rider frame follows its own clock");
+        }
+
+        void CheckSeat(Ff9Session game)
+        {
+            FieldActorPoses poses = new();
+            Vector3 rider = Root(29);
+            Vector3 carrier = Root(9);
+            Require(Vector3.Distance(rider, carrier - Vector3.UnitY * 105) < 0.001f, "animated rider root follows the moving carrier in field space");
+
+            Vector3 Root(int id)
+            {
+                FieldActorPose pose = poses.Resolve(resources, game.Field, game.State, id, game.State.Frame);
+                return (pose.Transforms[pose.Model.FindNode("bone000")] * pose.World).Translation;
+            }
+        }
+    }
+
+    private static void TestFieldAttachmentOrigin(Ff9Resources resources)
+    {
+        byte[] globals = new byte[2048];
+        globals[2] = 8;
+        globals[0x43e / 8] = 1 << (0x43e % 8);
+        globals[0x413 / 8] = 1 << (0x413 % 8);
+        Ff9Session game = StartField(resources, 2954, 11600, globals);
+        Advance(game, scene => scene.State.Frame == 5, 5);
+        Require(game.State.Actors[11].Model == 220 && game.State.Actors[26].Model == 98, "installed Chocobo's Paradise carrier and rider");
+        Ff9Session alternate = Ff9Session.Restore(resources, game.Capture());
+        alternate.Machine.Globals[2] = 7;
+        alternate.State.Actors[11].ParentOffset = Vector3.UnitZ;
+        Require(alternate.Machine.Request(11, 25, 0), "alternate attachment request");
+        alternate.Tick();
+        Require(alternate.State.Actors[26].ParentOffset == Vector3.UnitZ, "ordinary attachment inherits its carrier's offset");
+
+        Require(game.Machine.Request(11, 25, 0), "installed attachment request");
+        game.Tick();
+        Vector3 offset = new(30, 150, 0);
+        Require(game.State.Actors[26] is { ParentId: 11, ParentBone: 30 } rider && rider.ParentOffset == offset, "map index selects a local bone offset");
+        game.Machine.Globals[2] = 7;
+        Ff9Session restored = Ff9Session.Restore(resources, game.Capture());
+        restored.Tick();
+        FieldActorPoses poses = new();
+        FieldActorPose child = poses.Resolve(resources, restored.Field, restored.State, 26, restored.State.Frame);
+        FieldActorPose carrier = poses.Resolve(resources, restored.Field, restored.State, 11, restored.State.Frame);
+        Require(child.World == carrier.Attachment(30, offset) && restored.State.Actors[11].ParentOffset == Vector3.Zero, "the stored offset survives restore without moving its carrier");
+    }
+
     private static void TestFieldVisibility(Ff9Resources resources)
     {
+        TestFieldAttachmentOrigin(resources);
+        TestFieldRiderPose(resources);
+        TestFieldModelShifts(resources);
         Ff9Session session = StartField(resources, 2924, 11000);
         Advance(session, game => game.State.Frame == 8, 8);
         FieldActor actor = session.State.Actors[8];

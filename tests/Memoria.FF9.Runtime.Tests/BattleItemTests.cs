@@ -67,7 +67,7 @@ internal static class BattleItemTests
         int initialHp = target.Hp;
         Require(battle.CanUseBattleItem(id, target) && !battle.CanUseBattleItem(-1, target), "item eligibility");
         Submit();
-        BattleCommandTiming first = battle.CurrentTiming ?? throw new InvalidOperationException("The selected item was not started.");
+        BattleCommandTiming first = BattleTestInput.WaitForCommand(battle, "The selected item was not started.");
         Require(first.Kind == BattleActionKind.Item && first.Ability == id, "selected item");
         Require(progress.ItemCount(id) == 2 && battle.AvailableItemCount(id) == 1, "active reservation");
         if (id == 238)

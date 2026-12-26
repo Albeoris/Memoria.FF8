@@ -7,6 +7,7 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class FieldActor
 {
+    internal Vector3? RiderOffset { get; set; }
     public bool? FrontCamera { get; set; }
     public bool CameraVisible { get; set; } = true;
     public int? RenderQueue { get; set; }
@@ -30,7 +31,12 @@ public sealed partial class Ff9Session
         FieldActorDisplay profile = resources.FieldActors;
         foreach (EventObject item in Machine.Objects)
         {
-            if (!State.Actors.TryGetValue(item.Id, out FieldActor? actor) || actor.Model < 0 || restoring && actor.FrontCamera.HasValue)
+            if (!State.Actors.TryGetValue(item.Id, out FieldActor? actor) || actor.Model < 0)
+            {
+                continue;
+            }
+            actor.RiderOffset = actor.AnimationLeader.HasValue ? profile.RiderOffset(State.Map, item.ScriptId) : null;
+            if (restoring && actor.FrontCamera.HasValue)
             {
                 continue;
             }

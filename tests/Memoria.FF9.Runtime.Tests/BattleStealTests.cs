@@ -202,7 +202,7 @@ internal static class BattleStealTests
         Press(Ff9Session.ConfirmButton);
         Require(battle.ChoosingTarget && battle.SelectedMask == 16 && !battle.CanGroup, "a single enemy is selected");
         Press(Ff9Session.ConfirmButton);
-        return battle.CurrentTiming ?? throw new InvalidOperationException("The selected command did not start.");
+        return BattleTestInput.WaitForCommand(battle, "The selected command did not start.");
 
         void Press(int buttons)
         {

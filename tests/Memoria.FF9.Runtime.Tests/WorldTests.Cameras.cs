@@ -65,8 +65,97 @@ public static partial class WorldTests
         Require(resumed.TryWorldCamera(out WorldCamera after) && after.Weather == world.Weather[2], "regional lighting transition after restore");
     }
 
+    private static void TestOverlaySeparation(Ff9Resources resources)
+    {
+        Ff9Session initial = StartField(resources, 2714, 10700);
+        for (int i = 0; i < 5; i++)
+        {
+            initial.Tick();
+        }
+        byte[] snapshot = initial.Capture();
+        foreach (byte opcode in new byte[] { 0x5c, 0x5d, 0xe4 })
+        {
+            bool split = opcode != 0x5d;
+            Ff9Session game = Ff9Session.Restore(resources, snapshot);
+            FieldOverlay layer = game.Field.Background!.Overlays[13];
+            Command(1);
+            Require(Depth() == (split ? 400 : 0), $"active overlay command {opcode:X2} selects the expected tile topology");
+            JsonNode active = JsonNode.Parse(game.Capture())!;
+            active["Field"]!["OverlayMotions"]!["13"]!.AsObject().Remove("Separated");
+            game = Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(active));
+            Require(Depth() == (split ? 400 : 0), "an earlier save recovers the active topology from its motion flags");
+            Command(0);
+            game = Ff9Session.Restore(resources, game.Capture());
+            Require(Depth() == (split ? 400 : 0) && layer.Sprites[64].Depth == 0, "disabling scroll after restore keeps separate tiles without changing the source layer");
+
+            void Command(byte enabled)
+            {
+                byte[] command = opcode == 0xe4 ? [opcode, 0, 13, enabled, 0, 0, 0, 0, 1, 4] : [opcode, 0, 13, enabled, 0, 0, 0, 0, 4];
+                MovementTests.Commands(game, command).Tick();
+            }
+
+            int Depth() => game.State.OverlayMotions[13].Sprites(game.Field.Background!.Overlays[13])[64].Depth;
+        }
+    }
+
+    private static void TestFieldCameraTargets(Ff9Resources resources)
+    {
+        Ff9Session tower = StartField(resources, 2512, 10400);
+        for (int i = 0; i < 10; i++)
+        {
+            tower.Tick();
+        }
+        Require(tower.Machine.ControlId == 0 && tower.State.Actors[2].Model == 98, "Ipsen's Castle tracks an actor without granting control");
+        FieldCameraView view = tower.CurrentView();
+        Require(view.Center == new Vector2(160, 240) && view.Focus.Y is > 372 and < 374, "Ipsen's Castle follows the running actor");
+        Ff9Session restored = Ff9Session.Restore(resources, tower.Capture());
+        restored.Tick();
+        tower.Tick();
+        Require(tower.CurrentView() == restored.CurrentView() && restored.CurrentView().Focus.Y < view.Focus.Y, "recovered camera follows the next pose");
+
+        Ff9Session tree = StartField(resources, 1656, 6969);
+        tree.Tick();
+        Require(tree.CurrentView().Center == new Vector2(176, 168), "detached Iifa camera uses the map word and authored offset");
+        tree.Tick();
+        tree.Tick();
+        Require(tree.CurrentView().Center == new Vector2(224, 112), "Iifa control restored");
+        Ff9Session alternate = StartField(resources, 1656, 6970);
+        alternate.Tick();
+        Require(alternate.CurrentView().Center == new Vector2(192, 160), "alternate Iifa scene keeps its default center");
+
+        Ff9Session station = StartField(resources, 813, 3900);
+        for (int i = 0; i < 5; i++)
+        {
+            station.Tick();
+        }
+        Vector2 start = station.CurrentView().Center;
+        MovementTests.Commands(station, [0x70, 0, 5, 0, 4]).Tick();
+        Vector2 destination = new(224, 112);
+        Require(station.Machine.ControlId == 8 && start.X < 183 && station.State.Scroll is { } scroll && scroll.Origin == start && scroll.ReleasePoint == destination, "station releases toward the selected actor without moving control");
+        JsonNode moving = JsonNode.Parse(station.Capture())!;
+        moving["Field"]!["Scroll"]!.AsObject().Remove("ReleasedTarget");
+        Ff9Session released = Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(moving));
+        for (int i = 0; i < 5; i++)
+        {
+            released.Tick();
+        }
+        Require(released.CurrentView().Center == destination && released.Machine.ControlId == 8, "released station camera retains its actor across restore");
+        Vector2 tracked = released.CurrentView().Focus;
+        MovementTests.Commands(released, [0x6f, 0, 170, 0, 160, 0, 0, 0, 4]).Tick();
+        Require(released.CurrentView() is { Center.X: 170, Center.Y: 160 } pan && pan.Focus == tracked, "an independent pan retains the released actor for attached overlays");
+        Ff9Session panned = Ff9Session.Restore(resources, released.Capture());
+        panned.Tick();
+        Require(panned.CurrentView().FollowTarget == destination, "the release survives a pan and restoration");
+        MovementTests.Commands(panned, [0x2c, 4]).Tick();
+        Require(panned.Machine.ControlId == 0, "change of control");
+        panned.Machine.ControlId = 8;
+        Require(panned.CurrentView().FollowTarget == start, "new player binding discards the station redirect");
+    }
+
     private static void TestScriptedCameras(Ff9Resources resources)
     {
+        TestFieldCameraTargets(resources);
+        TestOverlaySeparation(resources);
         foreach ((int map, int eye, int aim, int oval) in new (int, int, int, int)[] { (9001, 1, 2, 3), (9004, 1, 3, 0), (9006, 3, 4, 6) })
         {
             Ff9Session game = Initialize(map);

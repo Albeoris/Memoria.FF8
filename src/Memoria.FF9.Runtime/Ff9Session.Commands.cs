@@ -121,6 +121,10 @@ public sealed partial class Ff9Session
                 return EventResult.Stop;
             case 0x2c:
                 Machine.ControlId = actor.Id;
+                if (State.Scroll is { UsesReleasedTarget: true } previousScroll)
+                {
+                    State.Scroll = previousScroll with { ReleasedTarget = false };
+                }
                 break;
             case 0x2d:
             case 0x2e:
@@ -509,6 +513,9 @@ public sealed partial class Ff9Session
                 }
                 break;
             }
+            case 0xf5:
+                State.ScriptGameOver = true;
+                return EventResult.Stop;
             case 0xde:
             {
                 PartyMember? member = Progress.Party.Find(args.Byte());
@@ -776,7 +783,7 @@ public sealed partial class Ff9Session
                 }
                 child.ParentId = parentId;
                 child.ParentBone = bone;
-                child.ParentOffset = parent.ParentOffset;
+                child.ParentOffset = World == null ? resources.FieldActors.AttachmentOffset(Field.Id, Machine.Globals, parent.ParentOffset) : parent.ParentOffset;
                 break;
             }
             case 0x4d:
@@ -850,8 +857,7 @@ public sealed partial class Ff9Session
                 int y = args.Int16();
                 FieldOverlay overlay = GetOverlay(index);
                 OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(overlay));
-                int flag = opcode == 0x5c ? 4 : 8;
-                State.OverlayMotions[index] = motion with { Flags = enabled ? motion.Flags | flag : motion.Flags & ~flag, DeltaX = x, DeltaY = y, StartFrame = State.Frame };
+                State.OverlayMotions[index] = motion.WithScroll(opcode == 0x5d, enabled, x, y, State.Frame);
                 break;
             }
             case 0x5e:

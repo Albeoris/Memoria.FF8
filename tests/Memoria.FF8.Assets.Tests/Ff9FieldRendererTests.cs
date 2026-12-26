@@ -80,6 +80,50 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void WorldShadowFollowsTheActorSurfaceAcrossTheBridgeAndUnderpass()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX world geometry.");
+        using Ff9Resources resources = new(path);
+        Ff9WorldRenderer renderer = new(resources);
+        WorldResources world = resources.LoadWorld(9003, 1, 5990);
+        Vector3 position = new Vector3(229500, 749, -90846) / 256;
+        Assert.True(world.TryProject(position.X, position.Z, out var road, actorHeight: position.Y));
+        Assert.True(world.TryProject(position.X, position.Z, out var bridge));
+        Assert.Equal(0x1b44, road.Terrain.Code);
+        Assert.Equal(0x1bee, bridge.Terrain.Code);
+        Memoria.FF9.Runtime.WorldCamera camera = new(position + Vector3.UnitY * 30, position, 45, 50, 140, world.Weather[2]) { Projection = world.Projection };
+        Ff9WorldRenderer.View view = new(camera, 640, 448);
+        FieldActor actor = new() { Index = 1, Position = new Vector3(229500, -749, -90846) };
+        Capture capture = new();
+        Draw();
+        Assert.Equal(2, capture.Triangles.Count);
+        float depth = Depth(road.Position.Y + 0.1f);
+        Assert.All(capture.Triangles, triangle => Assert.Equal(depth, triangle.Vertex.Depth, 6));
+        actor.Position += Vector3.UnitY * 3;
+        Draw();
+        Assert.Empty(capture.Triangles);
+
+        actor.Index = 9;
+        actor.Position = actor.Position with { Y = -(int)(bridge.Position.Y * 256) - 4096 };
+        Draw();
+        Assert.Equal(2, capture.Triangles.Count);
+        Assert.All(capture.Triangles, triangle =>
+        {
+            Assert.Equal(Depth(bridge.Position.Y + 0.6f), triangle.Vertex.Depth, 6);
+            Assert.Equal(0.74f, triangle.Vertex.Color.X, 6);
+        });
+
+        void Draw()
+        {
+            capture.Triangles.Clear();
+            renderer.DrawShadow(capture, world, view, actor, position with { Y = -actor.Position.Y / 256 }, 0);
+        }
+
+        float Depth(float y) => view.Project(new CameraSpaceVertex(new Vector3(0, 0, camera.Eye.Y - y), Vector2.Zero)).Depth;
+    }
+
+    [Fact]
     public void WorldHorizonFogsTheOpaqueSkyAndCloudsWithoutASecondRadialFade()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -267,6 +311,24 @@ public sealed class Ff9FieldRendererTests
         renderer.DrawScene(capture, field, state, view);
         Assert.Contains(capture.Triangles, t => t.Vertex.Position == new Vector2(256, 32) && t.Vertex.Depth == 0.5f + 3381f / 65536);
         Assert.Contains(capture.Triangles, t => t.Vertex.Position == new Vector2(352, 32) && t.Vertex.Depth == 0.5f + 4088f / 65536);
+
+        state.OverlayVisibility[20] = false;
+        state.OverlayVisibility[13] = true;
+        view = new FieldCameraView(new Vector2(464, 320), Vector2.Zero, Vector2.Zero);
+        OverlayMotion original = OverlayMotion.Initial(scene.Overlays[13]);
+        OverlayMotion split = original.WithScroll(false, true, 0, 0, 2);
+        Check(original, 229);
+        Check(split, 629);
+        Check(split.WithScroll(false, false, 0, 0, 5), 629);
+        Check(original, 229);
+
+        void Check(OverlayMotion motion, int depth)
+        {
+            state.OverlayMotions[13] = motion;
+            capture.Triangles.Clear();
+            renderer.DrawScene(capture, field, state, view);
+            Assert.Contains(capture.Triangles, t => t.Vertex.Position == new Vector2(320, 224) && t.Vertex.Depth == 0.5f + depth / 65536f);
+        }
     }
 
     [Fact]

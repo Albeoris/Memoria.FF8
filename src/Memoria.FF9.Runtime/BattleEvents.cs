@@ -220,6 +220,7 @@ public sealed partial class Ff9Battle
                 }
 
                 unit.Queued = false;
+                unit.CancelStance();
                 break;
             case 35:
                 unit.MaxHp = (ushort)value;
@@ -305,10 +306,8 @@ public sealed partial class Ff9Battle
             case 78:
                 _awaitingSummon = false;
                 unit.Atb = unit.MaxAtb;
-                unit.Queued = true;
-                unit.Status &= ~(uint)BattleCondition.Defend;
+                PrepareOrder(unit);
                 _commands.Enqueue(new Command(BattleActionKind.Spell, slot, (ushort)value, 187, 20));
-                RemoveReady(unit);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle member write {property}.");

@@ -68,7 +68,7 @@ public sealed partial class WorldState
         }
         WeatherProgress = Math.Min(4096, WeatherProgress + WeatherRate);
         (float sin, float cos) = MathF.SinCos(CameraYaw * MathF.Tau / 4096);
-        CloudOffset = new Vector2((CloudOffset.X + 0.003f * sin) % 1, (CloudOffset.Y - 0.003f * cos) % 1);
+        CloudOffset = new Vector2((CloudOffset.X + world.CloudSpeed * sin) % 1, (CloudOffset.Y - world.CloudSpeed * cos) % 1);
     }
 
     private void ChangeWeather(int target, int speed)

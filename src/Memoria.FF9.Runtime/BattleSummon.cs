@@ -146,6 +146,25 @@ public sealed partial class Ff9Battle
         _eidolonTime = Math.Max(0, (60 - actor.Spirit) * 4 * 50);
     }
 
+    private void ClearEidolon(BattleUnit actor)
+    {
+        if (_eidolonOwner != actor.Slot)
+        {
+            return;
+        }
+        _eidolonOwner = -1;
+        _eidolonAbility = 0;
+        _eidolonTime = 0;
+        for (int i = _commands.Count; i > 0; i--)
+        {
+            Command command = _commands.Dequeue();
+            if (command.Slot != actor.Slot || command.CommandId != 57)
+            {
+                _commands.Enqueue(command);
+            }
+        }
+    }
+
     private void TickEidolon(BattleUnit actor, int rate)
     {
         if (_eidolonOwner != actor.Slot)
@@ -154,7 +173,7 @@ public sealed partial class Ff9Battle
         }
         if (!actor.Has(BattleCondition.Trance))
         {
-            _eidolonOwner = -1;
+            ClearEidolon(actor);
             return;
         }
         if (_eidolonTime > 0)

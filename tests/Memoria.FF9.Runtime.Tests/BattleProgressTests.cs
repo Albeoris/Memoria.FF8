@@ -232,6 +232,19 @@ internal static class BattleProgressTests
                 BattleScriptTests.TestEnemySkill(resources, id);
             }
         }
+        foreach (int id in new[] { 915, 933, 938 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
+            {
+                TestEnemyTurns(resources, id);
+                BattleScriptTests.TestImpactStatus(resources, id);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_915") == "1")
+        {
+            BattleSkillTests.CheckEmergencyRevival(resources, false);
+            BattleSkillTests.CheckEmergencyRevival(resources, true);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_930") == "1")
         {
             TestEnemyTurns(resources, 930);
@@ -524,7 +537,7 @@ internal static class BattleProgressTests
         Require(battle.Capture(false).Queue is [{ Slot: 0 }, { Slot: 1 }], "deferred orders keep their priority");
         progress.Ticks = battle.Frame;
         Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
-        for (int tick = 0; tick < 3; tick++)
+        while (copy.CurrentTiming is { Kind: BattleActionKind.Defend })
         {
             copy.Tick();
         }
@@ -533,7 +546,11 @@ internal static class BattleProgressTests
         copy.Tick();
         Require(copy.Actions is [{ Slot: 2 }, { Slot: 1 }], "a thawed actor can resume ahead of a stopped one");
         copy.Units[0].Status &= ~(uint)BattleCondition.Stop;
-        copy.Tick();
+        int end = copy.CurrentTiming!.End;
+        while (copy.Frame <= end)
+        {
+            copy.Tick();
+        }
         Require(copy.Actions is [{ Slot: 2 }, { Slot: 1 }, { Slot: 0 }] && copy.Capture(false).Queue.Length == 0, "the last unblocked actor spends the original order once");
     }
 

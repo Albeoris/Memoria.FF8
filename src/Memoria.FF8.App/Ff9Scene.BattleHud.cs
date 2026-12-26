@@ -48,7 +48,7 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private readonly record struct BattleViewport(Rectangle Bounds)
+    private readonly record struct HudViewport(Rectangle Bounds)
     {
         public float Scale => Math.Min(Bounds.Width / 1543f, Bounds.Height / 1080f);
 
@@ -71,7 +71,7 @@ internal sealed partial class Ff9Scene
             Array.Clear(magic);
         }
         BattleHud hud = resources.BattleHud;
-        BattleViewport viewport = new(bounds);
+        HudViewport viewport = new(bounds);
         int count = battle.Units.Count(unit => unit.IsPlayer && unit.Active && !unit.Expelled);
         if (count == 0)
         {
@@ -125,7 +125,7 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void DrawHudLabel(BattleViewport viewport, HudLabel label, Point2 origin, string value, Color? color = null, float opacity = 1)
+    private void DrawHudLabel(HudViewport viewport, HudLabel label, Point2 origin, string value, Color? color = null, float opacity = 1)
     {
         Rectangle area = viewport.Area(label.Bounds, origin);
         if (value.Length == 0 || area.Width < 1 || area.Height < 1)
@@ -147,7 +147,7 @@ internal sealed partial class Ff9Scene
 
     private void DrawAutoIndicator(Rectangle bounds, Ff9Battle battle)
     {
-        BattleViewport viewport = new(bounds);
+        HudViewport viewport = new(bounds);
         HudAnimation auto = resources.BattleHud.Auto;
         autoFrames ??= general.AnimationFrames(auto.Prefix);
         double seconds = battle.Frame / (double)Ff9Session.FieldTicksPerSecond;
@@ -174,7 +174,7 @@ internal sealed partial class Ff9Scene
 
     private void DrawBattleMessage(Rectangle bounds, IReadOnlyList<MessagePart> parts, bool title, bool multiline, DialogState? dialog, int visibleCharacters)
     {
-        BattleViewport viewport = new(bounds);
+        HudViewport viewport = new(bounds);
         BattleHud hud = resources.BattleHud;
         Rectangle Area(HudBox box) => viewport.Area(MessageBounds(hud, box, title, multiline));
         Rectangle content = Area(hud.Message.Bounds);

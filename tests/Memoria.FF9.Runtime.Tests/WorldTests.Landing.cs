@@ -91,5 +91,25 @@ public static partial class WorldTests
         WorldResources raised = resources.LoadWorld(9002, 1, 10600);
         Require(raised.Scenery(raised.Block(3, 9)) is [{ Material.Name: "WaterShrine_mat" } shrine] && shrine.Mesh.Vertices.All(point => point.Length() < 15), "active water shrine and local origin");
         Require(world.Block(5, 16).FirstForm.All(layer => layer.Normals.Length == layer.Vertices.Length), "stream normals");
+        WorldMaterial sand = dunes[0].Material;
+        WorldMaterial water = raised.Scenery(raised.Block(3, 9))[0].Material;
+        Require(sand.Detail?.Name == "SeamlessRock" && ReferenceEquals(sand, dunes[2].Material), "all quicksand parts share the rock detail and phase");
+        TestMaterialScroll(sand, 4171.49f);
+        TestMaterialScroll(water, 3866.8452f);
+
+        static void TestMaterialScroll(WorldMaterial material, float initial)
+        {
+            Require(material.OffsetAt(WorldResources.StartupFrames).Y == initial, "installed main texture offset");
+            float expected = initial;
+            for (int tick = 1; tick <= 36000; tick++)
+            {
+                expected += 0.007f;
+                if (tick is 1 or 143 or 5000 or 36000)
+                {
+                    Require(material.OffsetAt(WorldResources.StartupFrames + tick).Y == expected, $"unwrapped {material.Name} offset at {tick}");
+                }
+            }
+            Require(material.OffsetAt(WorldResources.StartupFrames + 1).Y == initial + 0.007f, "material offset after rewind");
+        }
     }
 }

@@ -81,7 +81,7 @@ internal static class BattleSkillTests
         // Rolls 50 and 51 straddle level / 2 + spirit.
         progress.Random.State = miss ? 12u : 75u;
         Press(Ff9Session.ConfirmButton);
-        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("Meteor did not start.");
+        BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "Meteor did not start.");
         int effect = miss ? 143 : 134;
         Require(battle.Performance!.Effects.Single().EffectId == effect && timing.TargetMask == 48, "the cast selects its visual before contact");
         while (battle.Frame < timing.Impact)
@@ -229,6 +229,120 @@ internal static class BattleSkillTests
             var restored = System.Text.Json.JsonSerializer.Deserialize<GameProgress>(System.Text.Json.JsonSerializer.Serialize(progress))!;
             restored.Party.ValidateAndRestore(resources.Party);
             Require(restored.Party.Members[caster.Slot].Abilities.Contains(learned), "learned blue magic survives rebuilding party data");
+        }
+    }
+
+    internal static void CheckEmergencyRevival(Ff9Resources resources, bool trance)
+    {
+        GameProgress progress = SetupParty(resources, 6, false);
+        progress.LastBattle = 915;
+        progress.Inventory.Clear();
+        PartyMember caster = progress.Party.Members[6];
+        caster.Abilities = [1, 5];
+        caster.Mp = 14;
+        caster.Spirit = 35;
+        if (trance)
+        {
+            caster.Status = (int)BattleCondition.Trance;
+            caster.Trance = 255;
+        }
+
+        byte[] globals = new byte[2048];
+        globals[16] = 1;
+        Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        while (battle.Frame < 6)
+        {
+            battle.Tick();
+        }
+        battle.Units[0].Atb = battle.Units[0].MaxAtb;
+        bool restored = false;
+        int expected = trance ? 2 : 1;
+        while (battle.Frame < 300 && battle.Actions.Count < expected)
+        {
+            foreach (BattleUnit unit in battle.Units.Skip(1))
+            {
+                unit.Atb = 0;
+            }
+            if (battle.SecondCast && !restored)
+            {
+                progress.Ticks = battle.Frame;
+                battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out progress, out globals);
+                restored = true;
+            }
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(battle.Actions.Count == expected && battle.Actions[0] is { Ability: 5, TargetMask: 2, Damage: < 0 } && battle.Units[1].Alive, "Life rescues a fallen ally when no revival item remains");
+        if (trance)
+        {
+            Require(restored && battle.Actions[1] is { Ability: 1, TargetMask: 1, Damage: < 0 } && battle.Units[0].Mp == 0, "Double White finishes with an affordable Cure after restoring the second selection");
+        }
+        else
+        {
+            Require(battle.Units[0].Mp == 6, "a regular rescue pays only the Life cost");
+        }
+    }
+
+    internal static void CheckRejectedOrders(Ff9Resources resources)
+    {
+        Check(21, new(BattleActionKind.Spell, 0, 16, 25, 22), silence: true);
+        Check(22, new(BattleActionKind.Spell, 0, 16, 25, 22), mp: 2);
+        Check(15, new(BattleActionKind.Spell, 1, 16, 50, 31), silence: true);
+        Check(15, new(BattleActionKind.Spell, 1, 16, 50, 31), mp: 3);
+        Check(24, new(BattleActionKind.Item, 0, 1, 237, 14));
+        Check(22, new(BattleActionKind.Spell, 0, 16, 25, 23), mp: 1, twice: true);
+
+        void Check(int message, Ff9Battle.Command order, bool silence = false, int mp = 50, bool twice = false)
+        {
+            GameProgress progress = new() { LastBattle = 305 };
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [1, 3, -1, -1];
+            progress.Inventory.Clear();
+            PartyMember caster = progress.Party.Members[1];
+            caster.Status = silence ? (int)BattleCondition.Silence : 0;
+            if (twice)
+            {
+                caster.Status |= (int)BattleCondition.Trance;
+                caster.Trance = 255;
+                caster.Level = 15;
+                caster.Spirit = 40;
+            }
+            progress.Party.Members[3].EquippedSupport = 1UL << (int)SupportAbility.HalfMp;
+            byte[] globals = new byte[2048];
+            globals[16] = 1;
+            Ff9Battle initial = new(resources.LoadBattle(305), progress, resources.Party, globals, seed: 26, retainEffectGraphics: false);
+            while (initial.Frame < 6)
+            {
+                initial.Tick();
+            }
+
+            BattleUnit actor = initial.Units[order.Slot];
+            actor.Mp = mp;
+            actor.Queued = true;
+            actor.Atb = actor.MaxAtb;
+            progress.Ticks = initial.Frame;
+            Ff9Battle.Command[] pending = twice ? [order, order] : [order];
+            if (message == 21)
+            {
+                pending = [order, new(BattleActionKind.Spell, order.Slot, 16, 0, 50)];
+            }
+            Ff9Battle.Snapshot saved = initial.Capture(false) with { Queue = pending };
+            Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+            battle.Tick();
+            if (twice)
+            {
+                Require(battle.Units[0] is { Trance: 220, Queued: true }, "a rejected first cast consumes half the cost and leaves the second pending");
+                progress.Ticks = battle.Frame;
+                battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+                battle.Tick();
+                Require(battle.Units[0].Trance == 185, "the second cast consumes the other half after loading");
+            }
+            if (message == 21)
+            {
+                Require(battle.Capture(false).Queue is [{ CommandId: 50 }], "Return Magic retains its own slot without holding the ordinary order's gauge");
+            }
+            actor = battle.Units[order.Slot];
+            Require(!actor.Queued && actor.Atb < actor.MaxAtb && actor.Mp == mp, "a rejected order releases the gauge without consuming MP");
+            Require(battle.CurrentTiming == null && battle.Actions.Count == 0 && battle.BattleMessage == resources.BattleFollowText(message), $"localized rejection message {message} replaces the action");
         }
     }
 
@@ -443,7 +557,7 @@ internal static class BattleSkillTests
         Press(Ff9Session.ConfirmButton);
         progress.Random.State = 49;
         Press(Ff9Session.ConfirmButton);
-        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected skill did not start.");
+        BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "The selected skill did not start.");
         int? title = battle.BattleTitle ? battle.Frame - 1 : null;
         while (battle.Frame < timing.Impact && !battle.Finished)
         {

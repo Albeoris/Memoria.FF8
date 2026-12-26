@@ -47,7 +47,7 @@ public sealed class BattleModelCatalog
         ArenaMaterials = reader.ArenaMaterials();
         Arena = reader.ReadArenaProfiles();
         StatusLighting = reader.ReadStatusLighting();
-        EffectMotions = reader.ReadEffectMotions(clips);
+        EffectActorRules = reader.ReadEffectActorRules(clips);
         Attachments = reader.ReadBattleAttachments();
         (string hiddenModel, int mesh) = reader.ReadWeaponMesh();
         if (enemyBones.Count != enemyWeapons.Count || !enemyWeapons.ContainsKey(hiddenModel))
@@ -71,7 +71,7 @@ public sealed class BattleModelCatalog
     public IReadOnlyDictionary<int, (int Group, int Material)[]> ArenaMaterials { get; }
     public ArenaProfiles Arena { get; }
     public BattleStatusLighting StatusLighting { get; }
-    public BattleEffectMotions EffectMotions { get; }
+    public BattleEffectActorRules EffectActorRules { get; }
     public IReadOnlyDictionary<string, BattleAttachment> Attachments { get; }
     public IReadOnlyDictionary<string, BattleWeaponMount> EnemyWeapons { get; }
 

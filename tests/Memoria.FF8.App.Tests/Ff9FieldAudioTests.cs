@@ -299,11 +299,30 @@ public sealed class Ff9FieldAudioTests
         while (!frames.Any(value => value != 0));
 
         int movie = resources.Catalog.Movies.First(pair => pair.Value.Equals("FMV001", StringComparison.OrdinalIgnoreCase)).Key;
+        await CheckMovie(resources, tools, movie);
+    }
+
+    [Theory]
+    [InlineData("US", 269)]
+    [InlineData("US", 1042)]
+    [InlineData("US", 1043)]
+    [InlineData("JP", 1043)]
+    public async Task InstalledMovieAliasesDecodeFromTheSelectedLanguageBank(string language, int movie)
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? tools = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(game) || string.IsNullOrWhiteSpace(tools), "Select an FFIX installation and FFmpeg tools.");
+        using Ff9Resources resources = new(game, language);
+        await CheckMovie(resources, tools, movie);
+    }
+
+    private static async Task CheckMovie(Ff9Resources resources, string tools, int movie)
+    {
         Ff9AudioSource track = Assert.IsType<Ff9AudioSource>(resources.MovieAudio(movie));
         string path = resources.MoviePath(movie);
         MovieInformation information = FfmpegMovieDecoder.Probe(tools, path);
         using FfmpegMovieDecoder decoder = new(tools, path, 1, information, selected: null, externalAudioPath: Ff9FieldAudio.DecoderInput(track));
-        timer.Restart();
+        Stopwatch timer = Stopwatch.StartNew();
         while (true)
         {
             if (decoder.TryGetAudio(out byte[]? pcm))

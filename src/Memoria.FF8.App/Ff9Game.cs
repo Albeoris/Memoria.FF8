@@ -147,6 +147,13 @@ internal sealed class Ff9Game : GamePresentationHost
                 Exit();
             }
         }
+        else if (session.GameCompleted)
+        {
+            if (!suspended && input.Confirm)
+            {
+                Exit();
+            }
+        }
         else if (!suspended && automatic == null && scene.UpdateNaming(session, input, keyboard, pad.IsConnected))
         {
             controls.Clear();
@@ -214,6 +221,13 @@ internal sealed class Ff9Game : GamePresentationHost
             FieldInput input = automatic?.NextInput() ?? controls.Take();
             Ff9Battle? previous = session.Battle;
             session.Tick(input);
+            if (session.Finished && previous == null)
+            {
+                controls.Clear();
+                keyboard.SuppressHeldUiInput();
+                tickUnits = 0;
+                break;
+            }
             if (previous == null && session.Battle != null)
             {
                 scene.BeginBattleEntry(session);

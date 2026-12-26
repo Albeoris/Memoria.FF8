@@ -161,10 +161,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             UnityModel model = pose.Model;
             if (!actor.ShadowDisabled && (uint)actor.Index < session.World!.Actors.Count)
             {
-                WorldActorProfile profile = session.World.Actors[actor.Index];
-                int bone = model.FindNode($"bone{profile.ShadowBone:D3}");
-                Vector3 anchor = bone >= 0 ? Vector3.Transform(pose.Bones[bone].Translation, pose.Root) : position;
-                DrawShadow(target, session.World, view, actor, anchor, session.Progress.World!.Control);
+                DrawShadow(target, session.World, view, actor, position, session.Progress.World!.Control);
             }
 
             Matrix4x4 transform = pose.Root * view.Transform;

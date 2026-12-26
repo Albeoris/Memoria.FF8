@@ -219,19 +219,37 @@ public sealed partial class Ff9Battle
         const uint incapacitating = (uint)(BattleCondition.Stop | BattleCondition.Venom);
         foreach (BattleUnit patient in Units)
         {
-            uint ailments = patient.Status & ~patient.PermanentStatuses & incapacitating;
-            if (ailments == 0 || !patient.IsPlayer || !patient.Active || !patient.Alive || !patient.Targetable || RestorativePending(patient))
+            if (!patient.IsPlayer || !patient.Active || !patient.Targetable || RestorativePending(patient) ||
+                _firstCast is { } first && (first.TargetMask & patient.Mask) != 0)
             {
                 continue;
             }
 
-            foreach (BattleChoice choice in LearnedSpells(actor))
+            // Keep the item shortcut when a Phoenix Down is available.
+            // Otherwise a caster can still rescue a fallen ally from the menu.
+            bool revive = !patient.Alive && !patient.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.AutoLife) && FindItem(72) < 0;
+            uint ailments = patient.Status & ~patient.PermanentStatuses & (revive ? (uint)BattleCondition.Death : incapacitating);
+            if (ailments == 0 || !patient.Alive && !revive)
+            {
+                continue;
+            }
+
+            IEnumerable<BattleChoice> spells = _firstCast.HasValue ? _choices : LearnedSpells(actor);
+            if (revive)
+            {
+                spells = spells.OrderByDescending(choice => _catalog.Abilities[choice.Ability].Power);
+            }
+            foreach (BattleChoice choice in spells)
             {
                 BattleAttack spell = _catalog.Abilities[choice.Ability];
-                if (spell.Program == 12 && (_catalog.AddedStatuses[spell.AddedStatus] & ailments) != 0 && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(patient, spell)))
+                if (spell.Program == (revive ? 13 : 12) && (_catalog.AddedStatuses[spell.AddedStatus] & ailments) != 0 && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(patient, spell)))
                 {
                     return ChooseFromMenu(BattleActionKind.Spell, choice.Ability, patient);
                 }
+            }
+            if (_firstCast.HasValue || revive)
+            {
+                continue;
             }
 
             int start = _catalog.Items.Length - _catalog.ItemEffects.Length;
@@ -243,6 +261,48 @@ public sealed partial class Ff9Battle
                     return ChooseItem(start + i, patient);
                 }
             }
+        }
+        return PlanSecondWhiteSpell(actor);
+    }
+
+    private FieldInput? PlanSecondWhiteSpell(BattleUnit actor)
+    {
+        if (_firstCast is not { CommandId: 21 } cast || _catalog.Abilities[cast.Ability].Program is not (12 or 13))
+        {
+            return null;
+        }
+
+        // Double White can have enough MP for a cure after the first
+        // spell, but too little to repeat the selected status spell.
+        foreach (BattleChoice choice in _choices)
+        {
+            BattleAttack spell = _catalog.Abilities[choice.Ability];
+            if (spell.Program != 10)
+            {
+                continue;
+            }
+            BattleUnit? ally = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Targetable && unit.Alive &&
+                !unit.Has(BattleCondition.Zombie | BattleCondition.Petrify) && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(unit, spell)))
+                .OrderBy(unit => (double)unit.Hp / unit.MaxHp).FirstOrDefault();
+            if (ally != null)
+            {
+                return ChooseFromMenu(BattleActionKind.Spell, choice.Ability, ally);
+            }
+        }
+
+        // Double White requires a second selection if the list is not empty.
+        // A support spell on the caster is preferable to repeating Life.
+        foreach (BattleChoice choice in _choices.OrderBy(option => option.Cost))
+        {
+            BattleAttack spell = _catalog.Abilities[choice.Ability];
+            if (spell.Program == 103 && spell.DefaultCursor && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(actor, spell)))
+            {
+                return ChooseFromMenu(BattleActionKind.Spell, choice.Ability, actor);
+            }
+        }
+        if (_choices.Any(choice => choice.Ability == cast.Ability) && Units.FirstOrDefault(unit => (cast.TargetMask & unit.Mask) != 0 && unit.Active && unit.Targetable) is { } original)
+        {
+            return ChooseFromMenu(BattleActionKind.Spell, cast.Ability, original);
         }
         return null;
     }
@@ -324,7 +384,7 @@ public sealed partial class Ff9Battle
 
         bool IsRestorative(BattleActionKind kind, int ability, int slot)
         {
-            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 10 or 12 ||
+            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 10 or 12 or 13 or 49 ||
                 kind == BattleActionKind.Attack && Unit(slot).HealsWithWeapon && unit.IsPlayer && !IsUndead(unit);
         }
     }

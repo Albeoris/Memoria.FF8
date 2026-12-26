@@ -403,9 +403,7 @@ public sealed partial class Ff9Battle
             _commands.Enqueue(_firstCast.Value);
         }
         _commands.Enqueue(action);
-        actor.Status &= ~(uint)BattleCondition.Defend;
-        actor.Queued = true;
-        RemoveReady(actor);
+        PrepareOrder(actor);
     }
 
     public bool IsSelectable(BattleUnit candidate)
@@ -471,7 +469,8 @@ public sealed partial class Ff9Battle
             {
                 int ability = current[i] == 20 ? SummonVariant(member, abilities[j]) : abilities[j];
                 BattleAttack attack = _catalog.Abilities[ability];
-                if (SpellCost(actor, attack) > actor.Mp || (attack.Category & 2) != 0 && (actor.Has(BattleCondition.Silence) || Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic)))
+                if (SpellCost(actor, attack) > actor.Mp || current[i] == 31 && actor.Mp < attack.MpCost ||
+                    (attack.Category & 2) != 0 && (actor.Has(BattleCondition.Silence) || Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic)))
                 {
                     continue;
                 }

@@ -250,6 +250,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             return;
         }
 
+        TickStances();
         _progress.TickTimer();
         if (_messageDuration > 0 && --_messageDuration == 0)
         {
@@ -426,6 +427,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         foreach (BattleUnit unit in Units)
         {
             unit.Queued = false;
+            unit.Stance = null;
         }
     }
 

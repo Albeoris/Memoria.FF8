@@ -33,12 +33,12 @@ public sealed class Ff9AutoPlayController
 
     public int Advance(int steps)
     {
-        return AutoPlayScheduler.Advance(steps, () => !session.GameOver, () => session.Tick(NextInput()));
+        return AutoPlayScheduler.Advance(steps, () => !session.Finished, () => session.Tick(NextInput()));
     }
 
     public FieldInput NextInput()
     {
-        if (session.GameOver)
+        if (session.GameOver || session.State.Ending != null)
         {
             return default;
         }
@@ -80,7 +80,7 @@ public sealed class Ff9AutoPlayController
         if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.ChoiceCount > 0) is { } choice)
         {
             var key = (field.Map, scenario, choice.Owner, choice.TextId);
-            int desired = Ff9AutoPlayRoute.Choice(session, scenario, choice) ?? answers.GetValueOrDefault(key, choice.Selection);
+            int desired = Ff9AutoPlayRoute.Choice(session, scenario, choice, answers.ContainsKey(key)) ?? answers.GetValueOrDefault(key, choice.Selection);
             if (!choice.Available(desired))
             {
                 desired = choice.NextChoice(desired, 1);
@@ -230,7 +230,10 @@ public sealed class Ff9AutoPlayController
             }
             else
             {
-                Plan(current, player, objective);
+                if (!TryPlan(current, player, objective, scenario))
+                {
+                    return default;
+                }
             }
         }
         lastPosition = player.Position;
@@ -246,7 +249,7 @@ public sealed class Ff9AutoPlayController
         return contactActor != null && session.FindContact(player, player.Position, contactTag, out _) != contactActor && FindRoute(player, contactActor, contactTag);
     }
 
-    private void Plan(string key, FieldActor player, string? objective)
+    private bool TryPlan(string key, FieldActor player, string? objective, int scenario)
     {
         Dictionary<string, (FieldActor Actor, int Tag)> targets = [];
         List<AutoPlayEvent> candidates = [];
@@ -273,6 +276,11 @@ public sealed class Ff9AutoPlayController
             }
         }
 
+        // A script can enable movement before its intended speaker starts accepting interactions.
+        if (objective != null && !targets.ContainsKey(objective) && Ff9AutoPlayRoute.WaitForTarget(session.State, scenario, objective))
+        {
+            return false;
+        }
         planner.Observe(new AutoPlayVisit(key, session.Field.Name), candidates);
         for (int attempt = 0; attempt < candidates.Count; attempt++)
         {
@@ -290,10 +298,11 @@ public sealed class Ff9AutoPlayController
                 confirmations = 0;
                 facingSteps = 0;
                 planner.BeginEvent(key, pending);
-                return;
+                return true;
             }
             planner.Block(key, step.Event.Id, "Interaction is unreachable on the active walkmesh.", AutoPlayBlockKind.Walking);
         }
+        return true;
     }
 
     // Some region scripts test height or distance inside the polygon on each contact.

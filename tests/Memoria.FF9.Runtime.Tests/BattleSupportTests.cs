@@ -96,7 +96,8 @@ internal static class BattleSupportTests
             battle.Units[0].Atb = battle.Units[0].MaxAtb;
             battle.Tick();
             battle.Tick(new FieldInput(Ff9Session.ConfirmButton));
-            while (battle.CurrentTiming is { } command && battle.Frame < command.Impact)
+            BattleCommandTiming command = BattleTestInput.WaitForCommand(battle, "The weapon attack did not start.");
+            while (battle.Frame < command.Impact)
             {
                 battle.Tick();
             }
@@ -258,7 +259,7 @@ internal static class BattleSupportTests
             Press(Ff9Session.ConfirmButton);
             Require(battle.SelectedMask == (trance ? 48 : 16), "the target cursor identifies the eventual recipients");
             Press(Ff9Session.ConfirmButton);
-            BattleCommandTiming launch = battle.CurrentTiming ?? throw new InvalidOperationException("Jump did not start.");
+            BattleCommandTiming launch = BattleTestInput.WaitForCommand(battle, "Jump did not start.");
             Require(launch.Kind == BattleActionKind.Jump && launch.TargetMask == 1 && launch.Impact - launch.Start == 18, "takeoff uses the dragoon's own effect target");
             BattleUnit actor = battle.Units[0];
             AdvanceTo(launch.Impact);
@@ -355,7 +356,7 @@ internal static class BattleSupportTests
             Press(Ff9Session.ConfirmButton);
             Require(battle.SelectedMask == 16 && !battle.CanGroup, "throw targets one enemy");
             Press(Ff9Session.ConfirmButton);
-            BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected throw did not start.");
+            BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "The selected throw did not start.");
             Require(timing.Impact - timing.Start == 56 && timing.End - timing.Start == duration, "the selected weapon shape controls projectile timing");
             Require(((IEventHost)battle).ReadSystem(28) == 0 && ((IEventHost)battle).ReadSystem(29) == 0, "the projectile has not reached the enemy script yet");
             while (battle.Frame < timing.Impact && !battle.Finished)
@@ -607,6 +608,8 @@ internal static class BattleSupportTests
         Require(battle.SecondCast && battle.Choices.Single() is { Ability: 25, Cost: 3 } && battle.Units[0].Mp == 6, "the second cast reserves only the first discounted cost");
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
+        Require(battle.Units[0] is { Mp: 6, CommandIdle: true }, "neither spell spends MP while the caster readies");
+        BattleTestInput.WaitForCommand(battle, "The first spell did not start.");
         Require(battle.Units[0].Mp == 3, "the first cast consumes three MP");
         for (int tick = 0; tick < 360 && battle.Actions.Count < 2; tick++)
         {

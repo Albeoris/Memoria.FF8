@@ -62,9 +62,62 @@ public sealed class FieldActorPoses
 
         bool walking = moving?.Contains(id) ?? (actor.PreviousPosition.HasValue && actor.PreviousPosition.Value != actor.Position);
         Matrix4x4[] transforms = Sample(resources, field, model, actor, frame, anchor, walking);
+        if (actor.RiderOffset is Vector3 seat && actor.AnimationLeader is int leader && state.Actors.TryGetValue(leader, out FieldActor? mount) && mount.Model >= 0)
+        {
+            FieldActorPose carrier = Resolve(resources, field, state, leader, frame, moving);
+            int root = model.FindNode("bone000");
+            if (root < 0)
+            {
+                throw new InvalidDataException($"Missing rider root on field actor {id}.");
+            }
+            Vector3 destination = carrier.Attachment(0, Vector3.Zero).Translation + seat;
+            world.Translation = carrier.World.Translation;
+            Vector3 currentRoot = Vector3.Transform(transforms[root].Translation, world);
+            TranslateBranch(model, transforms, root, world, destination - currentRoot);
+        }
+        float scaleY = anchor < 0 ? -(sbyte)actor.Scale.Y / 64f : 1;
+        Vector3 shift = resources.FieldActors.RootShift(field.Id, actor.Model, scaleY);
+        if (shift != Vector3.Zero)
+        {
+            int root = model.FindNode("bone000");
+            if (root < 0)
+            {
+                throw new InvalidDataException($"Missing model offset root on field actor {id}.");
+            }
+
+            // Unity's local Translate uses the animated direction without inheriting
+            // model scale. Convert that Y-up direction to the field basis before yaw.
+            if (Matrix4x4.Decompose(transforms[root], out _, out Quaternion rotation, out _))
+            {
+                Vector3 direction = Vector3.Transform(shift, rotation);
+                direction.Y = -direction.Y;
+                TranslateBranch(model, transforms, root, world, Vector3.TransformNormal(direction, FieldActorPose.Rotation(actor)));
+            }
+        }
         FieldActorPose pose = new(model, transforms, world);
         current[id] = pose;
         return pose;
+    }
+
+    private static void TranslateBranch(UnityModel model, Matrix4x4[] transforms, int bone, Matrix4x4 world, Vector3 displacement)
+    {
+        if (!Matrix4x4.Invert(world, out Matrix4x4 inverse))
+        {
+            return;
+        }
+
+        // Nodes are in parent-first order. Sibling meshes outside the branch keep their original transform.
+        Vector3 local = Vector3.TransformNormal(displacement, inverse);
+        Span<bool> shifted = transforms.Length <= 256 ? stackalloc bool[transforms.Length] : new bool[transforms.Length];
+        for (int i = bone; i < transforms.Length; i++)
+        {
+            int parent = model.Nodes[i].ParentIndex;
+            shifted[i] = i == bone || parent >= bone && shifted[parent];
+            if (shifted[i])
+            {
+                transforms[i].Translation += local;
+            }
+        }
     }
 
     private static Matrix4x4[] Sample(Ff9Resources resources, FieldResources field, UnityModel model, FieldActor actor, int frame, int anchor, bool moving)

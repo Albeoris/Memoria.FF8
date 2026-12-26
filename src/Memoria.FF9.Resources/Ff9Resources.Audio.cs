@@ -41,9 +41,10 @@ public sealed partial class Ff9Resources
     {
         if (Catalog.Movies.TryGetValue(movieId, out string? movie))
         {
+            string key = Catalog.MovieSounds.Resolve(movie);
             foreach ((int id, string name) in SoundNames(Ff9SoundBank.Movie))
             {
-                if (Path.GetFileName(name).Equals(movie, StringComparison.OrdinalIgnoreCase))
+                if (name.Equals(key, StringComparison.OrdinalIgnoreCase))
                 {
                     return FindAudio(Ff9SoundBank.Movie, id);
                 }

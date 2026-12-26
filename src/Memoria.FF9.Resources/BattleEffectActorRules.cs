@@ -2,7 +2,7 @@ using static System.Reflection.Metadata.ILOpCode;
 
 namespace Memoria.FF9.Resources;
 
-public sealed record BattleEffectMotions(IReadOnlyDictionary<int, int> Selectors, int First, int Second, int PauseOnDisappear)
+public sealed record BattleEffectActorRules(IReadOnlyDictionary<int, int> Selectors, int First, int Second, int PauseOnDisappear, int ProbeMissingTarget, uint MissingTargetStatus)
 {
     public int Resolve(int effect, int selector)
     {
@@ -16,7 +16,7 @@ public sealed record BattleEffectMotions(IReadOnlyDictionary<int, int> Selectors
 
 internal sealed partial class PartyTableReader
 {
-    internal BattleEffectMotions ReadEffectMotions(IReadOnlyDictionary<string, int> clips)
+    internal BattleEffectActorRules ReadEffectActorRules(IReadOnlyDictionary<string, int> clips)
     {
         Open("SFX", "BattleCallback");
         Locate([(byte)Ldarg_1, (byte)Ldc_i4_m1, (byte)Bne_un]);
@@ -89,7 +89,29 @@ internal sealed partial class PartyTableReader
         {
             throw Invalid();
         }
-        return new BattleEffectMotions(selectors, first, other, paused);
+        LocateField(Ldsfld, "currentEffectID", "SFX");
+        int probe = Number();
+        int present = BranchTarget(Bne_un);
+        Expect(Ldloc_s);
+        Take(1);
+        uint status = checked((uint)Number());
+        Expect(And);
+        if (BranchTarget(Brfalse) != present)
+        {
+            throw Invalid();
+        }
+        Expect(Ldloc_s);
+        Take(1);
+        if (BranchTarget(Brtrue) != present)
+        {
+            throw Invalid();
+        }
+        Expect(Ldc_i4_1, Ret);
+        if (index != present)
+        {
+            throw Invalid();
+        }
+        return new BattleEffectActorRules(selectors, first, other, paused, probe, status);
 
         int Clip()
         {

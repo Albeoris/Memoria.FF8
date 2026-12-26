@@ -17,20 +17,24 @@ internal sealed record FieldTileDepth(int Field, int MaximumCombinedRange, IRead
                 continue;
             }
 
-            // Looping, offset-scrolling and wide depth ranges use separate sprite meshes.
-            if ((layer.Flags & (4 | 128)) == 0 && layer.Sprites.Max(s => s.Depth) - layer.Sprites.Min(s => s.Depth) <= MaximumCombinedRange)
-            {
-                continue;
-            }
-            FieldSprite[] sprites = layer.Sprites.ToArray();
+            FieldSprite[]? sprites = null;
             foreach (int index in Indices)
             {
-                if ((uint)index < sprites.Length)
+                if ((uint)index < layer.Sprites.Count && layer.Sprites[index].Depth != Depth)
                 {
+                    sprites ??= layer.Sprites.ToArray();
                     sprites[index] = sprites[index] with { Depth = Depth };
                 }
             }
-            layers[i] = layer with { Sprites = sprites };
+            if (sprites == null)
+            {
+                continue;
+            }
+
+            // Looping, offset-scrolling and wide depth ranges begin with separate meshes.
+            // A script can split another layer in place without reloading the scene.
+            bool separate = (layer.Flags & (4 | 128)) != 0 || layer.Sprites.Max(s => s.Depth) - layer.Sprites.Min(s => s.Depth) > MaximumCombinedRange;
+            layers[i] = separate ? layer with { Sprites = sprites } : layer with { SeparateSprites = sprites };
         }
         return scene with { Overlays = layers };
     }

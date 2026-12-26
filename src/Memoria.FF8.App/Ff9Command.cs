@@ -85,14 +85,15 @@ internal static class Ff9Command
         Ff9AutoPlayController controller = new(session);
         long start = session.Progress.Ticks;
         int previous = -1;
+        EndingPhase? previousEnding = null;
         bool hadControl = false;
         bool wasInBattle = false;
         try
         {
-            while (!session.GameOver && session.Progress.Ticks - start < steps)
+            while (!session.Finished && session.Progress.Ticks - start < steps)
             {
                 bool inBattle = session.Battle != null;
-                if (previous != session.Field.Id || !hadControl && session.State.UserControl || wasInBattle != inBattle)
+                if (previous != session.Field.Id || previousEnding != session.State.Ending?.Phase || !hadControl && session.State.UserControl || wasInBattle != inBattle)
                 {
                     Report(session);
                     if (output != null && !inBattle)
@@ -101,6 +102,7 @@ internal static class Ff9Command
                     }
                 }
                 previous = session.Field.Id;
+                previousEnding = session.State.Ending?.Phase;
                 wasInBattle = inBattle;
                 hadControl = session.State.UserControl;
                 session.Tick(controller.NextInput());
@@ -128,6 +130,7 @@ internal static class Ff9Command
 
     private static void Report(Ff9Session session)
     {
-        Console.WriteLine($"FFIX tick={session.Progress.Ticks} map={session.Field.Id} field={session.Field.Name} frame={session.State.Frame} control={session.State.UserControl} battle={session.Battle?.Resources.Id} result={session.Progress.BattleResult}");
+        string ending = session.State.Ending is { } state ? $" ending={state.Phase}" : "";
+        Console.WriteLine($"FFIX tick={session.Progress.Ticks} map={session.Field.Id} field={session.Field.Name} frame={session.State.Frame} control={session.State.UserControl} battle={session.Battle?.Resources.Id} result={session.Progress.BattleResult}{ending}");
     }
 }

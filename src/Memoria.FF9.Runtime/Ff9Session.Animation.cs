@@ -26,20 +26,26 @@ public sealed partial class Ff9Session
             // Link logical motions, not clip identifiers. The two actors can
             // use different skeletons and animation sets.
             int motion = leader.Animation.Clip;
-            if (motion == leader.Idle)
+            int selected = motion == leader.Idle ? actor.Idle : motion == leader.Walk ? actor.Walk : motion == leader.Run ? actor.Run : animation.Clip;
+            if (World == null && selected > 0 && selected != animation.Clip && resources.FieldActors.RefreshLinkedClip(State.Map))
             {
-                animation.Clip = actor.Idle;
+                animation.Frame = 0;
+                animation.Fraction = 0;
+                animation.FrameCount = AnimationLength(selected);
+                animation.Speed = animation.DefaultSpeed;
             }
-            else if (motion == leader.Walk)
+            animation.Clip = selected;
+            if (actor.RiderOffset.HasValue && selected > 0)
             {
-                animation.Clip = actor.Walk;
+                int frames = AnimationLength(selected);
+                animation.FrameCount = frames;
+                animation.Frame = (byte)(animation.Frame + 1) % frames;
             }
-            else if (motion == leader.Run)
+            else
             {
-                animation.Clip = actor.Run;
+                animation.Frame = leader.Animation.Frame;
+                animation.Fraction = leader.Animation.Fraction;
             }
-            animation.Frame = leader.Animation.Frame;
-            animation.Fraction = leader.Animation.Fraction;
             return;
         }
 

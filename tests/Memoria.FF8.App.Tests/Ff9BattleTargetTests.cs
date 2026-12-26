@@ -60,7 +60,7 @@ public sealed class Ff9BattleTargetTests
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
         using Ff9Resources resources = new(path);
-        BattleEffectMotions motions = resources.Catalog.BattleModels.EffectMotions;
+        BattleEffectActorRules motions = resources.Catalog.BattleModels.EffectActorRules;
         Assert.Equal(7, motions.Selectors.Count);
         Assert.Equal(5, resources.ReadAnimation(motions.First).FrameCount);
         Assert.Equal(26, resources.ReadAnimation(motions.Second).FrameCount);

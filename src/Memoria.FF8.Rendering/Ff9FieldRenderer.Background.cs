@@ -92,7 +92,7 @@ public sealed partial class Ff9FieldRenderer
             float repeatY = loop && motion.DeltaY != 0 ? overlay.Height * view.Scale : 0;
             float size = view.Scale * 16;
             Vector2 screenStart = view.OutputCenter - view.HalfSize;
-            foreach (FieldSprite sprite in overlay.Sprites)
+            foreach (FieldSprite sprite in motion.Sprites(overlay))
             {
                 Vector2 tile = new(sprite.X, sprite.Y);
                 Vector2 start = diagonal

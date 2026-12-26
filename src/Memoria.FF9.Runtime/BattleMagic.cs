@@ -7,8 +7,9 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Battle
 {
     // A null amount means no HP calculation. The symbol distinguishes immunity from a miss.
-    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, out BattleImpactSymbol symbols)
+    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, out BattleImpactSymbol symbols, out bool directHp)
     {
+        directHp = ability.Program is 22 or 25 or 27 or 93;
         mpDamage = null;
         symbols = BattleImpactSymbol.None;
         switch (ability.Program)
@@ -293,13 +294,16 @@ public sealed partial class Ff9Battle
                 int count = _machine.Globals[192];
                 return count == 0 ? 0 : count > 13 ? 9999 : 1 << (count - 1);
             case 105:
-                return RandomAilments(target, ref symbols);
+                return RandomAilments(target, ref symbols, out directHp);
             case 106:
                 if (!target.IsPlayer)
                 {
                     return null;
                 }
+                ClearEidolon(target);
                 target.Expelled = true;
+                target.Commit();
+                RemoveReady(target);
                 target.Hidden = true;
                 ((Memoria.FF9.Events.IBattleEventHost)this).WriteMember(target.Slot, 33, 0);
                 return 0;
@@ -313,8 +317,10 @@ public sealed partial class Ff9Battle
         return target.Has(BattleCondition.Zombie) || (target.Monster?.Category & 16) > 0;
     }
 
-    private int? RandomAilments(BattleUnit target, ref BattleImpactSymbol symbols)
+    private int? RandomAilments(BattleUnit target, ref BattleImpactSymbol symbols, out bool directHp)
     {
+        int damage = 0;
+        directHp = false;
         if (target.Has(BattleCondition.Petrify | BattleCondition.Death))
         {
             return null;
@@ -334,11 +340,11 @@ public sealed partial class Ff9Battle
             }
             else if (condition == BattleCondition.LowHp && target.Alive)
             {
-                target.Hp = Math.Min(target.MaxHp, 1 + _random.Byte() % 9);
-                target.UpdateHealth();
+                directHp = true;
+                damage = target.Hp - Math.Min(target.MaxHp, 1 + _random.Byte() % 9);
             }
         }
-        return 0;
+        return damage;
     }
 
     private bool MagicHits(BattleUnit actor, BattleUnit target, BattleAttack ability)

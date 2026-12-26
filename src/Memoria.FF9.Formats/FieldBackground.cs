@@ -48,6 +48,7 @@ public readonly record struct OverlayPosition(int X, int Y, int Depth);
 public sealed record FieldOverlay(int CameraIndex, int Flags, int Width, int Height, int X, int Y, int Depth, int ScrollX, int ScrollY, int Viewport, IReadOnlyList<FieldSprite> Sprites)
 {
     public OverlayPosition Origin { get; init; } = new(X, Y, Depth);
+    public IReadOnlyList<FieldSprite>? SeparateSprites { get; init; }
     public int MinX { get; init; } = short.MinValue;
     public int MaxX { get; init; } = short.MaxValue;
     public int MinY { get; init; } = short.MinValue;

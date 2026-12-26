@@ -25,6 +25,10 @@ internal static class Ff9BattlePose
 
     public static int AnimationTick(BattleUnit unit, int opening, int victory = 0)
     {
+        if (unit.Stance is { } stance && unit.Alive && !unit.RunningAway && unit.CoveredAlly == null)
+        {
+            return stance.Frame;
+        }
         return unit.AnimationFrame + (unit.StartsPaused ? 0 : opening) + (unit.MotionPaused ? 0 : victory);
     }
 
@@ -38,7 +42,11 @@ internal static class Ff9BattlePose
         {
             return 4;
         }
-        return unit.Has(BattleCondition.Defend) ? 13 : DefaultIdle(unit);
+        if (unit.RunningAway || unit.CoveredAlly != null)
+        {
+            return DefaultIdle(unit);
+        }
+        return unit.Stance?.Motion ?? (unit.Has(BattleCondition.Defend) ? 13 : DefaultIdle(unit));
     }
 
     public static int DefaultIdle(BattleUnit unit)

@@ -30,7 +30,7 @@ internal sealed partial class Ff9Scene
     private void DrawGameOver(Rectangle bounds)
     {
         HudImage image = resources.GameOverImage;
-        Rectangle area = new BattleViewport(bounds).Area(image.Bounds);
+        Rectangle area = new HudViewport(bounds).Area(image.Bounds);
         batch.Draw(UiTexture(image.Texture), area, Color.White * (float)gameOverAlpha);
     }
 

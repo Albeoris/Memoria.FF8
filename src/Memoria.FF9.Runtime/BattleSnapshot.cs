@@ -137,7 +137,7 @@ public sealed partial class Ff9Battle
         {
             Units[i].RestorePose(launch.Actors[i], _slots, current[i].AttachmentBone);
         }
-        Performance = new BattlePerformance(this, launch.Action, saved.Reflection, launch.Command)
+        Performance = new BattlePerformance(this, launch.Action, saved.Reflection, launch.Command, saved.Timing)
         {
             ItemSpent = saved.ItemSpent,
             Miss = saved.Miss,

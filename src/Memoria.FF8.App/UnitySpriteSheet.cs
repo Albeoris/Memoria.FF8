@@ -78,6 +78,19 @@ internal sealed class UnitySpriteSheet : IDisposable
         batch.Draw(texture, bounds, source, Color.White * opacity);
     }
 
+    public void DrawPadded(SpriteBatch batch, string name, Rectangle bounds, float opacity = 1)
+    {
+        UnityUiSprite sprite = sprites[name];
+        UnityInsets padding = sprite.Padding;
+        int width = (padding.Left + sprite.Width + padding.Right + 1) & ~1;
+        int height = (padding.Top + sprite.Height + padding.Bottom + 1) & ~1;
+        int left = bounds.X + (int)MathF.Round(padding.Left * (float)bounds.Width / width);
+        int top = bounds.Y + (int)MathF.Round(padding.Top * (float)bounds.Height / height);
+        int right = bounds.X + (int)MathF.Round((padding.Left + sprite.Width) * (float)bounds.Width / width);
+        int bottom = bounds.Y + (int)MathF.Round((padding.Top + sprite.Height) * (float)bounds.Height / height);
+        Draw(batch, name, new Rectangle(left, top, right - left, bottom - top), opacity: opacity);
+    }
+
     public void DrawRotated(SpriteBatch batch, string name, Vector2 position, Vector2 size, float angle, bool pivotLeft, float opacity = 1, Color? tint = null)
     {
         UnityUiSprite sprite = sprites[name];

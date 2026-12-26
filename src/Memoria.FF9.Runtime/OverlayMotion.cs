@@ -24,12 +24,32 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
     // The alternate axis supplies a displacement per full revolution, in pixels.
     public bool OffsetAlongX { get; init; }
 
+    // Once the scene loader has split a mesh, stopping its scroll leaves the individual tiles in place.
+    public bool Separated { get; init; }
+    private bool UsesSeparateSprites => Separated || (Flags & (4 | 128)) != 0;
+
     public static OverlayMotion Initial(FieldOverlay overlay) => new(overlay.Flags, overlay.ScrollX, overlay.ScrollY, 0) { OffsetAlongX = overlay.OffsetAlongX };
+
+    public IReadOnlyList<FieldSprite> Sprites(FieldOverlay overlay)
+    {
+        return UsesSeparateSprites ? overlay.SeparateSprites ?? overlay.Sprites : overlay.Sprites;
+    }
+
+    public OverlayMotion WithScroll(bool parallax, bool enabled, int x, int y, int frame)
+    {
+        int flag = parallax ? 8 : 4;
+        int flags = enabled ? Flags | flag : Flags & ~flag;
+        return this with { Flags = flags, DeltaX = x, DeltaY = y, StartFrame = frame, Separated = UsesSeparateSprites || enabled && !parallax };
+    }
 
     public OverlayMotion WithOffsetScroll(bool enabled, int speed, int displacement, bool offsetAlongX, int frame)
     {
         int flags = enabled ? Flags | 128 : Flags & ~128;
-        return new OverlayMotion(flags, offsetAlongX ? displacement : speed, offsetAlongX ? speed : displacement, frame) { OffsetAlongX = offsetAlongX };
+        return new OverlayMotion(flags, offsetAlongX ? displacement : speed, offsetAlongX ? speed : displacement, frame)
+        {
+            OffsetAlongX = offsetAlongX,
+            Separated = UsesSeparateSprites || enabled
+        };
     }
 
     public Vector2 WrapTile(FieldOverlay overlay, Vector2 screenOrigin, Vector2 sprite, Vector2 anchor, OverlayWindow window)

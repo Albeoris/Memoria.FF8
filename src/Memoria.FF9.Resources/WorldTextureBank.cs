@@ -70,11 +70,15 @@ internal sealed class WorldTextureScroll
 {
     private readonly float initial;
     private readonly float speed;
-    private readonly int limit;
+    private readonly int? limit;
     private int frame;
     private float offset;
 
-    public WorldTextureScroll(float initial, float speed, int limit)
+    // A material's own offset accumulates from its serialized value. Palette cursors
+    // and the extra _Offset on stream shaders use a separate, wrapping counter.
+    public bool IsMainOffset => !limit.HasValue;
+
+    public WorldTextureScroll(float initial, float speed, int? limit = null)
     {
         this.initial = initial;
         this.speed = speed;
@@ -96,7 +100,7 @@ internal sealed class WorldTextureScroll
         {
             if (remaining == 1)
             {
-                offset = (offset + speed) % limit;
+                Advance();
             }
             return offset;
         }
@@ -107,7 +111,7 @@ internal sealed class WorldTextureScroll
         int length = 0;
         while (remaining > 0)
         {
-            offset = (offset + speed) % limit;
+            Advance();
             remaining--;
             length++;
             if (offset == anchor)
@@ -122,5 +126,14 @@ internal sealed class WorldTextureScroll
             }
         }
         return offset;
+    }
+
+    private void Advance()
+    {
+        offset += speed;
+        if (limit is int modulus)
+        {
+            offset %= modulus;
+        }
     }
 }

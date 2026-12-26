@@ -39,7 +39,7 @@ public sealed partial class Ff9Session : IEventHost
     public EventMachine Machine { get; private set; }
     public FieldState State { get; private set; }
     public Ff9Battle? Battle { get; private set; }
-    public bool GameOver => Progress.BattleResult == 6;
+    public bool GameOver => Progress.BattleResult == 6 || State.ScriptGameOver;
     public event Action<FieldSound>? Sound;
     public event Action? SaveRequested;
     public event Action<int, int, int>? Executing;
@@ -53,8 +53,7 @@ public sealed partial class Ff9Session : IEventHost
     {
         if (State.Movie is { Playing: true } movie)
         {
-            long total = (long)movie.Timing.FrameCount * FieldTicksPerSecond * movie.Timing.RateDenominator;
-            movie.Ticks = checked((int)((total + movie.Timing.RateNumerator - 1) / movie.Timing.RateNumerator));
+            movie.Ticks = movie.TotalTicks;
         }
     }
 
@@ -71,7 +70,7 @@ public sealed partial class Ff9Session : IEventHost
 
     public void Tick(FieldInput controls = default)
     {
-        if (GameOver)
+        if (Finished)
         {
             return;
         }
@@ -81,6 +80,13 @@ public sealed partial class Ff9Session : IEventHost
         }
 
         failed = true;
+        if (State.Ending is { } ending)
+        {
+            AdvanceEnding(ending);
+            Progress.Ticks++;
+            failed = false;
+            return;
+        }
         int buttons = FieldButtons(controls.Buttons) & ~State.InputMasks[0];
         input = State.MovementMasked ? new FieldInput(buttons) : controls with { Buttons = buttons };
         if (Battle != null)
@@ -302,9 +308,15 @@ public sealed partial class Ff9Session : IEventHost
         return field.Id == guard.Field ? program.SuppressMapByteAssignment(guard.Script, guard.OperandOffset, guard.Length) : program;
     }
 
-    private void ChangeField(int map)
+    internal void ChangeField(int map)
     {
         Progress.World = null;
+        if (map == resources.Catalog.Ending.Destination)
+        {
+            nextMap = null;
+            StartEnding();
+            return;
+        }
         FieldResources field = LoadScene(map, Machine.Globals);
         EventMachine machine = new(ReadProgram(field), this, Machine.Globals);
         machine.BindParty(Progress.Party.Slots);
@@ -368,6 +380,10 @@ public sealed partial class Ff9Session : IEventHost
         {
             session.RandomEncounter = battle.RandomEncounter;
             session.Battle = Ff9Battle.Restore(resources, session.Progress, session.Machine.Globals, battle, retainEffectGraphics);
+        }
+        if (session.State.Ending is { } ending)
+        {
+            session.ValidateEnding(ending);
         }
         if (session.Field.Background is { } background)
         {
@@ -474,15 +490,23 @@ public sealed partial class Ff9Session : IEventHost
         }
     }
 
+    private MovieTiming ReadMovieTiming(int id)
+    {
+        using FileStream stream = File.OpenRead(resources.MoviePath(id));
+        return MovieTiming.Read(stream);
+    }
+
+    private MovieState PrepareMovie(int id, int depth, bool playing = false)
+    {
+        return new MovieState { Id = id, Depth = depth, Timing = ReadMovieTiming(id), Playing = playing };
+    }
+
     private void DispatchMovie(int operation, int id, int depth)
     {
         switch (operation & 15)
         {
             case 0:
-                using (FileStream stream = File.OpenRead(resources.MoviePath(id)))
-                {
-                    State.Movie = new MovieState { Id = id, Depth = depth, Timing = MovieTiming.Read(stream) };
-                }
+                State.Movie = PrepareMovie(id, depth);
                 break;
             case 1:
                 State.Movie = null;
