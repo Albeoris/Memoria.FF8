@@ -33,6 +33,7 @@ public sealed class GpuTriangleRendererTests
     [InlineData(TriangleBlend.HalfAdd, 70)]
     [InlineData(TriangleBlend.Subtract, 0)]
     [InlineData(TriangleBlend.QuarterAdd, 65)]
+    [InlineData(TriangleBlend.Screen, 124)]
     public void Hardware_blend_equations_preserve_destination_and_alpha(TriangleBlend blend, int expected)
     {
         using GpuTestDevice device = new();
@@ -47,6 +48,40 @@ public sealed class GpuTriangleRendererTests
             Assert.Equal(pixel.R, pixel.B);
             Assert.Equal(255, pixel.A);
         }
+    }
+
+    [Fact]
+    public void Tiled_detail_preserves_secondary_uv_and_reserves_one_binding_only_while_active()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage stripes = new(2, 1, [new Rgba32(0, 255, 0), new Rgba32(255, 0, 0)]);
+        TriangleDetail layer = new(stripes, new Vector2(2, 1), new Vector2(0.1875f, 0), 0.5f, 1, 0.5f);
+        PixelImage[] bases = Enumerable.Range(0, 8).Select(i => new PixelImage(1, 1, [new Rgba32(200, 200, (byte)i)])).ToArray();
+        renderer.Begin(16, 16, Vector4.UnitW);
+        foreach (PixelImage image in bases)
+        {
+            Quad(renderer, new TriangleMaterial(image) { Detail = layer }, Vector4.One);
+        }
+        renderer.End();
+        Assert.Equal(2, renderer.FrameDrawCalls);
+        Color[] pixels = GpuTestDevice.Read(renderer.Target);
+        // The pixel centres at X=0 and X=4 address opposite texels. The half-distance
+        // blend leaves 50% of the suppressed channel and 75% of the brightness.
+        Assert.InRange((int)pixels[0].R, 74, 76);
+        Assert.InRange((int)pixels[0].G, 149, 151);
+        Assert.InRange((int)pixels[4].R, 149, 151);
+        Assert.InRange((int)pixels[4].G, 74, 76);
+        Assert.Equal(pixels[0], pixels[8]);
+
+        renderer.Begin(16, 16, Vector4.UnitW);
+        foreach (PixelImage image in bases)
+        {
+            Quad(renderer, new TriangleMaterial(image), Vector4.One);
+        }
+        renderer.End();
+        Assert.Equal(1, renderer.FrameDrawCalls);
+        Assert.Equal(new Color(200, 200, 7), GpuTestDevice.Read(renderer.Target)[0]);
     }
 
     [Fact]

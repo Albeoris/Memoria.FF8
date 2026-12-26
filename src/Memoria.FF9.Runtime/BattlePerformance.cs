@@ -18,14 +18,18 @@ internal sealed class BattlePerformance
 
     private readonly Dictionary<int, int> impacts = [];
     public BattleCommandTiming Timing { get; }
+    public BattleReflection? Reflection { get; }
     public Ff9BattleEffectSequence? Sequence { get; }
     public List<Playback> Effects { get; } = [];
     public bool Miss { get; set; }
+    public bool HasCalculation { get; }
     public int? Sacrifice { get; set; }
     public int TargetsAt(int frame) => impacts.GetValueOrDefault(frame);
 
-    public BattlePerformance(Ff9Battle battle, BattleAction action)
+    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection)
     {
+        Reflection = reflection;
+        BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
         Ff9Resources resources = battle.Resources.Assets;
         BattleUnit actor = battle.Units.First(unit => unit.Slot == action.Slot);
         IReadOnlyList<BattleEffectCue> cues;
@@ -62,7 +66,7 @@ internal sealed class BattlePerformance
         for (int i = 0; i < cues.Count; i++)
         {
             BattleEffectCue cue = cues[i];
-            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, action, cue);
+            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, first, cue, reflection?.Sources ?? 0);
             IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(Sequence, i);
             Sequence?.Finish(i, frames.Count);
             int offset = Sequence?.Timing(i).Request ?? 0;
@@ -91,13 +95,35 @@ internal sealed class BattlePerformance
             duration = Math.Max(duration, Sequence.Duration);
             foreach (int tick in Sequence.Calculations)
             {
-                impacts[start + tick] = action.TargetMask;
+                impacts[start + tick] = first.TargetMask;
+            }
+        }
+
+        if (reflection is { Direct: not 0 })
+        {
+            // When only some targets reflect, the native command plays the
+            // direct portion first and then requests a second effect pass.
+            int offset = duration;
+            BattleAction returned = action with { Frame = start + offset, TargetMask = reflection.Destinations };
+            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, returned, new BattleEffectCue(reflection.Effect, Flags: 17));
+            IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(null, 0);
+            Effects.Add(new Playback(returned.Frame, execution.Overlay, execution.TargetSlot, execution.Target, frames));
+            duration += frames.Count;
+            if (execution.Impacts.Count == 0)
+            {
+                throw new InvalidDataException("A reflected spell ended before its return impact.");
+            }
+            foreach ((int frame, int mask) in execution.Impacts)
+            {
+                int at = returned.Frame + frame;
+                impacts[at] = impacts.GetValueOrDefault(at) | mask;
             }
         }
 
         // Scripted sequences issue no combat program. Their start receipt corresponds
         // to the overlay entry after loading, where its event-relative clock begins.
-        if (action.Kind == BattleActionKind.ScriptSequence || action.Program == 64)
+        HasCalculation = impacts.Count != 0;
+        if (action.Kind == BattleActionKind.ScriptSequence || action.Program == 64 && !HasCalculation)
         {
             impacts.Clear();
             impacts[signalStart ?? start] = action.TargetMask;

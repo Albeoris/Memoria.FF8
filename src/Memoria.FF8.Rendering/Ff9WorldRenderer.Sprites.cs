@@ -4,6 +4,7 @@ using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Rendering;
 
@@ -13,7 +14,7 @@ public sealed partial class Ff9WorldRenderer
 
     private void DrawSprites(ITriangleRenderer target, WorldResources world, WorldState state, View view)
     {
-        foreach (WorldSprite sprite in state.Sprites)
+        foreach (WorldSprite sprite in state.Sprites.OrderBy(sprite => world.SpritePass(sprite.BlendRate).QueueIndex))
         {
             Vector3 position = sprite.Position;
             position.X -= MathF.Round((position.X - view.Eye.X) / WorldGrid.Width) * WorldGrid.Width;
@@ -25,6 +26,10 @@ public sealed partial class Ff9WorldRenderer
             }
 
             FieldSps definition = world.Sprite(sprite.Id);
+            if (!world.SpriteBank.CanDraw(definition))
+            {
+                throw new InvalidDataException($"World sprite {sprite.Id} requires palette {definition.Palette:X4} outside the selected texture bank.");
+            }
             var key = (definition.TexturePage, definition.Palette);
             if (!spritePages.TryGetValue(key, out PixelImage? image))
             {
@@ -32,13 +37,21 @@ public sealed partial class Ff9WorldRenderer
                 image = new PixelImage(256, 256, MemoryMarshal.Cast<byte, Rgba32>(rgba.AsSpan()).ToArray());
                 spritePages.Add(key, image);
             }
-            TriangleBlend blend = sprite.Id switch
+            UnityShaderPass pass = world.SpritePass(sprite.BlendRate);
+            TriangleBlend blend = pass switch
             {
-                2 or 3 => TriangleBlend.Subtract,
-                16 => TriangleBlend.Alpha,
-                _ => TriangleBlend.Add
+                { Blend: "One One", BlendOperation: "RevSub" } => TriangleBlend.Subtract,
+                { Blend: "One One", BlendOperation: "Add" } => TriangleBlend.AlphaAdd,
+                { Blend: "SrcAlpha OneMinusSrcAlpha", BlendOperation: "Add" } => TriangleBlend.Alpha,
+                _ => throw new NotSupportedException($"Unsupported world sprite blend {pass.BlendOperation} {pass.Blend}.")
             };
-            TriangleMaterial material = new(image, blend, TriangleDepthComparison.LessEqual, false, 0.1f, TriangleSampler.PointWrap);
+            TriangleDepthComparison depth = pass.DepthTest switch
+            {
+                "LEqual" => TriangleDepthComparison.LessEqual,
+                "False" or "Always" => TriangleDepthComparison.Always,
+                _ => throw new NotSupportedException($"Unsupported world sprite depth test {pass.DepthTest}.")
+            };
+            TriangleMaterial material = new(image, blend, depth, pass.DepthWrite == "On", 0, TriangleSampler.LinearWrap);
             float scale = sprite.Scale / (4096f * WorldGrid.FixedPointScale);
             Vector2 extent = definition.Size * (sprite.Id is 2 or 3 ? 8 : 2);
             foreach (SpsSprite primitive in definition.Frames[sprite.Frame % definition.Frames.Length])

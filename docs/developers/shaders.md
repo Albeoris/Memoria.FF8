@@ -2,6 +2,8 @@
 
 The four effects share shader model 6 HLSL sources for Direct3D 12 and Vulkan. Both profiles use `Texture2D.Sample` and matching explicit `tN` and `sN` register slots. Triangle batches use slots 0 through 7 for ordinary 2D textures. Each slot carries its own size, hardware sampler and shader filter mode. The same image can occupy separate battle texture slots when faces use different samplers. Field lighting uses slot 8 for the shadow map. Scene grading uses two linear-clamped lookup samplers at slots 9 and 10. These samplers are independent of the eight ordinary image samplers. Ordinary vertices retain world position and normal at TEXCOORD5/6 and select their texture at TEXCOORD7. World terrain and title rendering use slot 0. Frame comparison uses slots 0 and 1 for the current and previous textures. This keeps the effect's reflected sampler bindings within the runtime texture collection. Unassigned registers can compile successfully while failing when the effect pass binds its textures. The sampling coordinates, material calculations, techniques and effect parameter names remain shared.
 
+The detail technique reserves slot 7 for a separate, linearly sampled repeating texture. Its batches carry up to seven primary textures. The shader derives the second UV from the interpolated primary UV, then fades multiplication and brightness by projected distance. Other techniques keep their existing texture capacity.
+
 From the product root on Windows, regenerate every supported variant:
 
 ```powershell

@@ -23,6 +23,10 @@ public sealed partial class WorldState
         {
             throw new InvalidDataException("Invalid world controller or camera.");
         }
+        if (CameraEyeHeight.HasValue != CameraAimHeight.HasValue || !float.IsFinite(CameraEyeHeight ?? 0) || !float.IsFinite(CameraAimHeight ?? 0))
+        {
+            throw new InvalidDataException("Invalid world camera heights.");
+        }
         WorldMotionProfile profile = world.Controllers[Control];
         if (!float.IsFinite(ForwardSpeed) || Math.Abs(ForwardSpeed) > profile.Speed || !float.IsFinite(VerticalSpeed) || Math.Abs(VerticalSpeed) > profile.ClimbSpeed || !float.IsFinite(Bank) || Math.Abs(Bank) > profile.RollSpeed)
         {
@@ -106,7 +110,8 @@ public sealed partial class Ff9Session
             bool walking = input.X != 0 || input.Z != 0;
             (float sin, float cos) = MathF.SinCos(state.CameraYaw * MathF.Tau / 4096);
             direction = walking ? Vector2.Normalize(new Vector2(-cos * input.X - sin * input.Z, sin * input.X - cos * input.Z)) : default;
-            target = walking ? Angle(direction.X, direction.Y) : facing;
+            // The event bearing function quantizes its arguments to integer coordinates.
+            target = walking ? Angle(direction.X * 4096, direction.Y * 4096) : facing;
             SetFacing(actor, facing + (int)Math.Round(SignedAngle(target - facing) / 3.0));
             speed = walking ? profile.Speed : 0;
         }

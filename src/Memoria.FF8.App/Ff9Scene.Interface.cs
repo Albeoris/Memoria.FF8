@@ -24,8 +24,16 @@ internal sealed partial class Ff9Scene
         {
             DrawBattle(battle, bounds, size, margin, confirm, cancel);
         }
+        else if (session.State.Shop is { } shop)
+        {
+            DrawShop(shop, session.Progress, bounds, size, margin, confirm, cancel);
+        }
         else
         {
+            if (session.State.Movie is not { Playing: true, Ended: false })
+            {
+                DrawPrompts(session, keyboard, bounds, margin, size);
+            }
             if (session.State.Naming.HasValue)
             {
                 bottom = DrawPanel($"Keep the default name    {confirm}", bounds, bottom, margin, size, Color.White);

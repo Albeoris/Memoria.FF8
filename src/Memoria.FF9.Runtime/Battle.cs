@@ -199,6 +199,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         TickCommand();
         TickSequence();
+        TickCamera();
 
         if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && unit.CanFight))
         {
@@ -426,7 +427,20 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 return;
             }
 
-            _commands.Enqueue(new Command(SelectedAction, unit.Slot, 1 << SelectedTarget, ability));
+            int mask = 1 << SelectedTarget;
+            if (SelectedAction == BattleActionKind.Spell && (pressed & Ff9Session.SpecialButton) != 0 && _catalog.Abilities[ability].Cursor is >= 3 and <= 5)
+            {
+                bool ally = Unit(SelectedTarget).IsPlayer;
+                foreach (BattleUnit target in Units)
+                {
+                    if (target.IsPlayer == ally && IsSelectable(target))
+                    {
+                        mask |= target.Mask;
+                    }
+                }
+            }
+
+            _commands.Enqueue(new Command(SelectedAction, unit.Slot, mask, ability));
         }
         else
         {
@@ -440,7 +454,23 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private bool IsSelectable(BattleUnit candidate)
     {
-        return SelectedAction == BattleActionKind.Item ? candidate.Active && candidate.Targetable && FindRestorative(candidate) >= 0 : IsEnemyTarget(candidate);
+        if (SelectedAction == BattleActionKind.Item)
+        {
+            return candidate.Active && candidate.Targetable && FindRestorative(candidate) >= 0;
+        }
+        if (SelectedAction == BattleActionKind.Spell && ReadySlot is int slot)
+        {
+            int spell = FindSpell(Unit(slot));
+            if (spell < 0)
+            {
+                return false;
+            }
+            if (_catalog.Abilities[spell].Program == 10)
+            {
+                return candidate.Active && candidate.Targetable && candidate.Alive;
+            }
+        }
+        return IsEnemyTarget(candidate);
     }
 
     private static bool IsEnemyTarget(BattleUnit candidate)

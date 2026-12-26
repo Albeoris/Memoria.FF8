@@ -67,9 +67,19 @@ internal sealed partial class Ff9BattleEffectNative
         byte[] request = new byte[72];
         Write(request, 0, 1 << action.Slot);
         int targetCount = 0;
+        int reflectorCount = 0;
         Vector3 total = default;
         foreach (Actor actor in actors.Values)
         {
+            if ((actor.Unit.Mask & reflectors) != 0)
+            {
+                if (reflectorCount == 4)
+                {
+                    throw new InvalidDataException("A spell cannot reflect from more than four targets.");
+                }
+                Write(request, 40 + 4 * reflectorCount, actor.Unit.Mask);
+                reflectorCount++;
+            }
             if ((actor.Unit.Mask & action.TargetMask) != 0)
             {
                 Write(request, 8 + 4 * targetCount, actor.Unit.Mask);
@@ -78,6 +88,7 @@ internal sealed partial class Ff9BattleEffectNative
             }
         }
         request[56] = (byte)targetCount;
+        request[57] = (byte)reflectorCount;
         request[58] = cue.Bone;
         request[59] = cue.SecondBone;
         Write(request, 60, (int)total.X / targetCount);

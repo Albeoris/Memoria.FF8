@@ -129,7 +129,7 @@ public sealed class BattleUnit
     public uint Status { get; internal set; }
     public bool GaugeEnabled { get; }
     public int Trance { get; internal set; }
-    public BattleElementDefense Elements { get; }
+    public BattleElementDefense Elements { get; internal set; }
     public int ElementBoost { get; }
     public uint ImmuneStatuses { get; }
     internal int[] StatusTime { get; } = new int[32];
@@ -149,6 +149,7 @@ public sealed class BattleUnit
 
     public bool Hidden { get; internal set; }
     public bool ShadowVisible { get; internal set; } = true;
+    public int? SequenceFade { get; internal set; }
     public int Scale { get; internal set; } = 4096;
     public int StandAnimation { get; internal set; }
     public Dictionary<int, TexturePlayback> TextureAnimations { get; } = new() { [2] = new TexturePlayback(0, true) };

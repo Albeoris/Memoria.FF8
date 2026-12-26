@@ -12,6 +12,20 @@ public sealed partial record FieldWalkmesh
         return (offset + Vertices[triangle.Vertices.A], offset + Vertices[triangle.Vertices.B], offset + Vertices[triangle.Vertices.C]);
     }
 
+    public FieldLocation Transfer(Vector3 position, int source, int destination)
+    {
+        var (a, b, c) = GetTriangle(source);
+        Weights weights = Weights.At(a, b, c, position.X, position.Z);
+        if (weights.Area == 0)
+        {
+            throw new InvalidDataException($"Cannot transfer a position from degenerate walkmesh triangle {source}.");
+        }
+
+        var (first, second, third) = GetTriangle(destination);
+        Vector3 point = first + (second - first) * (float)(weights.B / weights.Area) + (third - first) * (float)(weights.C / weights.Area);
+        return new FieldLocation(destination, Triangles[destination].FloorIndex, point);
+    }
+
     public bool TryLocate(float x, float z, out FieldLocation location, float preferredY = 0, byte attributeMask = 255, bool player = true)
     {
         location = default;

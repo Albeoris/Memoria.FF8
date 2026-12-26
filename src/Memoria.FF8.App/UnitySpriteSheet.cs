@@ -30,6 +30,12 @@ internal sealed class UnitySpriteSheet : IDisposable
         texture.SetData(rgba);
     }
 
+    public int WidthForHeight(string name, int height)
+    {
+        UnityUiSprite sprite = sprites[name];
+        return (int)MathF.Round(height * (float)sprite.Width / sprite.Height);
+    }
+
     public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1)
     {
         UnityUiSprite sprite = sprites[name];

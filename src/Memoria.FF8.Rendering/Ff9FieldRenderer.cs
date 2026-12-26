@@ -21,6 +21,23 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
     private PixelImage? atlas;
     private int previousFrame = -1;
 
+    public Vector2? PromptAnchor(Ff9Session session, int width, int height)
+    {
+        FieldState state = session.State;
+        if (session.Field.Background is not { } scene || !state.Actors.TryGetValue(session.Machine.ControlId, out FieldActor? actor) || actor.Model < 0 || (actor.Flags & 1) == 0)
+        {
+            return null;
+        }
+        FieldCamera camera = scene.Cameras[state.Camera];
+        float eye = actor.EyeHeight > 0 ? actor.EyeHeight : state.AimHeight;
+        if (!camera.TryProject(actor.Position - Vector3.UnitY * eye, out Vector3 projected))
+        {
+            return null;
+        }
+        View view = new(camera, session.CurrentView().Center, new Vector2(width * 0.5f, height * 0.5f), Math.Min(width / ViewWidth, height / ViewHeight));
+        return view.Screen(new Vector2(projected.X, projected.Y));
+    }
+
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
     {
         ValidateSize(width, height);

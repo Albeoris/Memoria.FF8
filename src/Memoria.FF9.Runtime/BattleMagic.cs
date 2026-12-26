@@ -110,6 +110,8 @@ public sealed partial class Ff9Battle
                 ScannedSlot = target.Slot;
                 _messageDuration = 60;
                 return 0;
+            case 64:
+                return 0;
             case 88:
                 BattlePerformance source = Performance ?? throw new InvalidOperationException("Self-destruct requires an active command.");
                 source.Sacrifice ??= actor.Hp;
@@ -295,6 +297,11 @@ public sealed partial class Ff9Battle
         bool undead = IsUndead(target);
         if (ability.Program == 10)
         {
+            if (target.Has(BattleCondition.Death | BattleCondition.Petrify))
+            {
+                return null;
+            }
+
             int heal = Math.Min(9999, ability.Power * (SplitCast(ability) ? multiplier / 2 : multiplier));
             return undead ? heal : -heal;
         }

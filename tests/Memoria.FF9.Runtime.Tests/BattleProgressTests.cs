@@ -79,8 +79,8 @@ internal static class BattleProgressTests
         int gil = progress.Gil;
         int inventory = progress.ItemCount(240);
         int cards = progress.Cards.Count;
-        // The enemy status roll and queued attack order precede the loot rolls.
-        Ff9Battle battle = Fight(resources, 305, progress, 31);
+        // The optional action camera and enemy status roll precede the loot rolls.
+        Ff9Battle battle = Fight(resources, 305, progress, 26);
         Require(battle.Result == 1 && battle.PatternIndex == 4 && battle.Rewards.Paid, "ordinary victory in a weighted formation");
         Require(battle.Rewards is { Experience: 46, AbilityPoints: 1, Gil: 180, Card: 1 }, "two defeated monsters and formation AP");
         Require(progress.Gil == gil + 180 && progress.ItemCount(240) == inventory + 1 && progress.Cards.Count == cards + 1 && progress.Cards[^1] == 1, "treasure, gil and card delivered");
@@ -109,9 +109,19 @@ internal static class BattleProgressTests
             Require(battle.Result == 1 && !battle.Rewards.Paid, $"theatre encounter {id} takes the event result route");
         }
 
-        Ff9Battle first = Fight(resources, 302, Party(resources, 0, 3), 1);
+        // Wait until the captive has actually been hit before opening the command menu.
+        Ff9Battle first = new(resources.LoadBattle(302), Party(resources, 0, 3), resources.Party, new byte[2048], seed: 1);
+        for (int frame = 0; frame < 3000 && !first.Finished; frame++)
+        {
+            first.Tick(first.MessageValues.ContainsKey(0) ? first.AutoPlayInput() : default);
+        }
         Require(first.Result == 1 && first.Actions.Any(action => action.Kind == BattleActionKind.Trance), "scripted trance and first rescue");
         Require(first.Actions.Any(action => action is { Kind: BattleActionKind.Spell, Program: 19 }) && first.Actions.Any(action => action is { Kind: BattleActionKind.Item, TargetMask: 32 }), "trance skill and captive healing");
+        GameProgress wounded = Party(resources, 0, 3);
+        wounded.Party.Members[0].Hp = wounded.Party.Members[0].MaxHp / 2;
+        Ff9Battle urgent = Fight(resources, 302, wounded, 1);
+        Require(urgent.Result == 1 && urgent.Actions.Any(action => action is { Kind: BattleActionKind.Spell, Slot: 0, Program: 19 }) && urgent.Actions.Any(action => action is { Kind: BattleActionKind.Item, Slot: 1 }), "wounded trance user delegates restoratives to the ally");
+
         GameProgress progress = Party(resources, 0, 3);
         int gil = progress.Gil;
         Ff9Battle second = Fight(resources, 301, progress, 1);

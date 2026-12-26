@@ -7,6 +7,8 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
+    private static readonly UnityRenderState SequenceBlend = new(0, new TriangleMaterial(null, TriangleBlend.QuarterAdd, TriangleDepthComparison.GreaterEqual, false, 0.5f, TriangleSampler.LinearWrap), true);
+
     private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden, float Intensity)
     {
         public Matrix4x4 Bone(int index)
@@ -25,6 +27,8 @@ public sealed partial class Ff9BattleRenderer
     {
         Pose pose = Resolve(battle, unit);
         UnityModel model = pose.Model;
+        UnityRenderState? state = unit.SequenceFade.HasValue ? SequenceBlend : null;
+        Vector3 light = environment.Light * (pose.Intensity / 128);
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId) : unit.Monster!.ModelId;
         textures.Animate(unit.Slot, geometry, model, battle.Frame, unit.TextureAnimations, blink: false);
         if (!pose.Hidden && unit.ShadowVisible)
@@ -47,7 +51,7 @@ public sealed partial class Ff9BattleRenderer
             }
             if (!pose.Hidden)
             {
-                DrawMesh(renderer, view, part, camera, environment.Light * (pose.Intensity / 128));
+                DrawMesh(renderer, view, part, camera, light, state: state);
             }
         }
 
@@ -62,7 +66,7 @@ public sealed partial class Ff9BattleRenderer
             Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
             foreach (UnityModelPart part in weapon)
             {
-                DrawMesh(renderer, view, part, weaponCamera, environment.Light * (pose.Intensity / 128));
+                DrawMesh(renderer, view, part, weaponCamera, light, state: state);
             }
         }
     }
@@ -116,6 +120,10 @@ public sealed partial class Ff9BattleRenderer
                 float fade = (afterHit - (collapse ? clip.DurationSeconds : 0)) * Ff9Session.FieldTicksPerSecond;
                 intensity = 1 - Math.Clamp(fade / 16, 0, 1);
             }
+        }
+        if (unit.SequenceFade is int fadeLevel)
+        {
+            intensity *= fadeLevel / 32f;
         }
         Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity);
         actors[unit.Slot] = pose;

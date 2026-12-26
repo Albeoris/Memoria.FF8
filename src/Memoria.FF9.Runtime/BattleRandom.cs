@@ -17,9 +17,14 @@ public sealed class GameplayRandom
 
     private uint Next()
     {
+        State = unchecked(State + 0x9E3779B97F4A7C15UL);
+        return Sample(State);
+    }
+
+    internal static uint Sample(ulong value)
+    {
         unchecked
         {
-            ulong value = State += 0x9E3779B97F4A7C15UL;
             value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9UL;
             value = (value ^ (value >> 27)) * 0x94D049BB133111EBUL;
             return (uint)((value ^ (value >> 31)) >> 32);

@@ -170,7 +170,12 @@ public static partial class UnityTests
         }
         else
         {
-            CheckPointers(set, file, set.ReadTree(file, asset));
+            UnityField tree = set.ReadTree(file, asset);
+            CheckPointers(set, file, tree);
+            if (first)
+            {
+                CheckPlayerLayout(file, asset, tree);
+            }
         }
 
         switch (asset.ClassId)

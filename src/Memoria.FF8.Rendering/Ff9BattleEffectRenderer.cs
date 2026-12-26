@@ -26,12 +26,11 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
 
         current = battle;
         Array.Clear(poses);
+        ReadOnlyMemory<float> camera = battle.ActionCamera;
         if (battle.Performance is not BattlePerformance performance)
         {
-            return default;
+            return camera;
         }
-
-        ReadOnlyMemory<float> camera = default;
         int now = battle.Frame - 1;
         int sequenceFrame = now - performance.Timing.Start;
         if (performance.Sequence is Ff9BattleEffectSequence track && (uint)sequenceFrame < track.Count)

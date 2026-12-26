@@ -53,15 +53,7 @@ public sealed partial class Ff9Session
 
         Vector3 focus = player == null ? aim!.Value : ConvertWorldAxes(player.Position) / WorldGrid.FixedPointScale;
         WorldTerrain surface = WorldPosition?.Terrain ?? default;
-        camera = Progress.World.GetCamera(World, focus, surface);
-        if (eye.HasValue)
-        {
-            camera = camera with { Eye = eye.Value };
-        }
-        if (aim.HasValue)
-        {
-            camera = camera with { Aim = aim.Value };
-        }
+        camera = Progress.World.GetCamera(World, focus, surface, eye, aim);
         return Vector3.DistanceSquared(camera.Eye, camera.Aim) > 0;
     }
 

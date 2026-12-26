@@ -67,11 +67,22 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
                 }
             }
             effects.Draw(renderer, battle, width, height, ActorCenter);
+            effects.DrawStatuses(renderer, battle, width, height, ProjectJoint);
             Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
         }
         finally
         {
             renderer.End();
+        }
+
+        (Vector2, float) ProjectJoint(int slot, int bone, Vector3 offset)
+        {
+            if (!actors.TryGetValue(slot, out Pose? actor) || actor == null)
+            {
+                throw new InvalidDataException($"Missing battle actor for status marker at slot {slot}.");
+            }
+            Vector3 point = Vector3.Transform(actor.Bone(bone).Translation + offset, view.Camera);
+            return (view.Project(point), point.Length() * view.Focal / Math.Min(width / 320f, height / 220f));
         }
     }
 

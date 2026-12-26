@@ -8,6 +8,8 @@ float4 NativePcCaptureDiffuse;
 float SceneAlphaCoverage; // legacy, opaque, mask, opaque core, fractional, blend
 float4 SceneSampler; // wrap S, wrap T, min filter, mag filter (glTF enums)
 float3 FogParameters; // start, end, perspective depth
+float4 DetailUv; // scale and offset relative to the primary texture
+float3 DetailParameters; // projected range, strength, near brightness
 float4 TextureFilters0;
 float4 TextureFilters4;
 float3 FogColor;
@@ -523,7 +525,7 @@ float4 NativePcCaptureColor(float4 sampled)
     return float4(decoded * diffuse.rgb / 255, alpha) / 255;
 }
 
-PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
+PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bool detail)
 {
     clip(input.Position.x - ClipRectangle.x);
     clip(input.Position.y - ClipRectangle.y);
@@ -614,6 +616,13 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
         clip(texel.a - AlphaParameters.x);
         clip(AlphaParameters.y - texel.a);
         color.rgb *= texel.rgb;
+        if (detail)
+        {
+            float2 detailUv = interpolatedUv * DetailUv.xy + DetailUv.zw;
+            float3 layer = SourceTexture7.Sample(TextureSampler7, detailUv).rgb;
+            float weight = saturate(input.Uv.z * DetailParameters.x);
+            color.rgb *= lerp(1, layer, weight * DetailParameters.y) * lerp(1, DetailParameters.z, weight);
+        }
         color.a = MaterialParameters.y > 0 ? texel.a : texel.a * color.a;
     }
     else
@@ -665,16 +674,20 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail)
 }
 PSOutput PixelMain(VSOutput input)
 {
-    return PixelMainCore(input, false, false);
+    return PixelMainCore(input, false, false, false);
+}
+PSOutput DetailPixelMain(VSOutput input)
+{
+    return PixelMainCore(input, false, false, true);
 }
 PSOutput FieldPixelMain(VSOutput input)
 {
-    return PixelMainCore(input, true, false);
+    return PixelMainCore(input, true, false, false);
 }
 
 PSOutput NativePcTailPixelMain(VSOutput input)
 {
-    return PixelMainCore(input, false, true);
+    return PixelMainCore(input, false, true, false);
 }
 technique TriangleTechnique
 {
@@ -682,6 +695,15 @@ technique TriangleTechnique
     {
         VertexShader = compile vs_6_0 VertexMain();
         PixelShader = compile ps_6_0 PixelMain();
+    }
+}
+
+technique DetailTriangleTechnique
+{
+    pass P0
+    {
+        VertexShader = compile vs_6_0 VertexMain();
+        PixelShader = compile ps_6_0 DetailPixelMain();
     }
 }
 

@@ -40,6 +40,27 @@ public sealed partial class Ff9Battle
 
     private void ApplySequenceChange(BattleCommandTiming timing, BattleVisualStep step)
     {
+        if (step.Operation == BattleVisualOperation.Fade)
+        {
+            BattleUnit actor = Unit(timing.Slot);
+            actor.SequenceFade = step.Value;
+            if (step.Value == 0)
+            {
+                actor.Hidden = true;
+            }
+            return;
+        }
+
+        if (step.Operation is BattleVisualOperation.Camera or BattleVisualOperation.ForcedCamera)
+        {
+            bool required = step.Operation == BattleVisualOperation.ForcedCamera || Resources.Scene.Attacks[timing.Ability].DefaultCamera;
+            if (required || SelectEnemyCamera(timing))
+            {
+                SetActionCamera(step.Value, timing);
+            }
+            return;
+        }
+
         if (step.Operation == BattleVisualOperation.Message)
         {
             BattleScene scene = Resources.Scene;
@@ -82,6 +103,7 @@ public sealed partial class Ff9Battle
     {
         BattleUnit actor = Unit(command.Slot);
         int program = 0;
+        BattleReflection? reflection = null;
         if (!actor.CanAct && command.Kind is not (BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance))
         {
             ReleaseGauge(command.Kind, actor);
@@ -102,6 +124,7 @@ public sealed partial class Ff9Battle
             if (command.Kind != BattleActionKind.Attack)
             {
                 actor.Mp -= ability.MpCost;
+                reflection = ReflectSpell(command.TargetMask, ability);
             }
         }
 
@@ -118,7 +141,11 @@ public sealed partial class Ff9Battle
 
         _currentCommand = command;
         BattleAction scheduled = new(Frame, command.Kind, command.Slot, command.TargetMask, command.Ability, program, 0, false, false);
-        Performance = new BattlePerformance(this, scheduled);
+        Performance = new BattlePerformance(this, scheduled, reflection);
+        if (reflection != null)
+        {
+            _currentCommand = command with { TargetMask = reflection.FirstTargets };
+        }
     }
 
     private static void ReleaseGauge(BattleActionKind kind, BattleUnit actor)
@@ -203,7 +230,7 @@ public sealed partial class Ff9Battle
             program = ability.Program;
             power = ability.Power;
             shortRange = true;
-            if (program == 64)
+            if (program == 64 && Performance?.HasCalculation == false)
             {
                 Record(command, program);
                 return;
@@ -252,6 +279,11 @@ public sealed partial class Ff9Battle
             if (result is int amount)
             {
                 missed = false;
+                if (Performance?.Reflection is { } reflection && reflection.Counts[target.Slot] > 1)
+                {
+                    amount = Math.Clamp(amount * reflection.Counts[target.Slot], -9999, 9999);
+                    result = amount;
+                }
                 damage += amount;
                 target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
                 target.UpdateHealth();

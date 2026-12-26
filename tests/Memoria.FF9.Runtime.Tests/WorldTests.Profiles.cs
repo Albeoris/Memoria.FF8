@@ -32,19 +32,21 @@ public static partial class WorldTests
         Require(first.Cameras.Select(0, 0, 864, 0).Height < first.Cameras.Select(0, 0, 864, 1).Height, "camera pose blend");
         Require(first.WeatherAt(new Vector3(1291, 0, -928), 4) == first.Weather[2] && first.WeatherAt(new Vector3(500, 0, -790), 4) == first.Weather[1], "regional sky and fog");
         Require(first.Shadow.Width == 64 && first.Clouds.Height == 512, "world atmosphere and shadow resources");
-        int populated = 0;
+        Require(first.SpriteBank.Palettes.SetEquals(Enumerable.Range(0x3f90, 11)), "world texture bank palette directory");
+        Require(first.SpritePass(1) is { QueueIndex: 3100, Blend: "One One", BlendOperation: "Add", DepthWrite: "Off" }, "installed additive world sprite shader");
+        Require(first.SpritePass(2) is { QueueIndex: 3000, BlendOperation: "RevSub", DepthWrite: "Off" }, "installed subtractive world sprite shader");
+        int[] unbound = [0x3c29, 0x3fc5, 0x3c29, 0x3c29, 0x3c29, 0x3c29, 0x3ca9, 0x3ca8];
         for (int id = 0; id < 40; id++)
         {
             FieldSps sprite = first.Sprite(id);
             byte[] pixels = first.SpriteTextures.DecodeRgba32(sprite.TexturePage, sprite.Palette);
             Require(sprite.Frames.Length > 0 && pixels.Length == 256 * 256 * 4, $"world sprite and palette {id}");
-            if (pixels.AsSpan().ContainsAnyExcept((byte)0))
-            {
-                populated++;
-            }
+            bool bound = first.SpriteBank.CanDraw(sprite);
+            Require(bound == (id < 32) && bound == pixels.AsSpan().ContainsAnyExcept((byte)0), $"world sprite upload {id}");
+            Require(bound || sprite.Palette == unbound[id - 32], $"unbound world palette {id}");
         }
-        // The world TCB uploads eleven palettes. Eight sequences select addresses outside those uploads.
-        Require(populated == 32, "world sprite palettes supplied by the world bank");
+        Require(first.Emitters.Count(row => row.Group == 5 && row.Sprite == 20) == 6 && first.Emitters.Count(row => row.Group == 10 && row.Sprite == 29) == 12, "fixed world emitters");
+        Require(first.Emitters.All(row => first.SpriteBank.CanDraw(first.Sprite(row.Sprite))), "all emitter tables have uploaded palettes");
         HashSet<string> colors = [];
         for (int index = 3; index <= 7; index++)
         {
@@ -83,8 +85,8 @@ public static partial class WorldTests
         state.Parameters[17] = -864;
         state.Parameters[18] = -191812;
         state.RegisterSprite(2);
-        Advance(session, game => game.Progress.World!.Sprites[0].Age == 5, 10);
-        WorldSprite sprite = state.Sprites.Single();
+        Advance(session, game => game.Progress.World!.Sprites.Any(item => item.Id == 2 && item.Age == 5), 10);
+        WorldSprite sprite = state.Sprites.Single(item => item.Id == 2);
         Require(sprite.Position.Y > 864f / 256 && sprite.Scale == 8000 && sprite.Frame == 1, "world smoke motion and timing");
         Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
         for (int i = 0; i < 110; i++)
@@ -92,7 +94,8 @@ public static partial class WorldTests
             session.Tick();
             resumed.Tick();
         }
-        Require(state.Sprites.Count == 0 && session.Capture().AsSpan().SequenceEqual(resumed.Capture()), "world sprite expiry and random state after restoration");
+        Require(state.Sprites.Count > 0 && state.Sprites.All(item => item is { Id: 20, Ambient: true }), "fixed emitters persist after script smoke expires");
+        Require(session.Capture().AsSpan().SequenceEqual(resumed.Capture()), "world sprite expiry and random state after restoration");
     }
 
     private static void TestControllers(Ff9Resources resources)

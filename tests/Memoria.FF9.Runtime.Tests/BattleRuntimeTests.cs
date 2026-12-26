@@ -32,10 +32,16 @@ public static class BattleRuntimeTests
         {
             TestOverlappingEffects(resources);
         }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_REFLECTION_73") == "1")
+        {
+            TestReflection(resources, 1);
+            TestReflection(resources, 7);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_167") == "1")
         {
             TestEnemyProgram(resources, 1, 100, 7, 1620);
-            TestEnemyProgram(resources, 2, 8, 1, 1035);
+            // The camera request consumes one random byte before the accuracy and strength rolls.
+            TestEnemyProgram(resources, 2, 8, 1, 1170);
             TestEnemyProgram(resources, 4, 18, 7, 2625);
         }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_418") == "1")
@@ -111,6 +117,53 @@ public static class BattleRuntimeTests
         Require(action.Kind == BattleActionKind.EnemyCommand && action.Program == program && action.TargetMask == mask, "AI selected the expected attack and targets");
         Require(action.Damage == damage && battle.Units.Where(unit => unit.IsPlayer).Sum(unit => unit.MaxHp - unit.Hp) == damage, "program delivers the expected damage across the indicated targets");
         Require(action.Frame == battle.CurrentTiming?.Impact, "program and effect share one impact");
+    }
+
+    private static void TestReflection(Ff9Resources resources, int mask)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        for (int i = 0; i < 3; i++)
+        {
+            PartyMember player = progress.Party.Members[i];
+            player.MaxHp = 1500;
+            player.Hp = player.MaxHp;
+            if ((mask & (1 << i)) != 0)
+            {
+                player.Status = 1 << 29;
+            }
+        }
+
+        BattleResources encounter = resources.LoadBattle(296);
+        Ff9Battle battle = new(encounter, progress, resources.Party, new byte[2048], 1);
+        BattleUnit caster = battle.Units.Single(unit => unit.Slot == 4);
+        int mp = caster.Mp;
+        while (battle.Frame < 700 && battle.CurrentTiming?.Ability != 10)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        BattleCommandTiming spell = battle.CurrentTiming ?? throw new InvalidOperationException("The reflected spell did not begin.");
+        Require(spell is { Kind: BattleActionKind.EnemyCommand, Ability: 10, TargetMask: 7 }, "the group spell starts with the original target list");
+        int hp = caster.Hp;
+        while (battle.Frame < spell.End)
+        {
+            Require(battle.CurrentTiming == spell, "one command owns the direct and reflected effects");
+            battle.Tick(battle.AutoPlayInput());
+        }
+
+        BattleAction[] hits = battle.Actions.Where(action => action.Ability == 10).ToArray();
+        Require(caster.Mp == mp - encounter.Scene.Attacks[10].MpCost, "the caster pays MP only once");
+        Require(hits[0].Frame == spell.Impact && hits[^1].TargetMask == 16 && caster.Hp == hp - hits[^1].Damage, "the reflected amount reaches the original caster");
+        Require(battle.Units[0].Hp == 1500, "the reflector takes no damage");
+        if (mask == 7)
+        {
+            Require(hits.Length == 1 && hits[0].Damage == 270 && battle.Units.Take(3).All(unit => unit.Hp == 1500), "three reflections on the same actor combine into one hit");
+        }
+        else
+        {
+            Require(hits.Length == 2 && hits[0].TargetMask == 6 && hits[0].Damage == 170 && hits[1].Damage == 99 && hits[1].Frame > hits[0].Frame, "partial reflection uses a second effect pass after the direct targets");
+        }
     }
 
     private static void TestSavedRandom()

@@ -63,8 +63,13 @@ public enum SceneAlphaCoverage
     Blend
 }
 
+/// <summary>Multiplicative detail over the base UVs. The near-field weight is
+/// saturate(Range / cameraZ) with independent texture and brightness amounts.</summary>
+public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness);
+
 public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlend Blend = TriangleBlend.Replace, TriangleDepthComparison DepthComparison = TriangleDepthComparison.LessEqual, bool DepthWrite = true, float MinimumAlpha = 1f / 255, TriangleSampler Sampler = TriangleSampler.PointWrap)
 {
+    public TriangleDetail? Detail { get; init; }
     public bool DynamicTexture { get; init; }
     public bool TextureSelectsAlpha { get; init; } = true;
     public float MaximumAlpha { get; init; } = 1;

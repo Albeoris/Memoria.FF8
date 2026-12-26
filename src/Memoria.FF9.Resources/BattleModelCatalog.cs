@@ -51,12 +51,14 @@ public sealed class BattleModelCatalog
         reader.Field(Stsfld, "mot");
         weaponBones = reader.IndexedConstants("btl_eqp", "InitWeapon", "wep_bone", motions.GetLength(0));
         ArenaMaterials = reader.ArenaMaterials();
+        Arena = reader.ReadArenaProfiles();
     }
 
     public IReadOnlyDictionary<string, string> Scenes { get; }
     public IReadOnlyDictionary<int, string> Geometry { get; }
     public IReadOnlyDictionary<int, string> Animations { get; }
     public IReadOnlyDictionary<int, (int Group, int Material)[]> ArenaMaterials { get; }
+    public ArenaProfiles Arena { get; }
 
     public int Resolve(string name)
     {

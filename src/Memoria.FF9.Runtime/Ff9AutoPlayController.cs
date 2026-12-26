@@ -42,6 +42,10 @@ public sealed class Ff9AutoPlayController
             return session.Battle.AutoPlayInput();
         }
         FieldState field = session.State;
+        if (field.Shop is { } menu)
+        {
+            return Ff9AutoPlayRoute.ShopInput(session, menu, BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals));
+        }
         bool canConfirm = (field.LastButtons & Ff9Session.ConfirmButton) == 0;
         FieldInput confirm = canConfirm ? new FieldInput(Ff9Session.ConfirmButton) : default;
         if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.PromptButton != 0 && dialog.Timer < 0 && (dialog.Flags & 32) != 0) is { } prompt)
@@ -91,8 +95,13 @@ public sealed class Ff9AutoPlayController
             {
                 return new FieldInput(hint.PromptButton);
             }
-            bool prompted = field.Bubble != 0 || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && dialog.Flags == 0);
+            bool prompted = field.Bubble.HasValue || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && dialog.Flags == 0);
             return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (prompted ? confirm : default);
+        }
+
+        if (Ff9AutoPlayRoute.WatchEvent(field, scenario))
+        {
+            return (field.LastButtons & Ff9Session.SelectButton) == 0 ? new FieldInput(Ff9Session.SelectButton) : default;
         }
 
         if (session.Progress.World is WorldState world)

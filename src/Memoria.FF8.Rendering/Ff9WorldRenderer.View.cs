@@ -80,19 +80,21 @@ public sealed partial class Ff9WorldRenderer
         public readonly float Horizon;
         public readonly WorldWeather Weather;
 
-        public View(WorldResources world, WorldState state, WorldTerrain terrain, Vector3 focus, int width, int height)
+        public View(Memoria.FF9.Runtime.WorldCamera pose, int width, int height)
         {
             Width = width;
             Height = height;
-            Memoria.FF9.Runtime.WorldCamera pose = state.GetCamera(world, focus, terrain);
             Eye = pose.Eye;
             Weather = pose.Weather;
             Radius = pose.FogEnd;
             FogStart = pose.FogStart;
-            Yaw = state.CameraYaw;
+            Vector3 direction = pose.Aim - pose.Eye;
+            Yaw = (int)MathF.Round(MathF.Atan2(-direction.X, -direction.Z) * (4096 / MathF.Tau)) & 4095;
             Focal = height / (2 * MathF.Tan(pose.FieldOfView * MathF.PI / 360));
-            Transform = Matrix4x4.CreateLookAtLeftHanded(Eye, pose.Aim, Vector3.UnitY);
-            Horizon = height * 0.5f - Focal * (Eye.Y - pose.Aim.Y) / Vector2.Distance(new Vector2(Eye.X, Eye.Z), new Vector2(pose.Aim.X, pose.Aim.Z));
+            float horizontal = new Vector2(direction.X, direction.Z).Length();
+            Vector3 up = horizontal > 0 ? Vector3.UnitY : Vector3.UnitZ;
+            Transform = Matrix4x4.CreateLookAtLeftHanded(Eye, pose.Aim, up);
+            Horizon = Math.Clamp(height * 0.5f + Focal * direction.Y / Math.Max(0.001f, horizontal), 0, height);
         }
 
         public bool Visible(Vector3 center)

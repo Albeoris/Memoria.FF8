@@ -29,6 +29,8 @@ public sealed partial class Ff9Session : IEventHost
     }
 
     public GameProgress Progress { get; }
+    public ShopOffer[] ShopOffers => State.Shop?.Offers(resources.Party, Progress) ?? [];
+    internal int ItemPrice(int id) => resources.Party.Items[id].Price;
     public FieldResources Field { get; private set; }
     public FieldWalkmesh? Walkmesh { get; private set; }
     public EventMachine Machine { get; private set; }
@@ -105,9 +107,17 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         Progress.TickTimer();
-        if (State.Naming.HasValue)
+        if (State.Shop != null || State.Naming.HasValue)
         {
-            if ((input.Buttons & ~State.LastButtons & ConfirmButton) != 0)
+            int pressed = input.Buttons & ~State.LastButtons;
+            if (State.Shop is { } menu)
+            {
+                if (!menu.Handle(pressed, resources.Party, Progress))
+                {
+                    State.Shop = null;
+                }
+            }
+            else if ((pressed & ConfirmButton) != 0)
             {
                 State.Naming = null;
             }
@@ -123,6 +133,7 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         bool blockedByDialog = State.DialogWaits.Count > 0;
+        UpdatePromptTimers();
         float distance = 0;
         UpdateDialogs();
         if (World != null)
@@ -237,6 +248,7 @@ public sealed partial class Ff9Session : IEventHost
             throw new InvalidDataException("Invalid FFIX session state.");
         }
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
+        snapshot.Field.Shop?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);
         session.Machine.Restore(snapshot.Machine);
         foreach (DialogState dialog in session.State.Dialogs.Values)

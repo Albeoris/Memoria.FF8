@@ -96,8 +96,16 @@ public sealed partial class Ff9Battle
             39 => unit.MaxAtb,
             40 => unit.Atb,
             41 => unit.Level,
+            42 => (int)(unit.ImmuneStatuses >> 24),
+            43 => (int)(unit.ImmuneStatuses & 0xFFFFFF),
+            44 => (int)((unit.Monster?.PermanentStatuses ?? 0) >> 24),
+            45 => (int)((unit.Monster?.PermanentStatuses ?? 0) & 0xFFFFFF),
             46 => (int)(unit.Status >> 24),
             47 => (int)(unit.Status & 0xFFFFFF),
+            48 => unit.Elements.Immune,
+            49 => unit.Elements.Absorb,
+            50 => unit.Elements.Half,
+            51 => unit.Elements.Weak,
             52 => unit.Targetable ? 1 : 0,
             53 => unit.Hidden ? 1 : 0,
             57 => unit.Monster?.ModelId ?? Resources.Assets.Catalog.BattleModels.PlayerModel(unit.Member!.SerialId),
@@ -155,11 +163,24 @@ public sealed partial class Ff9Battle
             case 40:
                 unit.Atb = Math.Clamp(value, 0, unit.MaxAtb);
                 break;
+            case 48:
+                unit.Elements = unit.Elements with { Immune = (byte)value };
+                break;
+            case 49:
+                unit.Elements = unit.Elements with { Absorb = (byte)value };
+                break;
+            case 50:
+                unit.Elements = unit.Elements with { Half = (byte)value };
+                break;
+            case 51:
+                unit.Elements = unit.Elements with { Weak = (byte)value };
+                break;
             case 52:
                 unit.Targetable = value != 0;
                 break;
             case 53:
                 unit.Hidden = value != 0;
+                unit.SequenceFade = null;
                 break;
             case 54:
                 unit.ShadowVisible = value != 0;
@@ -339,6 +360,7 @@ public sealed partial class Ff9Battle
                 if (Phase == ScriptPhase)
                 {
                     Camera = value;
+                    SetActionCamera(value);
                 }
 
                 break;

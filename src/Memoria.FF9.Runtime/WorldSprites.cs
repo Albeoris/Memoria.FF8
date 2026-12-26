@@ -9,6 +9,8 @@ public sealed class WorldSprite
     public int Id { get; set; }
     public int Age { get; set; }
     public int Size { get; set; }
+    public bool Ambient { get; set; }
+    public bool Reverse { get; set; }
     public Vector3 Position { get; set; }
 
     public int Frame => Id switch
@@ -18,7 +20,19 @@ public sealed class WorldSprite
         _ => Age
     };
 
-    public int Scale => Id is 2 or 3 ? 6000 + Age * 400 : Size;
+    public int Scale => Id switch
+    {
+        2 or 3 => 6000 + Age * 400,
+        16 => (8 - Age) * 4000,
+        _ => Size
+    };
+
+    public int BlendRate => Id switch
+    {
+        2 or 3 => 2,
+        16 when Reverse => 2,
+        _ => 1
+    };
 
     internal int Duration(WorldResources world) => Id switch
     {
@@ -34,6 +48,37 @@ public sealed partial class WorldState
 {
     private const int SpriteLimit = 50;
     public List<WorldSprite> Sprites { get; set; } = [];
+    public GameplayRandom AmbientRandom { get; set; } = new();
+    public bool ReverseSprite { get; set; }
+
+    internal void EmitAmbient(WorldResources world)
+    {
+        foreach (WorldEmitter row in world.Emitters)
+        {
+            bool enabled = row.Group switch
+            {
+                2 => world.AlteredBlocks.Contains(31),
+                3 => Scenario is >= 9450 and <= 9890,
+                4 or 5 => true,
+                10 => world.AlteredBlocks.Contains(219),
+                _ => false
+            };
+            if (!enabled || Sprites.Count >= SpriteLimit || AmbientRandom.Range(4096) >= row.Chance)
+            {
+                continue;
+            }
+
+            Vector3 position = row.Center + new Vector3(Offset(row.Width.X), Offset(row.Width.Y), Offset(row.Width.Z));
+            if (row.Group == 3)
+            {
+                position.Y += (int)(-1.229375f * WorldGrid.FixedPointScale);
+            }
+            position.Y = -position.Y;
+            Sprites.Add(new WorldSprite { Id = row.Sprite, Position = position / WorldGrid.FixedPointScale, Size = row.Scale, Ambient = true });
+        }
+
+        int Offset(float width) => width == 0 ? 0 : AmbientRandom.Word() % (int)width - (int)width / 2;
+    }
 
     public void RegisterSprite(int id)
     {
@@ -48,7 +93,7 @@ public sealed partial class WorldState
 
     internal void ValidateSprites(WorldResources world)
     {
-        if (Sprites == null || Sprites.Count > SpriteLimit)
+        if (Sprites == null || Sprites.Count > SpriteLimit || AmbientRandom == null)
         {
             throw new InvalidDataException("Invalid world sprite list.");
         }
@@ -70,17 +115,23 @@ public sealed partial class Ff9Session
         {
             WorldSprite sprite = state.Sprites[i];
             Vector3 position = sprite.Position;
+            GameplayRandom random = sprite.Ambient ? state.AmbientRandom : Progress.Random;
+            if (sprite.Id == 16)
+            {
+                state.ReverseSprite = !state.ReverseSprite;
+                sprite.Reverse = state.ReverseSprite;
+            }
             if (sprite.Id is 2 or 3)
             {
-                position.Y += (Progress.Random.Byte() % 24 + 60) / (float)WorldGrid.FixedPointScale;
-                position.X += (Progress.Random.Byte() % 60 - (sprite.Id == 2 ? 30 : 60)) / (float)WorldGrid.FixedPointScale;
-                position.Z += (Progress.Random.Byte() % 60 - 30) / (float)WorldGrid.FixedPointScale;
+                position.Y += (random.Byte() % 24 + 60) / (float)WorldGrid.FixedPointScale;
+                position.X += (random.Byte() % 60 - (sprite.Id == 2 ? 30 : 60)) / (float)WorldGrid.FixedPointScale;
+                position.Z += (random.Byte() % 60 - 30) / (float)WorldGrid.FixedPointScale;
             }
             else if (sprite.Id == 24)
             {
-                position.X -= (Progress.Random.Byte() % 130 + 40) / (float)WorldGrid.FixedPointScale;
-                position.Y += (Progress.Random.Byte() % 80 - 40) / (float)WorldGrid.FixedPointScale;
-                position.Z += (Progress.Random.Byte() + 300) / (float)WorldGrid.FixedPointScale;
+                position.X -= (random.Byte() % 130 + 40) / (float)WorldGrid.FixedPointScale;
+                position.Y += (random.Byte() % 80 - 40) / (float)WorldGrid.FixedPointScale;
+                position.Z += (random.Byte() + 300) / (float)WorldGrid.FixedPointScale;
             }
             sprite.Position = position;
             sprite.Age++;
@@ -90,5 +141,6 @@ public sealed partial class Ff9Session
                 state.Sprites.RemoveAt(i--);
             }
         }
+        state.EmitAmbient(world);
     }
 }

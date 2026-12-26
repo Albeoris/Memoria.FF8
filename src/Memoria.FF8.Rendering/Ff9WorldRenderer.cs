@@ -17,6 +17,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
     private WorldResources? loaded;
     private int chocoboModel;
     private CameraSpaceVertex[] vertices = [];
+    public Vector2? PromptAnchor { get; private set; }
 
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
     {
@@ -44,21 +45,17 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             models.Clear();
             clips.Clear();
             details.Clear();
-            detailMips.Clear();
             spritePages.Clear();
             chocoboModel = resources.Catalog.BattleModels.Resolve("GEO_SUB_W0_003");
             loaded = world;
         }
 
-        if (session.Machine.ControlId == 0)
+        if (!session.TryWorldCamera(out Memoria.FF9.Runtime.WorldCamera camera))
         {
             return;
         }
-        FieldActor player = session.State.Actors[session.Machine.ControlId];
-        Vector3 focus = WorldPosition(player);
         WorldState state = session.Progress.World!;
-        WorldTerrain surface = session.WorldPosition?.Terrain ?? default;
-        View view = new(world, state, surface, focus, width, height);
+        View view = new(camera, width, height);
         DrawSky(target, world, session.State.Frame, view);
         DrawTerrain(target, world, session.State.Frame, view);
         DrawActors(target, session, view);
@@ -97,9 +94,10 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                     Vector2 offset = material.OffsetAt(frame);
                     float cutoff = material.Properties.Floats.GetValueOrDefault("_Cutoff");
                     Vector4 color = material.Shader == "WorldMap/Terrain" ? Vector4.One : material.Properties.Colors.GetValueOrDefault("_Color", Vector4.One);
-                    float brightness = material.Properties.Floats.GetValueOrDefault("_Brightness", 1);
+                    TriangleDetail? detail = Detail(material);
+                    float brightness = detail == null ? material.Properties.Floats.GetValueOrDefault("_Brightness", 1) : 1;
                     color *= new Vector4(brightness, brightness, brightness, 1);
-                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, cutoff, scale, offset, detail: Detail(material, texture));
+                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, cutoff, scale, offset, detail: detail);
                 }
             }
         }
@@ -109,6 +107,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 
     private void DrawActors(ITriangleRenderer target, Ff9Session session, View view)
     {
+        PromptAnchor = null;
         poses.Clear();
         foreach ((int id, FieldActor actor) in session.State.Actors)
         {
@@ -134,6 +133,19 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             }
 
             Matrix4x4 transform = pose.Root * view.Transform;
+            if (session.Machine.ControlId == id)
+            {
+                Vector3 top = position;
+                foreach (Matrix4x4 joint in pose.Bones)
+                {
+                    top.Y = Math.Max(top.Y, Vector3.Transform(joint.Translation, pose.Root).Y);
+                }
+                Vector3 camera = Vector3.Transform(top, view.Transform);
+                if (camera.Z >= 1)
+                {
+                    PromptAnchor = view.Project(new CameraSpaceVertex(camera, Vector2.Zero)).Position;
+                }
+            }
             foreach (UnityModelPart part in model.Skin(pose.Bones))
             {
                 string name = model.Nodes[part.NodeIndex].Name;
@@ -228,7 +240,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         return position;
     }
 
-    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, DetailLayer? detail = null)
+    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, TriangleDetail? detail = null)
     {
         if (vertices.Length < source.Length)
         {
@@ -247,6 +259,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         TriangleMaterial material = new(texture, TriangleBlend.Alpha, TriangleDepthComparison.LessEqual, depthWrite, cutoff, TriangleSampler.LinearWrap)
         {
             TextureSelectsAlpha = false,
+            Detail = detail,
             FogColor = view.Weather.Fog,
             FogStart = view.FogStart,
             FogEnd = view.Radius
@@ -272,11 +285,6 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                 if (min.X < view.Width && max.X > 0 && min.Y < view.Height && max.Y > 0)
                 {
                     target.Draw(v0, v1, v2, material);
-                    if (detail is DetailLayer layer)
-                    {
-                        TriangleMaterial overlay = material with { Texture = layer.Texture, MinimumAlpha = 0, DepthComparison = TriangleDepthComparison.Equal, DepthWrite = false };
-                        target.Draw(layer.Shade(v0), layer.Shade(v1), layer.Shade(v2), overlay);
-                    }
                 }
             }
         }

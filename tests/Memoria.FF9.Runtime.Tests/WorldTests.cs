@@ -20,6 +20,7 @@ public static partial class WorldTests
             TestEntry(world);
             TestProfiles(resources, world);
             TestControllers(resources);
+            TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSession(resources);
             TestCavernExit(resources);
@@ -45,6 +46,9 @@ public static partial class WorldTests
         RejectInvalid(() => new WorldMesh("malformed", vertices, new Vector2[3], [0, 1, 2], tangents));
         RejectInvalid(() => WorldEntry.FromGlobals(new byte[72]));
         RejectInvalid(() => WorldEncounter.ReadImage(new byte[15]));
+        RejectInvalid(() => WorldEmitter.ReadImage(new byte[15]));
+        RejectInvalid(() => new WorldSpriteBank(new byte[15]));
+        RejectInvalid(() => new WorldSpriteBank(new byte[16]));
         byte[] image = new byte[4096];
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(8), uint.MaxValue);
         BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(12), 1);
@@ -156,13 +160,25 @@ public static partial class WorldTests
         Require(BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 2411 && session.WorldPosition?.BlockIndex == 283, "continuation after the guide");
         byte[] ready = session.Capture();
         TestSpriteRestore(resources, ready);
+        TestWorldContact(resources, ready);
+        TestWorldWeather(resources, ready);
         Ff9Session camera = Ff9Session.Restore(resources, ready);
         Advance(camera, game => game.Progress.World!.Clock >= 10, 4);
         camera.Tick(new FieldInput(0xb00));
         Require(camera.Progress.World is { CameraYaw: 32, CameraRaise: 256, CameraLocked: true }, "world shoulder controls");
-        Ff9Session raised = Ff9Session.Restore(resources, camera.Capture());
+        byte[] tilted = camera.Capture();
+        Require(camera.TryWorldCamera(out WorldCamera pose) && camera.TryWorldCamera(out WorldCamera same) && pose == same && camera.Capture().AsSpan().SequenceEqual(tilted), "redrawing does not advance the camera");
+        Ff9Session raised = Ff9Session.Restore(resources, tilted);
         Advance(raised, game => game.Progress.World!.CameraRaise == 4096, 32);
         Require(raised.Progress.World is { CameraYaw: 32, CameraRaiseRate: 0 }, "camera input survives restoration");
+        Require(raised.TryWorldCamera(out WorldCamera high) && high.Eye.Y > pose.Eye.Y, "world camera height response");
+        float? elevation = raised.Progress.World!.CameraEyeHeight;
+        raised.Progress.World.Parameters[5] = 1;
+        for (int i = 0; i < 6; i++)
+        {
+            raised.Tick(new FieldInput(0x200));
+        }
+        Require(elevation != null && raised.Progress.World.CameraEyeHeight == elevation && raised.Progress.World.CameraRaise < 4096, "world camera vertical lock");
         raised.Progress.World!.CameraYaw = 4096;
         RejectInvalid(() => Ff9Session.Restore(resources, raised.Capture()));
 

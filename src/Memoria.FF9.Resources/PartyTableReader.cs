@@ -8,7 +8,7 @@ namespace Memoria.FF9.Resources;
 
 /// <summary>Recognizes the literal table layouts in the installed player's managed metadata.
 /// Constructor references mark record boundaries. No game code or constructors are invoked.</summary>
-internal sealed class PartyTableReader(PEReader pe)
+internal sealed partial class PartyTableReader(PEReader pe)
 {
     private readonly MetadataReader metadata = pe.GetMetadataReader();
     private byte[] code = [];
@@ -241,7 +241,7 @@ internal sealed class PartyTableReader(PEReader pe)
         int count = ArrayLength(type);
         if (Next(Dup) && code.Length - index >= 2 && code[index + 1] == (byte)Ldtoken)
         {
-            return Blob(count, type switch { "Byte" => 1, "Int32" or "UInt32" => 4, "UInt64" => 8, _ => throw Invalid() });
+            return Blob(count, type switch { "Byte" or "SByte" => 1, "Int32" or "UInt32" => 4, "UInt64" => 8, _ => throw Invalid() });
         }
         int[] values = new int[count];
         while (Next(Dup))
@@ -253,7 +253,7 @@ internal sealed class PartyTableReader(PEReader pe)
                 throw Invalid();
             }
             values[position] = Number();
-            Expect(type switch { "Byte" => Stelem_i1, "Int32" or "UInt32" => Stelem_i4, _ => Stelem_i2 });
+            Expect(type switch { "Byte" or "SByte" => Stelem_i1, "Int32" or "UInt32" => Stelem_i4, _ => Stelem_i2 });
         }
         return values;
     }

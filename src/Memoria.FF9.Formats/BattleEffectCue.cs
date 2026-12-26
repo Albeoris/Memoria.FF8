@@ -24,6 +24,10 @@ public enum BattleVisualOperation
     Show,
     Scale,
     Message,
+    CameraNumber,
+    Camera,
+    ForcedCamera,
+    Fade,
     Idle,
     TexturePlay,
     TextureOnce,
@@ -137,7 +141,7 @@ public sealed record BattleVisualSequence(IReadOnlyList<BattleEffectCue> Effects
                     effects.Add(effect);
                     break;
                 case 7:
-                    steps.Add(new BattleVisualStep(BattleVisualOperation.WaitAnimation));
+                    steps.Add(new BattleVisualStep(BattleVisualOperation.WaitAnimation, 1));
                     break;
                 case 9:
                     steps.Add(new BattleVisualStep(BattleVisualOperation.WaitLoaded));
@@ -156,22 +160,30 @@ public sealed record BattleVisualSequence(IReadOnlyList<BattleEffectCue> Effects
                     steps.Add(new BattleVisualStep(opcode == 13 ? BattleVisualOperation.Hide : BattleVisualOperation.Show, file.U16(at + 1)));
                     break;
                 case 14:
+                case 16:
                 case 17:
+                case 18:
                 case 21:
                 case 22:
                 case 23:
                 case 28:
+                case 29:
                 case 31:
+                case 32:
                 case 33:
                     BattleVisualOperation operation = opcode switch
                     {
                         14 or 33 => BattleVisualOperation.Message,
+                        16 => BattleVisualOperation.CameraNumber,
                         17 => BattleVisualOperation.Idle,
+                        18 => BattleVisualOperation.Camera,
                         21 => BattleVisualOperation.TexturePlay,
                         22 => BattleVisualOperation.TextureOnce,
                         23 => BattleVisualOperation.TextureStop,
                         28 => BattleVisualOperation.TargetBone,
+                        29 => BattleVisualOperation.Fade,
                         31 => BattleVisualOperation.Shadow,
+                        32 => BattleVisualOperation.ForcedCamera,
                         _ => throw new InvalidOperationException()
                     };
                     steps.Add(new BattleVisualStep(operation, file[at + 1]));

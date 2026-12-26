@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Text.Json;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -9,6 +11,7 @@ internal static class SessionTests
     {
         TestInventory();
         TestContact();
+        TestMovingFloor();
         TestFieldEncounters();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
         Require(messages.Count == 3 && FieldMessages.PlainText(messages[1]) == "B" && FieldMessages.PlainText(messages[4]) == "C", "sparse message offsets");
@@ -29,8 +32,14 @@ internal static class SessionTests
         Require(resumed.Capture().AsSpan().SequenceEqual(game.Capture()), "movie and actors continued after restore");
         AdvanceUntil(resumed, state => state.UserControl, 5000);
         Require(resumed.Field.Id == 50 && resumed.Machine.ControlId == 17 && resumed.Progress.Party.Slots.SequenceEqual([0, -1, -1, -1]), "script-controlled field and party");
+        Ff9Session forward = Ff9Session.Restore(resources, resumed.Capture());
+        Ff9Session backward = Ff9Session.Restore(resources, resumed.Capture());
+        forward.Tick(new FieldInput(0, 1, 1));
+        backward.Tick(new FieldInput(0, -1, -1));
+        Require(forward.State.Actors[17].Direction != backward.State.Actors[17].Direction, "opposite diagonals produce different player bearings");
         var before = resumed.State.Actors[17].Position;
         Ff9Session after = Ff9Session.Restore(resources, resumed.Capture());
+        TestPrompts(resources, resumed.Capture());
         after.Tick(new FieldInput(0, 0, 1));
         Require(after.State.Actors[17].Position.Z > before.Z && after.State.Actors[17].Triangle >= 0, "walk after field restore");
         AdvanceUntil(resumed, state => state.Naming.HasValue, 512);
@@ -119,6 +128,37 @@ internal static class SessionTests
         Require(encounter.Rate == 0 && encounter.Distance == -1440, "returning to the field restores the encounter grace distance");
     }
 
+    private static void TestMovingFloor()
+    {
+        FieldTriangle[] triangles =
+        [
+            new(1, 0, 0, -1, new(0, 1, 2), new(0, -1, -1), new(1, -1, -1), default, 0),
+            new(1, 0, 1, -1, new(0, 1, 2), new(-1, 1, -1), new(-1, 0, -1), default, 0),
+            new(0, 0, 2, -1, new(0, 2, 1), new(-1, -1, 2), new(-1, -1, 0), default, 0)
+        ];
+        FieldFloor[] floors = [new(1, default, [0]), new(1, default, [1]), new(1, new Vector3(12, 40, 16), [2])];
+        FieldFloorAnimation animation = new(0, 0, 0, 0, [new(0, 0, [1]), new(0, 0, [2])]);
+        FieldWalkmesh source = new(default, default, [default, new(128, 0, 0), new(0, 0, 128)], triangles, floors, [new(0, 1), new(0, 0), new(0, 0)], [], [animation]);
+        FieldState state = new();
+        FieldActor passenger = state.Actors[0];
+        passenger.Position = new Vector3(32, 0, 64);
+        passenger.Triangle = 1;
+        passenger.Floor = 1;
+        FieldWalkmeshController controller = new(source, state);
+        controller.SetFrame(0, 1);
+        Require(passenger.Position == new Vector3(76, 40, 48) && passenger.Triangle == 2 && passenger.Floor == 2, "a moving platform carries the actor at the same barycentric position");
+        Require(!controller.Mesh.Triangles[1].IsWalkable() && controller.Mesh.Triangles[2].IsWalkable(), "only the selected frame is active");
+        Require(triangles[1].IsWalkable() && !triangles[2].IsWalkable() && triangles[0].Neighbors.A == 1, "the shared mesh is unchanged");
+
+        JsonSerializerOptions options = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
+        byte[] snapshot = JsonSerializer.SerializeToUtf8Bytes(state, options);
+        FieldState restored = JsonSerializer.Deserialize<FieldState>(snapshot, options)!;
+        FieldWalkmeshController resumed = new(source, restored);
+        Require(resumed.Mesh.Triangles[0].Neighbors.A == 2 && resumed.Mesh.Edges[0].CloneIndex == 2, "reverse links to the moving floor survive a save");
+        resumed.SetFrame(0, 0);
+        Require(restored.Actors[0].Position == new Vector3(32, 0, 64) && resumed.Mesh.Triangles[0].Neighbors.A == 1, "the next platform step restores the original position and link");
+    }
+
     private static void TestContact()
     {
         PlayerContact contact = default;
@@ -169,6 +209,25 @@ internal static class SessionTests
         Require(terminal.Capture().AsSpan().SequenceEqual(defeat), "terminal defeat cannot restart field events");
         session.Progress.BattleResult = 3;
         Require(!session.GameOver && new Ff9AutoPlayController(session).Advance(1) == 1, "scripted defeat continues the field clock");
+    }
+
+    private static void TestPrompts(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session session = Ff9Session.Restore(resources, ready);
+        session.State.Bubble = 0;
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.CurrentPrompt() == InteractionPrompt.Question, "question icon code zero survives a save");
+        session.Tick(new FieldInput(Ff9Session.SelectButton));
+        Require(!session.State.Bubble.HasValue && session.State.HereIcon == 59, "script poll expires and select requests a marker");
+        session.Tick();
+        session.Tick();
+        Require(session.CurrentPrompt() == InteractionPrompt.Here, "player marker follows the input delay");
+        session.State.ActiveTimeEventIcon = 1;
+        Require(session.ActiveTimeEventVisible, "event prompt during control");
+        session.State.UserControl = false;
+        Require(!session.ActiveTimeEventVisible, "event prompt suspended while control is disabled");
+        session.State.ActiveTimeEventIcon |= 4;
+        Require(session.ActiveTimeEventVisible, "scripted event prompt while control is disabled");
     }
 
     private static void AdvanceUntil(Ff9Session game, Func<FieldState, bool> condition, int limit)

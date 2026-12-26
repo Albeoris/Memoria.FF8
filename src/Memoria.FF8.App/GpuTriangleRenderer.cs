@@ -49,6 +49,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private const int MaximumStreamVertices = 32768;
     private const int MaximumStreamBatches = 2048;
     private const int MaximumBatchTextures = 8;
+    private const int DetailSlot = MaximumBatchTextures - 1;
     private const int FieldShadowTextureSlot = 8;
     private const int TouchedTextureSlots = 11;
     private static readonly string[] TextureNames = ["SourceTexture", "SourceTexture1", "SourceTexture2", "SourceTexture3", "SourceTexture4", "SourceTexture5", "SourceTexture6", "SourceTexture7"];
@@ -522,9 +523,23 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             (pendingMaterial with { Texture = material.Texture, Sampler = perSlotSampler ? material.Sampler : pendingMaterial.Sampler }) == material &&
             (pendingMaterial.Texture is null) == (material.Texture is null);
         long bytes = material.Texture is { } image ? RgbaTextureBytes(image) : 0;
+        int reserved = material.Detail == null ? 0 : 1;
+        if (material.Detail is { } detail)
+        {
+            long auxiliary = RgbaTextureBytes(detail.Texture);
+            if (material.Texture == null || material.SceneCoverage != SceneAlphaCoverage.Legacy || screenVertices != null || fieldShadowPass || material.FieldLighting != FieldLightingPass.None)
+            {
+                throw new NotSupportedException("Detail textures require the full unlit triangle stream and a base image.");
+            }
+            if (maximumCachedTextures < 2 || bytes + auxiliary > maximumCachedTextureBytes)
+            {
+                throw new InvalidOperationException("The base and detail textures exceed the texture cache budget.");
+            }
+            bytes += auxiliary;
+        }
         int pendingBindings = bindingCount - firstPendingBinding;
         bool textureCapacity = material.Texture is not null && slot < 0 && pendingBindings > 0 &&
-            (pendingBindings >= MaximumBatchTextures || pendingBindings >= maximumCachedTextures || bytes > maximumCachedTextureBytes - pendingTextureBytes);
+            (pendingBindings + reserved >= MaximumBatchTextures || pendingBindings + reserved >= maximumCachedTextures || bytes > maximumCachedTextureBytes - pendingTextureBytes);
         if (vertexCount > firstPendingVertex && (pendingPrimitiveType != kind || !compatible || full || textureCapacity))
         {
             FlushReason reason = pendingPrimitiveType != kind ? FlushReason.PrimitiveKindChange :
@@ -543,7 +558,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             slot = bindingCount - firstPendingBinding;
             bindings[bindingCount] = material.Texture;
             bindingSamplers[bindingCount++] = material.Sampler;
-            pendingTextureBytes += bytes;
+            pendingTextureBytes += RgbaTextureBytes(material.Texture);
         }
         return Math.Max(0, slot);
     }
@@ -631,6 +646,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             effect.CurrentTechnique = effect.Techniques[pcTail.HasValue ? compact ? "ScreenNativePcTailTechnique" : "NativePcTailTechnique" : fieldShadowPass ? "FieldShadowTechnique" : batch.Material.FieldLighting != FieldLightingPass.None ? "FieldLightingTechnique" : compact ? "ScreenTriangleTechnique" : "TriangleTechnique"];
             ReadOnlySpan<TriangleSampler> samplers = bindingSamplers.AsSpan(batch.BindingStart, batch.BindingCount);
             SamplerState sampler = ApplyMaterialState(batch.Material, pcTail.HasValue, samplers);
+            if (batch.Material.Detail is { } detail)
+            {
+                effect.CurrentTechnique = effect.Techniques["DetailTriangleTechnique"];
+                effect.Parameters["DetailUv"].SetValue(new Vector4(detail.Scale.X, detail.Scale.Y, detail.Offset.X, detail.Offset.Y));
+                effect.Parameters["DetailParameters"].SetValue(new Vector3(detail.Range, detail.Strength, detail.Brightness));
+                BindTexture(DetailSlot, detail.Texture, false);
+            }
             if (pcTail is { } captured)
             {
                 effect.Parameters["NativePcCaptureMaximum"].SetValue(captured.ChannelMaximum);
@@ -648,6 +670,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 for (int slot = 0; slot < MaximumBatchTextures; slot++)
                 {
                     device.SamplerStates[slot] = slot < samplers.Length && samplers[slot] != batch.Material.Sampler ? HardwareSampler(samplers[slot]) : sampler;
+                }
+                if (batch.Material.Detail != null)
+                {
+                    device.SamplerStates[DetailSlot] = SamplerState.LinearWrap;
                 }
                 if (!fieldShadowPass && fieldShadowTarget is not null)
                 {

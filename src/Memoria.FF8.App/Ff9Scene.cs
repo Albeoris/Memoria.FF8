@@ -198,6 +198,7 @@ internal sealed partial class Ff9Scene : IDisposable
         combat.Dispose();
         windows.Dispose();
         general.Dispose();
+        icons?.Dispose();
         text.Dispose();
         batch.Dispose();
         triangles.Dispose();

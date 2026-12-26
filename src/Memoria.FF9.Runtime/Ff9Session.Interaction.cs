@@ -23,7 +23,7 @@ public sealed partial class Ff9Session
             for (int step = 0; step < (dash ? 2 : 1); step++)
             {
                 int facing = player.Direction * 16 + player.WalkRemainder;
-                int turn = SignedAngle(Angle(direction.X, direction.Y) - facing);
+                int turn = SignedAngle(Angle(input.X, input.Z) - facing);
                 SetFacing(player, facing + (int)Math.Round(turn * 0.4f));
                 Vector3 target = player.Position + new Vector3(direction.X * 30, 0, direction.Y * 30);
                 moved |= MovePlayer(player, target, ref contact);
@@ -44,10 +44,10 @@ public sealed partial class Ff9Session
         FieldActor? talk = FindContact(player, player.Position, 3, out int talkId);
         if (talk != null)
         {
-            Vector3 offset = talk.Position - player.Position;
-            int angle = SignedAngle(Angle(offset.X, offset.Z) - player.Direction * 16 - player.WalkRemainder);
+            int angle = TalkAngle(player, talk);
             State.CollisionAngle = angle;
-            if (confirmed && Math.Abs(angle) < 1024 && Interact(talkId, 3))
+            bool challenge = (input.Buttons & ~State.LastButtons & SpecialButton) != 0 && Machine.Find(talkId)?.HasTag(8) == true;
+            if ((confirmed || challenge) && Math.Abs(angle) < 1024 && Interact(talkId, challenge ? 8 : 3))
             {
                 return distance;
             }
@@ -63,6 +63,12 @@ public sealed partial class Ff9Session
             TriggerRegion(position, 2);
         }
         return distance;
+    }
+
+    private static int TalkAngle(FieldActor player, FieldActor talk)
+    {
+        Vector3 offset = talk.Position - player.Position;
+        return SignedAngle(Angle(offset.X, offset.Z) - player.Direction * 16 - player.WalkRemainder);
     }
 
     internal bool TryPlayerLocation(FieldActor actor, out FieldLocation location)

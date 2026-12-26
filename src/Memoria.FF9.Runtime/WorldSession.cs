@@ -109,6 +109,7 @@ public sealed partial class Ff9Session
         World = resources.LoadWorld(map, state.Scenario >= 11090 ? 4 : 1, state.Scenario, state.FormFlags.Value);
         state.ValidateMotion(World);
         state.ValidateSprites(World);
+        state.ValidateWeather();
         return new FieldResources(map, resources.Catalog.Events[map], World.Script, null, null, null, World.Messages);
     }
 
@@ -131,6 +132,7 @@ public sealed partial class Ff9Session
     {
         WorldState state = Progress.World!;
         UpdateWorldSprites(world, state);
+        state.AdvanceWeather(world, Machine.ControlId == 0 ? null : ConvertWorldAxes(Actor(Machine.ControlId).Position) / WorldGrid.FixedPointScale);
         WorldMotionProfile profile = world.Controllers[state.Control];
         // The script reads encounter eligibility from the previous movement sample.
         worldEncounterEnabled = controlled && profile.Encounters && state.Moved && state.TitlePhase(State.Frame) == 3 && WorldPosition?.Terrain.Topography != 52;
@@ -167,6 +169,7 @@ public sealed partial class Ff9Session
 
         if (WorldPosition is WorldLocation location)
         {
+            state.UpdateCameraHeight(world, ConvertWorldAxes(actor.Position) / WorldGrid.FixedPointScale, location.Terrain, input.X != 0 || input.Z < 0);
             location.RequestEvent(Machine);
         }
         return distance;
@@ -236,6 +239,8 @@ public sealed partial class Ff9Session
                 parameters[index + 10] = value;
                 break;
             case 0:
+                Progress.World.SelectWeather(value);
+                break;
             case 2:
             case 4:
             case 5:

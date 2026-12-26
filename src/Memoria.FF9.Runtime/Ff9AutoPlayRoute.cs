@@ -9,15 +9,59 @@ internal static class Ff9AutoPlayRoute
     {
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
-        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) && !session.State.Actors[id].Pathing)
+        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) or (504, 2910, 11) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x10, 0, 1);
         }
-        if (session.State.Map == 207 && scenario == 2060 && tag == 50 && !session.State.Actors[id].Pathing)
+        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x40, 0, -1);
         }
         return null;
+    }
+
+    private const int Potion = 236;
+    private const int PotionTarget = 15;
+
+    private static bool NeedsPotions(Ff9Session session)
+    {
+        return session.Progress.ItemCount(Potion) < PotionTarget && session.Progress.Gil >= session.ItemPrice(Potion);
+    }
+
+    internal static FieldInput ShopInput(Ff9Session session, ShopMenu menu, int scenario)
+    {
+        FieldState field = session.State;
+        FieldInput Press(int button) => (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
+        if (field.Map != 355 || scenario != 2610 || menu.Selling || !NeedsPotions(session))
+        {
+            return Press(Ff9Session.CancelButton);
+        }
+
+        ShopOffer[] offers = session.ShopOffers;
+        int target = Array.FindIndex(offers, offer => offer.Item == Potion);
+        if (target < 0 || offers[target].Limit(session.Progress) == 0)
+        {
+            return Press(Ff9Session.CancelButton);
+        }
+        if (menu.Cursor != target)
+        {
+            return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x40);
+        }
+        int needed = Math.Min(PotionTarget - session.Progress.ItemCount(Potion), offers[target].Limit(session.Progress));
+        if (menu.Quantity == 0 || menu.Quantity == needed)
+        {
+            return Press(Ff9Session.ConfirmButton);
+        }
+        if (menu.Quantity > needed)
+        {
+            return Press(0x80);
+        }
+        return Press(needed - menu.Quantity >= 10 ? 0x10 : 0x20);
+    }
+
+    internal static bool WatchEvent(FieldState field, int scenario)
+    {
+        return field.Map == 350 && scenario == 2600 && field.ActiveTimeEventIcon > 0;
     }
 
     internal static FieldInput WorldInput(Ff9Session session, WorldState world, int scenario, FieldInput confirm)
@@ -57,7 +101,7 @@ internal static class Ff9AutoPlayRoute
     {
         FieldState field = session.State;
         PartyState party = session.Progress.Party;
-        bool Opened(int bit) => (session.Machine.Globals[bit >> 3] & (1 << (bit & 7))) != 0;
+        bool FlagSet(int bit) => (session.Machine.Globals[bit >> 3] & (1 << (bit & 7))) != 0;
 
         return (field.Map, scenario) switch
         {
@@ -107,9 +151,9 @@ internal static class Ff9AutoPlayRoute
             (301, 2505) when position.Z < -4340 => "10/3",
             (301, 2505) when position.Z < -2140 => "7/3",
             (301, 2505) => "13/2",
-            (302, 2505) when !Opened(0x1c66) => "15/2",
+            (302, 2505) when !FlagSet(0x1c66) => "15/2",
             (302, 2505 or 2510) => "13/2",
-            (303, 2505) when !Opened(0x1c64) => "17/2",
+            (303, 2505) when !FlagSet(0x1c64) => "17/2",
             (303 or 304, 2505 or 2510) => "14/2",
             (305, 2505 or 2510) => "4/2",
             (307, 2505 or 2510 or 2525) => "10/2",
@@ -119,10 +163,31 @@ internal static class Ff9AutoPlayRoute
             (310, 2525) => "7/2",
             (311, >= 2525) => "4/2",
             (350, 2600) when field.Actors.ContainsKey(34) => "34/3",
+            (350, 2600) when !FlagSet(0x81f) => "22/2",
             (350, 2600) => "19/2",
-            (350, 2610) => "23/2",
-            (350, 2640) => "18/2",
-            (350, 2650) => "25/2",
+            (350, 2610) when NeedsPotions(session) => "23/2",
+            (350, 2610 or 2640) => "18/2",
+            (350, 2650) => "25/3",
+            (350, 2660) => "22/2",
+            (351, 2610 or 2640) => "18/2",
+            (351, 2650) => "16/2",
+            (352, 2610) => "19/3",
+            (352, 2640) => "14/2",
+            (354, 2610) => "10/2",
+            (355, 2610) when NeedsPotions(session) => "16/3",
+            (355, 2610) => "17/2",
+            (404, 2700) when position.Y < -500 => "4/3",
+            (404, 2700 or 2710 or 2711) => "6/2",
+            (406, 2710 or 2711) => "8/2",
+            (407, 2711) => "20/2",
+            (408, 2711) => "14/2",
+            (403, 2730) => "9/2",
+            (402, 2730) => "9/2",
+            (455, 2800 or 2805) => "6/2",
+            (455, 2810) => "7/2",
+            (456, 2800) => "4/2",
+            (457, 2805) => "4/3",
+            (504, 2910) => "14/3",
             _ => null
         };
     }

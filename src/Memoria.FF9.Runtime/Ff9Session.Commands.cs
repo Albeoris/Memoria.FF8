@@ -67,6 +67,10 @@ public sealed partial class Ff9Session
             case 0x2d:
             case 0x2e:
                 State.UserControl = opcode == 0x2e;
+                if (!State.UserControl)
+                {
+                    State.HereIcon = 0;
+                }
                 break;
             case 0x2f:
                 owner.Model = args.UInt16();
@@ -192,7 +196,7 @@ public sealed partial class Ff9Session
                 break;
             }
             case 0xef:
-                State.HereIcon = args.Byte();
+                SetHereIcon(args.Byte());
                 break;
             case 0x7f:
             case 0x80:
@@ -341,6 +345,7 @@ public sealed partial class Ff9Session
                 break;
             case 0x68:
                 State.Bubble = args.Byte();
+                State.HereIcon = 0;
                 break;
             case 0xb3:
             case 0xda:
@@ -437,10 +442,13 @@ public sealed partial class Ff9Session
                 break;
             }
             case 0x9a:
-                SetTriangle(args.Int16(), args.Byte() != 0);
+                Navigation.SetTriangle(args.Int16(), args.Byte() != 0);
                 break;
             case 0xcb:
-                SetFloor(args.Byte(), args.Byte() != 0);
+                Navigation.SetFloor(args.Byte(), args.Byte() != 0);
+                break;
+            case 0x10a:
+                Navigation.SetFrame(args.Byte(), args.Byte());
                 break;
             case 0x50:
             case 0xbc:
@@ -488,6 +496,12 @@ public sealed partial class Ff9Session
             {
                 int menu = args.Byte();
                 int index = args.Byte();
+                if (menu == 2)
+                {
+                    State.Shop = new ShopMenu { Shop = index };
+                    State.Shop.Validate(resources.Party, Progress);
+                    return EventResult.Stop;
+                }
                 if (menu != 1)
                 {
                     throw new NotSupportedException($"Unsupported event menu {menu}.");

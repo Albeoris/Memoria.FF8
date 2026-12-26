@@ -187,8 +187,11 @@ public sealed partial class FieldState
     public CameraPause? PausedCamera { get; set; }
     public int AimHeight { get; set; } = 324;
     public Dictionary<int, bool> ActiveTriangles { get; set; } = [];
+    public Dictionary<int, FieldIndices> TriangleNeighbors { get; set; } = [];
+    public Dictionary<int, int> EdgeClones { get; set; } = [];
     public Dictionary<int, ModelEffect> Sprites { get; set; } = [];
-    public int Bubble { get; set; }
+    public int? Bubble { get; set; }
+    public ShopMenu? Shop { get; set; }
     public Dictionary<int, DialogState> Dialogs { get; set; } = [];
     public List<DialogWait> DialogWaits { get; set; } = [];
     public Dictionary<int, int[]> OverlayColors { get; set; } = [];

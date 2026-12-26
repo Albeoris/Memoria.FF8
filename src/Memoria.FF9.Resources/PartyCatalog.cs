@@ -16,6 +16,7 @@ public sealed record ItemWeapon(int Category, int AddedStatus, string? Model, in
 public sealed record ItemArmor(int Defense, int Evasion, int MagicDefense, int MagicEvasion);
 public sealed record ItemBonus(int Dexterity, int Strength, int Magic, int Spirit, BattleElementDefense Elements, int ElementBoost);
 public sealed record ItemEffect(uint Command, int Program, int Power, int Element, int Rate, uint Status);
+public sealed record ShopRecipe(int Price, int[] Ingredients, int Product, int Shops);
 
 /// <summary>Party, equipment and ability data for the selected PC player.</summary>
 public sealed class PartyCatalog
@@ -46,6 +47,8 @@ public sealed class PartyCatalog
     public PartyCommand[] Commands { get; }
     public int[][] Menus { get; }
     public int[][] TranceMenus { get; }
+    public int[][] Shops { get; }
+    public ShopRecipe[] Recipes { get; }
 
     public static PartyCatalog Read(Stream stream)
     {
@@ -201,6 +204,12 @@ public sealed class PartyCatalog
             }
             Commands[i] = new PartyCommand(type, count, ability, type == 1 ? abilities.AsSpan(ability, count).ToArray() : []);
         }
+        reader.Open("ff9buy");
+        Shops = reader.Rows(null, () => reader.Values().TakeWhile(item => item != byte.MaxValue).ToArray());
+        reader.Field(Stsfld, "_FF9Buy_Data");
+        reader.Open("ff9mix", afterField: "FF9MIX_SRC_MAX");
+        Recipes = reader.Rows("FF9MIX_DATA", () => new ShopRecipe(reader.Number(), reader.Values().Where(item => item != byte.MaxValue).ToArray(), reader.Number(), reader.Number()));
+        reader.Field(Stsfld, "_FF9MIX_DATA");
     }
 
     private static byte Byte(PartyTableReader reader)

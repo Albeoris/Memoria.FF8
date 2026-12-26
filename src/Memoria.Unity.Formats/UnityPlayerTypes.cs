@@ -3,7 +3,7 @@ using static Memoria.Unity.Formats.UnityTypeLayout;
 namespace Memoria.Unity.Formats;
 
 /// <summary>Unity 5.2 player records whose type trees are absent from the bundles.</summary>
-internal static class UnityPlayerTypes
+internal static partial class UnityPlayerTypes
 {
     private static UnityTypeNode Int(string name)
     {
@@ -35,9 +35,9 @@ internal static class UnityPlayerTypes
         return Leaf("Vector4f", name, 16);
     }
 
-    private static UnityTypeNode Bytes(string name, int length)
+    private static UnityTypeNode Hash(string name)
     {
-        return Leaf("bytes", name, length);
+        return Leaf("Hash128", name, 16);
     }
 
     private static UnityTypeNode Items(string name, UnityTypeNode element)
@@ -104,17 +104,17 @@ internal static class UnityPlayerTypes
                 Pointer("Material", "m_SkyboxMaterial"), Float("m_HaloStrength"), Float("m_FlareStrength"), Float("m_FlareFadeSpeed"),
                 Pointer("Texture2D", "m_HaloTexture"), Pointer("Texture2D", "m_SpotCookie"), Int("m_DefaultReflectionMode"),
                 Int("m_DefaultReflectionResolution"), Int("m_ReflectionBounces"), Float("m_ReflectionIntensity"),
-                Pointer("Cubemap", "m_CustomReflection"), Bytes("m_AmbientProbe", 108),
-                Bytes("m_IndirectSpecularColorProbe", 108), Pointer("Cubemap", "m_DefaultReflection"), Pointer("Light", "m_Sun")),
+                Pointer("Cubemap", "m_CustomReflection"), Probe("m_AmbientProbe"),
+                Probe("m_AmbientProbeInGamma"), Pointer("Cubemap", "m_GeneratedSkyboxReflection"), Pointer("Light", "m_Sun")),
             [108] = Record("Light", Owner, Enabled, Int("m_Type"), Vector4("m_Color"), Float("m_Intensity"), Float("m_Range"),
                 Float("m_SpotAngle"), Float("m_CookieSize"), Int("m_Shadows.type"), Int("m_Shadows.resolution"), Float("m_Shadows.strength"),
                 Float("m_Shadows.bias"), Float("m_Shadows.normalBias"), Pointer("Texture", "m_Cookie"), Flag("m_DrawHalo", true),
                 Pointer("Flare", "m_Flare"), Int("m_RenderMode"), Int("m_CullingMask"), Int("m_Lightmapping"), Float("m_BounceIntensity")),
-            [109] = Record("CGProgram", StringNode("m_Name"), Bytes("programData", 8)),
+            [109] = Record("CGProgram", StringNode("m_Name"), StringNode("m_Script"), StringNode("m_PathName")),
             [124] = Record("FlareLayer", Owner, Enabled),
-            [128] = Record("Font", StringNode("m_Name"), Int("m_AsciiStartOffset"), Float("m_FontScale"), Float("m_LineSpacing"),
+            [128] = Record("Font", StringNode("m_Name"), Int("m_AsciiStartOffset"), Float("m_Kerning"), Float("m_LineSpacing"),
                 Int("m_CharacterSpacing"), Int("m_CharacterPadding"), Int("m_ConvertCase"), Pointer("Material", "m_DefaultMaterial"),
-                Items("m_CharacterRects", Bytes("data", 44)), Pointer("Texture2D", "m_Texture"),
+                Items("m_CharacterRects", Group("CharacterInfo", "data", [Int("index"), Vector4("uv"), Vector4("vert"), Float("width"), Flag("flipped", true)])), Pointer("Texture", "m_Texture"),
                 Items("m_KerningValues", Group("pair", "data", [Int("first"), Float("second")])), Float("m_PixelScale"),
                 Items("m_FontData", Leaf("UInt8", "data", 1)), Float("m_FontSize"), Float("m_Ascent"), Int("m_DefaultStyle"),
                 Items("m_FontNames", StringNode("data")), Pointers("m_FallbackFonts", "Font"), Int("m_FontRenderingMode")),
@@ -122,7 +122,7 @@ internal static class UnityPlayerTypes
                 Int("m_Alignment"), Int("m_Anchor"), Float("m_TabSize"), Pointer("Font", "m_Font"), Int("m_FontSize"),
                 Int("m_FontStyle"), Leaf("Color32", "m_Color", 4), Flag("m_AlignToPixel"), Flag("m_RichText")),
             [150] = Record("PreloadData", StringNode("m_Name"), Pointers("m_Assets", "Object"), Pointers("m_Dependencies", "Object")),
-            [157] = Record("LightmapSettings", Bytes("lightmapState", 16), Pointer("LightProbes", "m_LightProbes"), Bytes("bakeSettings", 36)),
+            [157] = LightmapSettings(),
             [212] = Record("SpriteRenderer", [.. renderer, Pointer("Sprite", "m_Sprite"), Vector4("m_Color")]),
             [213] = Record("Sprite", StringNode("m_Name"), Vector4("m_Rect"), Vector2("m_Offset"), Vector4("m_Border"), Float("m_PixelsToUnits"), Int("m_Extrude"),
                 Pointer("Texture2D", "texture"), Pointer("Texture2D", "alphaTexture"), Items("vertices", Vector3("data")),
@@ -134,51 +134,51 @@ internal static class UnityPlayerTypes
             [224] = Record("RectTransform", Owner, Vector4("m_LocalRotation"), Vector3("m_LocalPosition"), Vector3("m_LocalScale"),
                 Pointers("m_Children", "Transform"), Pointer("Transform", "m_Father"), Vector2("m_AnchorMin"), Vector2("m_AnchorMax"),
                 Vector2("m_AnchoredPosition"), Vector2("m_SizeDelta"), Vector2("m_Pivot")),
-            [258] = Record("LightProbes", Bytes("probeState", 28)),
+            [258] = LightProbes(),
             [5] = Record("TimeManager", Float("Fixed Timestep"), Float("Maximum Allowed Timestep"), Float("m_TimeScale")),
             [11] = Record("AudioManager", Float("m_Volume"), Float("Rolloff Scale"), Float("Doppler Factor"), Int("Default Speaker Mode"),
-                Int("m_SampleRate"), Int("m_DSPBufferSize"), Int("m_VirtualVoiceCount"), Int("m_RealVoiceCount"), Bytes("audioFlags", 8)),
+                Int("m_SampleRate"), Int("m_DSPBufferSize"), Int("m_VirtualVoiceCount"), Int("m_RealVoiceCount"), StringNode("m_SpatializerPlugin"), Flag("m_DisableAudio", true)),
             [13] = Record("InputManager", Items("m_Axes", Group("InputAxis", "data", [
                 StringNode("m_Name"), StringNode("descriptiveName"), StringNode("descriptiveNegativeName"), StringNode("negativeButton"),
                 StringNode("positiveButton"), StringNode("altNegativeButton"), StringNode("altPositiveButton"),
                 Float("gravity"), Float("dead"), Float("sensitivity"), Flag("snap"), Flag("invert", true), Int("type"), Int("axis"), Int("joyNum")
             ]))),
             [19] = Record("Physics2DSettings", Vector2("m_Gravity"), Pointer("PhysicsMaterial2D", "m_DefaultMaterial"),
-                Int("m_VelocityIterations"), Int("m_PositionIterations"), Bytes("solverSettings", 44), Bytes("queryFlags", 4), Items("m_LayerCollisionMatrix", Int("data"))),
-            [30] = Record("GraphicsSettings", ShaderSetting("m_Deferred"), ShaderSetting("m_DeferredReflections"), ShaderSetting("m_ScreenSpaceShadows"),
+                Int("m_VelocityIterations"), Int("m_PositionIterations"), Float("m_VelocityThreshold"), Float("m_MaxLinearCorrection"),
+                Float("m_MaxAngularCorrection"), Float("m_MaxTranslationSpeed"), Float("m_MaxRotationSpeed"), Float("m_MinPenetrationForPenalty"),
+                Float("m_BaumgarteScale"), Float("m_BaumgarteTimeOfImpactScale"), Float("m_TimeToSleep"), Float("m_LinearSleepTolerance"), Float("m_AngularSleepTolerance"),
+                Flag("m_QueriesHitTriggers"), Flag("m_QueriesStartInColliders"), Flag("m_ChangeStopsCallbacks", true), Items("m_LayerCollisionMatrix", Int("data"))),
+            [30] = Record("GraphicsSettings", ShaderSetting("m_Deferred"), ShaderSetting("m_DeferredReflections"), ShaderSetting("m_LegacyDeferred"),
                 Pointers("m_AlwaysIncludedShaders", "Shader"), Pointers("m_PreloadedShaders", "ShaderVariantCollection")),
             [47] = Record("QualitySettings", Int("m_CurrentQuality"), Items("m_QualitySettings", Group("QualitySetting", "data", [
                 StringNode("name"), Int("pixelLightCount"), Int("shadows"), Int("shadowResolution"), Int("shadowProjection"), Int("shadowCascades"),
                 Float("shadowDistance"), Float("shadowNearPlaneOffset"), Float("shadowCascade2Split"), Vector3("shadowCascade4Split"),
-                Int("blendWeights"), Int("textureQuality"), Int("anisotropicTextures"), Int("antiAliasing"), Bytes("qualityFlags", 4),
+                Int("blendWeights"), Int("textureQuality"), Int("anisotropicTextures"), Int("antiAliasing"),
+                Flag("softParticles"), Flag("softVegetation"), Flag("realtimeReflectionProbes"), Flag("billboardsFaceCameraPosition"),
                 Int("vSyncCount"), Float("lodBias"), Int("maximumLODLevel"), Int("particleRaycastBudget")
             ])), Int("m_PerPlatformDefaultQuality")),
             [55] = Record("PhysicsManager", Vector3("m_Gravity"), Pointer("PhysicMaterial", "m_DefaultMaterial"), Float("m_BounceThreshold"),
-                Float("m_SleepThreshold"), Float("m_DefaultContactOffset"), Int("m_SolverIterationCount"), Bytes("queryFlags", 4), Items("m_LayerCollisionMatrix", Int("data"))),
+                Float("m_SleepThreshold"), Float("m_DefaultContactOffset"), Int("m_SolverIterationCount"),
+                Flag("m_QueriesHitTriggers"), Flag("m_EnableAdaptiveForce", true), Items("m_LayerCollisionMatrix", Int("data"))),
             [78] = Record("TagManager", Items("tags", StringNode("data")), Items("layers", StringNode("data")),
                 Items("m_SortingLayers", Group("SortingLayer", "data", [StringNode("name"), Int("uniqueID")]))),
-            [94] = Record("ScriptMapper", Items("m_Map", Group("pair", "data", [Pointer("Shader", "first"), StringNode("second")])), Flag("m_Preloaded")),
+            [94] = Record("ScriptMapper", Group("NameToObjectMap", "m_Shaders", [Items("m_ObjectToName", Group("pair", "data", [Pointer("Shader", "first"), StringNode("second")]))]), Flag("m_PreloadShaders")),
             [98] = Leaf("DelayedCallManager", "Base", 0),
             [116] = Record("MonoManager", Pointers("m_Scripts", "MonoScript"), Items("m_AssemblyNames", StringNode("data"))),
             [126] = Record("NavMeshAreas", Items("areas", Group("NavMeshArea", "data", [StringNode("name"), Float("cost")]))),
-            [129] = Record("PlayerSettings", Bytes("startupSettings", 20), Int("targetFrameRate"), StringNode("companyName"), StringNode("productName"),
-                Bytes("cursorSettings", 24), Int("defaultScreenWidth"), Int("defaultScreenHeight"), Int("defaultScreenWidthWeb"), Int("defaultScreenHeightWeb"),
-                Bytes("platformSettings", 140), StringNode("bundleIdentifier"), StringNode("bundleVersion"), Bytes("buildSettings", 25)),
-            [141] = Record("BuildSettings", Items("scenes", StringNode("data")), Bytes("buildFlags", 20), StringNode("version"), StringNode("buildIdentifier"),
-                Items("classHashes", Group("pair", "data", [Int("classID"), Bytes("typeHash", 16)])),
-                Items("scriptHashes", Group("pair", "data", [Bytes("scriptHash", 16), Bytes("typeHash", 16)])), Bytes("buildOptions", 8)),
+            [129] = PlayerSettings(),
+            [141] = BuildSettings(),
             [147] = Record("ResourceManager", Items("m_Container", Group("pair", "data", [StringNode("first"), Pointer("Object", "second")])),
                 Items("m_DependentAssets", Group("pair", "data", [Pointer("Object", "first"), Pointers("second", "Object")]))),
             [149] = Record("NetworkManager", Int("m_DebugLevel"), Float("m_Sendrate"),
-                Items("m_Objects", Group("pair", "data", [Bytes("guid", 16), Pointer("GameObject", "object")]))),
+                Items("m_Objects", Group("pair", "data", [Leaf("GUID", "guid", 16), Pointer("GameObject", "object")]))),
             [155] = Leaf("MasterServerInterface", "Base", 0),
-            [292] = Record("UnityAdsSettings", Bytes("flags", 4), Int("gameId"), StringNode("androidGameId"), StringNode("iosGameId")),
-            [300] = Record("RuntimeInitializeOnLoadManager", Items("assemblies", StringNode("data")), Items("namespaces", StringNode("data")),
-                Items("classes", Group("class", "data", [Int("assemblyIndex"), Int("namespaceIndex"), StringNode("name")])),
-                Items("methods", Group("method", "data", [Int("classIndex"), Int("methodIndex")])),
-                Items("callbacks", Group("callback", "data", [Int("index"), StringNode("name")])), Bytes("callbackOrder", 24)),
+            [292] = Record("UnityAdsSettings", Flag("m_Enabled"), Flag("m_InitializeOnStartup"), Flag("m_TestMode", true),
+                Int("m_EnabledPlatforms"), StringNode("m_IosGameId"), StringNode("m_AndroidGameId")),
+            [300] = Initialization(),
             [301] = Leaf("CloudWebServicesManager", "Base", 0),
-            [303] = Record("UnityAnalyticsManager", Bytes("flags", 4), StringNode("enabledServices"), StringNode("testServices"))
+            [303] = Record("UnityAnalyticsManager", Flag("m_Enabled"), Flag("m_InitializeOnStartup"), Flag("m_TestMode", true),
+                StringNode("m_TestEventUrl"), StringNode("m_TestConfigUrl"))
         };
     }
 
@@ -194,6 +194,6 @@ internal static class UnityPlayerTypes
 
     private static UnityTypeNode Curve(string name)
     {
-        return Group("AnimationCurve", name, [Items("m_Curve", Bytes("data", 16)), Int("m_PreInfinity"), Int("m_PostInfinity")]);
+        return Group("AnimationCurve", name, [Items("m_Curve", Group("Keyframe", "data", [Float("time"), Float("value"), Float("inSlope"), Float("outSlope")])), Int("m_PreInfinity"), Int("m_PostInfinity")]);
     }
 }

@@ -6,7 +6,8 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Session
 {
-    private FieldTriangle[] triangles = [];
+    private FieldWalkmeshController? navigation;
+    private FieldWalkmeshController Navigation => navigation ?? throw new InvalidDataException($"Missing walkmesh on map {State.Map}.");
 
     private void RestoreWalkmesh()
     {
@@ -14,41 +15,8 @@ public sealed partial class Ff9Session
         {
             State.Animations = Field.Background.Animations.Select(OverlayAnimation.Create).ToArray();
         }
-        Walkmesh = Field.Walkmesh;
-        if (Walkmesh == null)
-        {
-            triangles = [];
-            return;
-        }
-        triangles = [.. Walkmesh.Triangles];
-        Walkmesh = Walkmesh with { Triangles = triangles };
-        foreach ((int index, bool enabled) in State.ActiveTriangles)
-        {
-            SetTriangle(index, enabled);
-        }
-    }
-
-    private void SetTriangle(int index, bool enabled)
-    {
-        if ((uint)index >= triangles.Length)
-        {
-            throw new InvalidDataException($"Invalid walkmesh triangle {index}.");
-        }
-        FieldTriangle triangle = triangles[index];
-        triangles[index] = triangle with { Flags = enabled ? triangle.Flags | 1 : triangle.Flags & ~1 };
-        State.ActiveTriangles[index] = enabled;
-    }
-
-    private void SetFloor(int index, bool enabled)
-    {
-        if (Walkmesh == null || (uint)index >= Walkmesh.Floors.Count)
-        {
-            throw new InvalidDataException($"Invalid walkmesh floor {index}.");
-        }
-        foreach (int triangle in Walkmesh.Floors[index].Triangles)
-        {
-            SetTriangle(triangle, enabled);
-        }
+        navigation = Field.Walkmesh == null ? null : new FieldWalkmeshController(Field.Walkmesh, State);
+        Walkmesh = navigation?.Mesh;
     }
 
     private static EventResult AdvanceJump(FieldActor actor)

@@ -8,8 +8,20 @@ public readonly record struct WorldCamera(Vector3 Eye, Vector3 Aim, float FieldO
 
 public sealed partial class WorldState
 {
-    /// <summary>Obtain a world-space camera from the installed pose groups and the terrain behind the actor.</summary>
-    public WorldCamera GetCamera(WorldResources world, Vector3 focus, WorldTerrain terrain)
+    public float? CameraEyeHeight { get; set; }
+    public float? CameraAimHeight { get; set; }
+
+    /// <summary>Compute the pose without advancing the simulation when the scene is redrawn.</summary>
+    public WorldCamera GetCamera(WorldResources world, Vector3 focus, WorldTerrain terrain) => CameraPose(world, focus, terrain, false, false);
+
+    internal WorldCamera GetCamera(WorldResources world, Vector3 focus, WorldTerrain terrain, Vector3? eventEye, Vector3? eventAim) => CameraPose(world, focus, terrain, false, false, eventEye, eventAim);
+
+    internal void UpdateCameraHeight(WorldResources world, Vector3 focus, WorldTerrain terrain, bool steering)
+    {
+        CameraPose(world, focus, terrain, true, steering);
+    }
+
+    private WorldCamera CameraPose(WorldResources world, Vector3 focus, WorldTerrain terrain, bool advance, bool steering, Vector3? eventEye = null, Vector3? eventAim = null)
     {
         WorldMotionProfile profile = world.Controllers[CameraTransition ? 0 : Control];
         WorldCameraPose pose = world.Cameras.Select(profile.Camera, terrain.AreaId, focus.Y * WorldGrid.FixedPointScale, CameraRaise / 4096f);
@@ -28,22 +40,31 @@ public sealed partial class WorldState
         };
         (float sin, float cos) = MathF.SinCos(CameraYaw * MathF.Tau / 4096);
         Vector3 eye = focus + new Vector3(sin * pose.Distance, pose.Height, cos * pose.Distance) / WorldGrid.FixedPointScale;
-        Vector3 probe = Vector3.Lerp(eye, focus, 0.25f);
-        float ceiling = (profile.Flying ? 8500 : 9500) / (float)WorldGrid.FixedPointScale;
-        float correction = pose.Correction / WorldGrid.FixedPointScale;
-        const float radius = 1408f / WorldGrid.FixedPointScale;
-        ReadOnlySpan<Vector2> offsets = [new(radius, 0), new(-radius, 0), new(0, radius), new(0, -radius)];
-        ReadOnlySpan<Vector2> probes = profile.Flying ? [Vector2.Zero] : offsets;
-        foreach (Vector2 offset in probes)
+        Vector3 aim = focus + Vector3.UnitY * (pose.Aim / WorldGrid.FixedPointScale);
+
+        if (advance || CameraEyeHeight == null || CameraAimHeight == null)
         {
-            if (world.TryProject(probe.X + offset.X, probe.Z + offset.Y, out WorldLocation hit, verifyPlacement: true))
+            bool aircraft = profile.Kind == WorldMotionKind.Air;
+            float obstruction = Clearance(world, profile, focus, eye, pose, steering, out float correctionRate);
+            float target = Math.Max(eye.Y, obstruction);
+            if (aircraft)
             {
-                eye.Y = Math.Max(eye.Y, Math.Min(ceiling, hit.Position.Y) + correction);
+                target = Math.Max(target, 4500f / WorldGrid.FixedPointScale);
             }
+            if (advance)
+            {
+                bool vehicle = aircraft || profile.Kind == WorldMotionKind.Ship;
+                CameraEyeHeight = Math.Min(18383f / WorldGrid.FixedPointScale, FollowHeight(CameraEyeHeight, target, vehicle, true, correctionRate));
+                CameraAimHeight = FollowHeight(CameraAimHeight, aim.Y, vehicle, false, 1);
+            }
+            eye.Y = target;
         }
-        eye += Vector3.UnitY * (eyeLift / WorldGrid.FixedPointScale);
-        Vector3 aim = focus + Vector3.UnitY * ((pose.Aim + aimLift) / WorldGrid.FixedPointScale);
-        WorldWeather weather = world.WeatherAt(focus, Parameters.GetValueOrDefault(0, 4));
+
+        eye.Y = (CameraEyeHeight ?? eye.Y) + eyeLift / WorldGrid.FixedPointScale;
+        aim.Y = (CameraAimHeight ?? aim.Y) + aimLift / WorldGrid.FixedPointScale;
+        eye = eventEye ?? eye;
+        aim = eventAim ?? aim;
+        WorldWeather weather = CurrentWeather(world, focus);
         float altitude = Math.Clamp(eye.Y / 52.1875f, 0, 1);
         (float nearLow, float nearHigh, float farLow, float farHigh) = Scenario switch
         {
@@ -54,5 +75,71 @@ public sealed partial class WorldState
         float fogStart = float.Lerp(nearLow, nearHigh, altitude);
         float fogEnd = float.Lerp(farLow, farHigh, altitude);
         return new WorldCamera(eye, aim, degrees, fogStart, fogEnd, weather);
+    }
+
+    private float Clearance(WorldResources world, WorldMotionProfile profile, Vector3 focus, Vector3 eye, WorldCameraPose pose, bool steering, out float correctionRate)
+    {
+        Vector3 probe = Vector3.Lerp(eye, focus, 0.25f);
+        float ceiling = (profile.Flying ? 8500 : 9500) / (float)WorldGrid.FixedPointScale;
+        float correction = pose.Correction / WorldGrid.FixedPointScale;
+        const float radius = 1408f / WorldGrid.FixedPointScale;
+        ReadOnlySpan<Vector2> offsets = [new(radius, 0), new(-radius, 0), new(0, radius), new(0, -radius)];
+        ReadOnlySpan<Vector2> probes = profile.Flying ? [Vector2.Zero] : offsets;
+        float height = float.NegativeInfinity;
+        correctionRate = 1;
+        foreach (Vector2 offset in probes)
+        {
+            if (world.TryProject(probe.X + offset.X, probe.Z + offset.Y, out WorldLocation hit, verifyPlacement: true) && hit.Position.Y > height)
+            {
+                height = hit.Position.Y;
+                correctionRate = steering || hit.Terrain.Topography == 49 ? 4 : 1;
+            }
+        }
+        float surface = Math.Min(ceiling, height) + correction;
+        if (surface <= eye.Y)
+        {
+            correctionRate = 1;
+        }
+        else if (CameraRaise is > 0 and < 4096)
+        {
+            correctionRate = 8;
+        }
+        return surface;
+    }
+
+    private float FollowHeight(float? current, float target, bool vehicle, bool eye, float correctionRate)
+    {
+        if (!current.HasValue)
+        {
+            return target;
+        }
+        const float minimum = 4f / WorldGrid.FixedPointScale;
+        float delta = target - current.Value;
+        float tolerance = eye ? 1 : 0.5f;
+        if (Parameters.GetValueOrDefault(5) == 1 || Math.Abs(delta) <= tolerance)
+        {
+            return current.Value;
+        }
+
+        float amount = delta - MathF.CopySign(tolerance, delta);
+        float step;
+        if (vehicle)
+        {
+            float divisor = eye ? (amount > 0 ? 4 : 32) : (amount > 0 ? 8 : 2);
+            step = amount / divisor;
+        }
+        else if (eye)
+        {
+            float speed = Math.Min(1, Math.Abs(delta) / 16);
+            float divisor = amount > 0 ? 14 * 8 - 18 / correctionRate : 16 * 3;
+            step = amount * WorldGrid.FixedPointScale / (divisor * speed);
+            step *= (16 + (2 - Math.Min(2, Math.Abs(step))) * 4) / 4096;
+        }
+        else
+        {
+            float speed = Math.Clamp(Math.Abs(delta) / 32, 0.125f, 1);
+            step = amount / (32 * speed);
+        }
+        return Math.Abs(step) > minimum ? current.Value + step : current.Value;
     }
 }

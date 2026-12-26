@@ -1,3 +1,4 @@
+using Memoria.FF9.Formats;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Resources;
@@ -5,6 +6,17 @@ namespace Memoria.FF9.Resources;
 public sealed partial class Ff9Resources
 {
     private UnityAssetSet? uiFiles;
+    private string[]? itemNames;
+    private string[]? itemHelp;
+
+    public IReadOnlyList<string> ItemNames => itemNames ??= ReadMenuText("item/itm_name");
+    public IReadOnlyList<string> ItemHelp => itemHelp ??= ReadMenuText("item/itm_help");
+
+    private string[] ReadMenuText(string bank)
+    {
+        UnityArchive file = Archive(Path.Combine(data, "resources.assets"));
+        return FieldMessages.ReadList(ReadBytes(file, $"embeddedasset/text/{Language}/{bank}.mes"));
+    }
     private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.Ordinal);
 
     public UnityUiAtlas ReadUiAtlas(string name)

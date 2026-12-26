@@ -1,0 +1,108 @@
+using System.Numerics;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class WorldState
+{
+    // Keep interpolation weights so restoring a scene still uses the selected lighting table.
+    public Vector4 WeatherSource { get; set; }
+    public int? WeatherTarget { get; set; }
+    public int WeatherProgress { get; set; } = 4096;
+    public int WeatherRate { get; set; } = 128;
+
+    internal void ValidateWeather()
+    {
+        if (WeatherTarget is < 0 or > 3 || WeatherProgress is < 0 or > 4096 || WeatherRate is < 0 or > 4096 || !float.IsFinite(WeatherSource.LengthSquared()))
+        {
+            throw new InvalidDataException("Invalid world weather transition.");
+        }
+        if (WeatherProgress < 4096 && (WeatherTarget == null || Vector4.Min(WeatherSource, Vector4.Zero) != Vector4.Zero || Math.Abs(Vector4.Dot(WeatherSource, Vector4.One) - 1) > 0.0001f))
+        {
+            throw new InvalidDataException("Invalid world weather weights.");
+        }
+    }
+
+    internal void SelectWeather(int mode)
+    {
+        if ((uint)mode > 5)
+        {
+            throw new InvalidDataException($"Invalid world weather selector {mode}.");
+        }
+        Parameters[0] = mode;
+        if (mode < 4)
+        {
+            ChangeWeather(mode, Math.Clamp(Parameters.GetValueOrDefault(16), 0, 4096));
+        }
+    }
+
+    internal void AdvanceWeather(WorldResources world, Vector3? position)
+    {
+        int mode = Parameters.GetValueOrDefault(0, 4);
+        if (mode == 4 && position.HasValue)
+        {
+            ChangeWeather(world.WeatherRegion(position.Value), 128);
+        }
+        else if (WeatherTarget == null && (uint)mode < 4)
+        {
+            WeatherTarget = mode;
+        }
+        else if (WeatherTarget == null && mode == 5 && position.HasValue)
+        {
+            WeatherTarget = world.WeatherRegion(position.Value);
+        }
+        WeatherProgress = Math.Min(4096, WeatherProgress + WeatherRate);
+    }
+
+    private void ChangeWeather(int target, int speed)
+    {
+        if (target == WeatherTarget)
+        {
+            return;
+        }
+        if (WeatherTarget is int previous)
+        {
+            WeatherSource = Weights(previous);
+            WeatherProgress = 0;
+            WeatherRate = speed;
+        }
+        WeatherTarget = target;
+    }
+
+    private Vector4 Weights(int target)
+    {
+        Vector4 destination = Vector4.Zero;
+        destination[target] = 1;
+        return Vector4.Lerp(WeatherSource, destination, WeatherProgress / 4096f);
+    }
+
+    private WorldWeather CurrentWeather(WorldResources world, Vector3 position)
+    {
+        if (WeatherTarget is not int target)
+        {
+            int mode = Parameters.GetValueOrDefault(0, 4);
+            return world.WeatherAt(position, mode == 5 ? 4 : mode);
+        }
+        if (WeatherProgress == 4096)
+        {
+            return world.Weather[target];
+        }
+        Vector4 weights = Weights(target);
+        WorldWeather result = default;
+        for (int i = 0; i < 4; i++)
+        {
+            WorldWeather region = world.Weather[i];
+            float amount = weights[i];
+            result = new WorldWeather(
+                result.Fog + region.Fog * amount,
+                result.Sky + region.Sky * amount,
+                result.SkyFog + region.SkyFog * amount,
+                result.CharacterBias + region.CharacterBias * amount,
+                result.SkyOffset + region.SkyOffset * amount,
+                result.SkyScale + region.SkyScale * amount,
+                result.LightFactor + region.LightFactor * amount);
+        }
+        return result;
+    }
+}

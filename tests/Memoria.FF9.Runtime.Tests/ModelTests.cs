@@ -59,6 +59,22 @@ public static class ModelTests
         UnityShaderPass screen = resources.ReadShaderPass("PSX/BattleMap_Plus_Abr_1");
         Require(sky.QueueIndex < floor.QueueIndex && floor.QueueIndex < screen.QueueIndex, "arena pass order");
         Require(sky.DepthTest == "False" && floor.DepthWrite == "Off" && screen.Blend == "One OneMinusSrcColor", "installed shader states");
+        ArenaProfiles arena = resources.Catalog.BattleModels.Arena;
+        int tracks = 0;
+        foreach (var group in resources.BattleIds.Select(resources.ReadBattleEnvironment).DistinctBy(value => value.Number))
+        {
+            for (int i = 0; i < group.ObjectCount; i++)
+            {
+                ArenaMotion motion = arena.Animation(group.Number, i);
+                Require(motion.YawRate != 0 || motion.RollRate != 0 || motion.WaveRate != 0 || motion.IntervalMask > 0, "active arena motion");
+                tracks++;
+            }
+        }
+        Require(tracks == 10 && arena.Animation(112, 1).Center == new Vector3(1725, 1500, -75), "arena object origins");
+        Require(arena.Animation(171, 1).Inverse && arena.Animation(171, 1).YawRate == 44, "inverse frame-clock rotation");
+        Require(resources.ReadShaderPass(arena.Shader(52, -1, "Plus", 6, "_Abr_1")).Cull == "Off", "double-sided foreground");
+        Require(resources.ReadShaderPass(arena.Shader(171, -1, "Minus", 0, "_Abr_1")).Blend == "SrcAlpha One", "moon blend");
+        Require(resources.ReadShaderPass(arena.Shader(171, 1, "Plus", 0, "")).QueueIndex > screen.QueueIndex, "crystal queue");
         foreach (var (number, links) in resources.Catalog.BattleModels.ArenaMaterials)
         {
             Require(links.Length == resources.ReadArenaTracks(number).Length, $"arena {number} track bindings");

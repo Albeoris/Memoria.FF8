@@ -18,11 +18,13 @@ internal sealed partial class Ff9BattleEffectNative
     private readonly Ff9Battle battle;
     private readonly BattleAction? action;
     private readonly BattleEffectCue cue;
+    private readonly int reflectors;
     private readonly List<Ff9BattleEffectFrame> frames = [];
     private Ff9BattleEffectMemory memory = new();
     private bool shared;
     private Exception? callbackFailure;
     private int commandFlag;
+    private int cameraNumber;
     private int light = 128;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
@@ -42,10 +44,11 @@ internal sealed partial class Ff9BattleEffectNative
         actors = battle.Units.ToDictionary(unit => unit.Mask, unit => new Actor(rig, unit, players, formation));
     }
 
-    public Ff9BattleEffectNative(Ff9Resources resources, Ff9BattleEffectRig rig, Ff9Battle battle, BattleAction action, BattleEffectCue cue) : this(resources, battle, rig)
+    public Ff9BattleEffectNative(Ff9Resources resources, Ff9BattleEffectRig rig, Ff9Battle battle, BattleAction action, BattleEffectCue cue, int reflectors = 0) : this(resources, battle, rig)
     {
         this.action = action;
         this.cue = cue;
+        this.reflectors = reflectors;
         Actor first = actors.Values.First(actor => (actor.Unit.Mask & action.TargetMask) != 0);
         Target = first.Joint(first.Unit.TargetBone);
         TargetSlot = first.Unit.Slot;
@@ -106,6 +109,7 @@ internal sealed partial class Ff9BattleEffectNative
             BeginRender begin = Bind<BeginRender>(module, "SFX_BeginRender");
             NextPacket next = Bind<NextPacket>(module, "SFX_GetPrim");
             Bind<Configure>(module, "SFX_InitBattle")(MakeScene());
+            cameraNumber = sequence?.CameraAt(sequence.Timing(index).Request) ?? 0;
             Bind<Play>(module, "SFX_Play")(cue.Id, data, data?.Length ?? 0, MakeRequest(action ?? throw new InvalidOperationException()));
 
             int counter = 0;
@@ -117,6 +121,11 @@ internal sealed partial class Ff9BattleEffectNative
                 {
                     int tick = sequence.Timing(index).Request + frames.Count;
                     actors[1 << sequence.Slot].SequencePose = tick < sequence.Count ? sequence[tick] : null;
+                    cameraNumber = sequence.CameraAt(tick);
+                    if (sequence.AnimationEnds.Contains(tick))
+                    {
+                        send(7);
+                    }
                 }
                 int running = advance(ref counter);
                 if (callbackFailure != null)
@@ -262,7 +271,7 @@ internal sealed partial class Ff9BattleEffectNative
                 case 123:
                     return actors.Values.Count(actor => actor.Unit.IsPlayer == (a == 0) && actor.Unit.Alive);
                 case 124:
-                    return battle.Camera;
+                    return cameraNumber;
                 default:
                     return actors.TryGetValue(code & 255, out Actor? actor) ? actor.Handle(operation, a, b, c, address) : 0;
             }

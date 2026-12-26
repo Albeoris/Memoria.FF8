@@ -14,6 +14,8 @@ internal sealed class Ff9BattleEffectSequence
     private readonly List<Ff9BattleEffectPose> frames = [];
     private readonly CueTiming[] timings;
     private readonly Dictionary<int, List<BattleVisualStep>> changes = [];
+    private readonly List<(int Tick, int Number)> cameras = [];
+    public HashSet<int> AnimationEnds { get; } = [];
 
     internal sealed class CueTiming
     {
@@ -56,6 +58,18 @@ internal sealed class Ff9BattleEffectSequence
         Sample();
     }
 
+    public int CameraAt(int tick)
+    {
+        for (int i = cameras.Count - 1; i >= 0; i--)
+        {
+            if (cameras[i].Tick <= tick)
+            {
+                return cameras[i].Number;
+            }
+        }
+        return 0;
+    }
+
     public void Ready(int index, int frame)
     {
         if (timings[index].Loaded == null)
@@ -75,6 +89,8 @@ internal sealed class Ff9BattleEffectSequence
     {
         frames.Clear();
         changes.Clear();
+        cameras.Clear();
+        AnimationEnds.Clear();
         Calculations.Clear();
         CueTiming current = new();
         int animation = -1;
@@ -124,6 +140,10 @@ internal sealed class Ff9BattleEffectSequence
                     break;
                 case BattleVisualOperation.WaitAnimation:
                     Advance(animationStart + animationLength - frames.Count, position);
+                    if (value != 0)
+                    {
+                        AnimationEnds.Add(frames.Count);
+                    }
                     break;
                 case BattleVisualOperation.Effect:
                     current = timings[value];
@@ -186,6 +206,19 @@ internal sealed class Ff9BattleEffectSequence
                     idle = value;
                     Change(step);
                     break;
+                case BattleVisualOperation.CameraNumber:
+                    cameras.Add((frames.Count, value));
+                    break;
+                case BattleVisualOperation.Camera:
+                case BattleVisualOperation.ForcedCamera:
+                    Change(step);
+                    break;
+                case BattleVisualOperation.Fade:
+                    for (int i = 0; i < value; i++)
+                    {
+                        Change(new BattleVisualStep(BattleVisualOperation.Fade, (value - i - 1) * 32 / value), i);
+                    }
+                    break;
                 case BattleVisualOperation.Message:
                 case BattleVisualOperation.TexturePlay:
                 case BattleVisualOperation.TextureOnce:
@@ -197,11 +230,12 @@ internal sealed class Ff9BattleEffectSequence
             }
         }
 
-        void Change(BattleVisualStep step)
+        void Change(BattleVisualStep step, int offset = 0)
         {
-            if (!changes.TryGetValue(frames.Count, out List<BattleVisualStep>? values))
+            int frame = frames.Count + offset;
+            if (!changes.TryGetValue(frame, out List<BattleVisualStep>? values))
             {
-                changes.Add(frames.Count, values = []);
+                changes.Add(frame, values = []);
             }
             values.Add(step);
         }

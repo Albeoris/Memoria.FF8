@@ -143,6 +143,7 @@ public sealed partial class WorldResources
         Zones = Array.AsReadOnly(tables.Zones);
         byte[] image = archive.ReadTextAsset(Asset($"wmap/disc{disc}/disc.img.bytes"));
         encounters = WorldEncounter.ReadImage(image);
+        Emitters = WorldEmitter.ReadImage(image);
         beachPeriods = WorldImage.BeachPeriods(image);
         byte[] header = archive.ReadTextAsset(Asset($"wmap/disc{disc}/model_h.hed.bytes"));
         map = archive.ReadTextAsset(Asset("wmap/map.bin.bytes"));

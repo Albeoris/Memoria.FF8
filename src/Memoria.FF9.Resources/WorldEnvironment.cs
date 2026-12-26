@@ -10,9 +10,28 @@ public sealed partial class WorldResources
     private readonly Dictionary<string, UnityTexture2D> localTextures = [];
 
     private readonly Dictionary<int, FieldSps> worldSprites = [];
-    private FieldTextureBank? worldSpriteTextures;
+    private readonly Dictionary<int, UnityShaderPass> spritePasses = [];
+    private WorldSpriteBank? spriteBank;
 
-    public FieldTextureBank SpriteTextures => worldSpriteTextures ??= FieldTextureBank.Parse(embedded.ReadTextAsset(embedded.Assets["embeddedasset/worldsps/fx.tcb"]));
+    public WorldSpriteBank SpriteBank => spriteBank ??= new WorldSpriteBank(embedded.ReadTextAsset(embedded.Assets["embeddedasset/worldsps/fx.tcb"]));
+    public FieldTextureBank SpriteTextures => SpriteBank.Textures;
+    public IReadOnlyList<WorldEmitter> Emitters { get; }
+
+    public UnityShaderPass SpritePass(int rate)
+    {
+        if (!spritePasses.TryGetValue(rate, out UnityShaderPass? pass))
+        {
+            if ((uint)rate > 4)
+            {
+                throw new ArgumentOutOfRangeException(nameof(rate));
+            }
+            string suffix = rate == 4 ? "none" : rate.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string key = $"embeddedasset/shaders/worldmap/wolrdmap-sps_abr_{suffix}";
+            pass = UnityShaderPass.Read(embedded.ReadShader(embedded.Assets[key]));
+            spritePasses.Add(rate, pass);
+        }
+        return pass;
+    }
 
     public FieldSps Sprite(int id)
     {
@@ -83,19 +102,24 @@ public sealed partial class WorldResources
         {
             throw new InvalidDataException($"Invalid world weather selector {mode}.");
         }
+        return Weather[WeatherRegion(position)];
+    }
+
+    public int WeatherRegion(Vector3 position)
+    {
         if (Within(1291, -928, 59))
         {
-            return Weather[2];
+            return 2;
         }
         if (Within(1288, -941, 86) || Within(500, -790, 180))
         {
-            return Weather[1];
+            return 1;
         }
         if (Disc == 4 && DistanceToEva(position) < 101.875f)
         {
-            return Weather[3];
+            return 3;
         }
-        return Weather[0];
+        return 0;
 
         bool Within(float x, float z, float radius)
         {

@@ -141,7 +141,7 @@ public sealed class Ff9BattleEffectRenderingTests
         Assert.True(integrated);
         Assert.True(motion);
         Assert.True(sequence);
-        Assert.Equal(id != 336, camera);
+        Assert.True(camera);
         if (id == 338 && seed == 1)
         {
             Assert.Contains(469, issued);
@@ -206,6 +206,66 @@ public sealed class Ff9BattleEffectRenderingTests
         Assert.True(approached);
         Assert.True(visibleBefore > 0 && visibleAfter > 0);
         Assert.Single(battle.Actions);
+    }
+
+    [Fact]
+    public void InstalledScriptCameraAndGuardFadesAdvanceTogether()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_335") == "1", "Select the installed FFIX guard retreat check.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        using Ff9BattleRenderer renderer = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        Ff9Battle battle = new(resources.LoadBattle(335), progress, resources.Party, new byte[2048], 1);
+        Sink sink = new();
+        int projections = 0;
+        Dictionary<int, List<int>> fades = [];
+        for (int tick = 0; tick < 1600 && !battle.Finished; tick++)
+        {
+            // Strike the officer directly so both guards use their scripted retreat.
+            FieldInput input = battle.ReadySlot == null ? battle.AutoPlayInput()
+                : battle.SelectedTarget == 5 ? new FieldInput(Ff9Session.ConfirmButton) : new FieldInput(0, tick % 2, 0);
+            battle.Tick(input);
+            ReadOnlyMemory<float> view = effects.Prepare(battle);
+            if (!view.IsEmpty && battle.CurrentTiming?.Kind == BattleActionKind.ScriptSequence)
+            {
+                projections++;
+                Assert.True(view.Span[12] > 0);
+            }
+
+            foreach (BattleUnit guard in battle.Units.Where(unit => unit.SequenceFade != null))
+            {
+                if (!fades.TryGetValue(guard.Slot, out List<int>? values))
+                {
+                    fades.Add(guard.Slot, values = []);
+                }
+                if (values.LastOrDefault(-1) == 0)
+                {
+                    continue;
+                }
+
+                int level = guard.SequenceFade!.Value;
+                values.Add(level);
+                Assert.Equal(level == 0, guard.Hidden);
+                if (level == 16)
+                {
+                    sink.Clear();
+                    renderer.Draw(sink, battle, 320, 220);
+                    Assert.True(sink.Scene > 0);
+                }
+            }
+        }
+        Assert.Equal(1, battle.Result);
+        Assert.True(projections > 0);
+        Assert.Equal([4, 6], fades.Keys.OrderBy(slot => slot));
+        foreach (List<int> values in fades.Values)
+        {
+            Assert.Equal(Enumerable.Range(1, 12).Select(tick => (12 - tick) * 32 / 12), values);
+        }
     }
 
     private static Vector2 Center(int slot)

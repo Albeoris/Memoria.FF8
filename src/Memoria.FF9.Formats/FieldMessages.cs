@@ -6,6 +6,17 @@ namespace Memoria.FF9.Formats;
 /// <summary>Message numbers advance at each STRT marker. TXID selects a new base in sparse banks.</summary>
 public static class FieldMessages
 {
+    public static string[] ReadList(ReadOnlySpan<byte> bytes)
+    {
+        string text = Encoding.UTF8.GetString(bytes).TrimEnd('\0');
+        string[] entries = text.Split("[ENDN]", StringSplitOptions.None);
+        if (entries.Length > 0 && entries[^1].Length == 0)
+        {
+            Array.Resize(ref entries, entries.Length - 1);
+        }
+        return entries;
+    }
+
     public static string PlainText(string text)
     {
         StringBuilder builder = new(text.Length);
