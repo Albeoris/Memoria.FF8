@@ -10,6 +10,11 @@ public sealed partial class Ff9Battle
     {
         switch (attack.Program)
         {
+            case 18 when command.CommandId is 22 or 23 && command.Ability == 46:
+                // The whole cast shares one roll. Its outcome also selects
+                // the visual before any target's damage is calculated.
+                command = command with { MeteorMiss = _random.Word() % 100 > actor.Level / 2 + actor.Spirit };
+                break;
             case 25:
                 bool players = (_random.Byte() & 1) != 0;
                 int victim = RandomLivingTarget(players);
@@ -121,11 +126,9 @@ public sealed partial class Ff9Battle
         return CureStatus(target, remedy);
     }
 
-    private static int? CureStatus(BattleUnit target, ItemEffect remedy)
+    private int? CureStatus(BattleUnit target, ItemEffect remedy)
     {
-        uint remove = target.Status & remedy.Status & ~target.PermanentStatuses;
-        target.Status &= ~remove;
-        return remove == 0 ? null : 0;
+        return RemoveStatuses(target, remedy.Status) == 0 ? null : 0;
     }
 
     private void Sacrifice(BattleUnit actor, Command command)

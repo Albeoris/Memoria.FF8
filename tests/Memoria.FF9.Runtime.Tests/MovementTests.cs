@@ -21,6 +21,7 @@ public static class MovementTests
         using Ff9Resources resources = new(gameRoot);
         ScriptedWalk(resources);
         ScriptedSlide(resources);
+        FinalStep(resources);
         WaitTurn(resources);
         ExitAndRestore(resources);
         CameraCommands(resources);
@@ -92,6 +93,33 @@ public static class MovementTests
         walk.Tick();
         continued.Tick();
         Require(resumed.Capture().AsSpan().SequenceEqual(session.Capture()), "saved movement resumes with the same step and facing");
+    }
+
+    private static void FinalStep(Ff9Resources resources)
+    {
+        foreach ((int field, int? required) in resources.Catalog.FullSteps)
+        {
+            Check(field, required ?? 0, -4);
+            if (required.HasValue)
+            {
+                Check(field, required.Value ^ 1, -3);
+            }
+        }
+
+        void Check(int field, int scenario, int expected)
+        {
+            Ff9Session session = Ff9Session.NewGame(resources);
+            Commands(session, [0x2b, 0, (byte)field, (byte)(field >> 8), 4]).Tick();
+            session.Tick();
+            Require(session.Field.Id == field, "selected field movement profile");
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, (ushort)scenario);
+            FieldActor actor = session.State.Actors[0];
+            EventMachine walk = Commands(session, [0xa8, 0, 0, 0x26, 0, 4, 0x25, 0x23, 0, 0, 0, 0xfd, 0xff, 0x26, 0, 10, 4]);
+            walk.Tick();
+            Require(actor.Position.Z == expected && actor.Speed == 4, "arrival applies the selected full-step or destination rule");
+            walk.Tick();
+            Require(actor.Position.Z == expected && actor.Speed == 10, "arrival completes after the final step");
+        }
     }
 
     private static void WaitTurn(Ff9Resources resources)

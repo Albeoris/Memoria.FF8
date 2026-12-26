@@ -16,6 +16,143 @@ internal static class BattleSupportTests
         CheckDoubleCast(resources);
     }
 
+    internal static void CheckFacingAtContact(Ff9Resources resources)
+    {
+        foreach ((int seed, BattleStartType start, int first, int opening, int repeat) in new[]
+        {
+            (26, BattleStartType.Normal, 0, 46, 46),
+            (0, BattleStartType.Preemptive, 0, 68, 46),
+            (1, BattleStartType.Normal, 4, 20, 16),
+            (7, BattleStartType.BackAttack, 4, 30, 16)
+        })
+        {
+            GameProgress progress = Party(resources, 0);
+            progress.LastBattle = 305;
+            progress.Party.Members[0].Row = start == BattleStartType.BackAttack ? 0 : 1;
+            byte[] globals = new byte[2048];
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, seed, retainEffectGraphics: false);
+            Require(battle.StartType == start, "the selected encounter starts in the expected formation");
+            foreach (BattleUnit unit in battle.Units)
+            {
+                IBattleEventHost host = battle;
+                host.WriteMember(unit.Slot, 35, 900);
+                host.WriteMember(unit.Slot, 36, 900);
+            }
+
+            Strike(progress, 1, opening);
+            progress.Ticks = battle.Frame;
+            battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress other, out _);
+            while (battle.CurrentTiming != null && battle.Frame < 300)
+            {
+                battle.Tick();
+            }
+            Strike(other, 2, repeat);
+
+            void Strike(GameProgress state, int number, int damage)
+            {
+                Prepare(battle, state, first);
+                while (!battle.Finished && battle.Actions.Count < number && battle.Frame < 600)
+                {
+                    battle.Tick(battle.AutoPlayInput());
+                }
+                Require(battle.Actions.Count == number && battle.Actions[^1].Slot == first && battle.Actions[^1].Damage == damage, "only the first blow benefits from the exposed rear");
+                Require(battle.Units[0].Heading == 180 && battle.Units[1].Heading == 0, "the recipient turns immediately without spending a turn");
+                if (start == BattleStartType.Preemptive)
+                {
+                    Require(battle.Units[2].Heading == 180, "the untouched monster still faces away");
+                }
+            }
+        }
+    }
+
+    internal static void CheckAllyAttacks(Ff9Resources resources)
+    {
+        foreach (bool menu in new[] { false, true })
+        {
+            Strike(menu, 60, false, 0);
+            Strike(menu, 57, true, 0);
+            Strike(menu, 60, false, BattleCondition.Zombie);
+            Strike(menu, 57, false, BattleCondition.Sleep);
+            Strike(menu, 57, false, BattleCondition.Petrify);
+            Strike(menu, 60, false, BattleCondition.Petrify);
+        }
+        Strike(false, 60, false, 0, automatic: true);
+
+        void Strike(bool menu, int weapon, bool healer, BattleCondition status, bool automatic = false)
+        {
+            GameProgress progress = Party(resources, 2, 0);
+            progress.LastBattle = 915;
+            PartyMember caster = progress.Party.Members[2];
+            caster.Hp = caster.MaxHp = 800;
+            caster.Abilities = [];
+            caster.Mp = 0;
+            caster.Equipment[0] = weapon;
+            if (healer)
+            {
+                Equip(caster, SupportAbility.Healer);
+            }
+            PartyMember patient = progress.Party.Members[0];
+            patient.MaxHp = 1200;
+            patient.Hp = 400;
+            patient.Evasion = 0;
+            patient.Status = (int)status;
+
+            byte[] globals = new byte[2048];
+            Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+            while (battle.Frame < 6)
+            {
+                battle.Tick();
+            }
+            ((IBattleEventHost)battle).WriteMember(0, 40, battle.Units[0].MaxAtb);
+            battle.Tick();
+            if (menu)
+            {
+                Press(Ff9Session.MenuButton);
+                Press(Ff9Session.ConfirmButton);
+            }
+            Require(battle.SelectedTarget == 4 && battle.IsSelectable(battle.Units[1]), "Attack defaults to an enemy and allows an ally");
+            if (automatic)
+            {
+                while (battle.ReadySlot == 0 && battle.Frame < 32)
+                {
+                    battle.Tick(battle.AutoPlayInput());
+                }
+            }
+            else
+            {
+                battle.Tick(menu ? new FieldInput(0x10) : new FieldInput(0, -1));
+                battle.Tick();
+                Require(battle.SelectedTarget == 1 && battle.SelectedMask == 2, "the cursor points at the injured ally");
+                progress.Ticks = battle.Frame;
+                battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+                Require(battle.SelectedMask == 2, "the ally remains selected after loading");
+                Press(Ff9Session.ConfirmButton);
+            }
+            while (battle.Frame < 200 && battle.Actions.Count == 0)
+            {
+                battle.Tick();
+            }
+            Require(battle.Actions is [{ Kind: BattleActionKind.Attack, TargetMask: 2, Miss: false }], "the weapon strike reaches its selected ally");
+            int damage = battle.Actions[0].Damage;
+            Require(battle.Units[1].Hp == 400 - damage, "the recorded effect agrees with HP");
+            if (status == BattleCondition.Petrify)
+            {
+                Require(damage == 0 && battle.Figures.Any(figure => figure is { Slot: 1, Kind: BattleFigureKind.Hp, Amount: 0 }), "petrified allies show zero for damage and recovery");
+            }
+            else
+            {
+                Require(status == 0 ? damage < 0 : damage > 0, "Healing Rod and Healer restore HP except on Zombie");
+            }
+            Require(!battle.Units[1].Has(BattleCondition.Sleep), "a physical hit wakes the target");
+
+            void Press(int button)
+            {
+                battle.Tick(new FieldInput(button));
+                battle.Tick();
+            }
+        }
+    }
+
     internal static void CheckGuardianMog(Ff9Resources resources)
     {
         GameProgress progress = Party(resources, 0, 6);

@@ -14,6 +14,34 @@ public sealed partial class Ff9Battle
         _commands.Enqueue(new Command(BattleActionKind.Attack, actor.Slot, mask, _catalog.Commands[1].Ability, 1));
     }
 
+    private void OnLifeChanged(BattleUnit actor)
+    {
+        if (!actor.Alive)
+        {
+            InterruptOrders(actor);
+            if (ReadySlot == actor.Slot)
+            {
+                ReadySlot = null;
+                ResetSelection();
+            }
+        }
+        else if ((actor.PermanentStatuses & (uint)BattleCondition.Regen) != 0)
+        {
+            StartStatusTimers(actor, (uint)BattleCondition.Regen);
+        }
+    }
+
+    private uint RemoveStatuses(BattleUnit target, uint mask)
+    {
+        uint cleared = target.Status & mask & ~target.PermanentStatuses;
+        target.Status &= ~cleared;
+        if ((cleared & (uint)(BattleCondition.Berserk | BattleCondition.Confuse)) != 0)
+        {
+            InterruptOrders(target);
+        }
+        return cleared;
+    }
+
     private void InterruptOrders(BattleUnit actor)
     {
         // Only pending orders are removed. A command already at its impact
@@ -48,7 +76,7 @@ public sealed partial class Ff9Battle
             int damage = ally.Has(BattleCondition.Petrify) ? 0 : amount / 2;
             ally.Hp = Math.Max(0, ally.Hp - damage);
             ally.UpdateHealth();
-            ally.ShowImpact(Frame, damage, false, 0);
+            ally.ShowImpact(Frame, damage, false, 0, showZeroHp: damage == 0);
         }
     }
 

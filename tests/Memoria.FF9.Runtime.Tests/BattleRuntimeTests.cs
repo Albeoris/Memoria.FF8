@@ -26,6 +26,13 @@ public static class BattleRuntimeTests
         TestBlindRecovery(opening, resources.Party);
         BattleScriptTests.TestDialog(resources);
         BattleScriptTests.TestRestrictions(resources);
+        foreach (int ability in new[] { 39, 40 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_DRAIN_{ability}") == "1")
+            {
+                BattleScriptTests.TestMagicTransfer(resources, ability);
+            }
+        }
         foreach (int encounter in new[] { 116, 246 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_DRAIN_{encounter}") == "1")
@@ -43,6 +50,10 @@ public static class BattleRuntimeTests
             BattleScriptTests.TestSoloRecovery(resources);
         }
         BattleSkillTests.Selected(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_QUIZ") == "1")
+        {
+            BattleQuizTests.Run(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_FRIENDLY") == "1")
         {
             BattleGiftTests.Run(resources);
@@ -62,6 +73,10 @@ public static class BattleRuntimeTests
         TestGuestCommands(resources);
         BattleScriptTests.TestConditions(resources);
         BattleScriptTests.TestPeriodicFigures(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_TRANCE") == "1")
+        {
+            BattleScriptTests.TestTranceStatus(resources);
+        }
         BattleScriptTests.TestIncapacitatedVictory(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SYMBOLS") == "1")
         {
@@ -70,6 +85,14 @@ public static class BattleRuntimeTests
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
         BattleProgressTests.TestInstalled(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_FACING") == "1")
+        {
+            BattleSupportTests.CheckFacingAtContact(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_HEALER") == "1")
+        {
+            BattleSupportTests.CheckAllyAttacks(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SUPPORT") == "1")
         {
             BattleSupportTests.Run(resources);

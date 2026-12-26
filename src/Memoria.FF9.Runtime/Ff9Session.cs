@@ -112,7 +112,7 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         Progress.TickTimer();
-        if (State.Menu != null || State.Shop != null || State.Naming.HasValue || State.SavePrompt || State.Selection != null || State.QuadMist != null || CanOpenMenu())
+        if (State.MenuOpen || CanOpenMenu())
         {
             // Field input masks gate event commands. A modal menu owns the controller until it closes.
             int pressed = controls.Buttons & ~State.LastButtons;
@@ -208,6 +208,10 @@ public sealed partial class Ff9Session : IEventHost
             movie.Ticks++;
         }
         Machine.Tick();
+        if (State.Vibration != null && Field.Vibration != null)
+        {
+            State.Vibration.Advance(Field.Vibration);
+        }
         navigation?.AdvanceFloors();
         if (World != null)
         {
@@ -245,6 +249,20 @@ public sealed partial class Ff9Session : IEventHost
         failed = false;
     }
 
+    public void OpenNamePrompt(int index)
+    {
+        NamingEntry[] entries = resources.Party.NamingEntries;
+        if ((uint)index >= entries.Length * 2)
+        {
+            throw new InvalidDataException($"Unknown name entry {index}.");
+        }
+        NamingEntry entry = entries[index % entries.Length];
+        PartyMember member = Progress.Party.Members[entry.Slot];
+        State.Naming = entry.Slot;
+        State.NamingCharacter = entry.Character;
+        State.NameDraft = index < entries.Length ? resources.Catalog.CharacterNames[entry.Character] : Progress.CharacterName(resources, member);
+    }
+
     public void AcceptName(string? name)
     {
         int slot = State.Naming ?? throw new InvalidOperationException("No character is being named.");
@@ -258,6 +276,7 @@ public sealed partial class Ff9Session : IEventHost
             Progress.Names[slot] = value;
         }
         State.Naming = null;
+        State.NamingCharacter = null;
         State.NameDraft = null;
     }
 
@@ -337,6 +356,7 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Progress.ValidateCards(snapshot.Field, resources);
         snapshot.Field.Selection?.Validate(snapshot.Progress.Party);
         if (snapshot.Field.Naming is int slot && (uint)slot >= snapshot.Progress.Party.Members.Length ||
+            snapshot.Field.NamingCharacter is int character && !resources.Party.NamingEntries.Any(entry => entry.Character == character && entry.Slot == snapshot.Field.Naming) ||
             snapshot.Field.NameDraft is string draft && (!snapshot.Field.Naming.HasValue || !ValidNameDraft(draft)))
         {
             throw new InvalidDataException("Invalid character name prompt.");
@@ -344,6 +364,7 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Field.Shop?.Validate(resources.Party, snapshot.Progress);
         snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals, retainEffectGraphics);
+        session.State.Vibration?.Validate(session.Field.Vibration);
         session.Machine.Restore(snapshot.Machine);
         foreach (FieldActor actor in session.State.Actors.Values)
         {

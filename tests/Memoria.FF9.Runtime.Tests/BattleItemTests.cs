@@ -44,7 +44,7 @@ internal static class BattleItemTests
 
     private static void TestUse(Ff9Resources resources, int id, int seed)
     {
-        GameProgress progress = new();
+        GameProgress progress = new() { LastBattle = 336 };
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 5, 6, 7];
         progress.Inventory.Clear();
@@ -61,7 +61,8 @@ internal static class BattleItemTests
             _ => 0
         };
 
-        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], seed);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, globals, seed);
         BattleUnit target = id is 250 or 252 ? battle.Units[4] : battle.Units[0];
         int initialHp = target.Hp;
         Require(battle.CanUseBattleItem(id, target) && !battle.CanUseBattleItem(-1, target), "item eligibility");
@@ -73,6 +74,18 @@ internal static class BattleItemTests
         {
             int second = Submit();
             Require(battle.Frame < first.Impact && battle.AvailableItemCount(id) == 0 && !battle.CanUseBattleItem(id, target), "an active and a queued use reserve separate copies");
+            progress.Ticks = battle.Frame;
+            Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress other, out _);
+            IBattleEventHost host = copy;
+            int hp = copy.Units[second].Hp;
+            host.WriteMember(second, 36, 0);
+            Require(copy.AvailableItemCount(id) == 1 && !copy.Units[second].Queued, "knockout releases the waiting actor’s reservation");
+            host.WriteMember(second, 36, hp);
+            while (copy.Frame <= first.End)
+            {
+                copy.Tick();
+            }
+            Require(other.ItemCount(id) == 1 && copy.AvailableItemCount(id) == 1 && copy.Actions.Count(action => action.Kind == BattleActionKind.Item) == 1 && copy.CurrentTiming?.Kind != BattleActionKind.Item, "revival does not resume a cancelled order");
             ((IBattleEventHost)battle).WriteMember(second, 34, 0);
             Require(battle.AvailableItemCount(id) == 1 && progress.ItemCount(id) == 2, "cancelling releases just the queued copy");
             Submit();

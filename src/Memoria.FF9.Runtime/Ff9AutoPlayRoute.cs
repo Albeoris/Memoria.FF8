@@ -16,6 +16,15 @@ internal static class Ff9AutoPlayRoute
         }
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
+        if (session.State.Map == 2204 && scenario == 9812 && tag is 11 or 12)
+        {
+            // Cid can take one step per press while the guard is facing away.
+            if (tag == 12 && session.Machine.Find(3)?.Tag == 12 && session.State.Actors[3] is { } guard && guard.Animation.Clip != guard.Idle)
+            {
+                return default(FieldInput);
+            }
+            return (session.State.LastButtons & Ff9Session.ConfirmButton) == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default(FieldInput);
+        }
         if (session.State.Map == 1655 && scenario == 6960 && session.Machine.MapVariables[0x23] != 0)
         {
             // On the roots the script moves the scenery in response to held directions.
@@ -636,6 +645,9 @@ internal static class Ff9AutoPlayRoute
             (1254, 5510, 8, 101 or 105 or 224 or 230) => 0,
             (1600, 6890, 133, _) => 0,
             (2110, 9330, 8, 109) => 1,
+            (2204, 9812, 2, 251) => 2,
+            (2204, 9812, 2, 262) => 3,
+            (2204, 9812, 2, 252) => 1,
             (2250, 9700, 4, 3) => GearPurchase(session, OeilvertShop) >= 0 ? 3 : 6,
             (2151, 9370, 2, 102 or 103) => 2,
             (1553, 6300, 7, 3) => NeedsTent(session) ? 1 : 6,
@@ -883,6 +895,45 @@ internal static class Ff9AutoPlayRoute
     }
 
     private static bool VisitedObservatory(Ff9Session session) => (session.Machine.Globals[0x1c3] & 64) != 0;
+
+    // Some switches are polled directly by the field script, without a region
+    // or an actor to target. Approach the chosen point and use its visible prompt.
+    internal static Vector3? PromptTarget(Ff9Session session, int scenario)
+    {
+        bool FlagSet(int bit) => (session.Machine.Globals[bit >> 3] & (1 << (bit & 7))) != 0;
+        return (session.State.Map, scenario) switch
+        {
+            (2213, 9825) when !FlagSet(0xdff) => new Vector3(-360, 0, -140),
+            (2213, 9825) when !FlagSet(0xde7) => new Vector3(360, 0, -140),
+            (2215, 9825) when !FlagSet(0xdfd) => new Vector3(-1800, -375, 1370),
+            (2215, 9825) when !FlagSet(0xdfc) => new Vector3(-1500, -375, 2900),
+            (2215, 9825) when !FlagSet(0xdfb) => new Vector3(-1030, -375, 1880),
+            (2215, 9825) when !FlagSet(0xdf6) && session.State.Actors[session.Machine.ControlId].Position.X > 0 => new Vector3(1510, -375, 1800),
+            (2215, 9825) when FlagSet(0xdf6) && !FlagSet(0xdfa) && session.State.Actors[session.Machine.ControlId].Position.X < 0 => new Vector3(-310, -375, 1500),
+            (2215, 9825) when FlagSet(0xdfa) && !FlagSet(0xdf5) => new Vector3(760, -375, 1470),
+            (2215, 9825) when FlagSet(0xdf5) && !FlagSet(0xdf7) => new Vector3(2040, -375, 2950),
+            (2215, 9825) when FlagSet(0xdf7) && !FlagSet(0xdf8) => new Vector3(2320, -375, 1520),
+            (2216, 9825) when !FlagSet(0xdf4) => new Vector3(2020, -1485, 3050),
+            (2216, 9825) when !FlagSet(0xde5) => new Vector3(2660, -1485, 2440),
+            (2217, 9825) when FlagSet(0xdf4) && !FlagSet(0xdef) => new Vector3(200, -2621, 2370),
+            (2217, 9825) when session.Machine.Globals[2] == 88 && !FlagSet(0xdee) => new Vector3(30, -2625, -2920),
+            (2217, 9825) when session.Machine.Globals[2] == 89 && !FlagSet(0xded) => new Vector3(-2930, -4307, -1120),
+            (2217, 9825) when session.Machine.Globals[2] == 90 && !FlagSet(0xde4) => new Vector3(620, -4306, -3130),
+            (2220, 9825) when !FlagSet(0xdf3) => new Vector3(-1240, 0, 2890),
+            (2220, 9825) when !FlagSet(0xdf0) => new Vector3(-1300, -1537, 3360),
+            (2220, 9825) when FlagSet(0xde4) && !FlagSet(0xdf1) => new Vector3(700, -757, 3780),
+            (2220, 9825) when FlagSet(0xded) && FlagSet(0xde8) != FlagSet(0xdf2) => new Vector3(700, 0, 3680),
+            // Light both candles to reveal each bloodstone, then leave one flame per statue.
+            (2221, 9825) when !FlagSet(0xdec) => new Vector3(2580, 0, 1510),
+            (2221, 9825) when FlagSet(0xdeb) == FlagSet(0xde3) => new Vector3(1720, 0, 1210),
+            (2221, 9825) when !FlagSet(0xde3) => new Vector3(2180, 0, 510),
+            (2221, 9825) when !FlagSet(0xdea) && session.State.Actors[session.Machine.ControlId].Position.X < 0 => new Vector3(-1380, 0, 1130),
+            (2221, 9825) when FlagSet(0xdea) && FlagSet(0xde9) == FlagSet(0xde2) => new Vector3(-2120, 0, 1190),
+            (2221, 9825) when FlagSet(0xdea) && !FlagSet(0xde2) => new Vector3(-2230, 0, 400),
+            (2222, 9825) when session.State.Actors.ContainsKey(3) && !FlagSet(0xde8) => new Vector3(-2820, 890, 2490),
+            _ => null
+        };
+    }
 
     internal static Vector3? Destination(Ff9Session session, int scenario)
     {
@@ -1412,6 +1463,38 @@ internal static class Ff9AutoPlayRoute
             (2172, 9050) => "3/2",
             (2173, 9370) => "8/3",
             (2201, 9515) => "8/2",
+            (2201, 9810) => "6/2",
+            (2201, 9820) => "7/2",
+            (2206, 9820 or 9825) => "3/2",
+            (2213, 9825) => "2/2",
+            (2214, 9825) => "2/2",
+            (2215, 9825) when !FlagSet(0xdf6) => "10/2",
+            (2215, 9825) when !FlagSet(0xdfa) => "11/2",
+            (2215, 9825) when !FlagSet(0xdf9) => "13/3",
+            (2215, 9825) when !FlagSet(0xde6) => "14/3",
+            (2215, 9825) => "9/2",
+            (2217, 9825) when !FlagSet(0xdf6) => "7/2",
+            (2217, 9825) when !FlagSet(0xdfa) => "6/2",
+            (2216, 9825) => "1/2",
+            (2217, 9825) when !FlagSet(0xdf3) => "2/2",
+            (2217, 9825) when session.Machine.Globals[2] == 88 => "3/2",
+            (2217, 9825) when session.Machine.Globals[2] == 89 && !FlagSet(0xde8) => "10/2",
+            (2217, 9825) when session.Machine.Globals[2] is 89 or 94 => "4/2",
+            (2217, 9825) when session.Machine.Globals[2] == 90 => "5/2",
+            (2220, 9825) when !FlagSet(0xde4) => "12/2",
+            (2220, 9825) when !FlagSet(0xde8) => "11/2",
+            (2220, 9825) when !FlagSet(0xdee) => "10/2",
+            (2220, 9825) => "13/2",
+            (2217, 9825) when !FlagSet(0xdea) => "9/2",
+            (2217, 9825) => "8/2",
+            (2221, 9825) when position.X < -1200 => "12/2",
+            (2221, 9825) when !FlagSet(0xde8) => "14/2",
+            (2221, 9825) when !FlagSet(0xdea) => "11/2",
+            (2221, 9825) => "13/2",
+            (2222, 9825) when field.Actors.ContainsKey(3) => "3/2",
+            (2222, 9825) when !FlagSet(0xde8) => "2/2",
+            (2222, 9825) => "5/3",
+            (2222, 9830) => "4/3",
             (2211, 9550) => "13/2",
             (2250, 9700) => GearPurchase(session, OeilvertShop) >= 0 ? "4/3" : "1/2",
             (2251, 9700) => "4/2",

@@ -627,6 +627,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
     [Theory]
     [InlineData(16, TriangleBlend.Subtract)]
+    [InlineData(1 << 17, TriangleBlend.PremultipliedAlpha)]
     [InlineData(1 << 19, TriangleBlend.Alpha)]
     [InlineData(1 << 29, TriangleBlend.Add)]
     public void InstalledStatusMarkersTrackCharacterJoints(int status, TriangleBlend blend)
@@ -644,6 +645,7 @@ public sealed class Ff9BattleEffectRenderingTests
         Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], 1);
         BattleStatusMark marker = Assert.Single(resources.StatusCatalog.Marks, value => value.Mask == status);
         int joint = resources.StatusCatalog.Characters[progress.Party.Members[0].SerialId][marker.Anchor].Bone;
+        Ff9BattleRenderer.View view = Ff9BattleRenderer.View.Create(320, 220, [4096, 0, 0, 0, 4096, 0, 0, 0, 4096, 0, 0, 2800, 280]);
 
         Sink sink = new();
         bool colored = false;
@@ -653,10 +655,15 @@ public sealed class Ff9BattleEffectRenderingTests
             battle.Tick();
             effects.Prepare(battle);
             sink.Clear();
-            effects.DrawStatuses(sink, battle, 320, 220, Project);
+            effects.DrawStatuses(sink, battle, view, Joint);
             if (sink.Effects != 0)
             {
                 Assert.Equal(blend, sink.LastBlend);
+                Assert.True(sink.LastPass.PremultiplyAlpha);
+                Assert.Equal(TriangleDepthComparison.GreaterEqual, sink.LastPass.DepthComparison);
+                Assert.Equal(blend is TriangleBlend.Alpha or TriangleBlend.PremultipliedAlpha, sink.LastPass.DepthWrite);
+                Assert.Equal(blend == TriangleBlend.Add ? 0.035f : 0, sink.LastPass.MinimumCoveredColor);
+                Assert.InRange(sink.LastDepth, 0.05f, 0.2f);
                 Assert.Equal(0, sink.Effects % 2);
             }
             colored |= sink.Colored != 0;
@@ -669,11 +676,11 @@ public sealed class Ff9BattleEffectRenderingTests
         Assert.True(colored);
         Assert.True(integrated);
 
-        (Vector2, float) Project(int slot, int bone, Vector3 offset)
+        Vector3 Joint(int slot, int bone)
         {
             Assert.Equal(0, slot);
             Assert.Equal(joint, bone);
-            return (Center(slot) + new Vector2(offset.X, -offset.Y) * 0.1f, 2800);
+            return Vector3.Zero;
         }
     }
 
@@ -792,6 +799,8 @@ public sealed class Ff9BattleEffectRenderingTests
         }
 
         public TriangleBlend LastBlend { get; private set; }
+        public TriangleMaterial LastPass { get; private set; }
+        public float LastDepth { get; private set; }
         public int Scene { get; private set; }
         public int Effects { get; private set; }
         public int Colored { get; private set; }
@@ -813,7 +822,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            if (material.DepthComparison != TriangleDepthComparison.Always)
+            if (material.DepthComparison != TriangleDepthComparison.Always && (a.ReciprocalW != 1 || a.Depth != b.Depth || b.Depth != c.Depth || material.Sampler is not (TriangleSampler.PointClamp or TriangleSampler.LinearClamp)))
             {
                 Scene++;
                 return;
@@ -835,6 +844,8 @@ public sealed class Ff9BattleEffectRenderingTests
             }
 
             LastBlend = material.Blend;
+            LastPass = material;
+            LastDepth = a.Depth;
             Effects++;
             Vector2 point = (a.Position + b.Position + c.Position) / 3;
             Assert.True(float.IsFinite(point.X) && float.IsFinite(point.Y));
@@ -843,9 +854,10 @@ public sealed class Ff9BattleEffectRenderingTests
                 return;
             }
 
-            // Thin particles can be transparent at both triangle centroids but opaque
-            // along the shared diagonal through the center of the billboard.
-            if (a.Color.X + a.Color.Y + a.Color.Z > 0 && (Visible((a.Uv + b.Uv + c.Uv) / 3) || Visible((b.Uv + c.Uv) / 2)))
+            // Thin particles can miss both triangle centroids. Some animated status
+            // symbols occupy just a corner of their cell, away from the diagonal.
+            Vector2 diagonal = (b.Uv + c.Uv) / 2;
+            if (a.Color.X + a.Color.Y + a.Color.Z > 0 && (Visible((a.Uv + b.Uv + c.Uv) / 3) || Visible(diagonal) || Visible((a.Uv + diagonal) / 2)))
             {
                 Colored++;
             }

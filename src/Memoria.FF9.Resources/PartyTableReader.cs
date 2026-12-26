@@ -310,6 +310,21 @@ internal sealed partial class PartyTableReader(PEReader pe)
         return mappings;
     }
 
+    public NamingEntry[] NamingEntries(int slotCount)
+    {
+        Open("NameSettingUI");
+        int[] characters = Values("Int32");
+        Field(Stsfld, "idChar");
+        int[] slots = Values();
+        Field(Stsfld, "slot");
+        Expect(Ret);
+        if (characters.Length == 0 || characters.Length != slots.Length || characters.Any(character => (uint)character >= slots.Length) || slots.Any(slot => (uint)slot >= slotCount))
+        {
+            throw Invalid();
+        }
+        return characters.Select(character => new NamingEntry(character, slots[character])).ToArray();
+    }
+
     public string[] CharacterNames(string language)
     {
         Open("FF9TextTool", "CharacterDefaultName");

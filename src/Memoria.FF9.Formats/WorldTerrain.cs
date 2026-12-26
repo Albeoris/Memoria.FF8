@@ -59,6 +59,7 @@ public sealed class WorldMesh
     public string Name { get; }
     public Vector3[] Vertices { get; }
     public Vector3[] Normals { get; init; } = [];
+    public bool Visible { get; init; } = true;
     public Vector2[] Uvs { get; }
     public int[] Indices { get; }
     public WorldTerrain[] Terrain { get; }

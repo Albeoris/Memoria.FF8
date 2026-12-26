@@ -127,8 +127,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             }
             if (!victory.HasValue)
             {
+                effects.DrawStatuses(renderer, battle, view, Joint);
                 effects.Draw(renderer, battle, width, height, ActorCenter);
-                effects.DrawStatuses(renderer, battle, width, height, ProjectJoint);
                 Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
             }
             Ff9ScreenFilter.Draw(renderer, wipe, victory ?? openingFrame, Vector2.Zero, new Vector2(width, height));
@@ -138,14 +138,13 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             renderer.End();
         }
 
-        (Vector2, float) ProjectJoint(int slot, int bone, Vector3 offset)
+        Vector3 Joint(int slot, int bone)
         {
             if (!actors.TryGetValue(slot, out Pose? actor) || actor == null)
             {
                 throw new InvalidDataException($"Missing battle actor for status marker at slot {slot}.");
             }
-            Vector3 point = Vector3.Transform(actor.Bone(bone).Translation + offset, view.Camera);
-            return (view.Project(point), point.Length() * view.Focal / Math.Min(width / 320f, height / 220f));
+            return actor.Bone(bone).Translation;
         }
     }
 
@@ -164,7 +163,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         }
     }
 
-    private readonly record struct View(int Width, int Height, float Focal, Matrix4x4 Camera)
+    internal readonly record struct View(int Width, int Height, float Near, float Focal, Matrix4x4 Camera)
     {
         public static View Create(int width, int height, ReadOnlySpan<float> values)
         {
@@ -184,7 +183,14 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             // Normalize to the shared clipper's Z=1 near plane and offset the principal point.
             Matrix4x4 projection = Matrix4x4.CreateScale(1 / near);
             projection.M32 = -10 / (near * near);
-            return new View(width, height, near * Math.Min(width / 320f, height / 220f), camera * projection);
+            return new View(width, height, near, near * Math.Min(width / 320f, height / 220f), camera * projection);
+        }
+
+        public float CameraDistance(Vector3 point)
+        {
+            // Undo the principal point shift before measuring the distance in model units.
+            point.Y += point.Z * 10 / Near;
+            return point.Length() * Near;
         }
 
         public Vector2 Project(Vector3 point)

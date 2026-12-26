@@ -21,7 +21,7 @@ public sealed partial class Ff9Battle
             case 21:
             case 23:
             case 85:
-                return MagicDamage(actor, target, ability, ref symbols);
+                return MagicDamage(actor, target, ability, ref symbols, ref mpDamage);
             case 11:
             case 14:
             case 108:
@@ -44,9 +44,7 @@ public sealed partial class Ff9Battle
                 return ApplyStatus(target, _catalog.AddedStatuses[ability.AddedStatus], out symbols);
             }
             case 12:
-                uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~target.PermanentStatuses;
-                target.Status &= ~remove;
-                return remove == 0 ? null : 0;
+                return RemoveStatuses(target, _catalog.AddedStatuses[ability.AddedStatus]) == 0 ? null : 0;
             case 13:
                 return Revive(actor, target, ability);
             case 17:
@@ -147,7 +145,7 @@ public sealed partial class Ff9Battle
             case 83:
                 return SpearDamage(actor, target, ability);
             case 49:
-                return target.IsPlayer ? Revive(actor, target, _catalog.Abilities[73]) : MagicDamage(actor, target, ability with { Program = 9 }, ref symbols);
+                return target.IsPlayer ? Revive(actor, target, _catalog.Abilities[73]) : MagicDamage(actor, target, ability with { Program = 9 }, ref symbols, ref mpDamage);
             case 50:
                 return SixDragons(target);
             case 51:
@@ -403,7 +401,7 @@ public sealed partial class Ff9Battle
         return true;
     }
 
-    private int? MagicDamage(BattleUnit actor, BattleUnit target, BattleAttack ability, ref BattleImpactSymbol symbols)
+    private int? MagicDamage(BattleUnit actor, BattleUnit target, BattleAttack ability, ref BattleImpactSymbol symbols, ref int? mpDamage)
     {
         bool drain = ability.Program is 15 or 16;
         if (drain && (actor == target || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
@@ -415,7 +413,7 @@ public sealed partial class Ff9Battle
         {
             return null;
         }
-        if (ability.Program == 18 && ability.VisualId == 56 && _random.Byte() > 170)
+        if (ability.Program == 18 && (_currentCommand is { MeteorMiss: true } || ability.VisualId == 56 && _random.Byte() > 170))
         {
             return null;
         }
@@ -473,13 +471,8 @@ public sealed partial class Ff9Battle
             }
         }
 
-        if (drain && ability.Power <= defense)
-        {
-            return 0;
-        }
-
         int power = ability.Power + (ability.Program == 85 ? SummonBonus(actor, _currentCommand!.Value.Ability) : 0);
-        int raw = Math.Max(1, multiplier) * Math.Max(1, power - defense);
+        int raw = Math.Max(1, multiplier) * Math.Max(drain ? 0 : 1, power - defense);
         if (ability.Program == 15)
         {
             int mana = Math.Min(Math.Min(9999, raw / 4), recovery ? actor.Mp : target.Mp);
@@ -488,15 +481,19 @@ public sealed partial class Ff9Battle
                 mana = -mana;
             }
             actor.Mp = Math.Clamp(actor.Mp + mana, 0, actor.MaxMp);
-            target.Mp = Math.Clamp(target.Mp - mana, 0, target.MaxMp);
+            actor.ShowImpact(Frame, 0, false, 0, -mana);
+            mpDamage = mana;
             return 0;
         }
         int amount = CapMagicDamage(raw);
         if (drain)
         {
-            amount = Math.Min(amount, recovery ? actor.Hp : target.Hp);
-            actor.Hp = Math.Clamp(actor.Hp + (recovery ? -amount : amount), 0, actor.MaxHp);
+            // Unlike Osmose, Drain applies the rolled amount independently
+            // to both HP pools even when the target has less HP remaining.
+            int change = recovery ? -amount : amount;
+            actor.Hp = Math.Clamp(actor.Hp + change, 0, actor.MaxHp);
             actor.UpdateHealth();
+            actor.ShowImpact(Frame, -change, false, 0);
         }
 
         return recovery ? -amount : amount;
@@ -556,9 +553,13 @@ public sealed partial class Ff9Battle
                 target.Status &= ~(uint)BattleCondition.Mini;
                 continue;
             }
-            if (condition is BattleCondition.Venom or BattleCondition.Death or BattleCondition.Confuse or BattleCondition.Berserk or BattleCondition.Sleep)
+            if (condition is BattleCondition.Venom or BattleCondition.Confuse or BattleCondition.Berserk or BattleCondition.Sleep)
             {
                 InterruptOrders(target);
+            }
+            if (condition == BattleCondition.Zombie && target.IsPlayer && !target.Has(BattleCondition.Trance))
+            {
+                target.Trance = 0;
             }
             if (condition == BattleCondition.Death)
             {
@@ -570,7 +571,8 @@ public sealed partial class Ff9Battle
                 target.UpdateHealth();
                 continue;
             }
-            target.Status = (target.Status & ~status.Clear) | target.PermanentStatuses | (uint)condition;
+            RemoveStatuses(target, status.Clear);
+            target.Status |= (uint)condition;
             StartStatusTimers(target, (uint)condition);
         }
 

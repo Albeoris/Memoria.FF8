@@ -119,6 +119,18 @@ public sealed partial class UnityArchive : IDisposable
         }
     }
 
+    /// <summary>Read a local type tree or a known player layout. Use UnityAssetSet for linked schemas.</summary>
+    public UnityField ReadTree(UnityObject asset)
+    {
+        byte[] bytes = ReadObject(asset);
+        UnityTypeNode? root = Types[asset.TypeId].Root;
+        if (root == null && UnityVersion.StartsWith("5.2.", StringComparison.Ordinal))
+        {
+            root = UnityPlayerTypes.Schema(asset.ClassId);
+        }
+        return UnityField.Parse(bytes, root ?? throw new NotSupportedException($"No local layout for Unity class {asset.ClassId}."));
+    }
+
     /// <summary>Reads the leading name of a Unity NamedObject.</summary>
     public string ReadName(UnityObject asset)
     {

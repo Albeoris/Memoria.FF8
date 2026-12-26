@@ -42,7 +42,7 @@ public sealed partial class Ff9FieldRenderer
 
             int slot = key >> 8;
             int blend = state.SpriteValue(slot, 156, 15).A;
-            UnityRenderState pass = passes.Sprite[blend is >= 0 and <= 3 ? blend + 1 : 0];
+            UnityRenderState pass = passes.Sprite[blend];
             if (queue != pass.Queue || !state.SpriteVisible(slot))
             {
                 continue;
@@ -101,10 +101,6 @@ public sealed partial class Ff9FieldRenderer
             int fade = state.SpriteValue(slot, 155, 128).A;
             float divisor = loaded?.SpriteColorDivisor(command.A, fade) ?? 127f;
             TriangleMaterial material = pass.Material with { Texture = SpritePage(effect, origin), ClipRectangle = view.Clip };
-            if (blend == 3)
-            {
-                material = material with { ActorOpacity = 0.25f, ActorOpacityReplacesAlpha = true, MinimumAlpha = 0 };
-            }
             Vector2 extent = effect.Size * 2;
             Vector2 du = new((effect.Size.X - 1) / 256, 0);
             Vector2 dv = new(0, (effect.Size.Y - 1) / 256);

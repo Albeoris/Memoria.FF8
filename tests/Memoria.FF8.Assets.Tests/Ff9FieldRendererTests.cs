@@ -107,6 +107,58 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void RainInALocalVolumeRespawnsAtTheLowerBoundaryAndHoldsItsPhase()
+    {
+        FieldRainVolume volume = new("test", new Vector3(20, 1500, 40), new Vector3(21, 1501, 41), 1, 1, 16, 16);
+        FieldRain rain = new(1, 1, 37);
+        Assert.Equal(new Vector3(0, 2000, 0), Point(62));
+        Assert.Equal(new Vector3(20, -1500, 40), Point(63));
+        Assert.Equal(new Vector3(20, -1468, 40), Point(64));
+        Assert.Equal(new Vector3(20, 1988, 40), Point(172));
+        Assert.Equal(Point(63), Point(173));
+        FieldRain held = rain with { HoldFrame = rain.StartFrame + 64 };
+        Assert.Equal(Point(64), Ff9FieldRenderer.RainPosition(0, held, 500, volume.Step, volume));
+
+        Vector3 Point(int elapsed)
+        {
+            return Ff9FieldRenderer.RainPosition(0, rain, rain.StartFrame + elapsed, volume.Step, volume);
+        }
+    }
+
+    [Fact]
+    public void IifaRainUsesTheInstalledSceneVolumeAndParameterPair()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        FieldResources field = resources.LoadField(1755);
+        Assert.Null(resources.LoadField(50).RainVolume);
+        FieldRainVolume volume = Assert.IsType<FieldRainVolume>(field.RainVolume);
+        Assert.Equal(new Vector3(-1000, 1500, 1800), volume.Minimum);
+        Assert.Equal(new Vector3(5000, 2000, 3200), volume.Maximum);
+        Assert.Equal((1, 1, 16, 16), (volume.InputStrength, volume.InputSpeed, volume.Count, volume.Step));
+
+        Ff9FieldRenderer renderer = new(resources);
+        FieldState state = new() { Map = field.Id, Frame = 170, Rain = new FieldRain(1, 1, 0) };
+        var first = Draw();
+        Assert.Equal(64, first.Length);
+        Assert.Contains(first, vertex => vertex.Position.X is >= 0 and < 640 && vertex.Position.Y is >= 0 and < 448);
+        state.Frame++;
+        Assert.NotEqual(first, Draw());
+        state.Frame--;
+        Assert.Equal(first, Draw());
+        state.Rain = new FieldRain(2, 1, 0);
+        Assert.InRange(Draw().Length, 1, 32);
+
+        TriangleVertex[] Draw()
+        {
+            Capture capture = new();
+            renderer.DrawScene(capture, field, state, FieldCameraView.Resolve(field.Background!.Cameras[0], state, null));
+            return capture.Triangles.Where(t => t.Material.Texture == null && t.Material.PremultiplyAlpha && t.Material.Blend == TriangleBlend.Add).Select(t => t.Vertex).ToArray();
+        }
+    }
+
+    [Fact]
     public void WorldRainKeepsTheCameraAndFrameStableAndPremultipliesAfterInterpolation()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

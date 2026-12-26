@@ -146,6 +146,12 @@ public sealed class Ff9AutoPlayController
         {
             return Ff9AutoPlayRoute.TrapCorridorInput(session, player.Position);
         }
+        Vector3? promptTarget = Ff9AutoPlayRoute.PromptTarget(session, scenario);
+        if (promptTarget is Vector3 target && field.Bubble.HasValue && Vector3.Distance(target, player.Position) < 280)
+        {
+            path.Clear();
+            return confirm;
+        }
         string? objective = Ff9AutoPlayRoute.Objective(session, scenario, player.Position);
         // The script's map index distinguishes different entrances, including lift floors.
         int mapIndex = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals.AsSpan(2));
@@ -205,7 +211,7 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0)
         {
-            if (Ff9AutoPlayRoute.Destination(session, scenario) is Vector3 destination)
+            if ((promptTarget ?? Ff9AutoPlayRoute.Destination(session, scenario)) is Vector3 destination)
             {
                 if (failedRoute is { } retry && retry.Map == field.Map && retry.Scenario == scenario && retry.From == player.Position && retry.Target == destination && field.Frame - retry.AtFrame < Ff9Session.FieldTicksPerSecond)
                 {

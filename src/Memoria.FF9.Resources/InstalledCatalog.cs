@@ -8,6 +8,7 @@ namespace Memoria.FF9.Resources;
 public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, IReadOnlyDictionary<int, string> Backgrounds, IReadOnlyDictionary<int, int> Locations, IReadOnlyDictionary<int, string> Messages, IReadOnlyDictionary<int, string> Animations, IReadOnlyDictionary<int, string> Movies)
 {
     public IReadOnlyDictionary<(int Field, bool Player), int?> PositionCopies { get; private init; } = null!;
+    public IReadOnlyDictionary<int, int?> FullSteps { get; private init; } = null!;
     public FieldExpressionGuard ExpressionGuard { get; private init; } = null!;
     public BattleModelCatalog BattleModels { get; private init; } = null!;
     public GeometryCatalog Geometry { get; private init; } = null!;
@@ -39,6 +40,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
             TutorialIcons = interfaceData.Strings("TutorialIconSpriteName"),
             LocalizedIcons = interfaceData.Names("iconLocalizeList"),
             ExpressionGuard = party.ReadFieldExpressionGuard(),
+            FullSteps = party.ReadFullSteps(),
             PositionCopies = party.ReadPositionCopies()
         };
     }

@@ -9,7 +9,7 @@ internal sealed record Ff9BattleScreenCapture(int Frame, int SourceX, int Source
 
 internal sealed record Ff9BattleGroundCapture(int Frame, int X, int Y, int Width, int Height, int CameraX, int CameraY, int CameraZ);
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea, bool SamplesScreen, Ff9BattleScreenCapture? Screen, int NativeFrame, int? Snapshot);
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, int[] Depths, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, ControllerVibration Vibration, Ff9BattleGroundCapture? Ground, bool WritesArea, bool SamplesScreen, Ff9BattleScreenCapture? Screen, int NativeFrame, int? Snapshot);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -133,6 +133,7 @@ internal sealed partial class Ff9BattleEffectNative
 
             int counter = 0;
             byte[] buffer = new byte[1024];
+            List<int> depths = [];
             BattleEffectStyle style = resources.BattleEffectStyles[cue.Id];
             while (frames.Count < 4096)
             {
@@ -178,9 +179,11 @@ internal sealed partial class Ff9BattleEffectNative
                 finish();
                 bool writesArea = false;
                 bool samplesScreen = false;
-                byte[] packets = begin() != 0 ? ReadDraws(next, ref buffer, style, out writesArea, out samplesScreen) : [];
+                depths.Clear();
+                byte[] packets = begin() != 0 ? ReadDraws(next, ref buffer, depths, style, out writesArea, out samplesScreen) : [];
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
-                frames.Add(new Ff9BattleEffectFrame(packets, memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea, samplesScreen, screen, counter, snapshot));
+                ControllerVibration vibration = vibrationClip != null ? vibrationPlayback!.Advance(vibrationClip) : default;
+                frames.Add(new Ff9BattleEffectFrame(packets, depths.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), vibration, ground, writesArea, samplesScreen, screen, counter, snapshot));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
@@ -216,7 +219,7 @@ internal sealed partial class Ff9BattleEffectNative
         }
     }
 
-    private byte[] ReadDraws(NextPacket next, ref byte[] buffer, BattleEffectStyle style, out bool writesArea, out bool samplesScreen)
+    private byte[] ReadDraws(NextPacket next, ref byte[] buffer, List<int> depths, BattleEffectStyle style, out bool writesArea, out bool samplesScreen)
     {
         const int limit = 4 * 1024 * 1024;
         writesArea = false;
@@ -254,6 +257,10 @@ internal sealed partial class Ff9BattleEffectNative
             }
 
             retained += length;
+            if (packet.Code < 0xE0)
+            {
+                depths.Add(depth);
+            }
             if (packet.Code == 0xE1)
             {
                 currentPage = packet.Page(currentPage);
@@ -366,6 +373,9 @@ internal sealed partial class Ff9BattleEffectNative
                     return light;
                 case 118:
                     light = a;
+                    return 0;
+                case 119:
+                    SetVibration(a, address);
                     return 0;
                 case 120:
                     int[] capture = new int[7];

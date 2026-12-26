@@ -55,6 +55,7 @@ public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical
     public BattleImpactSymbol Symbols { get; init; } = Damage.HasValue ? BattleImpactSymbol.None : BattleImpactSymbol.Miss;
     public int? MpDamage { get; init; }
     public bool DirectHp { get; init; }
+    public bool ShowZeroHp { get; init; }
 }
 
 public sealed partial class BattleUnit
@@ -213,7 +214,7 @@ public sealed partial class BattleUnit
     internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
 
-    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None, bool directHp = false)
+    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None, bool directHp = false, bool showZeroHp = false)
     {
         int motion;
         if (IsPlayer)
@@ -228,14 +229,17 @@ public sealed partial class BattleUnit
         {
             symbols |= BattleImpactSymbol.Miss;
         }
-        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp };
+        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp, ShowZeroHp = showZeroHp };
     }
 
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
 
+    internal event Action<BattleUnit>? LifeChanged;
+
     internal void UpdateHealth()
     {
-        if (Hp == 0 && !Has(BattleCondition.Death))
+        bool wasDead = Has(BattleCondition.Death);
+        if (Hp == 0 && !wasDead)
         {
             FellFromLowHp = Has(BattleCondition.LowHp);
         }
@@ -248,6 +252,11 @@ public sealed partial class BattleUnit
         else if (IsPlayer && Hp * 6 <= MaxHp)
         {
             Status |= (uint)BattleCondition.LowHp;
+        }
+
+        if (wasDead != Has(BattleCondition.Death))
+        {
+            LifeChanged?.Invoke(this);
         }
     }
 

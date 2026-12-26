@@ -4,6 +4,21 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class ControllerFeedbackTests
 {
+    [Fact]
+    public void ProportionalMotorsShareIntensityAndMuteWithoutBinaryConversion()
+    {
+        List<(ushort Left, ushort Right)> sent = [];
+        ControllerFeedback feedback = new((left, right) =>
+        {
+            sent.Add((left, right));
+            return true;
+        });
+        Assert.True(feedback.Update(1, 92, new(VibrationIntensityPercent: 50)));
+        Assert.True(feedback.Update(1, 92, new(VibrationEnabled: false)));
+        Assert.Equal(((ushort)129, (ushort)11822), sent[0]);
+        Assert.Equal(((ushort)0, (ushort)0), sent[1]);
+    }
+
     [Theory]
     [InlineData(0, 0, 100, 0, 0)]
     [InlineData(64, 127, 100, 16448, 0)]

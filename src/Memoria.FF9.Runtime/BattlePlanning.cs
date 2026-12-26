@@ -138,6 +138,17 @@ public sealed partial class Ff9Battle
             }
         }
 
+        if (actor.HealsWithWeapon && !tranceSkill)
+        {
+            BattleUnit? wounded = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable && unit.Hp * 2 <= unit.MaxHp &&
+                !unit.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.Vanish | BattleCondition.Freeze) && !RestorativePending(unit))
+                .OrderBy(unit => (double)unit.Hp / unit.MaxHp).FirstOrDefault();
+            if (wounded != null)
+            {
+                return Aim(wounded.Slot, 0);
+            }
+        }
+
         if (FindItem(69) >= 0)
         {
             // A captured character belongs to the enemy formation. Its AI
@@ -181,7 +192,7 @@ public sealed partial class Ff9Battle
             return Aim(actor.Slot, -1);
         }
 
-        return Aim(enemy.Slot, 0);
+        return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
     }
 
     private bool ExploitsWeakness(BattleUnit actor, BattleUnit enemy)
@@ -256,16 +267,17 @@ public sealed partial class Ff9Battle
 
     private bool RestorativePending(BattleUnit unit)
     {
-        if (CurrentTiming is { } item && IsRestorative(item.Kind, item.Ability) && item.Impact >= Frame && (item.TargetMask & unit.Mask) != 0)
+        if (CurrentTiming is { } item && IsRestorative(item.Kind, item.Ability, item.Slot) && item.Impact >= Frame && (item.TargetMask & unit.Mask) != 0)
         {
             return true;
         }
 
-        return _commands.Any(command => IsRestorative(command.Kind, command.Ability) && (command.TargetMask & unit.Mask) != 0);
+        return _commands.Any(command => IsRestorative(command.Kind, command.Ability, command.Slot) && (command.TargetMask & unit.Mask) != 0);
 
-        bool IsRestorative(BattleActionKind kind, int ability)
+        bool IsRestorative(BattleActionKind kind, int ability, int slot)
         {
-            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program == 10;
+            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program == 10 ||
+                kind == BattleActionKind.Attack && Unit(slot).HealsWithWeapon && unit.IsPlayer && !IsUndead(unit);
         }
     }
 
@@ -386,7 +398,7 @@ public sealed partial class Ff9Battle
         }
         if (ability == null)
         {
-            if (CannotReach(actor) || (weapon.Program == 6 ? IsUndead(enemy) : actor.Supports(SupportAbility.Healer) && !IsUndead(enemy)))
+            if (CannotReach(actor) || (weapon.Program == 6 ? IsUndead(enemy) : actor.HealsWithWeapon && !IsUndead(enemy)))
             {
                 return 0;
             }

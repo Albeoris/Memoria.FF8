@@ -25,7 +25,7 @@ public sealed partial class Ff9BattleRenderer
         Matrix4x4 projection = Matrix4x4.CreateScale(1 / near);
         projection.M31 = (centerX - 128) / (near * near);
         projection.M32 = (128 - centerY) / (near * near);
-        View view = new(256, 256, near, camera * projection);
+        View view = new(256, 256, near, near, camera * projection);
         foreach (Layer layer in ground)
         {
             // The display pass preserves destination alpha. The sampled

@@ -8,43 +8,98 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleEffectRenderer
 {
-    private readonly TriangleBlend[,] effectBlends = ReadBlends(resources);
+    private readonly TriangleMaterial[,] passes = ReadPasses(resources);
 
-    private static TriangleBlend[,] ReadBlends(Ff9Resources resources)
+    private static TriangleMaterial[,] ReadPasses(Ff9Resources resources)
     {
         string[] groups = ["SFX_OPA_G", "SFX_ADD_G", "SFX_SUB_G"];
-        TriangleBlend[,] blends = new TriangleBlend[groups.Length, 2];
+        TriangleMaterial[,] materials = new TriangleMaterial[groups.Length, 2];
         for (int i = 0; i < groups.Length; i++)
         {
-            blends[i, 0] = UnityRenderState.From(resources.ReadShaderPass(groups[i])).Material.Blend;
-            blends[i, 1] = UnityRenderState.From(resources.ReadShaderPass(groups[i] + "T")).Material.Blend;
+            materials[i, 0] = UnityRenderState.From(resources.ReadShaderPass(groups[i])).Material;
+            materials[i, 1] = UnityRenderState.From(resources.ReadShaderPass(groups[i] + "T")).Material;
         }
-        return blends;
+        return materials;
     }
 
-    private readonly record struct Primitive(int Offset, int Length, int Page, Vector2 Origin);
-    private readonly List<Primitive>[] batches = Enumerable.Range(0, 12).Select(_ => new List<Primitive>()).ToArray();
+    private readonly record struct Primitive(int Offset, Vector2 Origin, float Depth);
 
-    // Each draw area has its own blend order. Preserve stream order inside
-    // the flat, textured and line groups and flush before sampling a target.
-    private void FlushPrimitives(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
+    private enum Sampling
     {
-        foreach (List<Primitive> batch in batches)
+        Default,
+        Point,
+        Sprite,
+        Display
+    }
+
+    private readonly record struct BatchKey(int Layer, EffectPageKey Page, Sampling Sampling);
+
+    private sealed class DrawBatch
+    {
+        public int Page;
+        public readonly List<Primitive> Items = [];
+    }
+
+    private readonly List<DrawBatch> pool = [];
+    private readonly Dictionary<BatchKey, DrawBatch> draws = [];
+    private readonly List<DrawBatch>[] layers = Enumerable.Range(0, 12).Select(_ => new List<DrawBatch>()).ToArray();
+
+    // A material is created at its first occurrence within a drawing area. Subsequent
+    // polygons with the same page and palette append to it, even across other draws.
+    // The blend weight belongs to that material, while shade modulation is per polygon.
+    private void Enqueue(BattleDrawPacket packet, int page, Primitive primitive, BattleEffectStyle style)
+    {
+        int layer = Layer(packet, page, style);
+        Sampling sampling = packet.ScreenCopy ? Sampling.Display : packet.PointSample ? Sampling.Point : packet.Textured && !packet.Polygon ? Sampling.Sprite : Sampling.Default;
+        BatchKey key = new(layer, packet.Textured ? EffectPageKey.FromPacket(page, packet.Palette) : default, sampling);
+        if (!draws.TryGetValue(key, out DrawBatch? batch))
         {
-            foreach (Primitive item in batch)
+            if (pool.Count == draws.Count)
             {
-                BattleDrawPacket packet = new(frame.Packets.AsSpan(item.Offset, item.Length));
-                DrawPrimitive(renderer, frame, packet, item.Page, item.Origin, scale, screen, generated, state, pages, style);
+                pool.Add(new DrawBatch());
             }
-            batch.Clear();
+            batch = pool[draws.Count];
+            batch.Page = page;
+            batch.Items.Clear();
+            draws.Add(key, batch);
+            layers[layer].Add(batch);
+        }
+        batch.Items.Add(primitive);
+    }
+
+    private void ResetDraws()
+    {
+        draws.Clear();
+        foreach (List<DrawBatch> layer in layers)
+        {
+            layer.Clear();
         }
     }
 
-    private static int Batch(int code, int abr, BattleEffectStyle style)
+    private void FlushPrimitives(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style, bool writing)
     {
-        bool semi = (code & 2) != 0;
+        foreach (List<DrawBatch> layer in layers)
+        {
+            foreach (DrawBatch batch in layer)
+            {
+                BattleDrawPacket first = new(frame.Packets.AsSpan(batch.Items[0].Offset));
+                BatchMaterial material = ResolveMaterial(frame, first, batch.Page, screen, generated, state, pages, style, writing);
+                foreach (Primitive item in batch.Items)
+                {
+                    BattleDrawPacket packet = new(frame.Packets.AsSpan(item.Offset));
+                    DrawPrimitive(renderer, packet, item.Origin, scale, item.Depth, material);
+                }
+            }
+        }
+        ResetDraws();
+    }
+
+    private static int Layer(BattleDrawPacket packet, int page, BattleEffectStyle style)
+    {
+        bool semi = packet.SemiTransparent;
+        bool subtract = semi && (page >> 5 & 3) == 2;
         int order;
-        if (semi && abr == 2)
+        if (subtract)
         {
             order = style.SubtractOrder;
         }
@@ -56,14 +111,17 @@ public sealed partial class Ff9BattleEffectRenderer
                 order++;
             }
         }
-        int group = (code & 0xfc) switch
-        {
-            0x40 or 0x50 => 3,
-            0x4c => 1,
-            0x48 => 2,
-            _ => (code & 4) == 0 ? 0 : 2
-        };
+
+        int group = packet.Line ? 3 : !packet.Textured ? 0 : semi && !subtract && packet.PointSample ? 1 : 2;
         return order * 4 + group;
+    }
+
+    // The effect vertex program places the screen plane 20 units beyond the
+    // current near plane. The ordering table supplies the remaining distance.
+    // Model and packet fragments share the same reciprocal camera-space depth.
+    internal static float PacketDepth(float near, int distance)
+    {
+        return near / Math.Clamp(near + 20 + distance, near, 65535);
     }
 
     private void DrawPackets(ITriangleRenderer renderer, int effect, Ff9BattleEffectFrame frame, Vector2 origin, float scale, TargetState? state, bool writing)
@@ -85,14 +143,12 @@ public sealed partial class Ff9BattleEffectRenderer
         }
         ScreenSample? sample = style.Transfer == EffectImageTransfer.Capture ? state?.Snapshot : writing ? pending : source;
         int page = 0;
+        int primitive = 0;
         bool inArea = false;
         int write = 0;
         CapturedPage? generated = state?.Previous;
         Vector2 offset = default;
-        foreach (List<Primitive> batch in batches)
-        {
-            batch.Clear();
-        }
+        ResetDraws();
         while (!packets.IsEmpty)
         {
             BattleDrawPacket packet = new(packets);
@@ -112,7 +168,7 @@ public sealed partial class Ff9BattleEffectRenderer
             }
             if (command == 0xE4)
             {
-                FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style);
+                FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style, writing);
                 bool opening = packet.OpensArea;
                 if (opening)
                 {
@@ -133,37 +189,38 @@ public sealed partial class Ff9BattleEffectRenderer
                 inArea = opening;
                 continue;
             }
-            if (writing != inArea || command is 0xE2 or 0xE3 or 0xE6)
+            if (command >= 0xE0)
+            {
+                continue;
+            }
+            int distance = frame.Depths[primitive++];
+            if (writing != inArea)
             {
                 continue;
             }
 
             int texturePage = packet.Page(page);
-            int group = Batch(command, texturePage >> 5 & 3, style);
-            batches[group].Add(new Primitive(frame.Packets.Length - packets.Length - length, length, texturePage, origin + offset * scale));
+            float depth = writing ? 0 : PacketDepth(frame.Camera[12], distance);
+            Primitive draw = new(frame.Packets.Length - packets.Length - length, origin + offset * scale, depth);
+            Enqueue(packet, texturePage, draw, style);
         }
         if (inArea)
         {
             throw new InvalidDataException("Unclosed battle effect drawing area.");
         }
-        FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style);
+        FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style, writing);
     }
 
-    private void DrawPrimitive(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, BattleDrawPacket packet, int texturePage, Vector2 start, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
+    private readonly record struct BatchMaterial(TriangleMaterial Surface, Vector2 Size, Vector2 Offset, float Strength, float ShadedStrength);
+
+    private BatchMaterial ResolveMaterial(Ff9BattleEffectFrame frame, BattleDrawPacket packet, int texturePage, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style, bool writing)
     {
-        Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
         bool copy = packet.ScreenCopy;
         bool textured = packet.Textured;
         int palette = packet.Palette;
         bool semi = packet.SemiTransparent;
         int abr = texturePage >> 5 & 3;
         int alpha = semi ? resources.BattleEffectAlpha[abr] : 128;
-        if (textured && !copy && (packet.Code & 1) == 0)
-        {
-            alpha = Math.Min(255, alpha * 2);
-        }
-        float strength = style.Intensity * alpha / (255f * 255f);
-        int count;
         bool feedback = textured && BattleDrawPacket.IsDisplay(texturePage);
         Vector2 uvSize = new(256);
         Vector2 uvOffset = default;
@@ -182,6 +239,7 @@ public sealed partial class Ff9BattleEffectRenderer
         {
             capture = screen?.Page ?? throw new NotSupportedException("The selected effect has no captured scene to sample.");
             uvSize = new Vector2(320, 240);
+            uvOffset.X = copy && (texturePage & 31) != 0 ? 128 : 0;
             uvOffset.Y = copy ? -1 : -0.5f;
         }
         else if (textured && (texturePage & 0x180) == 0x100)
@@ -211,6 +269,33 @@ public sealed partial class Ff9BattleEffectRenderer
                 uvSize = new Vector2(redirected.Size.X, -redirected.Size.Y);
             }
         }
+        int pass = !semi ? 0 : abr == 2 ? 2 : 1;
+        TriangleMaterial statePass = passes[pass, textured ? 1 : 0];
+        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? Texture(frame.Memory, texturePage, palette) : null);
+        TriangleSampler sampler = packet.PointSample ? TriangleSampler.PointClamp : TriangleSampler.LinearClamp;
+        float cutoff = !semi && textured ? style.Threshold : 0;
+        // Generated RGB565 pages have no depth attachment. Their opaque pass
+        // must not occlude later draws that sample the same page.
+        TriangleMaterial material = statePass with
+        {
+            Texture = image,
+            Framebuffer = capture?.Texture,
+            DepthComparison = writing ? TriangleDepthComparison.Always : statePass.DepthComparison,
+            DepthWrite = !writing && statePass.DepthWrite,
+            MinimumAlpha = cutoff,
+            Sampler = sampler
+        };
+        float strength = style.Intensity * alpha / (255f * 255f);
+        float shaded = style.Intensity * Math.Min(255, alpha * 2) / (255f * 255f);
+        return new BatchMaterial(material, uvSize, uvOffset, strength, shaded);
+    }
+
+    private static void DrawPrimitive(ITriangleRenderer renderer, BattleDrawPacket packet, Vector2 start, float scale, float depth, in BatchMaterial material)
+    {
+        Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
+        bool textured = packet.Textured;
+        float strength = textured && !packet.ScreenCopy && (packet.Code & 1) == 0 ? material.ShadedStrength : material.Strength;
+        int count;
         if (packet.Polygon)
         {
             count = packet.PolygonSize;
@@ -219,11 +304,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 Vector4 color = new(packet.Color(vertex) * strength, 1);
                 Vector2 position = packet.PolygonPosition(vertex);
                 Vector2 uv = textured ? packet.PolygonTexel(vertex) + new Vector2(0.5f) : default;
-                if (copy && feedback && (texturePage & 31) != 0)
-                {
-                    uv.X += 128;
-                }
-                vertices[vertex] = new TriangleVertex(start + position * scale, 0, 1, (uv + uvOffset) / uvSize, color);
+                vertices[vertex] = new TriangleVertex(start + position * scale, depth, 1, (uv + material.Offset) / material.Size, color);
             }
         }
         else if (packet.Line)
@@ -239,10 +320,10 @@ public sealed partial class Ff9BattleEffectRenderer
             Vector4 last = new(packet.Color(1) * strength, 1);
             Vector2 normal = Vector2.Normalize(new Vector2(a.Y - b.Y, b.X - a.X)) * 0.5f;
             count = 4;
-            vertices[0] = new TriangleVertex(a - normal, 0, 1, default, first);
-            vertices[1] = new TriangleVertex(a + normal, 0, 1, default, first);
-            vertices[2] = new TriangleVertex(b - normal, 0, 1, default, last);
-            vertices[3] = new TriangleVertex(b + normal, 0, 1, default, last);
+            vertices[0] = new TriangleVertex(a - normal, depth, 1, default, first);
+            vertices[1] = new TriangleVertex(a + normal, depth, 1, default, first);
+            vertices[2] = new TriangleVertex(b - normal, depth, 1, default, last);
+            vertices[3] = new TriangleVertex(b + normal, depth, 1, default, last);
         }
         else
         {
@@ -254,22 +335,15 @@ public sealed partial class Ff9BattleEffectRenderer
             for (int vertex = 0; vertex < 4; vertex++)
             {
                 Vector2 side = new(vertex & 1, vertex >> 1);
-                Vector2 uv = (texel + new Vector2(0.5f) + side * (size - Vector2.One) + uvOffset) / uvSize;
-                vertices[vertex] = new TriangleVertex(start + (corner + side * size) * scale, 0, 1, uv, color);
+                Vector2 uv = (texel + new Vector2(0.5f) + side * (size - Vector2.One) + material.Offset) / material.Size;
+                vertices[vertex] = new TriangleVertex(start + (corner + side * size) * scale, depth, 1, uv, color);
             }
         }
 
-        int pass = !semi ? 0 : abr == 2 ? 2 : 1;
-        TriangleBlend blend = effectBlends[pass, textured ? 1 : 0];
-        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? Texture(frame.Memory, texturePage, palette) : null);
-        TriangleSampler sampler = packet.PointSample ? TriangleSampler.PointClamp : TriangleSampler.LinearClamp;
-        float cutoff = !semi && textured ? style.Threshold : 0;
-        TriangleMaterial material = new(image, blend, TriangleDepthComparison.Always, false, cutoff, sampler) { Framebuffer = capture?.Texture };
-        renderer.Draw(vertices[0], vertices[1], vertices[2], material);
+        renderer.Draw(vertices[0], vertices[1], vertices[2], material.Surface);
         if (count == 4)
         {
-            renderer.Draw(vertices[2], vertices[1], vertices[3], material);
+            renderer.Draw(vertices[2], vertices[1], vertices[3], material.Surface);
         }
     }
-
 }

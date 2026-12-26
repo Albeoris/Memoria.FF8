@@ -66,12 +66,19 @@ public sealed partial class Ff9Battle
             return;
         }
 
+        BattleActionKind previous = SelectedAction;
         SelectedAction = vertical switch
         {
             < 0 => BattleActionKind.Item,
             > 0 => BattleActionKind.Spell,
             _ => BattleActionKind.Attack
         };
+        if (previous != SelectedAction && SelectedAction == BattleActionKind.Attack)
+        {
+            // Releasing the item or spell shortcut must not turn its allied
+            // recipient into the default target of a regular weapon strike.
+            SelectedTarget = -1;
+        }
         _group = (held & Ff9Session.SpecialButton) != 0;
         UpdateTarget(direction != _previousX ? direction : 0);
         if (input.Cancel)
@@ -301,13 +308,18 @@ public sealed partial class Ff9Battle
     {
         if (SelectedTarget < 0 || !IsSelectable(Unit(SelectedTarget)))
         {
-            SelectedTarget = Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
+            SelectedTarget = SelectedAction == BattleActionKind.Attack
+                ? Units.FirstOrDefault(IsEnemyTarget)?.Slot ?? -1
+                : Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
         }
-        if (direction != 0 && SelectedTarget >= 0)
+        if (direction != 0)
         {
             int[] targets = Units.Where(IsSelectable).Select(candidate => candidate.Slot).ToArray();
-            int index = Array.IndexOf(targets, SelectedTarget);
-            SelectedTarget = targets[(index + direction + targets.Length) % targets.Length];
+            if (targets.Length != 0)
+            {
+                int index = Array.IndexOf(targets, SelectedTarget);
+                SelectedTarget = index < 0 ? targets[0] : targets[(index + direction + targets.Length) % targets.Length];
+            }
         }
     }
 
@@ -374,6 +386,10 @@ public sealed partial class Ff9Battle
         if (!candidate.Active || !candidate.Targetable)
         {
             return false;
+        }
+        if (SelectedAction == BattleActionKind.Attack)
+        {
+            return candidate.Alive;
         }
         if (SelectedAction == BattleActionKind.Item)
         {

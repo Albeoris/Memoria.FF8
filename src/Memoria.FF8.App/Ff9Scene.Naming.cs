@@ -56,7 +56,7 @@ internal sealed partial class Ff9Scene
             }
             PartyMember member = session.Progress.Party.Members[slot];
             string current = session.Progress.CharacterName(resources, member);
-            string standard = resources.Catalog.CharacterNames[member.MenuType];
+            string standard = resources.Catalog.CharacterNames[session.State.NamingCharacter ?? member.MenuType];
             faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
             namingCanvas.RegisterHostImage(0, faces.CopySprite(resources.Catalog.Portraits[member.SerialId]));
             UiImageSource portrait = new(UiImageKind.HostArtwork, 0);

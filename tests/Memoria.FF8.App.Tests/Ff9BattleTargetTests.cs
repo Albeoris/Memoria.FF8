@@ -232,6 +232,49 @@ public sealed class Ff9BattleTargetTests
         }
     }
 
+    [Theory]
+    [InlineData(23)]
+    [InlineData(445)]
+    public void InstalledSummonGroupsPalettesAndUsesTheFirstBlendWeight(int frame)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_381") == "1", "Select the installed FFIX summon.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Battle battle = Cast(resources, 2, 64, out _, mp: 240);
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer scene = new(resources, () => new Pass());
+        while (battle.Frame < command.Start + frame)
+        {
+            battle.Tick();
+        }
+
+        List<(TriangleVertex Vertex, PixelImage? Page)> triangles = [];
+        scene.Draw(new Display(gpu) { Additive = triangles }, battle, 320, 220);
+        if (frame == 23)
+        {
+            PixelImage[] texture = triangles.Select(item => item.Page).OfType<PixelImage>().ToArray();
+            Assert.Equal(10, texture.Length);
+            Assert.NotSame(texture[0], texture[6]);
+            Assert.All(texture[..6], item => Assert.Same(texture[0], item));
+            Assert.All(texture[6..], item => Assert.Same(texture[6], item));
+            int[] distances = [1856, 1856, 1840, 1840, 1696, 1696, 1856, 1856, 1696, 1696];
+            float[] depths = triangles.Where(item => item.Page != null).Select(item => item.Vertex.Depth).ToArray();
+            for (int i = 0; i < distances.Length; i++)
+            {
+                Assert.Equal(512f / (512 + 20 + distances[i]), depths[i], 6);
+            }
+        }
+        else
+        {
+            TriangleVertex edge = triangles.First(item => item.Page == null && item.Vertex.Position == new Vector2(143, 146)).Vertex;
+            Assert.Equal(89 * 1.5f * 63 / (255 * 255), edge.Color.X, 5);
+            Assert.Equal(256f / (256 + 20 + 528), edge.Depth, 6);
+        }
+    }
+
     [Fact]
     public void InstalledSummonMovesTheSubtractivePassAtTheNativeFrameBoundary()
     {
@@ -242,6 +285,13 @@ public sealed class Ff9BattleTargetTests
         Ff9Battle battle = Cast(resources, 2, 64, out _, mp: 240);
         BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
         Assert.Equal(381, resources.Party.Abilities[command.Ability].VisualId);
+        while (battle.Frame < command.Start + 51)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(new ControllerVibration(0, 92), battle.Vibration);
+        battle.Tick();
+        Assert.Equal(new ControllerVibration(0, 90), battle.Vibration);
         Pass capture = new();
         using GpuTestDevice device = new();
         using GpuTriangleRenderer gpu = new(device.Device);
@@ -312,6 +362,36 @@ public sealed class Ff9BattleTargetTests
             Assert.Equal(0, gpu.FrameReadbacks);
             Assert.Equal(0, offscreen?.FrameReadbacks);
             Assert.True(expected.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        }
+    }
+
+    [Fact]
+    public void InstalledSleepGlyphUsesTheJointDepthAndSurvivesMagnification()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_STATUS_MARKS") == "1", "Select the installed FFIX status markers.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        progress.Party.Members[0].Status = (int)resources.StatusCatalog.Marks.Single(mark => mark.Name == "sleep").Mask;
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], 1);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        battle.Tick();
+        effects.Prepare(battle);
+        Ff9BattleRenderer.View view = Ff9BattleRenderer.View.Create(640, 440, [4096, 0, 0, 0, 4096, 0, 0, 0, 4096, 0, 0, 2800, 280]);
+        Assert.True(Draw(0.05f));
+        Assert.False(Draw(0.2f));
+
+        bool Draw(float depth)
+        {
+            gpu.Begin(view.Width, view.Height, new Vector4(0, 0, 0, 1), depth);
+            effects.DrawStatuses(gpu, battle, view, (_, _) => Vector3.Zero);
+            gpu.End();
+            return GpuTestDevice.Read(gpu.Target).Any(pixel => pixel.R > 0 || pixel.G > 0 || pixel.B > 0);
         }
     }
 
@@ -470,6 +550,7 @@ public sealed class Ff9BattleTargetTests
         public bool SuppressGenerated { get; set; }
         public bool SuppressFloor { get; set; }
         public Dictionary<PixelImage, float>? PageYs { get; init; }
+        public List<(TriangleVertex Vertex, PixelImage? Page)>? Additive { get; init; }
         public bool SuppressScreen { get; set; }
         public int Aligned { get; private set; }
         public int Warped { get; private set; }
@@ -487,7 +568,14 @@ public sealed class Ff9BattleTargetTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            if (material.DepthComparison == TriangleDepthComparison.Always && material.Texture is { Width: 320, Height: 220 })
+            bool packet = material.Sampler is TriangleSampler.PointClamp or TriangleSampler.LinearClamp && a.ReciprocalW == 1 && a.Depth == b.Depth && b.Depth == c.Depth;
+            if (packet && Additive != null && material.Blend is TriangleBlend.Add or TriangleBlend.AlphaAdd)
+            {
+                Assert.Equal(TriangleDepthComparison.GreaterEqual, material.DepthComparison);
+                Assert.False(material.DepthWrite);
+                Additive.Add((c, material.Texture));
+            }
+            if (packet && material.Texture is { Width: 320, Height: 220 })
             {
                 Vector2 pixel = a.Uv * new Vector2(320, 220) - new Vector2(0.5f);
                 if (Vector2.DistanceSquared(pixel, a.Position) < 0.01f)
@@ -503,7 +591,7 @@ public sealed class Ff9BattleTargetTests
                     return;
                 }
             }
-            if (material.DepthComparison == TriangleDepthComparison.Always && material.Sampler is TriangleSampler.PointClamp or TriangleSampler.LinearClamp && material.Texture is { Height: 256 } texture)
+            if (packet && material.Texture is { Height: 256 } texture)
             {
                 if (texture.Width == 512)
                 {
@@ -621,9 +709,10 @@ public sealed class Ff9BattleTargetTests
             {
                 Blends.Add(material.Blend);
             }
-            if (material.DepthComparison != TriangleDepthComparison.Always)
+            if (width == 512)
             {
-                return;
+                Assert.Equal(TriangleDepthComparison.Always, material.DepthComparison);
+                Assert.False(material.DepthWrite);
             }
             if (material.Texture is not PixelImage texture)
             {
@@ -642,6 +731,8 @@ public sealed class Ff9BattleTargetTests
                 }
                 else
                 {
+                    Assert.Equal(TriangleDepthComparison.GreaterEqual, material.DepthComparison);
+                    Assert.InRange(a.Depth, float.Epsilon, 1);
                     Assert.InRange(a.Uv.X, 0.125f, 0.25f);
                     Generated++;
                 }

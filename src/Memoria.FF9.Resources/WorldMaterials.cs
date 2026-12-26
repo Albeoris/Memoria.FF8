@@ -8,7 +8,9 @@ public sealed class WorldMaterial
 {
     private readonly UnityTexture2D?[] frames;
     private readonly int period;
-    private readonly bool reverse;
+    private readonly WorldBeachCursor? beach;
+    private readonly WorldTextureScroll? cursor;
+    private readonly WorldTextureScroll? scroll;
     private readonly Func<int, UnityTexture2D>? paletteFrame;
     private readonly float paletteSpeed;
 
@@ -18,14 +20,16 @@ public sealed class WorldMaterial
     public UnityTexture2D? Detail { get; }
     public int FrameCount => frames.Length;
 
-    internal WorldMaterial(UnityMaterial properties, string shader, UnityTexture2D? detail, UnityTexture2D?[] frames, int period = 0, bool reverse = false, float paletteSpeed = 0, Func<int, UnityTexture2D>? paletteFrame = null)
+    internal WorldMaterial(UnityMaterial properties, string shader, UnityTexture2D? detail, UnityTexture2D?[] frames, int period = 0, WorldBeachCursor? beach = null, WorldTextureScroll? cursor = null, WorldTextureScroll? scroll = null, float paletteSpeed = 0, Func<int, UnityTexture2D>? paletteFrame = null)
     {
         Properties = properties;
         Shader = shader;
         Detail = detail;
         this.frames = frames;
         this.period = period;
-        this.reverse = reverse;
+        this.beach = beach;
+        this.cursor = cursor;
+        this.scroll = scroll;
         this.paletteSpeed = paletteSpeed;
         this.paletteFrame = paletteFrame;
     }
@@ -33,15 +37,12 @@ public sealed class WorldMaterial
     public Vector2 OffsetAt(int frame)
     {
         Vector2 offset = Properties.Textures["_MainTex"].Offset;
-        float rate = Name switch
-        {
-            "Stream" => 0.018f,
-            "Falls" => 0.05f,
-            "WaterShrine_mat" or "quicksand_mat" => 0.007f,
-            _ => 0
-        };
         int elapsed = Math.Max(frame, WorldResources.StartupFrames) - WorldResources.StartupFrames;
-        return offset + new Vector2(0, elapsed * rate % 1);
+        if (scroll != null)
+        {
+            return offset + new Vector2(0, scroll.At(elapsed));
+        }
+        return Name is "WaterShrine_mat" or "quicksand_mat" ? offset + new Vector2(0, elapsed * 0.007f % 1) : offset;
     }
 
     public UnityTexture2D TextureAt(int frame)
@@ -55,16 +56,17 @@ public sealed class WorldMaterial
         }
 
         int elapsed = Math.Max(0, frame - WorldResources.StartupFrames);
-        int tick = period == 0 ? 0 : elapsed / period;
-        if (reverse && period > 0 && elapsed > 0)
+        int tick = cursor == null ? 0 : (int)cursor.At(elapsed);
+        if (beach is WorldBeachCursor start)
         {
-            // Both beaches start at frame zero. The second tests counter + 2 before taking the remainder.
+            // The second beach tests counter + 2 before taking the remainder.
             int phase = WorldResources.StartupFrames - 1 + (Name == "Beach2" ? 2 : 0);
             int last = frames.Length - 1;
-            tick = (int)(((long)elapsed + phase) / period - phase / period) % (last * 2);
+            int initial = start.Forward ? start.Frame : last * 2 - start.Frame;
+            tick = (int)(((long)elapsed + phase) / period - phase / period + initial) % (last * 2);
             tick = last - Math.Abs(tick - last);
         }
-        return frames[tick % frames.Length]!;
+        return frames[tick]!;
     }
 }
 
@@ -73,7 +75,7 @@ public sealed partial class WorldResources
     public const int StartupFrames = 5;
     public WorldTextureAnimations TextureAnimations { get; }
 
-    private readonly Dictionary<WorldMesh, UnityObject> meshOwners = [];
+    private readonly Dictionary<WorldMesh, UnityObject> materialSources = [];
     private readonly Dictionary<WorldMesh, WorldMaterial> meshMaterials = [];
     private readonly Dictionary<long, WorldMaterial> materials = [];
     private readonly Dictionary<long, UnityTexture2D> detailTextures = [];
@@ -84,17 +86,10 @@ public sealed partial class WorldResources
         {
             return material;
         }
-        if (!meshOwners.TryGetValue(mesh, out UnityObject? owner))
+        if (!materialSources.TryGetValue(mesh, out UnityObject? entry))
         {
             throw new ArgumentException("The mesh belongs to a different world.", nameof(mesh));
         }
-
-        byte[] renderer = Component(owner, 23);
-        if (Number(renderer, 56) != 1)
-        {
-            throw new NotSupportedException($"Expected one material on world mesh '{mesh.Name}'.");
-        }
-        UnityObject entry = Reference(renderer, 60, 21);
         if (!materials.TryGetValue(entry.PathId, out material))
         {
             material = ReadWorldMaterial(entry);
@@ -108,7 +103,7 @@ public sealed partial class WorldResources
     {
         if (reference.FileId != 0 || !archive.Objects.TryGetValue(reference.PathId, out UnityObject? obj) || obj.ClassId != classId)
         {
-            throw new InvalidDataException($"Invalid world material reference to class {classId}.");
+            throw new InvalidDataException($"Invalid local world object reference to class {classId}.");
         }
         return obj;
     }
@@ -145,15 +140,13 @@ public sealed partial class WorldResources
         }
 
         UnityObject texture = Local(main.Texture, 28);
-        int period = name switch
+        WorldTextureBank bank = Scene.Textures;
+        if (bank.Layers.TryGetValue(name, out WorldScrollLayer layer))
         {
-            "Beach1" => TextureAnimations.Frames[0].Speed,
-            "Beach2" => TextureAnimations.Frames[1].Speed,
-            "Sea6" => 4,
-            "Sea1" or "Sea2" or "Sea3" or "Sea4" or "Sea5" or "River" or "RiverJoint" => 5,
-            _ => 0
-        };
-        if (period == 0)
+            float speed = name == "Falls" ? 0.05f : 0.018f;
+            return new WorldMaterial(properties, shader, detail, [archive.ReadTexture2D(texture)], scroll: new WorldTextureScroll(layer.Offset, speed, 1));
+        }
+        if (name is not ("Beach1" or "Beach2" or "Sea1" or "Sea2" or "Sea3" or "Sea4" or "Sea5" or "Sea6" or "River" or "RiverJoint"))
         {
             return new WorldMaterial(properties, shader, detail, [archive.ReadTexture2D(texture)]);
         }
@@ -163,13 +156,51 @@ public sealed partial class WorldResources
         {
             throw new InvalidDataException($"Missing frame suffix on world texture '{frameName}'.");
         }
-        bool beach = name is "Beach1" or "Beach2";
-        UnityTexture2D[] frames = new UnityTexture2D[beach || name == "Sea6" ? 4 : 6];
+        string stem = frameName[..split];
+        string key = name.StartsWith("Sea", StringComparison.Ordinal) ? "Sea_" + stem : name;
+        if (!bank.Sequences.TryGetValue(key, out WorldTextureSequence sequence))
+        {
+            throw new InvalidDataException($"Missing texture sequence for '{name}'.");
+        }
+        if (!sequence.Enabled)
+        {
+            return new WorldMaterial(properties, shader, detail, [archive.ReadTexture2D(texture)]);
+        }
+        int count;
+        int period = 0;
+        WorldBeachCursor? beach = null;
+        WorldTextureScroll? cursor = null;
+        if (bank.Beaches.TryGetValue(name, out WorldBeachCursor start))
+        {
+            count = 4;
+            beach = start;
+            period = TextureAnimations.Frames[name == "Beach1" ? 0 : 1].Speed;
+            if (period <= 0)
+            {
+                throw new InvalidDataException($"Invalid beach animation period for '{name}'.");
+            }
+        }
+        else
+        {
+            WorldPaletteCursor palette = name switch
+            {
+                "Sea6" => bank.Sea6,
+                "River" or "RiverJoint" => bank.River,
+                _ => bank.Sea
+            };
+            count = palette.Limit;
+            cursor = new WorldTextureScroll(palette.Offset, name == "Sea6" ? 0.25f : 0.2f, count);
+        }
+        if (count > sequence.Textures.Count)
+        {
+            throw new InvalidDataException($"Too few slots for world texture '{name}'.");
+        }
+        UnityTexture2D[] frames = new UnityTexture2D[count];
         for (int i = 0; i < frames.Length; i++)
         {
-            frames[i] = archive.ReadTexture2D(Asset($"textures/{frameName[..split]}_{i}.png"));
+            frames[i] = archive.ReadTexture2D(Asset($"textures/{stem}_{i}.png"));
         }
-        return new WorldMaterial(properties, shader, detail, frames, period, beach);
+        return new WorldMaterial(properties, shader, detail, frames, period, beach, cursor);
     }
 
     private WorldMaterial ReadVolcano(UnityMaterial properties, string shader, UnityTexture2D? detail, UnityRenderTexture target)

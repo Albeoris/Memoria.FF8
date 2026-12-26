@@ -112,6 +112,8 @@ public static partial class UnityTests
             files.AddRange(names.Select(name => set.Open(Path.Combine(data, name))));
             files.AddRange(Directory.GetFiles(data, "sharedassets*.assets").Select(set.Open));
             files.AddRange(Directory.GetFiles(data, "level*").Where(path => int.TryParse(Path.GetFileName(path).AsSpan(5), out _)).Select(set.Open));
+            UnityArchive main = files.Single(file => Path.GetFileName(file.SourcePath) == "mainData");
+            Require(main.Objects.Values.Where(UnityArchive.IsProjectManager).Select(o => o.ClassId).Distinct().Count() == 20, "installed project managers");
             HashSet<int> classes = [];
             HashSet<int> formats = [];
             Dictionary<(UnityArchive, long), CheckedShader> shaders = [];
@@ -184,11 +186,11 @@ public static partial class UnityTests
 
         switch (asset.ClassId)
         {
-            case 1 when first:
+            case 1:
                 Require(file.ReadGameObject(asset).Components.Count > 0, "GameObject components");
                 break;
-            case 4 when first:
-            case 224 when first:
+            case 4:
+            case 224:
                 Require((file.ReadTransform(asset).Rect != null) == (asset.ClassId == 224), "Transform kind");
                 break;
             case 20:
@@ -286,7 +288,16 @@ public static partial class UnityTests
                 Require(light.Intensity >= 0 && set.Resolve(file, light.Owner).Asset.ClassId == 1, "light intensity and owner");
                 break;
             case 111:
-                file.ReadAnimation(asset);
+                UnityAnimation animation = file.ReadAnimation(asset);
+                Require(set.Resolve(file, animation.Owner).Asset.ClassId == 1, "animation owner");
+                if (!animation.DefaultClip.IsNull)
+                {
+                    Require(animation.Clips.Contains(animation.DefaultClip) && animation.PlayAutomatically, "animation default clip in assigned list");
+                }
+                foreach (UnityReference assigned in animation.Clips)
+                {
+                    Require(assigned.IsNull || set.Resolve(file, assigned).Asset.ClassId == 74, "animation clip link");
+                }
                 break;
             case 114:
                 UnityMonoBehaviour behaviour = file.ReadMonoBehaviour(asset);

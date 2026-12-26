@@ -5,8 +5,45 @@ namespace Memoria.FF9.Runtime.Tests;
 
 public static partial class UnityTests
 {
+    private static void VerifyProjectManager(UnityArchive file, UnityObject asset)
+    {
+        UnityProjectManager manager = file.ReadProjectManager(asset);
+        if (manager is UnityBuildSettings settings)
+        {
+            Expect<FileNotFoundException>(() => settings.SceneFile("Unknown.unity"));
+            UnityBuildSettings duplicate = settings with { Scenes = ["Maps/WorldMap.unity", "Debug/WorldMap.unity"] };
+            Expect<InvalidDataException>(() => duplicate.SceneFile("WorldMap.unity"));
+        }
+        Require(manager switch
+        {
+            UnityTimeSettings time => time.FixedStep == 0.02f && time.TimeScale == 1,
+            UnityAudioSettings audio => audio.RealVoices == 32 && !audio.Disabled,
+            UnityInputSettings input => input.Axes.Count == 36 && input.Axes.All(axis => axis.Name != string.Empty),
+            UnityPhysics2DSettings physics => physics.LayerMasks.Count == 32 && physics.QueriesStartInColliders,
+            UnityPhysicsSettings physics => physics.LayerMasks.Count == 32 && physics.SolverIterations > 0,
+            UnityGraphicsSettings graphics => graphics.IncludedShaders.Count == 6 && graphics.PreloadedVariants.Count == 0,
+            UnityQualitySettings quality => quality.Presets.Count == 6 && quality.Current == 3 && quality.Presets[^1].SoftParticles,
+            UnityTagSettings tags => tags.Layers.Count == 32 && tags.SortingLayers.Count == 1,
+            UnityScriptMapper mapper => mapper.Shaders.Count == 279,
+            UnityMonoManager mono => mono.Scripts.Count == 991 && mono.Assemblies.Count == 8,
+            UnityNavMeshAreas navigation => navigation.Areas.Count == 32,
+            UnityPlayerSettings player => player.ScreenWidth == 1024 && player.ScreenHeight == 768 && player.Flags.Count == 50 && player.Numbers.Count == 25,
+            UnityBuildSettings build => build.SceneFile("BundleSceneSelector.unity") == "mainData" && build.SceneFile("WorldMap.unity") == "level7" && build.SceneFile("WorldMapDebug.unity") == "level19" && build.Classes.Count == 142 && build.Scripts.Count == 991,
+            UnityNetworkSettings network => network.Objects.Count == 79,
+            UnityInitialization init => init.Classes.Count == 1 && init.Methods.Single().Class == 0 && init.AfterUnity.Count == 1,
+            UnityAdSettings => asset.ClassId == 292,
+            UnityAnalyticsSettings => asset.ClassId == 303,
+            UnityEmptyManager => asset.ClassId is 98 or 155 or 301,
+            _ => false
+        }, $"typed project manager {asset.ClassId}");
+    }
+
     private static void CheckPlayerLayout(UnityArchive file, UnityObject asset, UnityField tree)
     {
+        if (UnityArchive.IsProjectManager(asset))
+        {
+            VerifyProjectManager(file, asset);
+        }
         switch (asset.ClassId)
         {
             case 11:

@@ -112,7 +112,9 @@ public sealed partial class Ff9Session
         bool arrived = distance < actor.Speed || distance == 0;
         bool passed = actor.WalkApproaching && distance > actor.LastDistance;
         Vector3 step = WalkStep(actor, offset, slide, y.HasValue);
-        Vector3 proposed = arrived ? target : actor.Position + step;
+        bool fullStep = arrived && resources.Catalog.FullSteps.TryGetValue(Field.Id, out int? scenario)
+            && (scenario == null || scenario == System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals));
+        Vector3 proposed = arrived && !fullStep ? target : actor.Position + step;
         FieldActor? contact = FindContact(actor, proposed, 0, out _);
         if (contact == null)
         {

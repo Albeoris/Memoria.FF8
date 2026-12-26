@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Text;
 
 namespace Memoria.Unity.Formats;
@@ -182,6 +183,20 @@ public sealed class UnityField
     public float Single()
     {
         return BitConverter.Int32BitsToSingle(Int32());
+    }
+
+    public Vector2 Point2() => Fixed(8).Point2();
+    public Vector3 Point3() => Fixed(12).Point();
+    public Vector4 Point4() => Fixed(16).Point4();
+    public UnityBounds Bounds() => UnityBounds.Read(Fixed(24));
+
+    private UnityReader Fixed(int size)
+    {
+        if (length != size)
+        {
+            throw new InvalidOperationException($"Expected {size} bytes for Unity field '{Node.Name}', found {length}.");
+        }
+        return Open();
     }
 
     public UnityReference Reference()

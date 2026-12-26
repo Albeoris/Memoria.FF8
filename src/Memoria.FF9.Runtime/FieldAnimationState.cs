@@ -26,6 +26,17 @@ public sealed class FieldAnimationState
         return frame / (float)length * clip.DurationSeconds;
     }
 
+    internal void SetMode(int flags, int repeats)
+    {
+        // Replacing the flag byte clears both the current execution and its
+        // freeze. The hold bit only freezes the next motion when it finishes.
+        Mode = flags & 7;
+        Repeats = repeats;
+        Executing = false;
+        Reversed = null;
+        Automatic = Clip >= 0;
+    }
+
     internal void Start(int clip, int frames)
     {
         Automatic = false;

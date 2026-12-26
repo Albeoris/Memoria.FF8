@@ -5,6 +5,44 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Session
 {
+    private void VibrationCommand(int opcode, EventArguments args)
+    {
+        if (Field.Vibration == null)
+        {
+            if (opcode == 0xf7 && args.Byte() == 0)
+            {
+                return;
+            }
+            throw new InvalidDataException($"Missing vibration data for field {Field.Id}.");
+        }
+        VibrationPlayback player = State.Vibration ??= VibrationPlayback.Create(Field.Vibration);
+        switch (opcode)
+        {
+            case 0xf6:
+                player.Play(args.Byte());
+                break;
+            case 0xf7:
+                player.Activate(args.Byte() != 0);
+                break;
+            case 0xf8:
+            case 0xf9:
+                player.Select(args.Byte(), args.Byte(), args.Byte() != 0, exclusive: opcode == 0xf8);
+                break;
+            case 0xfa:
+                player.Rate = args.Int16();
+                break;
+            case 0xfb:
+                int flags = args.Byte();
+                player.Loop = (flags & 8) != 0;
+                player.ReverseAtEnd = (flags & 16) != 0;
+                break;
+            case 0xfc:
+                player.Start = args.Byte();
+                player.End = args.Byte();
+                break;
+        }
+    }
+
     private FieldOverlay GetOverlay(int index)
     {
         if (Field.Background is not { } scene || (uint)index >= scene.Overlays.Count)
@@ -356,8 +394,7 @@ public sealed partial class Ff9Session
                 owner.Animation.DefaultSpeed = args.Byte();
                 break;
             case 0x3f:
-                owner.Animation.Mode = args.Byte() & 7;
-                owner.Animation.Repeats = args.Byte();
+                owner.Animation.SetMode(args.Byte(), args.Byte());
                 break;
             case 0x40:
             case 0xbd:
@@ -582,8 +619,7 @@ public sealed partial class Ff9Session
                 {
                     throw new NotSupportedException($"Unsupported event menu {menu}.");
                 }
-                State.Naming = Progress.Party.Find(index)?.Slot ?? throw new InvalidDataException($"Unknown name entry {index}.");
-                State.NameDraft = null;
+                OpenNamePrompt(index);
                 return EventResult.Stop;
             }
             case 0xe7:
@@ -692,17 +728,9 @@ public sealed partial class Ff9Session
                 break;
             case 0xdc:
                 return AdvanceJump(owner);
-            case 0xf7:
-                State.VibrationEnabled = args.Byte() != 0;
+            case >= 0xf6 and <= 0xfc:
+                VibrationCommand(opcode, args);
                 break;
-            case 0xf8:
-            case 0xf9:
-            {
-                int track = args.Byte();
-                int sample = args.Byte();
-                State.VibrationTracks[opcode << 16 | track << 8 | sample] = args.Byte() != 0;
-                break;
-            }
             case 0x55:
                 owner.WalkTurnSpeed = args.Byte();
                 if (owner.WalkTurnSpeed == 0)

@@ -44,7 +44,7 @@ public sealed partial class Ff9Session
         }
 
         animation.Advance();
-        if (animation.Executing || (!animation.Automatic && animation.Clip >= 0))
+        if (animation.Executing || (!animation.Automatic && animation.Clip >= 0 && (animation.Mode & 1) != 0))
         {
             return;
         }

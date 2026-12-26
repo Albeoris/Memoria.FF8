@@ -6,6 +6,7 @@ namespace Memoria.FF9.Resources;
 public sealed partial record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages)
 {
     public FieldAnimationBank? Motions { get; init; }
+    public VibrationClip? Vibration { get; init; }
     public string[][] TextTables { get; } = FieldMessages.ReadTables(Messages);
     private readonly Dictionary<int, DialogPage[]> pages = [];
 
@@ -117,6 +118,7 @@ public sealed partial class Ff9Resources : IDisposable
         return new FieldResources(id, Catalog.Events[id], script, background, scene, mesh, messages)
         {
             Visuals = background == null ? null : FieldVisuals,
+            Vibration = ReadVibration(id),
             Motions = new FieldAnimationBank(this, ReadFieldAnimations(id))
         };
     }
@@ -181,6 +183,13 @@ public sealed partial class Ff9Resources : IDisposable
             battleScenes = scenes;
         }
         return battleScenes;
+    }
+
+    public VibrationClip? ReadVibration(int id)
+    {
+        UnityArchive archive = Bundle(7);
+        string path = $"assets/resources/commonasset/vibrationdata/{Catalog.Events[id]}.bytes";
+        return archive.Assets.TryGetValue(path, out UnityObject? asset) ? VibrationClip.Read(archive.ReadTextAsset(asset)) : null;
     }
 
     public byte[] ReadEvent(string category, int id)

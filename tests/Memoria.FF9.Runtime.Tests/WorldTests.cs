@@ -20,7 +20,7 @@ public static partial class WorldTests
         {
             using Ff9Resources resources = new(gameRoot);
             WorldResources world = resources.LoadWorld();
-            TestGrid(world, 268975);
+            TestGrid(world, 268565);
             TestEntry(world);
             TestProfiles(resources, world);
             TestNavigationGraphics(resources, gameRoot);
@@ -37,7 +37,7 @@ public static partial class WorldTests
             TestFieldAnimations(resources);
             TestFieldVisibility(resources);
             TestScriptedCameras(resources);
-            TestGrid(resources.LoadWorld(9000, 4), 270119);
+            TestGrid(resources.LoadWorld(9000, 4), 269709);
             TestSpecialEncounterFlags(resources);
             TestWorldTitleProgress(resources);
             TestSession(resources);
@@ -98,6 +98,17 @@ public static partial class WorldTests
 
     private static void TestGrid(WorldResources world, int expectedTriangles)
     {
+        Require(world.Scene.Fog is { Enabled: true, HeightFog: true, Distance: true, Radial: false, Height: 29, Density: 0.07f, StartDistance: 55.5f, Shader: "Hidden/GlobalFog" }, "camera global fog component");
+        Require(world.Scene.Settings.WrapWorld && world.Scene.Rain.Enabled && world.Scene.Lights.Count == 3, "world scene settings and light rig");
+        Require(world.Scene.Lights.All(light => light is { Type: 1, Enabled: true, Intensity: 1 }), "installed directional lights");
+        WorldWeather original = world.Weather[0];
+        WorldScene dim = world.Scene with { Lights = [world.Scene.Lights[0] with { Enabled = false }, world.Scene.Lights[1] with { Intensity = 0.5f }, world.Scene.Lights[2]] };
+        Require(dim.ApplyLights(original) == (original with { Light0 = Vector3.Zero, Light1 = original.Light1 * 0.5f }), "weather preserves scene light intensities");
+        WorldTextureBank bank = world.Scene.Textures;
+        Require(bank.Sequences.Count == 10 && bank.Targets.Count == 4 && bank.Beaches.Count == 2 && bank.Layers.Count == 2, "world texture bank channels");
+        Require(bank.Sea.Limit == 6 && bank.River.Limit == 6 && bank.Sea6.Limit == 4 && bank.Sequences["Sea_11_192_64"].Textures.Count == 6, "world texture bank palette bounds");
+        Require(bank.Sequences.Values.All(s => s.Enabled && s.Material.IsNull && s.Textures.All(t => t.IsNull)), "world texture slots are populated at load time");
+        Require(world.Scene.Blocks.Count == 480 && world.Scene.Blocks.Count(b => b.Features.HasSpecialObject) == 65, "world block placements");
         int triangles = 0;
         int sea = 0;
         int switchable = 0;
@@ -108,8 +119,11 @@ public static partial class WorldTests
             for (int column = 0; column < WorldGrid.Columns; column++)
             {
                 WorldBlock block = world.Block(column, row);
+                Require(block.Placement.Number == row * WorldGrid.Columns + column && block.Column == column && block.Row == row, "block coordinates come from the scene");
                 if (block.IsSea)
                 {
+                    Require(block.FirstForm.Count == 1 && world.Material(block.FirstForm[0]).Name == "Sea4" && block.Prefab[WorldLayerSlot.Sea6].IsNull, "shared ocean fragment avoids duplicate event polygons");
+                    Require(world.TryProject(block.Origin.X + 61, block.Origin.Z - 46, out WorldLocation water) && water.Terrain.Code == 0x40E4, "shared ocean keeps the event tag on Sea4");
                     sea++;
                 }
                 if (block.Switchable)

@@ -153,7 +153,7 @@ internal sealed class BattlePerformance
             case BattleActionKind.Spear:
             case BattleActionKind.Spell:
                 BattleAttack spell = command.ReturnMagic ? battle.Resources.Scene.Attacks[action.Ability] : resources.Party.Abilities[action.Ability];
-                bool alternate = command.ShortSummon || command.CommandId is 32 or 33 || spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask);
+                bool alternate = command.ShortSummon || command.MeteorMiss || command.CommandId is 32 or 33 || spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask);
                 byte flags = command.CommandId is 57 or 58 ? (byte)1 : spell.Program == 63 ? (byte)4 : (byte)0;
                 cues = [new BattleEffectCue(alternate ? spell.SecondaryVisualId : spell.VisualId, Flags: flags)];
                 break;

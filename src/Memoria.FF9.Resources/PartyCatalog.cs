@@ -5,6 +5,7 @@ using static System.Reflection.Metadata.ILOpCode;
 namespace Memoria.FF9.Resources;
 
 public sealed record PartyProfile(int Slot, int SerialId, int Row, int VictoryPose, int MenuType);
+public readonly record struct NamingEntry(int Character, int Slot);
 public sealed record PartyBaseStats(int Dexterity, int Strength, int Magic, int Spirit, int Capacity);
 public sealed record PartyLevel(int HpFactor, int MpFactor);
 public sealed record PartyAbility(int Id, int MaxAp);
@@ -23,6 +24,7 @@ public sealed class PartyCatalog
 {
     public PartyProfile[] Profiles { get; }
     public int[] CharacterIds { get; }
+    public NamingEntry[] NamingEntries { get; }
     public int[] Categories { get; }
     public int[][] SlotCharacters { get; }
     public int[] StatLimits { get; }
@@ -76,6 +78,7 @@ public sealed class PartyCatalog
             return new PartyProfile(slot, serial, row, victory, reader.Number());
         });
         CharacterIds = reader.CharacterIds();
+        NamingEntries = reader.NamingEntries(Profiles.Length);
         reader.Open("ff9play", "FF9Play_GetCategory");
         Categories = reader.Values();
         reader.Open("ff9play", "FF9Play_GetCharID2");

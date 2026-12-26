@@ -209,23 +209,36 @@ internal static class BattleScriptTests
                 ((IBattleEventHost)battle).WriteMember(unit.Slot, 40, 0);
             }
             if (battle.CurrentTiming is { Kind: BattleActionKind.EnemyCommand } timing && battle.Frame == timing.Impact &&
-                battle.Resources.Scene.Attacks[timing.Ability] is { Program: 93 or 101 or 102 } skill)
+                battle.Resources.Scene.Attacks[timing.Ability] is { Program: 22 or 25 or 27 or 89 or 93 or 101 or 102 } skill)
             {
                 Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out byte[] variables);
                 int stock = progress.ItemCount(skill.Rate);
+                int[] before = battle.Units.Select(unit => unit.Hp).ToArray();
                 battle.Tick();
                 copy.Tick();
                 BattleAction action = battle.Actions[^1];
                 Require(action.Frame == timing.Impact && action.Program == skill.Program && !action.Miss, $"enemy skill {id} hit the indicated target");
                 Require(copy.Actions[^1] == action && copy.BattleMessage == battle.BattleMessage && globals.SequenceEqual(variables) &&
                     BattleSnapshotTests.Encode(progress).SequenceEqual(BattleSnapshotTests.Encode(resumed)), $"enemy skill {id} reproduced the contact after loading");
-                if (skill.Program == 93)
+                if (skill.Program is 22 or 25 or 27 or 89 or 93)
                 {
-                    BattleCondition status = id == 300 ? BattleCondition.Blind : BattleCondition.Confuse;
                     foreach (BattleUnit target in battle.Units.Where(unit => (unit.Mask & action.TargetMask) != 0))
                     {
-                        Require(target.Hp is > 0 and < 10 && target.Has(status) && target.Has(BattleCondition.LowHp), $"enemy skill {id} set low HP and the additional ailment");
-                        Require(target.LastImpact is { DirectHp: true } && copy.Units[target.Slot].Status == target.Status, "the status accompanies the hit reaction");
+                        Require(copy.Units[target.Slot].Hp == target.Hp && copy.Units[target.Slot].Status == target.Status, "direct HP and status changes survive loading");
+                        if (skill.Program == 89)
+                        {
+                            BattleUnit caster = battle.Units[action.Slot];
+                            Require(target.Hp == Math.Min(before[caster.Slot], target.MaxHp) && caster.Hp == Math.Min(before[target.Slot], caster.MaxHp) && action.Damage == 0, "HP exchange respects each maximum and causes no damage reaction");
+                        }
+                        else if (skill.Program == 93)
+                        {
+                            BattleCondition status = id == 300 ? BattleCondition.Blind : BattleCondition.Confuse;
+                            Require(target.Hp is > 0 and < 10 && target.Has(status) && target.Has(BattleCondition.LowHp) && target.LastImpact is { DirectHp: true }, $"enemy skill {id} set low HP and the additional ailment");
+                        }
+                        else
+                        {
+                            Require(target.Hp == skill.Power && target.LastImpact is { DirectHp: true }, "the level or single-target skill sets the specified HP directly");
+                        }
                     }
                     Require(!battle.Figures.Any(figure => figure.Frame >= action.Frame && figure.Kind == BattleFigureKind.Hp), "direct HP assignment is not displayed as numeric damage");
                 }
@@ -242,9 +255,58 @@ internal static class BattleScriptTests
         throw new InvalidOperationException($"Formation {id} did not use its expected skill.");
     }
 
+    internal static void TestTranceStatus(Ff9Resources resources)
+    {
+        const BattleCondition afflictions = BattleCondition.Silence | BattleCondition.Poison | BattleCondition.Virus;
+        BattleUnit trance = Apply(915, 4, afflictions);
+        uint remaining = (uint)afflictions & ~resources.Party.Statuses[14].Clear;
+        Require(trance.Status == (remaining | (uint)BattleCondition.Trance) && trance.Trance == 255, "scripted trance clears the installed status mask");
+        BattleUnit blocked = Apply(915, 4, BattleCondition.Zombie);
+        Require(blocked.Trance == 255 && !blocked.Has(BattleCondition.Trance), "Zombie blocks the transformation despite a full gauge");
+        BattleUnit zombie = Apply(827, 2, 0);
+        Require(zombie.Has(BattleCondition.Zombie) && zombie.Trance == 0, "Zombie drains an untransformed player's gauge");
+        BattleUnit protectedActor = Apply(827, 2, BattleCondition.Trance);
+        Require(!protectedActor.Has(BattleCondition.Zombie) && protectedActor.Trance == 111, "an active trance prevents Zombie from draining the gauge");
+
+        BattleUnit Apply(int encounter, int ability, BattleCondition initial)
+        {
+            GameProgress progress = new() { LastBattle = encounter };
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [0, -1, -1, -1];
+            PartyMember member = progress.Party.Members[0];
+            member.Trance = 111;
+            member.Status = (int)initial;
+            member.MagicEvasion = 0;
+            byte[] globals = new byte[2048];
+            globals[16] = 1;
+            Ff9Battle battle = new(resources.LoadBattle(encounter), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+            while (battle.Frame < 6)
+            {
+                battle.Tick();
+            }
+            progress.Ticks = battle.Frame;
+            Ff9Battle.Snapshot saved = battle.Capture(false) with
+            {
+                Queue = [new Ff9Battle.Command(BattleActionKind.EnemyCommand, 4, 1, ability)]
+            };
+            battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+            while (battle.Frame < 250 && !battle.Finished && battle.Actions.Count == 0)
+            {
+                battle.Tick();
+            }
+            Require(battle.Actions is [{ Slot: 4, TargetMask: 1 }], "the selected status attack reaches its target");
+            progress.Ticks = battle.Frame;
+            Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+            bool entering = encounter == 915 && initial != BattleCondition.Zombie;
+            Require(copy.Capture(false).Queue.Count(action => action.Kind == BattleActionKind.Trance) == (entering ? 1 : 0), "only an accepted transformation schedules a visual change");
+            return copy.Units[0];
+        }
+    }
+
     internal static void TestPeriodicFigures(Ff9Resources resources)
     {
-        GameProgress progress = new();
+        GameProgress progress = new() { LastBattle = 915 };
+        byte[] globals = new byte[2048];
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 1, 2, 3];
         foreach (PartyMember member in progress.Party.Members.Take(4))
@@ -259,7 +321,7 @@ internal static class BattleScriptTests
         progress.Party.Members[2].Status = 1 << 18;
         progress.Party.Members[3].Status = 1 << 6;
         progress.Party.Members[3].EquippedSupport = 1ul << (int)SupportAbility.AutoRegen;
-        Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+        Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
         IBattleEventHost script = battle;
         while (battle.Frame < 60 && battle.Figures.DistinctBy(figure => figure.Slot).Count() < 4)
         {
@@ -279,6 +341,24 @@ internal static class BattleScriptTests
             BattleFigure figure = battle.Figures.Single(item => item.Slot == slot);
             Require(figure.Amount == (slot == 2 ? -100 : 100) && battle.Units[slot].Hp == 800 - figure.Amount && battle.Units[slot].LastImpact == null, "poison damages, regen heals and undead reverse recovery");
         }
+
+        BattleUnit ally = battle.Units[3];
+        int interval = (60 - ally.Spirit) * 4 * resources.Party.Statuses[18].Interval;
+        battle.Tick();
+        battle.Tick();
+        Require(ally.PulseTime[18] > 0 && ally.PulseTime[18] < interval, "Auto-Regen has a partially spent interval");
+        script.WriteMember(3, 36, 0);
+        script.WriteMember(3, 36, 600);
+        Require(ally.PulseTime[18] == interval, "revival starts a new Auto-Regen interval");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+        for (int tick = 0; tick < (interval + 9) / 10; tick++)
+        {
+            copy.Tick();
+            Require(copy.Units[3].Hp == 600, "loading a revived unit does not advance its pulse");
+        }
+        copy.Tick();
+        Require(copy.Units[3].Hp == 500, "the first new Auto-Regen pulse still honors Zombie");
     }
 
     internal static void TestImpactSymbols(Ff9Resources resources)
@@ -352,6 +432,77 @@ internal static class BattleScriptTests
         Require(noMagic.Choices.Count > 0 && noMagic.Choices.All(choice => choice.Ability != 25) && noMagic.Choices.Any(choice => choice.Ability == 188), "the anti-magic area blocks Fire but still allows Focus");
         Ff9Battle distant = ForcedTurn(resources, 211, mage: false);
         Require(distant.BattleMessage == resources.BattleFollowText(23) && distant.CurrentTiming == null && distant.ReadySlot == null, "an unreachable target rejects the close attack and releases the turn");
+    }
+
+    internal static void TestMagicTransfer(Ff9Resources resources, int ability)
+    {
+        foreach (int encounter in new[] { 246, 915 })
+        {
+            GameProgress progress = new() { LastBattle = encounter };
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [1, -1, -1, -1];
+            PartyMember caster = progress.Party.Members[1];
+            caster.Hp = 1000;
+            caster.MaxHp = 2000;
+            caster.Mp = 100;
+            caster.MaxMp = 400;
+            caster.Magic = 25;
+            caster.Abilities = [ability];
+
+            byte[] globals = new byte[2048];
+            Ff9Battle battle = new(resources.LoadBattle(encounter), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+            IBattleEventHost script = battle;
+            script.WriteMember(0, 40, ushort.MaxValue);
+            script.WriteMember(4, 36, 50);
+            script.WriteMember(4, 38, 5);
+            while (battle.ReadySlot == null && battle.Frame < 100)
+            {
+                script.WriteMember(4, 40, 0);
+                battle.Tick();
+            }
+            Press(Ff9Session.MenuButton);
+            for (int i = 0; i < battle.Choices.Count && battle.SelectedAbility != ability; i++)
+            {
+                Press(0x40);
+            }
+            Require(battle.SelectedAbility == ability, "the caster learned the transfer spell");
+            Press(Ff9Session.ConfirmButton);
+            Press(Ff9Session.ConfirmButton);
+            BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected spell did not start.");
+            while (battle.Frame < timing.Impact)
+            {
+                script.WriteMember(4, 40, 0);
+                battle.Tick();
+            }
+            progress.Ticks = battle.Frame;
+            Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+            battle.Tick();
+            copy.Tick();
+
+            BattleUnit actor = battle.Units[0];
+            BattleUnit target = battle.Units[1];
+            Require(actor.LastImpact?.Frame == timing.Impact && target.LastImpact?.Frame == timing.Impact, "the two changes occur on contact");
+            Require(copy.Figures.SequenceEqual(battle.Figures) && copy.Units[0].LastImpact == actor.LastImpact && copy.Units[1].LastImpact == target.LastImpact, "transfer amounts through loading");
+            bool undead = encounter == 915;
+            if (ability == 39)
+            {
+                int mana = undead ? -33 : 5;
+                Require(actor.Mp == 98 + mana && target.Mp == 5 - mana && actor.LastImpact?.MpDamage == -mana && target.LastImpact?.MpDamage == mana, "Osmose is capped at available MP after paying for the spell");
+            }
+            else
+            {
+                int amount = undead ? -594 : 572;
+                Require(actor.Hp == 1000 + amount && target.Hp == Math.Max(0, 50 - amount) && actor.LastImpact?.Damage == -amount && target.LastImpact?.Damage == amount, "Drain applies the full amount independently to each HP pool");
+            }
+            BattleFigureKind kind = ability == 39 ? BattleFigureKind.Mp : BattleFigureKind.Hp;
+            Require(battle.Figures.Count == 2 && battle.Figures.All(figure => figure.Kind == kind) && battle.Figures.Sum(figure => figure.Amount) == 0, "matching figures on the caster and target");
+
+            void Press(int button)
+            {
+                battle.Tick(new FieldInput(button));
+                battle.Tick();
+            }
+        }
     }
 
     internal static void TestDrain(Ff9Resources resources, int encounter)

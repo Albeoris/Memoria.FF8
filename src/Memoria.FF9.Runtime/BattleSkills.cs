@@ -25,7 +25,7 @@ public sealed partial class Ff9Battle
         {
             return null;
         }
-        target.Status &= ~remove;
+        RemoveStatuses(target, remove & ~(uint)BattleCondition.Death);
         int divisor = actor.Supports(SupportAbility.Concentrate) ? 50 : 100;
         return -Math.Min(9999, target.MaxHp * (target.Spirit + ability.Power) / divisor);
     }

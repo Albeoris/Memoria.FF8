@@ -495,17 +495,15 @@ public sealed partial class Ff9Battle
             {
                 missed = false;
             }
+            bool directHp = program is 22 or 25 or 27 or 93;
+            bool showZeroHp = false;
             bool counter = CounterAttack(target, actor, command, ability);
             if (result is int amount)
             {
                 missed = false;
                 if ((ability.Category & 8) != 0)
                 {
-                    if (target.Has(BattleCondition.Confuse))
-                    {
-                        InterruptOrders(target);
-                    }
-                    target.Status &= ~((uint)(BattleCondition.Confuse | BattleCondition.Sleep) & ~target.PermanentStatuses);
+                    RemoveStatuses(target, (uint)(BattleCondition.Confuse | BattleCondition.Sleep));
                 }
                 if ((ability.Category & 16) != 0)
                 {
@@ -516,6 +514,22 @@ public sealed partial class Ff9Battle
                     int multiplier = reflection.Counts[target.Slot] * (actor.Supports(SupportAbility.ReflectDouble) ? 2 : 1);
                     amount = Math.Clamp(amount * multiplier, -9999, 9999);
                     result = amount;
+                }
+                if (!directHp && target.Has(BattleCondition.Petrify))
+                {
+                    showZeroHp = amount != 0;
+                    amount = 0;
+                    result = 0;
+                    if (mpDamage.HasValue)
+                    {
+                        mpDamage = 0;
+                    }
+                }
+                else if (!directHp && amount > 0 && target != actor)
+                {
+                    // A rear hit turns its recipient at contact, before a second
+                    // attacker can benefit from the same opening.
+                    target.FaceOpponent();
                 }
                 damage += amount;
                 target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
@@ -545,7 +559,7 @@ public sealed partial class Ff9Battle
             {
                 // Direct HP assignments can produce a hit pose without
                 // displaying a numerical damage figure.
-                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols, directHp: program is 22 or 25 or 27 or 93);
+                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols, directHp, showZeroHp);
             }
 
             NotifyEnemy(actor, target, command);
@@ -575,16 +589,29 @@ public sealed partial class Ff9Battle
 
     private void ChangeTrance(BattleUnit target, bool active)
     {
-        if (target.Has(BattleCondition.Trance) == active)
-        {
-            return;
-        }
-        if (!active && _eidolonOwner == target.Slot)
-        {
-            _eidolonOwner = -1;
-        }
         target.Trance = active ? byte.MaxValue : 0;
-        target.Status = active ? target.Status | (uint)BattleCondition.Trance : target.Status & ~(uint)BattleCondition.Trance;
+        if (active)
+        {
+            if (AlterStatus(target, (uint)BattleCondition.Trance) != BattleImpactSymbol.None)
+            {
+                return;
+            }
+        }
+        else
+        {
+            if (RemoveStatuses(target, (uint)BattleCondition.Trance) == 0)
+            {
+                return;
+            }
+            if (_eidolonOwner == target.Slot)
+            {
+                _eidolonOwner = -1;
+            }
+        }
+        if (ReadySlot == target.Slot && _choices.Count > 0)
+        {
+            ResetSelection();
+        }
         int pending = _commands.Count;
         _commands.Enqueue(new Command(BattleActionKind.Trance, target.Slot, target.Mask, 0));
         for (int i = 0; i < pending; i++)
@@ -782,7 +809,7 @@ public sealed partial class Ff9Battle
         {
             return IsUndead(target) ? -amount : amount;
         }
-        if (weaponStrike && actor.Supports(SupportAbility.Healer) && !IsUndead(target))
+        if (weaponStrike && actor.HealsWithWeapon && !IsUndead(target))
         {
             target.FaceOpponent();
             recovery = true;

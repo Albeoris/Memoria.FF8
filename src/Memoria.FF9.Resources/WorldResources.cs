@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Numerics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -83,7 +82,9 @@ public sealed partial class Ff9Resources
         int[] water = reader.Values("UInt32");
         reader.Field(ILOpCode.Stsfld, "w_movementWaterStatus");
         WorldLiteralReader motion = new(pe);
-        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds(), motion.Destinations(), motion.Landmarks(reader), motion.Placements(), motion.LandingZones(), motion.Rider(), motion.RayStartOffset(), ReadWorldProjection());
+        WorldScene scene = ReadWorldScene(motion.OceanPrefab());
+        WorldWeather[] weather = motion.Weather().Select(scene.ApplyLights).ToArray();
+        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), weather, motion.Sounds(), motion.Destinations(), motion.Landmarks(reader), motion.Placements(), motion.LandingZones(), motion.Rider(), motion.RayStartOffset(), scene);
 
         static ulong Mask(int[] parts)
         {
@@ -94,10 +95,14 @@ public sealed partial class Ff9Resources
 
 public sealed record WorldSound(int Attributes, IReadOnlyList<int> Ids);
 
-internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks, WorldPlacement[] Placements, WorldLandingZone[] LandingZones, WorldRider Rider, float RayStartOffset, WorldProjection Projection);
+internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks, WorldPlacement[] Placements, WorldLandingZone[] LandingZones, WorldRider Rider, float RayStartOffset, WorldScene Scene);
 
-public sealed record WorldBlock(int Column, int Row, bool IsSea, bool Switchable, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
+public sealed record WorldBlock(WorldBlockPlacement Placement, WorldBlockPrefab Prefab, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
 {
+    public int Column => Placement.InitialX;
+    public int Row => Placement.InitialY;
+    public bool IsSea => Placement.Features.IsSea;
+    public bool Switchable => Placement.Features.IsSwitchable;
     public Vector3 Origin => new(Column * WorldGrid.BlockSize, 0, -Row * WorldGrid.BlockSize);
 }
 
@@ -106,7 +111,8 @@ public sealed partial class WorldResources
     private const string Root = "assets/resources/worldmap/";
     private readonly UnityArchive archive;
     private readonly WorldBlock?[] blocks = new WorldBlock[WorldGrid.Columns * WorldGrid.Rows];
-    private readonly Dictionary<long, WorldMesh> meshes = [];
+    private WorldBlock? ocean;
+    private readonly Dictionary<(long Mesh, long Material, bool Visible), WorldMesh> meshes = [];
     private readonly byte[] map;
     private readonly WorldTables tables;
     private readonly WorldEncounter[] encounters;
@@ -114,7 +120,8 @@ public sealed partial class WorldResources
     public WorldLandmarks Landmarks => tables.Landmarks;
     public IReadOnlyList<WorldLandingZone> LandingZones => tables.LandingZones;
     public WorldRider Rider => tables.Rider;
-    public WorldProjection Projection => tables.Projection;
+    public WorldScene Scene => tables.Scene;
+    public WorldProjection Projection => new(Scene.Camera.Near, Scene.Camera.Far);
     public int ActiveForms { get; }
     public bool TwisterActive => Disc == 1 && (ActiveForms & (1 << 5)) == 0;
     public IReadOnlySet<int> AlteredBlocks { get; }
@@ -271,77 +278,100 @@ public sealed partial class WorldResources
 
     private WorldBlock ReadBlock(int column, int row, int index)
     {
-        UnityObject root = Asset($"prefabs/worlddisc{Disc}/r{row}/block[{column}][{row}].prefab");
-        byte[] component = Component(root, 114);
-        if (component.Length < 372 || Reference(component, 0, 1).PathId != root.PathId || archive.ReadName(Reference(component, 16, 115)) != "WMBlockPrefab" || Number(component, 28) != 0)
+        WorldBlockPlacement placement = Scene.Blocks[index];
+        bool sharedSea = placement.Features.IsSea;
+        if (sharedSea && ocean != null)
+        {
+            return ocean with { Placement = placement };
+        }
+        string path = sharedSea ? Scene.OceanPrefab : $"prefabs/worlddisc{Disc}/r{row}/block[{column}][{row}].prefab";
+        UnityObject root = Asset(path);
+        UnityGameObject block = archive.ReadGameObject(root);
+        UnityObject component = Component(block, 114);
+        UnityField tree = archive.ReadTree(component);
+        if (Local(tree["m_GameObject"].Reference(), 1) != root || archive.ReadMonoScript(Local(tree["m_Script"].Reference(), 115)).ClassName != "WMBlockPrefab")
         {
             throw new InvalidDataException("Invalid world block prefab component.");
         }
 
-        // MonoBehaviour header, 23 transform references, 13 aligned flags, then initial grid coordinates.
-        if (Number(component, 360) != column || Number(component, 364) != row || Number(component, 368) != index)
+        WorldBlockPrefab prefab = WorldBlockPrefab.Read(tree);
+        if (!sharedSea && (prefab.InitialX != column || prefab.InitialY != row || prefab.Number != index))
         {
             throw new InvalidDataException($"Mismatched world block coordinates for block {index}.");
         }
-        bool isSea = Number(component, 312) != 0;
-        bool switchable = Number(component, 320) != 0;
-        WorldMesh?[] slots = new WorldMesh?[23];
+        WorldMesh?[] slots = new WorldMesh?[prefab.Transforms.Count];
         for (int i = 0; i < slots.Length; i++)
         {
-            int offset = 32 + 12 * i;
-            if (Number(component, offset) == 0 && BinaryPrimitives.ReadInt64LittleEndian(component.AsSpan(offset + 4)) == 0)
+            UnityReference slot = prefab.Transforms[i];
+            if (slot.IsNull)
             {
                 continue;
             }
 
-            byte[] transform = archive.ReadObject(Reference(component, offset, 4));
-            if (transform.Length < 52 || !IdentityTransform(transform))
+            UnityTransform transform = archive.ReadTransform(Local(slot, 4));
+            if (transform.Local != new UnityLocalTransform(Vector3.Zero, Quaternion.Identity, Vector3.One))
             {
                 throw new NotSupportedException("Expected block-local world mesh coordinates.");
             }
-            UnityObject owner = Reference(transform, 0, 1);
-            byte[] filter = Component(owner, 33);
-            UnityObject asset = Reference(filter, 12, 43);
-            if (!meshes.TryGetValue(asset.PathId, out WorldMesh? mesh))
+            UnityGameObject owner = archive.ReadGameObject(Local(transform.Owner, 1));
+            UnityMeshFilter filter = archive.ReadMeshFilter(Component(owner, 33));
+            UnityRendererSettings renderer = archive.ReadRenderer(Component(owner, 23)).Settings;
+            if (filter.Owner != transform.Owner || renderer.Owner != transform.Owner || renderer.Materials.Count != 1)
+            {
+                throw new InvalidDataException($"Invalid world mesh components on '{owner.Name}'.");
+            }
+
+            UnityObject asset = Local(filter.Mesh, 43);
+            UnityObject material = Local(renderer.Materials[0], 21);
+            var key = (Mesh: asset.PathId, Material: material.PathId, Visible: owner.Active && renderer.Enabled);
+            if (!meshes.TryGetValue(key, out WorldMesh? mesh))
             {
                 UnityMesh source = UnityMesh.Read(archive, asset);
                 if (source.Submeshes.Count != 1)
                 {
                     throw new NotSupportedException($"Expected one triangle list in world mesh '{source.Name}'.");
                 }
-                mesh = new WorldMesh(source.Name, source.Vertices, source.Uvs, source.Submeshes[0], source.Tangents) { Normals = source.Normals };
-                meshes.Add(asset.PathId, mesh);
-                meshOwners.Add(mesh, owner);
+                mesh = new WorldMesh(source.Name, source.Vertices, source.Uvs, source.Submeshes[0], source.Tangents)
+                {
+                    Normals = source.Normals,
+                    Visible = key.Visible
+                };
+                meshes.Add(key, mesh);
+                materialSources.Add(mesh, material);
             }
             slots[i] = mesh;
         }
 
         IReadOnlyList<WorldMesh> first = Layers(slots, false);
-        IReadOnlyList<WorldMesh> second = switchable ? Layers(slots, true) : first;
-        return new WorldBlock(column, row, isSea, switchable, first, second);
+        IReadOnlyList<WorldMesh> second = placement.Features.IsSwitchable ? Layers(slots, true) : first;
+        WorldBlock result = new(placement, prefab, first, second);
+        if (sharedSea)
+        {
+            ocean = result;
+        }
+        return result;
     }
 
     private static IReadOnlyList<WorldMesh> Layers(WorldMesh?[] slots, bool second)
     {
         // Objects precede terrain. A block with a second sea set uses independent water surfaces.
         List<WorldMesh> layers = [];
-        Add(second ? 3 : 1);
-        Add(second ? 2 : 0);
-        if (slots[20] is not null || slots[21] is not null || slots[22] is not null)
+        Add(second ? WorldLayerSlot.ObjectForm2 : WorldLayerSlot.ObjectForm1);
+        Add(second ? WorldLayerSlot.TerrainForm2 : WorldLayerSlot.TerrainForm1);
+        if (slots[(int)WorldLayerSlot.Sea3_2] != null || slots[(int)WorldLayerSlot.Sea4_2] != null || slots[(int)WorldLayerSlot.Sea5_2] != null)
         {
-            int start = second ? 20 : 12;
-            Add(start);
-            Add(start + 1);
-            Add(start + 2);
+            Add(second ? WorldLayerSlot.Sea3_2 : WorldLayerSlot.Sea3);
+            Add(second ? WorldLayerSlot.Sea4_2 : WorldLayerSlot.Sea4);
+            Add(second ? WorldLayerSlot.Sea5_2 : WorldLayerSlot.Sea5);
         }
         else
         {
-            for (int i = 4; i < 16; i++)
+            for (WorldLayerSlot i = WorldLayerSlot.Beach1; i <= WorldLayerSlot.Sea6; i++)
             {
                 Add(i);
             }
-            Add(second ? 18 : 16);
-            Add(second ? 19 : 17);
+            Add(second ? WorldLayerSlot.VolcanoCrater2 : WorldLayerSlot.VolcanoCrater1);
+            Add(second ? WorldLayerSlot.VolcanoLava2 : WorldLayerSlot.VolcanoLava1);
         }
         if (layers.Count == 0)
         {
@@ -349,70 +379,24 @@ public sealed partial class WorldResources
         }
         return layers.AsReadOnly();
 
-        void Add(int slot)
+        void Add(WorldLayerSlot slot)
         {
-            if (slots[slot] is WorldMesh mesh)
+            if (slots[(int)slot] is WorldMesh mesh)
             {
                 layers.Add(mesh);
             }
         }
     }
 
-    private static bool IdentityTransform(byte[] data)
+    private UnityObject Component(UnityGameObject gameObject, int classId)
     {
-        ReadOnlySpan<float> identity = [0, 0, 0, 1, 0, 0, 0, 1, 1, 1];
-        for (int i = 0; i < identity.Length; i++)
+        foreach (UnityComponent component in gameObject.Components)
         {
-            if (BinaryPrimitives.ReadSingleLittleEndian(data.AsSpan(12 + i * 4)) != identity[i])
+            if (component.ClassId == classId)
             {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private byte[] Component(UnityObject gameObject, int classId)
-    {
-        if (gameObject.ClassId != 1)
-        {
-            throw new InvalidDataException("Expected a world map GameObject.");
-        }
-        byte[] data = archive.ReadObject(gameObject);
-        int count = Number(data, 0);
-        if (count < 0 || count > (data.Length - 4) / 16)
-        {
-            throw new InvalidDataException("Invalid world map component count.");
-        }
-        for (int i = 0; i < count; i++)
-        {
-            if (Number(data, 4 + 16 * i) == classId)
-            {
-                return archive.ReadObject(Reference(data, 8 + 16 * i, classId));
+                return Local(component.Object, classId);
             }
         }
         throw new InvalidDataException($"Missing world map component of class {classId}.");
-    }
-
-    private UnityObject Reference(byte[] data, int offset, int classId)
-    {
-        if (offset > data.Length - 12 || Number(data, offset) != 0)
-        {
-            throw new InvalidDataException("Invalid local world map reference.");
-        }
-        long id = BinaryPrimitives.ReadInt64LittleEndian(data.AsSpan(offset + 4));
-        if (!archive.Objects.TryGetValue(id, out UnityObject? item) || item.ClassId != classId)
-        {
-            throw new InvalidDataException($"Invalid world map object {id}, expected class {classId}.");
-        }
-        return item;
-    }
-
-    private static int Number(byte[] data, int offset)
-    {
-        if (offset > data.Length - 4)
-        {
-            throw new InvalidDataException("Truncated world map record.");
-        }
-        return BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset));
     }
 }

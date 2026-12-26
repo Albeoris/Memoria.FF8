@@ -23,6 +23,7 @@ internal sealed class Ff9Game : GamePresentationHost
     private readonly Ff9GameInput controls = new();
     private UiPreferences preferences;
     private ControllerDevice? controller;
+    private ControllerFeedback? feedback;
     private Ff9Scene scene = null!;
     private Ff9FieldAudio? fieldAudio;
     private long tickUnits;
@@ -53,6 +54,10 @@ internal sealed class Ff9Game : GamePresentationHost
     protected override void LoadGameContent()
     {
         controller = new ControllerDevice();
+        if (automatic == null && !captureRun && options.AcceptsPhysicalInput)
+        {
+            feedback = new ControllerFeedback(controller.SetVibration);
+        }
         scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
         session.SaveRequested += QuickSave;
         Window.TextInput += (_, input) =>
@@ -77,6 +82,7 @@ internal sealed class Ff9Game : GamePresentationHost
     protected override void OnDeactivated(object sender, EventArgs args)
     {
         physicalInput.LoseFocus();
+        feedback?.Stop();
         controls.Clear();
         keyboard.Read(default, default, false);
         base.OnDeactivated(sender, args);
@@ -145,6 +151,16 @@ internal sealed class Ff9Game : GamePresentationHost
                 controls.Sample(input, keyboard.HeldControlButtons);
             }
             Advance(gameTime.ElapsedGameTime, pad.IsConnected);
+        }
+
+        if (feedback != null)
+        {
+            ControllerVibration request = default;
+            if (IsActive && !suspended && !scene.ShowingResult && !session.State.MenuOpen)
+            {
+                request = session.Battle?.Vibration ?? session.State.Vibration?.Output ?? default;
+            }
+            feedback.Update(request.Left, request.Right, keyboard.Profile.Controller);
         }
 
         int limit = session.Battle != null || scene.ShowingResult ? preferences.BattleFps : preferences.FieldFps;
@@ -263,6 +279,7 @@ internal sealed class Ff9Game : GamePresentationHost
             fieldAudio.Dispose();
             fieldAudio = null;
         }
+        feedback?.Stop();
         controller?.Dispose();
         scene?.Dispose();
         base.UnloadContent();

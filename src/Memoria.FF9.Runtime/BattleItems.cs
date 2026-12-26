@@ -122,7 +122,7 @@ public sealed partial class Ff9Battle
                 else if (target.IsPlayer && !target.Alive)
                 {
                     target.Hp = 1 + _random.Byte() % 10;
-                    target.Status &= ~item.Status;
+                    RemoveStatuses(target, item.Status & ~(uint)BattleCondition.Death);
                 }
                 else
                 {
@@ -179,7 +179,11 @@ public sealed partial class Ff9Battle
 
         target.UpdateHealth();
         int hp = displayHp ?? previousHp - target.Hp;
-        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp);
+        if (displayHp > 0 && command.Slot != target.Slot)
+        {
+            target.FaceOpponent();
+        }
+        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp, showZeroHp: displayHp == 0);
         NotifyEnemy(Unit(command.Slot), target, command);
 
         Record(command, item.Program, hp, miss);

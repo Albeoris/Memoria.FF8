@@ -36,7 +36,16 @@ public static partial class WorldTests
             Require(materials[name] is { Shader: "WorldMap/Terrain", Detail: not null } && materials[name].Properties.Floats["_DetailMinDistance"] < 1, $"water detail bindings {name}");
         }
         Require(materials["Stream"].Shader == "WorldMap/ScrollTexture" && materials["Falls"].Shader == "WorldMap/ScrollTexture", "scrolling stream and waterfall passes");
-        Require(sea.TextureAt(0) == sea.TextureAt(9) && sea.TextureAt(10) != sea.TextureAt(0) && sea.TextureAt(35) == sea.TextureAt(0), "animated sea starts after world setup");
+        Require(sea.TextureAt(0) == sea.TextureAt(9) && sea.TextureAt(10) != sea.TextureAt(0), "animated sea starts after world setup");
+        foreach (WorldMaterial layer in new[] { sea, materials["River"], materials["RiverJoint"] })
+        {
+            Require(layer.TextureAt(30) == layer.TextureAt(25) && layer.TextureAt(31) != layer.TextureAt(30), "water index retains fractional rounding before frame five");
+            Require(layer.TextureAt(35) != layer.TextureAt(0) && layer.TextureAt(36) == layer.TextureAt(0), "water index retains fractional rounding at its first wrap");
+            Require(layer.TextureAt(37) == layer.TextureAt(0) && layer.TextureAt(10) == layer.TextureAt(41), "rewinding resets the fractional water clock");
+        }
+        WorldMaterial foam = materials["Sea6"];
+        Require(foam.FrameCount == 4 && foam.TextureAt(8) == foam.TextureAt(5) && foam.TextureAt(9) != foam.TextureAt(5), "foam uses four of its six slots");
+        Require(foam.TextureAt(int.MaxValue) == foam.TextureAt(15) && foam.TextureAt(21) == foam.TextureAt(5), "foam seek and rewind");
         WorldMaterial first = materials["Beach1"];
         WorldMaterial second = materials["Beach2"];
         Require(first.TextureAt(0).Name.EndsWith("_0", StringComparison.Ordinal) && second.TextureAt(0).Name.EndsWith("_0", StringComparison.Ordinal), "initial beach frames");

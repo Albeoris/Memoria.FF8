@@ -25,7 +25,7 @@ public sealed partial class UnityArchive
         {
             throw new InvalidDataException($"Unity object {asset.PathId} is not an AudioSource.");
         }
-        UnityField tree = UnityField.Parse(ReadObject(asset), UnityPlayerTypes.Schema(82)!);
+        UnityField tree = ReadTree(asset);
         UnityAudioCurves curves = new(
             new UnityScalarCurve(tree["rolloffCustomCurve"]),
             new UnityScalarCurve(tree["panLevelCustomCurve"]),

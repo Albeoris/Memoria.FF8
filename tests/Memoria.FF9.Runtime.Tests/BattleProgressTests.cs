@@ -224,7 +224,7 @@ internal static class BattleProgressTests
         {
             TestGuardedStance(resources);
         }
-        foreach (int id in new[] { 71, 136, 300, 612 })
+        foreach (int id in new[] { 0, 15, 23, 24, 71, 136, 191, 300, 612, 935 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
             {

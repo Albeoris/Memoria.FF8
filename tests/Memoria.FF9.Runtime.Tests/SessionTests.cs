@@ -11,6 +11,7 @@ internal static class SessionTests
     internal static void Run(string? gameRoot)
     {
         TestInventory();
+        VibrationTests.Run();
         TestDialogPages();
         TestContact();
         TestMovingFloor();
@@ -31,6 +32,7 @@ internal static class SessionTests
         TestClearAbility(resources);
         TestFrogCount(resources);
         TestScriptMenus(resources);
+        TestNamePrompts(resources);
         TestPartySelection(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
         var scene = resources.LoadField(guard.Field);
@@ -53,6 +55,7 @@ internal static class SessionTests
         AdvanceUntil(resumed, state => state.UserControl, 5000);
         Require(resumed.Field.Id == 50 && resumed.Machine.ControlId == 17 && resumed.Progress.Party.Slots.SequenceEqual([0, -1, -1, -1]), "script-controlled field and party");
         Ff9Session forward = Ff9Session.Restore(resources, resumed.Capture());
+        VibrationTests.CheckFields(resources, resumed.Capture());
         using MemoryStream save = new(resumed.Capture());
         Require(Ff9Session.ReadSaveLanguage(save) == resources.Language, "saved event language for launch");
         save.Position = 0;
@@ -68,6 +71,7 @@ internal static class SessionTests
         TestMusic(resources, resumed.Capture());
         TestFloorCommands(resources, resumed.Capture());
         TestAttachment(resources, resumed.Capture());
+        TestAnimationMode(resources, resumed.Capture());
         after.Tick(new FieldInput(0, 0, 1));
         Require(after.State.Actors[17].Position.Z > before.Z && after.State.Actors[17].Triangle >= 0, "walk after field restore");
         AdvanceUntil(resumed, state => state.Naming.HasValue, 512);
@@ -270,6 +274,25 @@ internal static class SessionTests
         Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _, player: false, scripted: true), "scripted motion cannot finish on a disabled floor");
     }
 
+    private static void TestAnimationMode(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session game = Ff9Session.Restore(resources, ready);
+        FieldActor actor = game.State.Actors[0];
+        FieldActor player = game.State.Actors[game.Machine.ControlId];
+        actor.Model = player.Model;
+        actor.Idle = player.Idle;
+        MovementTests.Commands(game, [0x3d, 0, 1, 1, 0x3f, 0, 1, 0, 0x40, 0, (byte)player.Walk, (byte)(player.Walk >> 8), 4]).Tick();
+        game.Tick();
+        Require(actor.Animation is { Executing: false, Automatic: false, Frame: 1 } && actor.Animation.Clip == player.Walk, "hold freezes the end of an explicit motion");
+        game = Ff9Session.Restore(resources, game.Capture());
+        actor = game.State.Actors[0];
+        MovementTests.Commands(game, [0x3d, 0, 0, 255, 0x3f, 0, 0, 0, 4]).Tick();
+        game.Tick();
+        Require(actor.Animation is { Automatic: true, Frame: 0 } && actor.Animation.Clip == actor.Idle, "changing animation mode releases a held motion to idle");
+        MovementTests.Commands(game, [0x40, 0, (byte)player.Walk, (byte)(player.Walk >> 8), 0x3f, 1, 0x7d, 0x87, 0, 0x7f, 2, 0x41, 0x26, 0, 15, 4]).Tick();
+        Require(actor.Animation is { Mode: 7, Repeats: 2, Executing: false } && actor.Speed == 15, "setting mode replaces execution flags and consumes both operands");
+    }
+
     private static void TestAttachment(Ff9Resources resources, byte[] ready)
     {
         Ff9Session game = Ff9Session.Restore(resources, ready);
@@ -403,6 +426,26 @@ internal static class SessionTests
             party.Members[slot].Status = 2;
         }
         Require(!PartySelection.Open(party, 4, 1).CanAccept(party), "a full party still needs a fit member");
+    }
+
+    private static void TestNamePrompts(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources);
+        Require(resources.Party.NamingEntries.Length == 12, "event name table");
+        session.OpenNamePrompt(10);
+        Require(session.State.Naming == 6 && session.State.NamingCharacter == 9, "guest name maps to a shared slot");
+        session.AcceptName("Guest");
+        session.OpenNamePrompt(6);
+        string expected = resources.Catalog.CharacterNames[6];
+        Require(session.State.NameDraft == expected && expected != "Guest", "first introduction replaces the previous occupant's name");
+        session = Ff9Session.Restore(resources, session.Capture());
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(session.Progress.Names[6] == expected && session.State.NamingCharacter == null, "default accepted by the field input route");
+        session.OpenNamePrompt(18);
+        session.AcceptName("Mira");
+        session.OpenNamePrompt(18);
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.State.Naming == 6 && session.State.NameDraft == "Mira", "rename retains a custom name across restoration");
     }
 
     private static void TestScriptMenus(Ff9Resources resources)

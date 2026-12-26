@@ -74,7 +74,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             DrawTwister(target, world, session.State.Frame, view);
         }
         int strength = session.WorldRainStrength;
-        if (strength > 0 && session.WorldPlayer is Vector3 player)
+        if (strength > 0 && world.Scene.Rain.Enabled && session.WorldPlayer is Vector3 player)
         {
             DrawRain(target, view, player, strength, session.State.Frame);
         }
@@ -113,6 +113,10 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                 }
                 foreach (WorldMesh layer in world.Layers(block))
                 {
+                    if (!layer.Visible)
+                    {
+                        continue;
+                    }
                     WorldMaterial material = world.Material(layer);
                     if (replaceObject && material.Name == "Object")
                     {

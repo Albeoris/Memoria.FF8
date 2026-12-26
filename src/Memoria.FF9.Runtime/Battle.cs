@@ -43,6 +43,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     internal readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int CommandId = 0, bool ShortSummon = false)
     {
         public byte CurseElement { get; init; }
+        public bool MeteorMiss { get; init; }
         public bool Reaction => CommandId is 49 or 50 or 51 or 52;
         public bool ReturnMagic => CommandId == 50;
         public bool PlayerOrder => Kind is BattleActionKind.Attack or BattleActionKind.Defend or BattleActionKind.Item or BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Jump or BattleActionKind.Spear;
@@ -136,6 +137,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         Units = Array.AsReadOnly(_slots.OfType<BattleUnit>().ToArray());
         Actions = _actions.AsReadOnly();
+        foreach (BattleUnit unit in Units)
+        {
+            unit.LifeChanged += OnLifeChanged;
+        }
         if (saved != null)
         {
             RestoreState(saved);

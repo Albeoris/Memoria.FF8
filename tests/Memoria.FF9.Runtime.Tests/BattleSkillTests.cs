@@ -15,6 +15,14 @@ internal static class BattleSkillTests
                 Check(resources, ability);
             }
         }
+        foreach (bool miss in new[] { false, true })
+        {
+            int effect = miss ? resources.Party.Abilities[46].SecondaryVisualId : resources.Party.Abilities[46].VisualId;
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                CheckMeteor(resources, miss);
+            }
+        }
         if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{resources.Party.Abilities[73].VisualId}") == "1")
         {
             CheckLastPhoenix(resources);
@@ -42,6 +50,59 @@ internal static class BattleSkillTests
                     }
                 }
             }
+        }
+    }
+
+    internal static void CheckMeteor(Ff9Resources resources, bool miss)
+    {
+        GameProgress progress = new() { LastBattle = 915 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [1, -1, -1, -1];
+        PartyMember caster = progress.Party.Members[1];
+        caster.Level = 50;
+        caster.Spirit = 25;
+        caster.Mp = caster.MaxMp = 400;
+        caster.Abilities = [46];
+
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        ((IBattleEventHost)battle).WriteMember(0, 40, ushort.MaxValue);
+        while (battle.ReadySlot == null && battle.Frame < 100)
+        {
+            battle.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        for (int i = 0; i < battle.Choices.Count && battle.SelectedAbility != 46; i++)
+        {
+            Press(0x40);
+        }
+        Require(battle.SelectedAbility == 46, "Meteor is in the Black Magic menu");
+        Press(Ff9Session.ConfirmButton);
+        // Rolls 50 and 51 straddle level / 2 + spirit.
+        progress.Random.State = miss ? 12u : 75u;
+        Press(Ff9Session.ConfirmButton);
+        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("Meteor did not start.");
+        int effect = miss ? 143 : 134;
+        Require(battle.Performance!.Effects.Single().EffectId == effect && timing.TargetMask == 48, "the cast selects its visual before contact");
+        while (battle.Frame < timing.Impact)
+        {
+            battle.Tick();
+        }
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress other, out _);
+        Require(copy.Performance!.Effects.Single().EffectId == effect, "the restored cast keeps its originally chosen visual");
+        battle.Tick();
+        copy.Tick();
+
+        BattleAction action = battle.Actions.Single();
+        Require(action.Miss == miss && action.Damage == (miss ? 0 : 9944) && battle.Units[0].Mp == 358, "one hit decision and one MP cost for both monsters");
+        Require(battle.Figures.Count == 2 && battle.Figures.All(figure => figure.Kind == (miss ? BattleFigureKind.Miss : BattleFigureKind.Hp)), "the two recipients agree with the selected animation");
+        Require(copy.Actions.Single() == action && copy.Figures.SequenceEqual(battle.Figures) && progress.Random.State == other.Random.State, "loading does not reroll Meteor");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
         }
     }
 

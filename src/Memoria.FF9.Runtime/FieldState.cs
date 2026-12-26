@@ -181,11 +181,12 @@ public sealed partial class FieldState
     public Dictionary<int, int> OverlayWindows { get; set; } = [];
     public Dictionary<int, OverlayMotion> OverlayMotions { get; set; } = [];
     public Dictionary<int, OverlayPosition> OverlayPositions { get; set; } = [];
-    public bool VibrationEnabled { get; set; }
-    public Dictionary<int, bool> VibrationTracks { get; set; } = [];
+    public VibrationPlayback? Vibration { get; set; }
+    public bool MenuOpen => Menu != null || Shop != null || Naming.HasValue || SavePrompt || Selection != null || QuadMist != null;
     public bool ReturningFromBattle { get; set; }
     public OverlayAnimation[] Animations { get; set; } = [];
     public int? Naming { get; set; }
+    public int? NamingCharacter { get; set; }
     public string? NameDraft { get; set; }
     public bool SavePrompt { get; set; }
     public PartySelection? Selection { get; set; }

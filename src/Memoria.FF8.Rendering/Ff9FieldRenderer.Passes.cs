@@ -12,7 +12,7 @@ public sealed partial class Ff9FieldRenderer
     {
         public readonly UnityRenderState[] Background = new UnityRenderState[5];
         public readonly UnityRenderState[] Actor = new UnityRenderState[5];
-        public readonly UnityRenderState[] Sprite = new UnityRenderState[5];
+        public readonly Ff9SpsMaterials Sprite;
         public readonly UnityRenderState MaskedActor;
         public readonly UnityRenderState Shadow;
         public readonly FieldMirrorQueue Mirror;
@@ -21,12 +21,12 @@ public sealed partial class Ff9FieldRenderer
 
         public FieldPasses(Ff9Resources resources)
         {
-            SortedSet<int> queues = [];
+            Sprite = new Ff9SpsMaterials(resources, reciprocalDepth: false);
+            SortedSet<int> queues = new(Sprite.Queues);
             for (int i = 0; i < 5; i++)
             {
                 string mode = i == 0 ? "None" : (i - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 Background[i] = Pass("FieldMap_Abr_" + mode, TriangleSampler.LinearClamp, Memoria.FF9.Formats.FieldRenderer.MinimumAlpha((FieldBlend)i));
-                Sprite[i] = Pass("FieldSPS_Abr_" + mode, TriangleSampler.LinearClamp, i == 2 ? 0 : 0.1f, i == 2 ? 0.035f : 0);
                 Actor[i] = i switch
                 {
                     0 => Pass("FieldMapActor", TriangleSampler.LinearWrap, 0.5f),
@@ -42,7 +42,7 @@ public sealed partial class Ff9FieldRenderer
             queues.Add(Mirror.Queue);
             HashSet<int> actorQueues = [.. resources.FieldActors.Queues, Mirror.Queue, MaskedActor.Queue, .. Actor.Select(pass => pass.Queue)];
             queues.UnionWith(actorQueues);
-            Layers = queues.Select(queue => new Layer(queue, actorQueues.Contains(queue), Sprite.Any(pass => pass.Queue == queue))).ToArray();
+            Layers = queues.Select(queue => new Layer(queue, actorQueues.Contains(queue), Sprite.Queues.Contains(queue))).ToArray();
 
             UnityRenderState Pass(string name, TriangleSampler sampler, float alpha, float minimumColor = 0, bool halfAlpha = false)
             {
