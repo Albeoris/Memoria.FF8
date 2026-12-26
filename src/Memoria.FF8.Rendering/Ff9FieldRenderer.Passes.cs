@@ -26,7 +26,7 @@ public sealed partial class Ff9FieldRenderer
             {
                 string mode = i == 0 ? "None" : (i - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 Background[i] = Pass("FieldMap_Abr_" + mode, TriangleSampler.LinearClamp, Memoria.FF9.Formats.FieldRenderer.MinimumAlpha((FieldBlend)i));
-                Sprite[i] = Pass("FieldSPS_Abr_" + mode, TriangleSampler.PointWrap, i == 2 ? 0 : 0.1f, i == 2 ? 0.035f : 0);
+                Sprite[i] = Pass("FieldSPS_Abr_" + mode, TriangleSampler.LinearClamp, i == 2 ? 0 : 0.1f, i == 2 ? 0.035f : 0);
                 Actor[i] = i switch
                 {
                     0 => Pass("FieldMapActor", TriangleSampler.LinearWrap, 0.5f),
@@ -86,7 +86,7 @@ public sealed partial class Ff9FieldRenderer
             }
             if (layer.Sprites)
             {
-                DrawSprites(target, state, scene.DepthShift, view, queue);
+                DrawSprites(target, state, view, queue);
             }
         }
     }

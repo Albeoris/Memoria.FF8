@@ -180,7 +180,7 @@ public static class MovementTests
         Require(resumed.State.Scroll is { Follow: true, Duration: 12, Interpolation: 0 }, "camera release consumes both operands");
     }
 
-    internal static EventMachine Commands(Ff9Session session, byte[] code)
+    internal static EventMachine Commands(IEventHost session, byte[] code)
     {
         byte[] entry = [0, 1, 0, 0, 4, 0, .. code];
         byte[] source = [(byte)'E', (byte)'V', 2, 1, .. new byte[124], 8, 0, checked((byte)entry.Length), 0, 0, 0, 0, 0, .. entry];

@@ -3,7 +3,19 @@ namespace Memoria.FF9.Formats;
 /// <summary>Rows of a 1024 by 512 word PSX framebuffer, live or serialized.</summary>
 public interface IPsxTextureSource
 {
-    ReadOnlySpan<ushort> Row(int y);
+    void CopyRow(int x, int y, Span<ushort> destination);
+}
+
+/// <summary>Source rectangle and optional linear palette shared by the decoder and texture invalidation.</summary>
+public readonly record struct PsxTextureLayout(int Page, int Palette)
+{
+    public int Depth => Page >> 7 & 3;
+    public int X => (Page & 15) * 64;
+    public int Y => (Page & 16) * 16;
+    public int RowWords => PsxTexturePage.Size >> (2 - Depth);
+    public int PaletteX => (Palette & 63) * 16;
+    public int PaletteY => Palette >> 6 & (PsxTexturePage.Height - 1);
+    public int PaletteWords => Depth == 0 ? 16 : Depth == 1 ? 256 : 0;
 }
 
 public static class PsxTexturePage
@@ -18,7 +30,8 @@ public static class PsxTexturePage
         {
             throw new ArgumentException("Expected a complete RGBA texture page.", nameof(image));
         }
-        int depth = page >> 7 & 3;
+        PsxTextureLayout layout = new(page, palette);
+        int depth = layout.Depth;
         if (depth == 3)
         {
             throw new InvalidDataException("Reserved PSX texture page format.");
@@ -28,26 +41,33 @@ public static class PsxTexturePage
         Span<ushort> colors = stackalloc ushort[256];
         if (depth < 2)
         {
-            int length = depth == 0 ? 16 : 256;
-            int x = (palette & 63) * 16;
-            int y = palette >> 6 & (Height - 1);
+            int length = layout.PaletteWords;
+            int x = layout.PaletteX;
+            int y = layout.PaletteY;
             int first = Math.Min(Width - x, length);
-            source.Row(y).Slice(x, first).CopyTo(colors);
+            source.CopyRow(x, y, colors[..first]);
             if (first < length)
             {
-                source.Row((y + 1) & (Height - 1))[..(length - first)].CopyTo(colors[first..]);
+                source.CopyRow(0, (y + 1) & (Height - 1), colors[first..length]);
             }
         }
 
-        int startX = (page & 15) * 64;
-        int startY = (page & 16) * 16;
+        int startX = layout.X;
+        int startY = layout.Y;
         int bits = 4 << depth;
+        int words = layout.RowWords;
+        int available = Math.Min(Width - startX, words);
+        Span<ushort> row = stackalloc ushort[words];
         for (int y = 0; y < Size; y++)
         {
-            ReadOnlySpan<ushort> row = source.Row(startY + y);
+            source.CopyRow(startX, startY + y, row[..available]);
+            if (available < words)
+            {
+                source.CopyRow(0, startY + y, row[available..]);
+            }
             for (int x = 0; x < Size; x++)
             {
-                int word = row[(startX + (x >> (2 - depth))) & (Width - 1)];
+                int word = row[x >> (2 - depth)];
                 if (depth < 2)
                 {
                     int index = (word >> (x * bits & 15)) & ((1 << bits) - 1);

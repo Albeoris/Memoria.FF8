@@ -89,6 +89,165 @@ internal static class BattleScriptTests
         Require(battle.Finished && battle.Result == 1 && pages == 2 && !battle.Rewards.Paid, "both result messages release the script without a normal payout");
     }
 
+    internal static void TestIncapacitatedVictory(Ff9Resources resources)
+    {
+        BattleResources source = resources.LoadBattle(915);
+        foreach (int status in new[] { 1, 2, 1 << 12 })
+        {
+            GameProgress progress = new();
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [0, -1, -1, -1];
+            PartyMember actor = progress.Party.Members[0];
+            actor.EquippedSupport = 1ul << (int)SupportAbility.AutoHaste;
+            actor.Status = 1 << 24;
+            byte[] formation = new byte[8 + 56 + 116];
+            formation[0] = 7;
+            formation[1] = formation[2] = formation[9] = 1;
+            BinaryPrimitives.WriteInt32LittleEndian(formation.AsSpan(72), status);
+            formation[76] = 100;
+            formation[80] = 15;
+            BattleMonster enemy = BattleScene.Read(formation).Monsters.Single();
+            BattleScene scene = source.Scene with
+            {
+                Flags = source.Scene.Flags & ~BattleSceneFlags.NoVictoryPose,
+                Monsters = source.Scene.Monsters.Select(_ => enemy).ToArray()
+            };
+            Ff9Battle battle = new(source with { Scene = scene }, progress, resources.Party, new byte[2048], seed: 1);
+            while (!battle.Finished && battle.Frame < 20)
+            {
+                battle.Tick();
+            }
+            Require(battle.Result == 1 && battle.VictoryPose && battle.Units.Skip(1).All(unit => unit.Alive), "incapacitated enemies end combat without a death animation");
+            Require(battle.Rewards.Gil == 0 && battle.Rewards.Experience == 0, "living enemies do not drop defeat rewards");
+            Require(battle.Units[0].Status == 1 << 19, "victory clears temporary statuses but keeps the support effect");
+        }
+    }
+
+    internal static void TestConditions(Ff9Resources resources)
+    {
+        const int trouble = 1 << 5;
+        const int confuse = 1 << 10;
+        const int berserk = 1 << 11;
+        const int heat = 1 << 24;
+        BattleResources encounter = resources.LoadBattle(915);
+        Ff9Battle party = Play(0, confuse, 2);
+        Require(party.Actions is [{ Kind: BattleActionKind.Attack, Slot: 0, TargetMask: 2, Damage: > 0 }], "confusion selects the party and then a target without menu input");
+        int damage = party.Actions[0].Damage;
+        Require(party.Units[1].Status == trouble && party.Units[1].Hp == 8000 - damage, "a physical hit removes confusion");
+        Require(party.Units[0].Hp == 8000 - damage / 2 && party.Units[0].LastImpact?.Damage == damage / 2, "trouble shares half damage once, rounded down");
+        Ff9Battle enemies = Play(0, berserk, 2);
+        Require(enemies.Actions is [{ Kind: BattleActionKind.Attack, TargetMask: 32 }] && enemies.Units[0].Status == berserk, "berserk always attacks a monster");
+        Ff9Battle burned = Play(0, heat, 0);
+        Require(!burned.Units[0].Alive && burned.CurrentTiming == null && burned.Actions.Count == 0, "heat causes KO before the submitted attack starts");
+        Require(burned.Figures.Single() is { Slot: 0, Kind: BattleFigureKind.Death }, "heat displays death even without an executing command");
+        Ff9Battle distracted = Play(2, 0, 3);
+        Require(distracted.BattleMessage == resources.BattleFollowText(27) && distracted.CurrentTiming == null && distracted.ReadySlot == null, "loss of concentration spends the turn");
+        Ff9Battle focused = Play(2, 0, 0);
+        Require(focused.Actions is [{ Kind: BattleActionKind.Attack }], "the same flag also allows an ordinary turn");
+
+        Ff9Battle Play(int slot, int status, ulong randomState)
+        {
+            GameProgress progress = new();
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [slot, 3, -1, -1];
+            foreach (int id in new[] { slot, 3 })
+            {
+                PartyMember member = progress.Party.Members[id];
+                member.Hp = member.MaxHp = 8000;
+                member.Level = 35;
+                member.Strength = 50;
+            }
+            progress.Party.Members[slot].Status = status;
+            progress.Party.Members[3].Status = confuse | trouble;
+            byte[] globals = new byte[2048];
+            globals[17] = 1;
+            Ff9Battle battle = new(encounter, progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+            IBattleEventHost script = battle;
+            while (battle.Frame < 6)
+            {
+                battle.Tick();
+            }
+            script.WriteMember(0, 40, ushort.MaxValue);
+            progress.Random.State = randomState;
+            for (int tick = 0; tick < 45 && battle.Actions.Count == 0 && battle.BattleMessage == null && battle.Units[0].Alive; tick++)
+            {
+                foreach (BattleUnit other in battle.Units.Skip(1))
+                {
+                    script.WriteMember(other.Slot, 40, 0);
+                }
+                bool forced = status is confuse or berserk;
+                Require(!forced || battle.ReadySlot != 0, "forced attacks do not open the command menu");
+                battle.Tick(new FieldInput(battle.ReadySlot == 0 ? Ff9Session.ConfirmButton : 0));
+            }
+            return battle;
+        }
+    }
+
+    internal static void TestImpactSymbols(Ff9Resources resources)
+    {
+        BattleResources source = resources.LoadBattle(915);
+        Cast(25, 1, 0, BattleImpactSymbol.Guard, BattleFigureKind.Guard);
+        Cast(25, 0, 0, BattleImpactSymbol.None, BattleFigureKind.Hp);
+        Cast(143, 0, 100, BattleImpactSymbol.Miss, BattleFigureKind.Miss);
+        Cast(143, 0, 0, BattleImpactSymbol.Death, BattleFigureKind.Death);
+
+        void Cast(int spell, int immunity, int evasion, BattleImpactSymbol symbol, BattleFigureKind kind)
+        {
+            GameProgress progress = new();
+            PartyState.Initialize(resources.Party, progress);
+            int slot = spell == 143 ? 3 : 1;
+            progress.Party.Slots = [slot, -1, -1, -1];
+            PartyMember caster = progress.Party.Members[slot];
+            caster.Level = caster.Magic = 99;
+            caster.Mp = caster.MaxMp = 400;
+            caster.Abilities = [spell];
+            Ff9Battle battle = new(source, progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+            IBattleEventHost script = battle;
+            script.WriteMember(0, 40, ushort.MaxValue);
+            while (battle.Frame < 40 && battle.ReadySlot == null)
+            {
+                Advance();
+            }
+            Press(Ff9Session.MenuButton);
+            for (int step = 0; step < battle.Choices.Count && battle.SelectedAbility != spell; step++)
+            {
+                Press(0x40);
+            }
+            Require(battle.SelectedAbility == spell, "the caster can choose the command");
+            Press(Ff9Session.ConfirmButton);
+            BattleUnit target = battle.Units.Single(unit => unit.Slot == battle.SelectedTarget);
+            script.WriteMember(target.Slot, 36, 1);
+            script.WriteMember(target.Slot, 48, immunity);
+            script.WriteMember(target.Slot, 77, evasion);
+            Press(Ff9Session.ConfirmButton);
+            while (battle.Frame < 500 && battle.Actions.Count == 0)
+            {
+                Advance();
+            }
+
+            BattleAction action = battle.Actions.Single();
+            Require(target.LastImpact?.Symbols == symbol && action.Miss == (kind == BattleFigureKind.Miss), "guard and miss have distinct outcomes");
+            Require(target.Alive == (kind is BattleFigureKind.Guard or BattleFigureKind.Miss), "only lethal damage or the Death status defeats this target");
+            BattleFigure figure = battle.Figures.Single();
+            Require(figure.Slot == target.Slot && figure.Kind == kind && figure.Amount == action.Damage, "the queued figure follows the calculation");
+
+            void Press(int buttons)
+            {
+                Advance(buttons);
+                Advance();
+            }
+
+            void Advance(int buttons = 0)
+            {
+                foreach (BattleUnit unit in battle.Units.Skip(1))
+                {
+                    script.WriteMember(unit.Slot, 40, 0);
+                }
+                battle.Tick(new FieldInput(buttons));
+            }
+        }
+    }
+
     internal static void TestRestrictions(Ff9Resources resources)
     {
         Ff9Battle noMagic = ForcedTurn(resources, 457, mage: true);

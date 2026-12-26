@@ -20,9 +20,18 @@ public readonly record struct UnityReference(int FileId, long PathId)
 
 public sealed record UnityExternalFile(string Path, string Guid, int Type, string AssetPath);
 
-public sealed record UnityBundleInfo(string PlayerVersion, string EngineVersion, string FileName);
+public sealed record UnityBundleInfo(string PlayerVersion, string EngineVersion, string FileName)
+{
+    public uint MinimumStreamedBytes { get; init; }
+    public uint LevelsRequired { get; init; }
+    public uint HeaderSize { get; init; }
+    public uint DirectorySize { get; init; }
+    public uint StoredBytes { get; init; }
+    public uint FileOffset { get; init; }
+    public uint FileSize { get; init; }
+}
 
-internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatform, UnityBundleInfo? Bundle, bool HasTypeTrees, Dictionary<int, UnitySerializedType> Types, Dictionary<long, UnityObject> Objects, List<UnityReference> Scripts, List<UnityExternalFile> Externals)
+internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatform, UnityBundleInfo? Bundle, bool HasTypeTrees, Dictionary<int, UnitySerializedType> Types, Dictionary<long, UnityObject> Objects, List<UnityReference> Scripts, List<UnityExternalFile> Externals, string UserInformation)
 {
     public static UnitySerializedFile Read(Stream stream)
     {
@@ -107,8 +116,9 @@ internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatfo
             int type = metadata.Int32();
             externals.Add(new UnityExternalFile(metadata.CString(), guid, type, assetPath));
         }
-        metadata.SkipCString(); // User information
-        return new UnitySerializedFile(unityVersion, platform, bundle, hasTypeTree, types, objects, scripts, externals);
+        string userInformation = metadata.CString();
+        metadata.Finish();
+        return new UnitySerializedFile(unityVersion, platform, bundle, hasTypeTree, types, objects, scripts, externals, userInformation);
     }
 
     private static (long Offset, long Size, UnityBundleInfo Bundle) ReadBundleDirectory(UnityReader file, Stream stream)
@@ -120,9 +130,9 @@ internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatfo
         }
         string player = file.CString();
         string engine = file.CString();
-        file.Skip(4); // Minimum streamed bytes
+        uint minimum = file.BigEndian32();
         uint headerSize = file.BigEndian32();
-        file.Skip(4); // Levels required for streaming
+        uint levelsRequired = file.BigEndian32();
         if (file.BigEndian32() != 1)
         {
             throw new NotSupportedException("Only single-level UnityRaw bundles are supported.");
@@ -131,8 +141,8 @@ internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatfo
         uint uncompressed = file.BigEndian32();
         uint total = file.BigEndian32();
         uint directorySize = file.BigEndian32();
-        file.Skip(1);
-        if (stored != uncompressed || total != stream.Length || headerSize + (long)stored != stream.Length || directorySize > stored || headerSize < file.Position)
+        if (file.Byte() != 0 || minimum > total || levelsRequired > 1 || stored != uncompressed || total != stream.Length ||
+            headerSize + (long)stored != stream.Length || directorySize > stored || headerSize < file.Position)
         {
             throw new InvalidDataException("Inconsistent UnityRaw storage sizes.");
         }
@@ -148,6 +158,16 @@ internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatfo
         {
             throw new InvalidDataException("UnityRaw directory entry is outside the data section.");
         }
-        return (headerSize + (long)offset, size, new UnityBundleInfo(player, engine, name));
+        UnityBundleInfo bundle = new(player, engine, name)
+        {
+            MinimumStreamedBytes = minimum,
+            LevelsRequired = levelsRequired,
+            HeaderSize = headerSize,
+            DirectorySize = directorySize,
+            StoredBytes = stored,
+            FileOffset = offset,
+            FileSize = size
+        };
+        return (headerSize + (long)offset, size, bundle);
     }
 }

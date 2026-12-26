@@ -49,7 +49,7 @@ internal static class Ff9AutoPlayRoute
         {
             return new FieldInput(0x10, 0, 1);
         }
-        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) or (916, 4442, 15) or (1100 or 1018, 4888, 11) && !session.State.Actors[id].Pathing)
+        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) or (916, 4442, 15) or (1100 or 1018, 4888, 11) or (1914, 7300, 34) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x40, 0, -1);
         }
@@ -132,6 +132,8 @@ internal static class Ff9AutoPlayRoute
     private const int Ether = 238;
     private const int PhoenixDown = 240;
     private const int Tent = 253;
+    private const int AlicePotion = 275;
+    private const int StudioPotion = 276;
     private const int WeaponShop = 0;
     private const int LindblumShop = 1;
     private const int CleyraWeaponShop = 5;
@@ -321,6 +323,12 @@ internal static class Ff9AutoPlayRoute
             gear.Slot = 3;
             return member.Equipment[gear.Slot] != 157 && gear.Choices(session.Catalog, session.Progress).Contains(157) ? (gear.Slot, 157) : null;
         }
+        if (scenario == 8000 && member.CharacterId == 3)
+        {
+            // Steiner faces consecutive waves without a chance to reopen the menu.
+            gear.Slot = 4;
+            return member.Equipment[4] != 208 && gear.Choices(session.Catalog, session.Progress).Contains(208) ? (4, 208) : null;
+        }
         if (scenario == 6810 && member.CharacterId == 0)
         {
             // Zidane fights alone at the Eidolon Wall.
@@ -361,9 +369,11 @@ internal static class Ff9AutoPlayRoute
         return null;
     }
 
-    private static SupportAbility? DuelSupport(PartyCatalog catalog, PartyMember member)
+    private static SupportAbility? SupportUpgrade(PartyCatalog catalog, PartyMember member)
     {
-        ReadOnlySpan<SupportAbility> priorities = [SupportAbility.ManEater, SupportAbility.AutoPotion, SupportAbility.Hp10];
+        ReadOnlySpan<SupportAbility> priorities = member.CharacterId == 3
+            ? [SupportAbility.AutoLife]
+            : [SupportAbility.ManEater, SupportAbility.AutoPotion, SupportAbility.Hp10];
         foreach (SupportAbility ability in priorities)
         {
             int id = (int)ability;
@@ -425,7 +435,7 @@ internal static class Ff9AutoPlayRoute
             for (int i = 0; i < members.Length; i++)
             {
                 PartyMember member = members[i];
-                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1) or (1414 or 1425, 5900, 1) or (1554, 6300 or 6305, 1);
+                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1) or (1414 or 1425, 5900, 1) or (1554, 6300 or 6305, 1) or (2050, 8000, 11);
                 bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
                 int item = RecoveryItem(session, member, restoreMagic);
                 if (item < 0 || progress.ItemCount(item) == 0)
@@ -456,7 +466,7 @@ internal static class Ff9AutoPlayRoute
                 break;
             }
         }
-        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and <= 5690 or 6208 or 6810 or 6890 || field.Map == 1017 && scenario == 4660)
+        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and <= 5690 or 6208 or 6810 or 6890 or 8000 || field.Map == 1017 && scenario == 4660)
         {
             GameProgress progress = session.Progress;
             PartyMember[] members = PartyMenu.Members(progress);
@@ -494,21 +504,23 @@ internal static class Ff9AutoPlayRoute
                 break;
             }
         }
-        if (scenario == 6810)
+        if (scenario is 6810 or 8000)
         {
             PartyMember[] members = PartyMenu.Members(session.Progress);
-            int index = Array.FindIndex(members, member => member.CharacterId == 0);
+            int target = scenario == 6810 ? 0 : 3;
+            int index = Array.FindIndex(members, member => member.CharacterId == target);
             if (index >= 0)
             {
-                PartyMember duelist = members[index];
-                SupportAbility? support = DuelSupport(session.Catalog, duelist);
-                if (duelist.Row != 0 || support.HasValue)
+                PartyMember member = members[index];
+                SupportAbility? support = SupportUpgrade(session.Catalog, member);
+                bool moveBack = member.Row != 0;
+                if (moveBack || support.HasValue)
                 {
                     if (menu == null)
                     {
                         return Press(Ff9Session.MenuButton);
                     }
-                    PartyAction action = duelist.Row != 0 ? PartyAction.Row : PartyAction.Support;
+                    PartyAction action = moveBack ? PartyAction.Row : PartyAction.Support;
                     if (menu.Page == PartyPage.Main)
                     {
                         return Press(menu.Action == action ? Ff9Session.ConfirmButton : 0x40);
@@ -589,6 +601,8 @@ internal static class Ff9AutoPlayRoute
             (1254, 5510, 8, 102 or 103 or 104) => StoryChoice(session.Machine.Globals, 104 - dialog.TextId),
             (1254, 5510, 8, 101 or 105 or 224 or 230) => 0,
             (1600, 6890, 133, _) => 0,
+            (2110, 9330, 8, 109) => 1,
+            (2151, 9370, 2, 102 or 103) => 2,
             (1553, 6300, 7, 3) => NeedsTent(session) ? 1 : 6,
             _ => null
         };
@@ -760,11 +774,13 @@ internal static class Ff9AutoPlayRoute
         return (field.Map, scenario, interaction) switch
         {
             // The lift and trolley only show a prompt while facing the panel.
-            (601, 3700, "5/2") => new FieldInput(0, 1, 0),
-            (603, 3700, "7/2") => new FieldInput(0, -1, 0),
+            (601, 3700, "5/2") or (2153, 9370, "6/2") or (2151, 9050 or 9300 or 9320 or 9330 or 9370, "3/2") => new FieldInput(0, 1, 0),
+            (603, 3700, "7/2") or (2160, 9320, "6/2") => new FieldInput(0, -1, 0),
             _ => null
         };
     }
+
+    private static bool VisitedObservatory(Ff9Session session) => (session.Machine.Globals[0x1c3] & 64) != 0;
 
     internal static Vector3? Destination(Ff9Session session, int scenario)
     {
@@ -802,6 +818,18 @@ internal static class Ff9AutoPlayRoute
             (1215, 5050) when field.Actors[session.Machine.ControlId].Position.Y > -1600 => new Vector3(0, -1716, -4100),
             (1214, 5050) when field.Actors[session.Machine.ControlId].Position.Y > -1400 => new Vector3(0, -1499, 900),
             (1209, 5030) when field.Actors[session.Machine.ControlId].Position is { Y: > -7000 } and ({ X: > -4800 } or { Z: > 2400 }) => new Vector3(-5340, -4621, 1810),
+            (1806, 8340 or 8600) when field.Actors[session.Machine.ControlId].Position.Y > -1400 => new Vector3(-197, -1499, 883),
+            (1807, 8340 or 8600) when field.Actors[session.Machine.ControlId].Position.Y > -1600 => new Vector3(-440, -1716, -3940),
+            (1866, 7200) => new Vector3(-200, 0, -1220),
+            (1913, 7300) when field.Actors[session.Machine.ControlId].Position.Y < -300 => new Vector3(1490, -97, 0),
+            (2006, 8600) => new Vector3(-2895, -2021, 2062),
+            (2008, 8340 or 8600) => new Vector3(1230, -3745, 245),
+            (2050, 8000) => new Vector3(0, 0, 560),
+            (2053, 8000) when field.Actors[session.Machine.ControlId].Position.Z > 0 => new Vector3(-110, 0, -1740),
+            (2164 or 2165, 9320) when field.Actors[session.Machine.ControlId].Position.Y < -1 => new Vector3(3300, 0, 287),
+            (2164 or 2165, 9330) when field.Actors[session.Machine.ControlId].Position.Y > -1000 => new Vector3(3470, -1128, -200),
+            (2172, 9050) when !VisitedObservatory(session) => new Vector3(1433, -1349, 1297),
+            (2172, 9050) when field.Actors[session.Machine.ControlId].Position.Y < 370 => new Vector3(1495, 374, -1468),
             _ => null
         };
     }
@@ -1214,13 +1242,64 @@ internal static class Ff9AutoPlayRoute
             (1758, 6910) when field.Actors.ContainsKey(8) => "8/2",
             (1758, 6910) when field.Actors.ContainsKey(6) => "6/2",
             (1758, 6910) => "4/2",
+            (1806, 7060) => "12/2",
+            (1806, 8340) => "9/2",
+            (1806, 8600) => "6/2",
+            (1807, 8340) => "21/2",
+            (1807, 8600) => "20/2",
+            (1812, 7200) => "18/2",
+            (1821, 8340) => "9/2",
+            (1821, 8600) => "10/2",
             (1851, 7010 or 7100) => "15/2",
             (1852, 7010 or 7100) => "9/2",
             (1853, 7010) => "15/2",
             (1853, 7100) => "20/2",
-            (1866, 7100 or 7200) => "17/2",
             (1854, 7010 or 7020) => "9/2",
-            (1806, 7060) => "12/2",
+            (1903, 7550) => "14/3",
+            (1903, 7600 or 7650 or 7700) => "15/2",
+            (1905, 7550) => "8/2",
+            (1913, 7300) => "4/2",
+            (1914, 7300) => "7/2",
+            (1915, 7550) => "9/2",
+            (2002, 8400) => "18/2",
+            (2003, 8400) => "3/2",
+            (2004, 8400) => "1/2",
+            (2005, 8400) => "1/2",
+            (2006, 8400) => "2/2",
+            (2007, 8400 or 8600) => "5/2",
+            (2101, 9320) => session.Progress.ItemCount(AlicePotion) == 0 ? "6/2" : "8/2",
+            (2102, 9320) => session.Progress.ItemCount(AlicePotion) == 0 ? "8/2" : "10/2",
+            (2105, 9320) => session.Progress.ItemCount(AlicePotion) == 0 ? "15/2" : "17/2",
+            (2107, 9320) => session.Progress.ItemCount(AlicePotion) == 0 ? "6/3" : "11/2",
+            (2110, 9320) => "6/2",
+            (2110, 9330) => "8/2",
+            (2111, 9320) when session.Progress.ItemCount(StudioPotion) == 0 => FlagSet(0xdda) ? "7/3" : "4/3",
+            (2111, 9320 or 9330) => "6/2",
+            (2113, 9320) => session.Progress.ItemCount(StudioPotion) == 0 ? "16/2" : "15/2",
+            (2113, 9330) => "14/2",
+            (2151, 9050 or 9330) => session.Machine.MapVariables[0x19] == 3 ? "4/2" : "3/2",
+            (2151, 9300 or 9320) => session.Machine.MapVariables[0x19] == 2 ? "4/2" : "3/2",
+            (2151, 9370) => "3/2",
+            (2153, 9370) => "6/2",
+            (2155, 9370) => "2/2",
+            (2160, 9320) => "6/2",
+            (2160, 9330) => "4/2",
+            (2162, 9050) => "8/2",
+            (2162, 9300) => "9/2",
+            (2163, 9050 or 9330) => "10/2",
+            (2163, 9300) => "9/2",
+            (2163, 9320) => "8/2",
+            (2164 or 2165, 9320) => "7/2",
+            (2164 or 2165, 9330) => "8/2",
+            (2167, 9050) => VisitedObservatory(session) ? "9/2" : "8/2",
+            (2168, 9050) => VisitedObservatory(session) ? "4/2" : "5/2",
+            (2168, 9300 or 9320 or 9370) => "6/2",
+            (2168, 9330) => "4/2",
+            (2170, 9050) when !FlagSet(0xe1c) => "6/2",
+            (2170, 9050 or 9330) => session.Machine.MapVariables[0x19] == 0 ? "4/3" : "7/2",
+            (2170, 9300 or 9320 or 9370) => "8/2",
+            (2172, 9050) => "3/2",
+            (2173, 9370) => "8/3",
             (1755, 6730) => session.Machine.MapVariables[0x25] == 0 ? "13/3" : "11/2",
             (1450, 6208) => GearPurchase(session, VillageWeaponShop) >= 0 ? "8/2" : "10/2",
             (1456, 6208) => GearPurchase(session, VillageWeaponShop) >= 0 ? "2/3" : "8/2",

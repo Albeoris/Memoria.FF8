@@ -13,6 +13,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Pose?> actors = [];
     private readonly Vector2[] centers = new Vector2[8];
+    private readonly Vector2?[] figureAnchors = new Vector2?[8];
     private Ff9Battle? current;
     private IReadOnlyList<float[]> cameraTrack = [];
     private int players;
@@ -42,6 +43,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     }
 
     public Vector2 ActorCenter(int slot) => centers[slot];
+    public Vector2? FigureAnchor(int slot) => figureAnchors[slot];
 
     public bool AdvanceOpening(Ff9Battle battle)
     {
@@ -77,6 +79,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         actors.Clear();
         countdowns.Clear();
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
+        Array.Clear(figureAnchors);
         ScreenFade? wipe = null;
         const int fadeTicks = Ff9BattleEffectNative.WipeFrames;
         ReadOnlySpan<float> camera = effects.Prepare(battle).Span;

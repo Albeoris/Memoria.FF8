@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
@@ -6,27 +5,28 @@ using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
-internal static class Ff9BattleEffectTextures
+public sealed partial class Ff9BattleEffectRenderer
 {
-    private static readonly ConditionalWeakTable<Ff9BattleEffectMemory, Dictionary<(int Page, int Palette), PixelImage>> Pages = new();
+    // One decoded image per page binding in the active command, independent
+    // of the number of frames that update other portions of video memory.
+    private readonly Dictionary<PsxTextureLayout, (Ff9BattleEffectMemory Source, PixelImage Image)> pages = [];
 
-    public static PixelImage Texture(this Ff9BattleEffectMemory memory, int page, int palette)
+    private PixelImage Texture(Ff9BattleEffectMemory memory, int page, int palette)
     {
-        Dictionary<(int Page, int Palette), PixelImage> textures = Pages.GetOrCreateValue(memory);
         page &= 0x19F;
-        int depth = page >> 7;
-        if (depth == 2)
+        PsxTextureLayout key = new(page, page >> 7 == 2 ? 0 : palette & 0x7FFF);
+        if (pages.TryGetValue(key, out var previous) && memory.SharesTexture(previous.Source, key))
         {
-            palette = 0;
-        }
-        if (textures.TryGetValue((page, palette), out PixelImage? image))
-        {
-            return image;
+            if (previous.Source != memory)
+            {
+                pages[key] = (memory, previous.Image);
+            }
+            return previous.Image;
         }
 
-        image = new PixelImage(PsxTexturePage.Size, PsxTexturePage.Size);
+        PixelImage image = new(PsxTexturePage.Size, PsxTexturePage.Size);
         PsxTexturePage.DecodeRgba32(memory, page, palette, MemoryMarshal.AsBytes(image.Pixels.AsSpan()));
-        textures.Add((page, palette), image);
+        pages[key] = (memory, image);
         return image;
     }
 }

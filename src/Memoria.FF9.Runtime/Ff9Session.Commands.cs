@@ -385,7 +385,7 @@ public sealed partial class Ff9Session
                 int slot = args.Byte();
                 int operation = args.Byte();
                 int value = opcode == 0xb3 ? args.Int16() : args.Byte();
-                State.SetSprite(slot, new ModelEffect(operation, value, args.Int16(), args.Int16()));
+                ApplyFieldSprite(slot, new ModelEffect(operation, value, args.Int16(), args.Int16()));
                 break;
             }
             case 0xb5:

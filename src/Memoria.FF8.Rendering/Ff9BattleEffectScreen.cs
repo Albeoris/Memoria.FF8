@@ -188,60 +188,16 @@ public sealed partial class Ff9BattleEffectRenderer
         return new ScreenSample(battle, frame, width, height, new CapturedPage(image, null));
     }
 
-    private bool SamplesScreen(BattlePerformance performance, int frame)
+    private static bool SamplesScreen(BattlePerformance performance, int frame)
     {
         foreach (BattlePerformance.Playback effect in performance.Effects)
         {
             int index = frame - effect.Start;
-            if ((uint)index >= effect.Frames.Count || performance.Miss && !effect.Overlay)
+            if ((uint)index < effect.Frames.Count && (!performance.Miss || effect.Overlay) && effect.Frames[index].SamplesScreen)
             {
-                continue;
-            }
-
-            ReadOnlySpan<byte> packets = effect.Frames[index].Packets;
-            BattleEffectStyle style = resources.BattleEffectStyles[effect.EffectId];
-            if (style.Transfer == EffectImageTransfer.Capture)
-            {
-                continue;
-            }
-            EffectScreenPage? redirect = style.Screen;
-            int page = 0;
-            while (!packets.IsEmpty)
-            {
-                int length = (packets[3] + 1) * 4;
-                ReadOnlySpan<byte> packet = packets[..length];
-                packets = packets[length..];
-                if (packet[7] == 0xE1)
-                {
-                    page = Word(packet, 4);
-                    continue;
-                }
-
-                int texture = TexturePage(packet, page);
-                if (texture >= 0 && (IsScreenPage(texture) || redirect is { } binding && binding.Key == PageKey(texture, Word(packet, 14))))
-                {
-                    return true;
-                }
+                return true;
             }
         }
         return false;
     }
-
-    private static int TexturePage(ReadOnlySpan<byte> packet, int current)
-    {
-        return (packet[7] & 0xFC) switch
-        {
-            0x24 or 0x2C or 0x44 or 0x4C => Word(packet, 22),
-            0x34 or 0x3C or 0x48 => Word(packet, 26),
-            0x64 or 0x6C or 0x74 or 0x7C => current,
-            _ => -1
-        };
-    }
-
-    private static bool IsScreenPage(int page)
-    {
-        return (page & 0x180) == 0x100 && (page & 15) < 6;
-    }
-
-    private static EffectPageKey PageKey(int page, int palette) => new(page & 0x19f, palette & 0x7fff);
 }

@@ -18,9 +18,32 @@ public sealed partial class Ff9Resources
         return common.ReadTexture2D(Find(common, "assets/resources/commonasset/common/shadow_plate.png"));
     }
 
+    private readonly Dictionary<int, FieldSps> fieldSprites = [];
+    private string? spriteSource;
+
     public FieldSps ReadFieldSps(string background, int id)
     {
-        return FieldSps.Parse(ReadBytes(FieldArchive(background), $"assets/resources/fieldmaps/{background}/{id}.sps.bytes"));
+        return FindFieldSps(background, id) ?? throw new InvalidDataException($"Missing field sprite {id} for {background}.");
+    }
+
+    public FieldSps? FindFieldSps(string background, int id)
+    {
+        if (spriteSource != background)
+        {
+            fieldSprites.Clear();
+            spriteSource = background;
+        }
+        if (!fieldSprites.TryGetValue(id, out FieldSps? sprite))
+        {
+            UnityArchive source = FieldArchive(background);
+            if (!source.Assets.TryGetValue($"assets/resources/fieldmaps/{background}/{id}.sps.bytes", out UnityObject? asset))
+            {
+                return null;
+            }
+            sprite = FieldSps.Parse(source.ReadTextAsset(asset));
+            fieldSprites.Add(id, sprite);
+        }
+        return sprite;
     }
 
     public FieldTextureBank ReadFieldTextures(string background)

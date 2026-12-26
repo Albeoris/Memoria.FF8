@@ -117,6 +117,7 @@ public static class ModelTests
         writer.Write(0); // Object references.
         writer.Write(30f);
         writer.Write(new byte[32]);
+        UnityTests.WriteLegacySettings(writer);
 
         byte[] bytes = data.ToArray();
         UnityAnimationClip clip = UnityAnimationClip.Parse(bytes);
@@ -177,8 +178,19 @@ public static class ModelTests
             writer.Write(1f);
         }
 
+        writer.Write(new byte[164]); // Empty packed vertex and index channels.
+        writer.Write(1f);
+        writer.Write(new byte[8]);
+        writer.Write(1f);
+        writer.Write(1f);
+        writer.Write(0f);
+        writer.Write(1);
+        writer.Write(0L); // No baked collision data.
         byte[] bytes = data.ToArray();
         UnityMesh mesh = UnityMesh.Parse(bytes);
+        Require(mesh.Bounds == new UnityBounds(Vector3.UnitX, new Vector3(1, 1, 0)) && mesh.UsageFlags == 1, "Local bounds and usage");
+        Require(mesh.EnabledChannels == 11 && mesh.Ranges.Single() is { FirstVertex: 0, VertexCount: 3 } && mesh.Channels[3].Stream == 1, "Channel layout and submesh extent");
+        RejectInvalid(() => UnityMesh.Parse([.. bytes, 0]));
         Require(mesh.Vertices[1] == new Vector3(1, 1, 0) && mesh.Normals[2] == Vector3.UnitZ, "Interleaved position and normal");
         Require(mesh.Uvs[1] == new Vector2(0.5f, 1) && mesh.Submeshes[0][2] == 2, "Aligned UV stream and indices");
         RejectInvalid(() => UnityMesh.Parse(bytes[..^1]));

@@ -429,7 +429,7 @@ public sealed partial class Ff9Battle
                 _progress.DragonCount = Math.Min(9999, _progress.DragonCount + 1);
                 break;
             case 40:
-                Sound?.Invoke(new FieldSound(0x8601, 0, 30, 0, 0));
+                FadeMusic();
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle control {code}.");

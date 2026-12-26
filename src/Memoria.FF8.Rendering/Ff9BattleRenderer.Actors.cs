@@ -86,7 +86,7 @@ public sealed partial class Ff9BattleRenderer
             ProjectCountdown(view, unit, pose, effect);
             DrawBody(renderer, view, unit, pose, effect, Light(effect?.ColorOffset), body);
         }
-        if (weaponState.Queue == queue && !pose.Hidden && unit.Weapon?.Model is string name && unit.Member is { } member)
+        if (weaponState.Queue == queue && !pose.Hidden && effect?.WeaponHidden != true && unit.Weapon?.Model is string name && unit.Member is { } member)
         {
             if (!weapons.TryGetValue(name, out IReadOnlyList<UnityModelPart>? weapon))
             {
@@ -130,6 +130,17 @@ public sealed partial class Ff9BattleRenderer
 
         Vector3 center = min.X <= max.X ? (min + max) * 0.5f : Vector3.Zero;
         centers[unit.Slot] = view.Project(Vector3.Transform(center, camera));
+        if (!pose.Hidden)
+        {
+            int bone = model.FindNode("bone" + unit.TargetBone.ToString("D3", CultureInfo.InvariantCulture));
+            Vector3 local = bone < 0 ? center : pose.Transforms[bone].Translation;
+            Vector3 world = Vector3.Transform(local, pose.World) + Vector3.UnitY * 4;
+            Vector3 point = Vector3.Transform(world, view.Camera);
+            if (point.Z > 0)
+            {
+                figureAnchors[unit.Slot] = view.Project(point);
+            }
+        }
     }
 
     private Pose Resolve(Ff9Battle battle, BattleUnit unit)
@@ -153,7 +164,7 @@ public sealed partial class Ff9BattleRenderer
         else
         {
             Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, battle.Resources.Scene.Patterns[battle.PatternIndex], Math.Max(0, battle.Frame - 1));
-            world = Ff9BattleEffectRig.World(unit, position, effect?.Heading ?? unit.Heading, effect?.Scale);
+            world = Ff9BattleEffectRig.World(unit, position, effect);
         }
 
         int motion = effect?.Motion ?? StandMotion(unit);

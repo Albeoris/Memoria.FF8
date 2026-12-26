@@ -427,9 +427,9 @@ public sealed partial class Ff9Battle
                 {
                     continue;
                 }
-                bool learned = current[i] == 31 && attack.Program == 63
+                bool learned = !member.UsesAbilityPoints || (current[i] == 31 && attack.Program == 63
                     ? SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true
-                    : member.Abilities.Contains(standard[j]);
+                    : member.Abilities.Contains(standard[j]));
                 if (learned && attack.Cursor is not (9 or 10 or 14 or 15) && attack.Program is >= 9 and <= 41 or 43 or 45 or 46 or >= 49 and <= 54 or 57 or 59 or 60 or 61 or 63 or >= 66 and <= 68 or >= 84 and <= 87 or 103 or 108 or 109)
                 {
                     yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, SpellCost(actor, attack), 0);

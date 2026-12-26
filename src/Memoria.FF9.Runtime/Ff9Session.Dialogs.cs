@@ -105,19 +105,14 @@ public sealed partial class Ff9Session
         BeginPage(dialog);
     }
 
+    private DialogContext DialogContext => new(Progress, resources, Field, State.MessageValues, State.ChoiceMask);
+
     private void BeginPage(DialogState dialog)
     {
         DialogPage page = Field.Page(dialog.TextId, dialog.Page);
-        dialog.Timing = null;
-        dialog.SubstitutionLengths = null;
-        dialog.Timer = page.Timer;
-        dialog.PromptButton = 0;
-        dialog.ChoiceCount = 0;
-        dialog.CancelChoice = -1;
-        Timing(dialog, page);
         int signal = State.Signal;
         int choice = State.Choice;
-        dialog.BeginStep(page, 0, State.ChoiceMask, ref signal, ref choice);
+        dialog.BeginPage(page, DialogContext, ref signal, ref choice);
         State.Signal = signal;
         State.Choice = choice;
     }
@@ -126,14 +121,9 @@ public sealed partial class Ff9Session
     {
         if (dialog.SignalFrame != null)
         {
-            Timing(dialog, page);
+            dialog.ResolveTiming(page, DialogContext);
         }
         return dialog.VisibleCharacters;
-    }
-
-    private DialogStep[] Timing(DialogState dialog, DialogPage page)
-    {
-        return dialog.ResolveTiming(page, Progress, resources, Field, State.MessageValues);
     }
 
     private void AdvanceDialog(int window, DialogState dialog)
@@ -197,13 +187,9 @@ public sealed partial class Ff9Session
             foreach ((int window, DialogState dialog) in State.Dialogs.ToArray())
             {
                 DialogPage page = Field.Page(dialog.TextId, dialog.Page);
-                if (dialog.SignalFrame != null || dialog.WaitTicks > 0)
-                {
-                    Timing(dialog, page);
-                }
                 int signal = State.Signal;
                 int choice = State.Choice;
-                bool advance = dialog.Advance(page, State.ChoiceMask, ref triggered, ref signal, ref choice);
+                bool advance = dialog.Advance(page, DialogContext, ref triggered, ref signal, ref choice);
                 State.Signal = signal;
                 State.Choice = choice;
                 if (advance)

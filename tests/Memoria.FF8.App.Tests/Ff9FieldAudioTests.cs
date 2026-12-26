@@ -65,6 +65,67 @@ public sealed class Ff9FieldAudioTests
     }
 
     [Fact]
+    public async Task MusicResumeRestoresTheHeldTrackWithoutReplayingEffects()
+    {
+        FieldMusicState state = default;
+        state = state.Apply(new FieldSound(0, 7, 0, 0, 0));
+        state = state.Apply(new FieldSound(unchecked((short)0xc401), 7, 30, 0, 63));
+        state = state.Apply(new FieldSound(0x0800, -1, 0, 0, 0));
+        state = state.Apply(new FieldSound(0x0700, 0, 0, 0, 0));
+        state = state.Apply(new FieldSound(0xd000, 7, 0, 128, 127));
+        Assert.Equal(new FieldTrack(7, 63, Held: true), state.Suspended);
+        Assert.Equal(new FieldTrack(0, Held: true), state.Current);
+
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio audio = new(output, Resolve, Decode, Fail);
+        audio.RestoreMusic(state);
+        Assert.Null(audio.MusicId);
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Dispatch(new FieldSound(0, 0, 0, 0, 0));
+        Assert.Equal(0, audio.MusicId);
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        audio.Dispatch(new FieldSound(0x0109, -1, 0, 0, 0));
+        Assert.Null(audio.MusicId);
+        audio.Dispatch(new FieldSound(0x0900, -1, 0, 0, 0));
+        Assert.Equal(7, audio.MusicId);
+        Assert.InRange((await FirstFrame(audio, mixer)).Left, 1486, 1491);
+        audio.Dispatch(new FieldSound(0x8601, 0, 30, 0, 0));
+        audio.Update(TimeSpan.FromSeconds(0.25), false);
+        Assert.InRange(Read(mixer).Left, 990, 994);
+        audio.Update(TimeSpan.FromSeconds(0.25), false);
+        Assert.Equal((0, 0), Read(mixer));
+    }
+
+    [Fact]
+    public async Task StartingAudioAfterABattleFadeKeepsTheFieldChannelSilent()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], retainEffectGraphics: false);
+        byte[] entry = [0, 1, 0, 0, 4, 0, 0x4a, 0, 40, 0, 0, 4];
+        byte[] program = [(byte)'E', (byte)'V', 2, 1, .. new byte[124], 8, 0, (byte)entry.Length, 0, 0, 0, 0, 0, .. entry];
+        EventMachine machine = new(EventProgram.Parse(program), battle, new byte[2048]);
+        machine.Tick();
+        Assert.True(battle.MusicFaded);
+
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio audio = new(output, Resolve, Decode, Fail);
+        audio.RestoreMusic(new FieldMusicState(new FieldTrack(0), null));
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        using Ff9BattleAudio presentation = new(battle, output, string.Empty, Fail);
+        presentation.StartMusic(0, audio);
+        Assert.False(presentation.ReplacesMusic);
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Dispatch(new FieldSound(0x4201, 0, 127, 0, 0));
+        Assert.Equal((5000, 5000), Read(mixer));
+    }
+
+    [Fact]
     public void AkbRangesIncludeOnlyTheEmbeddedVorbisStream()
     {
         byte[] source = new byte[AkbAudio.PayloadOffset + 64];

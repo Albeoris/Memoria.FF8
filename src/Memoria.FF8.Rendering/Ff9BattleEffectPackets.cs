@@ -1,6 +1,6 @@
-using System.Buffers.Binary;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -33,7 +33,8 @@ public sealed partial class Ff9BattleEffectRenderer
         {
             foreach (Primitive item in batch)
             {
-                DrawPrimitive(renderer, frame, frame.Packets.AsSpan(item.Offset, item.Length), item.Page, item.Origin, scale, screen, generated, state, pages, style);
+                BattleDrawPacket packet = new(frame.Packets.AsSpan(item.Offset, item.Length));
+                DrawPrimitive(renderer, frame, packet, item.Page, item.Origin, scale, screen, generated, state, pages, style);
             }
             batch.Clear();
         }
@@ -94,25 +95,25 @@ public sealed partial class Ff9BattleEffectRenderer
         }
         while (!packets.IsEmpty)
         {
-            int length = (packets[3] + 1) * 4;
-            ReadOnlySpan<byte> packet = packets[..length];
+            BattleDrawPacket packet = new(packets);
+            int length = packet.Length;
             packets = packets[length..];
-            int command = packet[7];
+            int command = packet.Code;
             if (command == 0xE1)
             {
-                page = Word(packet, 4);
+                page = packet.Page(page);
                 continue;
             }
 
             if (command == 0xE5)
             {
-                offset = Point(packet[8..]);
+                offset = packet.Position;
                 continue;
             }
             if (command == 0xE4)
             {
                 FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style);
-                bool opening = Word(packet, 10) != 0;
+                bool opening = packet.OpensArea;
                 if (opening)
                 {
                     if (inArea)
@@ -137,7 +138,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 continue;
             }
 
-            int texturePage = (command & 4) != 0 || (command & 0xFC) == 0x48 ? TexturePage(packet, page) : page;
+            int texturePage = packet.Page(page);
             int group = Batch(command, texturePage >> 5 & 3, style);
             batches[group].Add(new Primitive(frame.Packets.Length - packets.Length - length, length, texturePage, origin + offset * scale));
         }
@@ -148,36 +149,27 @@ public sealed partial class Ff9BattleEffectRenderer
         FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style);
     }
 
-    private void DrawPrimitive(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, ReadOnlySpan<byte> packet, int texturePage, Vector2 start, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
+    private void DrawPrimitive(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, BattleDrawPacket packet, int texturePage, Vector2 start, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style)
     {
         Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
-        int command = packet[7];
-        bool point = (command & 0xFC) == 0x4C;
-        // The PC stream distinguishes screen-copy and ordinary textured quads.
-        bool copy = (command & 0xFC) is 0x44 or 0x48;
-        command = (command & 0xFC) switch
-        {
-            0x48 => 0x3C | (command & 3),
-            0x44 or 0x4C => 0x2C | (command & 3),
-            _ => command
-        };
-        bool textured = (command & 4) != 0;
-        int palette = textured ? Word(packet, 14) : 0;
-        bool semi = (command & 2) != 0;
+        bool copy = packet.ScreenCopy;
+        bool textured = packet.Textured;
+        int palette = packet.Palette;
+        bool semi = packet.SemiTransparent;
         int abr = texturePage >> 5 & 3;
         int alpha = semi ? resources.BattleEffectAlpha[abr] : 128;
-        if (textured && !copy && (command & 1) == 0)
+        if (textured && !copy && (packet.Code & 1) == 0)
         {
             alpha = Math.Min(255, alpha * 2);
         }
         float strength = style.Intensity * alpha / (255f * 255f);
         int count;
-        bool feedback = textured && IsScreenPage(texturePage);
+        bool feedback = textured && BattleDrawPacket.IsDisplay(texturePage);
         Vector2 uvSize = new(256);
         Vector2 uvOffset = default;
         PixelImage? target = null;
         CapturedPage? capture = null;
-        EffectPageKey key = PageKey(texturePage, palette);
+        EffectPageKey key = EffectPageKey.FromPacket(texturePage, palette);
         if (textured && pages != null && pages.TryGetValue(key, out EffectTexture? binding))
         {
             target = boundTextures.Get(binding.Image);
@@ -219,46 +211,32 @@ public sealed partial class Ff9BattleEffectRenderer
                 uvSize = new Vector2(redirected.Size.X, -redirected.Size.Y);
             }
         }
-        if ((command & 0xE0) == 0x20)
+        if (packet.Polygon)
         {
-            count = (command & 8) == 0 ? 3 : 4;
-            int at = 4;
-            Vector4 color = default;
+            count = packet.PolygonSize;
             for (int vertex = 0; vertex < count; vertex++)
             {
-                if (vertex == 0 || (command & 16) != 0)
+                Vector4 color = new(packet.Color(vertex) * strength, 1);
+                Vector2 position = packet.PolygonPosition(vertex);
+                Vector2 uv = textured ? packet.PolygonTexel(vertex) + new Vector2(0.5f) : default;
+                if (copy && feedback && (texturePage & 31) != 0)
                 {
-                    color = Color(packet[at..], strength);
-                    at += 4;
-                }
-
-                Vector2 position = Point(packet[at..]);
-                at += 4;
-                Vector2 uv = default;
-                if (textured)
-                {
-                    uv = new Vector2(packet[at] + 0.5f, packet[at + 1] + 0.5f);
-                    if (copy && feedback && (texturePage & 31) != 0)
-                    {
-                        uv.X += 128;
-                    }
-                    at += 4;
+                    uv.X += 128;
                 }
                 vertices[vertex] = new TriangleVertex(start + position * scale, 0, 1, (uv + uvOffset) / uvSize, color);
             }
         }
-        else if ((command & 0xFC) is 0x40 or 0x50)
+        else if (packet.Line)
         {
-            bool shaded = (command & 16) != 0;
-            Vector2 a = start + Point(packet[8..]) * scale;
-            Vector2 b = start + Point(packet[(shaded ? 16 : 12)..]) * scale;
+            Vector2 a = start + packet.Position * scale;
+            Vector2 b = start + packet.LineEnd * scale;
             if (a == b)
             {
                 return;
             }
 
-            Vector4 first = Color(packet[4..], strength);
-            Vector4 last = shaded ? Color(packet[12..], strength) : first;
+            Vector4 first = new(packet.Color() * strength, 1);
+            Vector4 last = new(packet.Color(1) * strength, 1);
             Vector2 normal = Vector2.Normalize(new Vector2(a.Y - b.Y, b.X - a.X)) * 0.5f;
             count = 4;
             vertices[0] = new TriangleVertex(a - normal, 0, 1, default, first);
@@ -266,23 +244,13 @@ public sealed partial class Ff9BattleEffectRenderer
             vertices[2] = new TriangleVertex(b - normal, 0, 1, default, last);
             vertices[3] = new TriangleVertex(b + normal, 0, 1, default, last);
         }
-        else if ((command & 0xE0) == 0x60)
+        else
         {
             count = 4;
-            Vector4 color = Color(packet[4..], strength);
-            Vector2 corner = Point(packet[8..]);
-            Vector2 texel = default;
-            if (textured)
-            {
-                texel = new Vector2(packet[12], packet[13]);
-            }
-            Vector2 size = (command & 24) switch
-            {
-                0 => Point(packet[(textured ? 16 : 12)..]),
-                8 => Vector2.One,
-                16 => new Vector2(8),
-                _ => new Vector2(16)
-            };
+            Vector4 color = new(packet.Color() * strength, 1);
+            Vector2 corner = packet.Position;
+            Vector2 texel = packet.SpriteOrigin;
+            Vector2 size = packet.SpriteSize;
             for (int vertex = 0; vertex < 4; vertex++)
             {
                 Vector2 side = new(vertex & 1, vertex >> 1);
@@ -290,15 +258,11 @@ public sealed partial class Ff9BattleEffectRenderer
                 vertices[vertex] = new TriangleVertex(start + (corner + side * size) * scale, 0, 1, uv, color);
             }
         }
-        else
-        {
-            throw new NotSupportedException($"Unsupported battle effect primitive 0x{command:X2}.");
-        }
 
         int pass = !semi ? 0 : abr == 2 ? 2 : 1;
         TriangleBlend blend = effectBlends[pass, textured ? 1 : 0];
-        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? frame.Memory.Texture(texturePage, palette) : null);
-        TriangleSampler sampler = point ? TriangleSampler.PointClamp : TriangleSampler.LinearClamp;
+        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? Texture(frame.Memory, texturePage, palette) : null);
+        TriangleSampler sampler = packet.PointSample ? TriangleSampler.PointClamp : TriangleSampler.LinearClamp;
         float cutoff = !semi && textured ? style.Threshold : 0;
         TriangleMaterial material = new(image, blend, TriangleDepthComparison.Always, false, cutoff, sampler) { Framebuffer = capture?.Texture };
         renderer.Draw(vertices[0], vertices[1], vertices[2], material);
@@ -308,18 +272,4 @@ public sealed partial class Ff9BattleEffectRenderer
         }
     }
 
-    private static Vector2 Point(ReadOnlySpan<byte> bytes)
-    {
-        return new Vector2(BinaryPrimitives.ReadInt16LittleEndian(bytes), BinaryPrimitives.ReadInt16LittleEndian(bytes[2..]));
-    }
-
-    private static int Word(ReadOnlySpan<byte> bytes, int offset)
-    {
-        return BinaryPrimitives.ReadUInt16LittleEndian(bytes[offset..]);
-    }
-
-    private static Vector4 Color(ReadOnlySpan<byte> bytes, float scale)
-    {
-        return new Vector4(bytes[0] * scale, bytes[1] * scale, bytes[2] * scale, 1);
-    }
 }

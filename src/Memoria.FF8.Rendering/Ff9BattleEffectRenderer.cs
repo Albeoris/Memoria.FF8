@@ -25,6 +25,10 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
     public ReadOnlyMemory<float> Prepare(Ff9Battle battle)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (!battle.RetainEffectGraphics)
+        {
+            throw new InvalidOperationException("The selected battle has no retained rendering commands. Restore it with graphics enabled before drawing.");
+        }
         if (!ReferenceEquals(battle.Resources.Assets, resources))
         {
             throw new InvalidOperationException("Battle and renderer must share the selected installation.");
@@ -39,6 +43,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         }
         if (battle.Performance != targetOwner)
         {
+            pages.Clear();
             targets.Clear();
             targetOwner = battle.Performance;
             ReleaseScreens();
@@ -143,6 +148,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
     {
         Array.Clear(poses);
         ReleaseScreens();
+        pages.Clear();
         targets.Clear();
         targetOwner = null;
         (offscreen as IDisposable)?.Dispose();

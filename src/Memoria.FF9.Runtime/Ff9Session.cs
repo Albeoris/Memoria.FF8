@@ -15,14 +15,17 @@ public sealed partial class Ff9Session : IEventHost
     private static readonly JsonSerializerOptions SaveOptions = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
 
     private readonly Ff9Resources resources;
+    private readonly bool retainEffectGraphics;
     private int? nextMap;
     private FieldInput input;
     private bool failed;
 
-    private Ff9Session(Ff9Resources resources, GameProgress progress, FieldState state, byte[] globals)
+    private Ff9Session(Ff9Resources resources, GameProgress progress, FieldState state, byte[] globals, bool retainEffectGraphics)
     {
         this.resources = resources;
+        this.retainEffectGraphics = retainEffectGraphics;
         Progress = progress;
+        Sound += cue => progress.Music = progress.Music.Apply(cue);
         State = state;
         Field = LoadScene(state.Map, globals);
         RestoreWalkmesh();
@@ -55,11 +58,11 @@ public sealed partial class Ff9Session : IEventHost
         }
     }
 
-    public static Ff9Session NewGame(Ff9Resources resources)
+    public static Ff9Session NewGame(Ff9Resources resources, bool retainEffectGraphics = true)
     {
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
-        Ff9Session game = new(resources, progress, new FieldState { Map = OpeningField }, new byte[2048]);
+        Ff9Session game = new(resources, progress, new FieldState { Map = OpeningField }, new byte[2048], retainEffectGraphics);
         game.Machine.BindParty(progress.Party.Slots);
         return game;
     }
@@ -84,6 +87,7 @@ public sealed partial class Ff9Session : IEventHost
             Progress.Ticks++;
             if (Battle.Finished)
             {
+                FinishBattleMusic();
                 Progress.BattleResult = Battle.Result;
                 nextMap = Battle.NextMap;
                 Battle = null;
@@ -317,7 +321,7 @@ public sealed partial class Ff9Session : IEventHost
         return header.Language;
     }
 
-    public static Ff9Session Restore(Ff9Resources resources, ReadOnlySpan<byte> bytes)
+    public static Ff9Session Restore(Ff9Resources resources, ReadOnlySpan<byte> bytes, bool retainEffectGraphics = true)
     {
         Snapshot snapshot = JsonSerializer.Deserialize<Snapshot>(bytes, SaveOptions) ?? throw new InvalidDataException("Empty FFIX save.");
         if (snapshot.Version != (snapshot.Battle == null ? 1 : 2) || snapshot.Language != resources.Language)
@@ -338,12 +342,12 @@ public sealed partial class Ff9Session : IEventHost
         }
         snapshot.Field.Shop?.Validate(resources.Party, snapshot.Progress);
         snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
-        Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);
+        Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals, retainEffectGraphics);
         session.Machine.Restore(snapshot.Machine);
         if (snapshot.Battle is { } battle)
         {
             session.RandomEncounter = battle.RandomEncounter;
-            session.Battle = Ff9Battle.Restore(resources, session.Progress, session.Machine.Globals, battle);
+            session.Battle = Ff9Battle.Restore(resources, session.Progress, session.Machine.Globals, battle, retainEffectGraphics);
         }
         if (session.Field.Background is { } background)
         {
@@ -352,21 +356,7 @@ public sealed partial class Ff9Session : IEventHost
         foreach (DialogState dialog in session.State.Dialogs.Values)
         {
             DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);
-            // Earlier saves had already applied all the signals in an open message.
-            int step = dialog.Step ??= page.Steps.Length - 1;
-            if ((uint)step >= page.Steps.Length || (uint)dialog.WaitTicks > page.Steps[step].Wait || (dialog.WaitTicks == 0) != (page.Steps[step].Wait == 0))
-            {
-                throw new InvalidDataException($"Invalid wait in message {dialog.TextId}.");
-            }
-            if (dialog.SignalFrame is int frame)
-            {
-                if (frame < 0)
-                {
-                    throw new InvalidDataException($"Invalid playback frame in message {dialog.TextId}.");
-                }
-                session.Timing(dialog, page);
-            }
-            dialog.PromptButton = dialog.WaitTicks == 0 ? ButtonFor(page.Button) : 0;
+            dialog.Restore(page, session.DialogContext);
         }
         foreach (EventObject actor in session.Machine.Objects)
         {

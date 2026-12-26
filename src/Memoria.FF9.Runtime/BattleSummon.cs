@@ -80,12 +80,17 @@ public sealed partial class Ff9Battle
         return Math.Min(9999, damage);
     }
 
-    private int? Atomos(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    private int? Atomos(BattleUnit actor, BattleUnit target, BattleAttack ability, ref BattleImpactSymbol symbols)
     {
         int percent = ability.Power;
         int defense = 0;
         bool recovery = false;
-        if (target.Has(BattleCondition.EasyKill) || !ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref recovery))
+        if (target.Has(BattleCondition.EasyKill))
+        {
+            return null;
+        }
+        symbols = ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref recovery);
+        if (symbols != BattleImpactSymbol.None)
         {
             return null;
         }
@@ -94,11 +99,15 @@ public sealed partial class Ff9Battle
         return recovery ? -amount : amount;
     }
 
-    private int? Odin(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    private int? Odin(BattleUnit actor, BattleUnit target, BattleAttack ability, ref BattleImpactSymbol symbols)
     {
         int ore = _progress.ItemCount(254);
         int chance = Math.Clamp(ability.Rate + actor.Magic / 4 + actor.Level - target.Level, 1, 100) + ore / 2;
-        if (!target.Has(BattleCondition.EasyKill) && _random.Word() % 100 < chance && _random.Word() % 100 >= target.MagicEvasion && AlterStatus(target, ability))
+        if (target.Has(BattleCondition.EasyKill))
+        {
+            symbols = BattleImpactSymbol.Guard;
+        }
+        else if (_random.Word() % 100 < chance && _random.Word() % 100 >= target.MagicEvasion && ApplyStatus(target, _catalog.AddedStatuses[ability.AddedStatus], out symbols).HasValue)
         {
             return 0;
         }
@@ -106,6 +115,7 @@ public sealed partial class Ff9Battle
         {
             return null;
         }
+        symbols = BattleImpactSymbol.None;
         int multiplier = actor.Magic + _random.Word() % (1 + ((actor.Level + actor.Magic) >> 3));
         int power = ability.Power + 100 - ore;
         return CapMagicDamage(Math.Max(1, multiplier) * Math.Max(1, power - target.MagicDefense));

@@ -49,13 +49,16 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         public bool UsesAbility => Kind is not (BattleActionKind.Item or BattleActionKind.Defend or BattleActionKind.Trance or BattleActionKind.ScriptSequence);
     }
 
-    public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1)
-        : this(resources, progress, catalog, globals, seed, pattern, null)
+    internal bool RetainEffectGraphics { get; }
+
+    public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1, bool retainEffectGraphics = true)
+        : this(resources, progress, catalog, globals, seed, pattern, null, retainEffectGraphics)
     {
     }
 
-    private Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed, int pattern, Snapshot? saved)
+    private Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed, int pattern, Snapshot? saved, bool retainEffectGraphics)
     {
+        RetainEffectGraphics = retainEffectGraphics;
         Resources = resources;
         Rig = new Ff9BattleEffectRig(resources.Assets);
         _progress = progress;
@@ -336,14 +339,17 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         bool defeated = (ActiveMask & 0xF0) != 0;
         foreach (BattleUnit enemy in Units.Where(unit => !unit.IsPlayer && unit.Active))
         {
-            if (enemy.Alive || Falling(enemy) || _machine.Objects.Any(actor => actor.BattleSlot == enemy.Slot && actor.Level <= 2) ||
+            if (enemy.CanFight || Falling(enemy) || _machine.Objects.Any(actor => actor.BattleSlot == enemy.Slot && actor.Level <= 2) ||
                 _commands.Any(command => command.Slot == enemy.Slot && command.Kind == BattleActionKind.Death))
             {
                 defeated = false;
                 continue;
             }
 
-            RegisterBonus(enemy);
+            if (!enemy.Alive)
+            {
+                RegisterBonus(enemy);
+            }
         }
 
         if (defeated)
@@ -374,9 +380,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             {
                 Land(unit);
             }
-            if (VictoryPose && unit.IsPlayer && unit.CanFight)
+            if (VictoryPose && unit.IsPlayer)
             {
-                unit.FaceOpponent();
+                unit.PrepareVictory();
             }
             unit.Commit();
         }
@@ -410,7 +416,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private void AdvanceGauges()
     {
-        if (ReadySlot is int current && !Unit(current).CanAct)
+        if (ReadySlot is int current && (!Unit(current).CanAct || Unit(current).Has(BattleCondition.Confuse | BattleCondition.Berserk)))
         {
             ReadySlot = null;
         }
@@ -434,6 +440,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             if (!unit.IsPlayer)
             {
                 unit.Queued = _machine.RequestBattleAction(unit.Slot, BattleEvent.Turn);
+            }
+            else if (unit.Has(BattleCondition.Confuse | BattleCondition.Berserk))
+            {
+                QueueForcedAttack(unit);
             }
             else if (ReadySlot == null && !_awaitingSummon)
             {

@@ -70,6 +70,7 @@ internal sealed class Ff9Game : GamePresentationHost
         audioOutput.Effects.Gain = preferences.SoundVolume / 100d;
         audioOutput.Movie.Gain = preferences.SoundVolume / 100d;
         fieldAudio = new Ff9FieldAudio(audioOutput, resources, mediaToolsDirectory, error => scene.Notice($"Sound unavailable. {error.Message}"));
+        fieldAudio.RestoreMusic(session.Progress.Music);
         session.Sound += fieldAudio.Dispatch;
     }
 

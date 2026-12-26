@@ -54,6 +54,13 @@ public static class BattleRuntimeTests
         TestCommandMenu(opening, resources.Party);
         TestSpellMenu(opening, resources.Party);
         TestSpellChoice(resources);
+        TestGuestCommands(resources);
+        BattleScriptTests.TestConditions(resources);
+        BattleScriptTests.TestIncapacitatedVictory(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SYMBOLS") == "1")
+        {
+            BattleScriptTests.TestImpactSymbols(resources);
+        }
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
         BattleProgressTests.TestInstalled(resources);
@@ -442,6 +449,36 @@ public static class BattleRuntimeTests
             battle.Tick(new FieldInput(buttons));
             battle.Tick();
         }
+    }
+
+    private static void TestGuestCommands(Ff9Resources resources)
+    {
+        PartyCatalog catalog = resources.Party;
+        GameProgress progress = new();
+        PartyState.Initialize(catalog, progress);
+        progress.Party.Slots = [8, -1, -1, -1];
+        PartyMember guest = progress.Party.Members[8];
+        guest.Abilities = [];
+        guest.Mp = guest.MaxMp = 99;
+        guest.Hp = 1;
+        Require(!guest.UsesAbilityPoints && progress.Party.Members[1].UsesAbilityPoints, "only the regular menu requires AP");
+        Ff9Battle battle = new(resources.LoadBattle(915), progress, catalog, new byte[2048], seed: 1);
+        IBattleEventHost host = battle;
+        host.WriteMember(0, 40, ushort.MaxValue);
+        while (battle.Frame < 20 && battle.ReadySlot == null)
+        {
+            battle.Tick();
+        }
+        Require(battle.ReadySlot == 0 && battle.AutoPlayInput().Z == 1, "the injured guest can choose a healing spell");
+        battle.Tick(new FieldInput(0, 0, 1));
+        Require(battle.SelectedAbility == 2, "the quick selection offers Cura without learned abilities");
+        battle.Tick(new FieldInput(Ff9Session.MenuButton));
+        int[] spells = battle.Choices.Where(choice => choice.Kind == BattleActionKind.Spell && choice.CommandId != 7).Select(choice => choice.Ability).ToArray();
+        Require(spells.SequenceEqual(catalog.Menus[guest.MenuType].SelectMany(id => catalog.Commands[id].Abilities)), "both guest command lists follow the installed preset");
+        battle.Tick(new FieldInput(Ff9Session.CancelButton));
+        host.WriteMember(0, 38, 0);
+        battle.Tick(new FieldInput(Ff9Session.MenuButton));
+        Require(!battle.Choices.Any(choice => choice.Ability == 2), "guest magic still requires MP");
     }
 
     private static void TestSpellChoice(Ff9Resources resources)

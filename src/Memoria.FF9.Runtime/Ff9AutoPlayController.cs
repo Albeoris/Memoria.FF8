@@ -137,6 +137,11 @@ public sealed class Ff9AutoPlayController
         }
 
         FieldActor player = field.Actors[session.Machine.ControlId];
+        if (field.Map == 1866 && scenario == 7200 && field.Bubble.HasValue && player.Position.Z > -1450)
+        {
+            // The ferry polls the action button directly at the end of the pier.
+            return confirm;
+        }
         if (field.Map == 1423 && scenario == 5900)
         {
             return Ff9AutoPlayRoute.TrapCorridorInput(session, player.Position);

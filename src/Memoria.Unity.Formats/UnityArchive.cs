@@ -11,6 +11,8 @@ public sealed partial class UnityArchive : IDisposable
     public string SourcePath => stream.Name;
     public int FormatVersion => 15;
     public string UnityVersion { get; }
+    public string UserInformation { get; }
+    public IReadOnlyList<UnityContainer> Containers { get; }
     public int TargetPlatform { get; }
     public UnityBundleInfo? Bundle { get; }
     public bool HasTypeTrees { get; }
@@ -52,7 +54,8 @@ public sealed partial class UnityArchive : IDisposable
         Externals = file.Externals.AsReadOnly();
         Objects = new ReadOnlyDictionary<long, UnityObject>(file.Objects);
         List<KeyValuePair<string, UnityObject>> entries = [];
-        ReadContainers(stream, file, 0, entries);
+        UserInformation = file.UserInformation;
+        Containers = ReadContainers(stream, file, 0, entries);
 
         // A player build keeps the ResourceManager in mainData. External file indices are one-based.
         if (Path.GetExtension(stream.Name).Equals(".assets", StringComparison.OrdinalIgnoreCase))
@@ -79,8 +82,9 @@ public sealed partial class UnityArchive : IDisposable
         Assets = new ReadOnlyDictionary<string, UnityObject>(assets);
     }
 
-    private void ReadContainers(Stream source, UnitySerializedFile file, int targetFileId, List<KeyValuePair<string, UnityObject>> entries)
+    private IReadOnlyList<UnityContainer> ReadContainers(Stream source, UnitySerializedFile file, int targetFileId, List<KeyValuePair<string, UnityObject>> entries)
     {
+        List<UnityContainer> containers = [];
         foreach (UnityObject container in file.Objects.Values)
         {
             if (container.ClassId is not (UnityObject.AssetBundle or UnityObject.ResourceManager))
@@ -88,45 +92,23 @@ public sealed partial class UnityArchive : IDisposable
                 continue;
             }
 
-            bool isBundle = container.ClassId == UnityObject.AssetBundle;
             UnityReader reader = new(source, container.Offset, container.Size);
-            int preloadCount = 0;
-            if (isBundle)
+            UnityContainer catalog = UnityContainer.Read(reader, container.ClassId, file.Externals.Count);
+            containers.Add(catalog);
+            foreach (UnityContainerEntry entry in catalog.Entries)
             {
-                reader.AlignedString();
-                preloadCount = reader.Count(12);
-                reader.Skip(12L * preloadCount);
-            }
-            int count = reader.Count(isBundle ? 24 : 16);
-            for (int i = 0; i < count; i++)
-            {
-                string key = reader.AlignedString();
-                if (isBundle)
-                {
-                    int first = reader.Int32();
-                    int length = reader.Int32();
-                    if (first < 0 || length < 0 || first > preloadCount - length)
-                    {
-                        throw new InvalidDataException($"Invalid preload range for Unity asset '{key}'.");
-                    }
-                }
-                int fileId = reader.Int32();
-                long pathId = reader.Int64();
-                if (fileId < 0 || fileId > file.Externals.Count)
-                {
-                    throw new InvalidDataException($"Invalid external file ID {fileId} for Unity asset '{key}'.");
-                }
-                if (fileId != targetFileId)
+                if (entry.Asset.FileId != targetFileId)
                 {
                     continue;
                 }
-                if (!Objects.TryGetValue(pathId, out UnityObject? asset))
+                if (!Objects.TryGetValue(entry.Asset.PathId, out UnityObject? asset))
                 {
-                    throw new InvalidDataException($"Unity asset '{key}' references missing object {pathId}.");
+                    throw new InvalidDataException($"Unity asset '{entry.Path}' references missing object {entry.Asset.PathId}.");
                 }
-                entries.Add(new KeyValuePair<string, UnityObject>(key, asset));
+                entries.Add(new KeyValuePair<string, UnityObject>(entry.Path, asset));
             }
         }
+        return containers;
     }
 
     public byte[] ReadObject(UnityObject asset)

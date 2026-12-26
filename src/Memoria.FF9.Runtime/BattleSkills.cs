@@ -30,7 +30,7 @@ public sealed partial class Ff9Battle
         return -Math.Min(9999, target.MaxHp * (target.Spirit + ability.Power) / divisor);
     }
 
-    private int? WeaponSkill(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage)
+    private int? WeaponSkill(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, ref BattleImpactSymbol symbols)
     {
         mpDamage = null;
         int strength = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
@@ -59,7 +59,8 @@ public sealed partial class Ff9Battle
         }
 
         bool absorbed = false;
-        if (!ApplyMagicElement(actor, target, ability.Element, ref strength, ref defense, ref absorbed))
+        symbols = ApplyMagicElement(actor, target, ability.Element, ref strength, ref defense, ref absorbed, checkFlight: !recoil);
+        if (symbols != BattleImpactSymbol.None)
         {
             return null;
         }
@@ -76,7 +77,7 @@ public sealed partial class Ff9Battle
         }
         else if (ability.Rate > _random.Word() % 100)
         {
-            AlterStatus(target, ability);
+            symbols |= AlterStatus(target, ability) & BattleImpactSymbol.Death;
         }
         int amount = Math.Min(9999, Math.Max(1, power - defense) * Math.Max(1, strength));
         return absorbed ? -amount : amount;

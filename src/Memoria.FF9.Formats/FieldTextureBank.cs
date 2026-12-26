@@ -136,5 +136,8 @@ public sealed class FieldTextureBank : IPsxTextureSource
         return image;
     }
 
-    ReadOnlySpan<ushort> IPsxTextureSource.Row(int y) => memory.AsSpan(y * Width, Width);
+    void IPsxTextureSource.CopyRow(int x, int y, Span<ushort> destination)
+    {
+        memory.AsSpan(y * Width + x, destination.Length).CopyTo(destination);
+    }
 }

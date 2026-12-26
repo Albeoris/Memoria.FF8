@@ -19,7 +19,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     private readonly Queue<Key> cached = [];
     private int cachedBytes;
     private readonly double movieGain;
-    private Channel? savedMusic;
+    private FieldMusicState musicState;
     private int streamVolume = 127;
     private double time;
     private bool suspended;
@@ -113,7 +113,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         }
     }
 
-    private void Play(Ff9SoundBank bank, int id, int volume, int pan = 128, int slot = -1, bool held = false)
+    private void Play(Ff9SoundBank bank, int id, int volume, int pan = 128, int slot = -1, bool held = false, int pitch = 0)
     {
         Key key = new(bank, id);
         if (bank != Ff9SoundBank.Effect || slot >= 0)
@@ -125,18 +125,10 @@ internal sealed partial class Ff9FieldAudio : IDisposable
                 {
                     continue;
                 }
-                if (previous == savedMusic && previous.Key != key)
-                {
-                    continue;
-                }
                 if (previous.Key == key && bank != Ff9SoundBank.Stream)
                 {
                     if (!held)
                     {
-                        if (previous == savedMusic)
-                        {
-                            savedMusic = null;
-                        }
                         previous.Held = false;
                         UpdatePause(previous);
                     }
@@ -146,7 +138,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
             }
         }
 
-        Channel channel = new(key, slot, volume, pan) { Held = held };
+        Channel channel = new(key, slot, volume, pan) { Held = held, Pitch = pitch };
         channels.Add(channel);
         AudioDecodeQueue queue = Decoder(key);
         if (queue.IsPending(key))
@@ -277,10 +269,6 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     {
         Channel channel = channels[index];
         channels.RemoveAt(index);
-        if (channel == savedMusic)
-        {
-            savedMusic = null;
-        }
         channel.Voice?.Dispose();
         if (channel.Voice == null && !channels.Any(item => item.Key == channel.Key))
         {

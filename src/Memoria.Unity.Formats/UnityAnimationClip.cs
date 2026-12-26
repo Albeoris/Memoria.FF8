@@ -2,6 +2,16 @@ using System.Numerics;
 
 namespace Memoria.Unity.Formats;
 
+public enum UnityTransformChannel
+{
+    Rotation,
+    Position,
+    Scale
+}
+
+public readonly record struct UnityCurveKey(float Time, Vector4 Value, Vector4 Incoming, Vector4 Outgoing);
+public readonly record struct UnityTransformCurve(string Path, UnityTransformChannel Channel, int PreInfinity, int PostInfinity, ReadOnlyMemory<UnityCurveKey> Keys);
+
 /// <summary>Legacy Unity 5.2 transform curves. Times are seconds relative to the beginning of the clip.</summary>
 public sealed class UnityAnimationClip
 {
@@ -16,6 +26,11 @@ public sealed class UnityAnimationClip
     public Vector3 BoundsExtent { get; }
     public int FrameCount { get; }
     public IReadOnlyCollection<string> Paths => tracks.Keys;
+    public IEnumerable<UnityTransformCurve> Curves => tracks.Values.SelectMany(track => track.Curves.Values);
+    public UnityMotionSettings Motion { get; }
+    public IReadOnlyList<UnityCurveBinding> Bindings { get; }
+    public IReadOnlyList<UnityReference> ObjectMapping { get; }
+    public IReadOnlyList<UnityAnimationEvent> Events { get; }
 
     public static UnityAnimationClip Read(UnityArchive archive, UnityObject asset)
     {
@@ -39,14 +54,14 @@ public sealed class UnityAnimationClip
             throw new NotSupportedException("Expected uncompressed legacy Unity transform curves.");
         }
 
-        ReadCurves(reader, Channel.Rotation);
+        ReadCurves(reader, UnityTransformChannel.Rotation);
         if (reader.Int32() != 0)
         {
             throw new NotSupportedException("Packed Unity rotation curves are not supported.");
         }
 
-        ReadCurves(reader, Channel.Position);
-        ReadCurves(reader, Channel.Scale);
+        ReadCurves(reader, UnityTransformChannel.Position);
+        ReadCurves(reader, UnityTransformChannel.Scale);
         if (reader.Int32() != 0 || reader.Int32() != 0)
         {
             throw new NotSupportedException("Unity property and object curves are not supported.");
@@ -67,15 +82,30 @@ public sealed class UnityAnimationClip
         {
             throw new NotSupportedException("Unity muscle animation is not supported.");
         }
+        Motion = UnityMotionSettings.ReadLegacy(reader);
+        UnityCurveBinding[] bindings = new UnityCurveBinding[reader.Count(24)];
+        for (int i = 0; i < bindings.Length; i++)
+        {
+            bindings[i] = new((uint)reader.Int32(), (uint)reader.Int32(), reader.Pointer(), reader.UInt16(), reader.Byte(), reader.Byte() != 0);
+        }
+        Bindings = bindings;
+        ObjectMapping = reader.Pointers();
+        UnityAnimationEvent[] events = new UnityAnimationEvent[reader.Count(36)];
+        for (int i = 0; i < events.Length; i++)
+        {
+            events[i] = new(reader.Number(), reader.AlignedString(), reader.AlignedString(), reader.Pointer(), reader.Number(), reader.Int32(), reader.Int32());
+        }
+        Events = events;
+        reader.Finish();
     }
 
-    private void ReadCurves(UnityReader reader, Channel channel)
+    private void ReadCurves(UnityReader reader, UnityTransformChannel channel)
     {
-        bool rotation = channel == Channel.Rotation;
+        bool rotation = channel == UnityTransformChannel.Rotation;
         int curveCount = reader.Count(16);
         for (int i = 0; i < curveCount; i++)
         {
-            Key[] keys = new Key[reader.Count(rotation ? 52 : 40)];
+            UnityCurveKey[] keys = new UnityCurveKey[reader.Count(rotation ? 52 : 40)];
             for (int j = 0; j < keys.Length; j++)
             {
                 float time = reader.Number();
@@ -87,18 +117,19 @@ public sealed class UnityAnimationClip
                 Vector4 value = ReadVector(reader, rotation);
                 Vector4 incoming = ReadVector(reader, rotation, tangent: true);
                 Vector4 outgoing = ReadVector(reader, rotation, tangent: true);
-                keys[j] = new Key(time, value, incoming, outgoing);
+                keys[j] = new UnityCurveKey(time, value, incoming, outgoing);
                 DurationSeconds = Math.Max(DurationSeconds, time);
             }
 
-            reader.Skip(8); // Pre- and post-infinity settings do not affect sampling within a clip.
+            int preInfinity = reader.Int32();
+            int postInfinity = reader.Int32();
             string path = reader.AlignedString();
             if (!tracks.TryGetValue(path, out Track? track))
             {
                 tracks.Add(path, track = new Track());
             }
 
-            if (!track.Curves.TryAdd(channel, keys))
+            if (!track.Curves.TryAdd(channel, new UnityTransformCurve(path, channel, preInfinity, postInfinity, keys)))
             {
                 throw new InvalidDataException($"Duplicate {channel} curve for Unity transform '{path}'.");
             }
@@ -122,8 +153,9 @@ public sealed class UnityAnimationClip
             return rest;
         }
 
-        foreach ((Channel channel, Key[] keys) in track.Curves)
+        foreach ((UnityTransformChannel channel, UnityTransformCurve curve) in track.Curves)
         {
+            ReadOnlySpan<UnityCurveKey> keys = curve.Keys.Span;
             if (keys.Length == 0)
             {
                 continue;
@@ -132,17 +164,17 @@ public sealed class UnityAnimationClip
             Vector4 v = Interpolate(keys, timeSeconds);
             switch (channel)
             {
-                case Channel.Rotation:
+                case UnityTransformChannel.Rotation:
                     if (v.LengthSquared() == 0)
                     {
                         throw new InvalidDataException("Unity animation produced a zero quaternion.");
                     }
                     rest = rest with { Rotation = Quaternion.Normalize(new Quaternion(v.X, v.Y, v.Z, v.W)) };
                     break;
-                case Channel.Position:
+                case UnityTransformChannel.Position:
                     rest = rest with { Position = new Vector3(v.X, v.Y, v.Z) };
                     break;
-                case Channel.Scale:
+                case UnityTransformChannel.Scale:
                     rest = rest with { Scale = new Vector3(v.X, v.Y, v.Z) };
                     break;
             }
@@ -151,7 +183,7 @@ public sealed class UnityAnimationClip
         return rest;
     }
 
-    private static Vector4 Interpolate(Key[] keys, float time)
+    internal static Vector4 Interpolate(ReadOnlySpan<UnityCurveKey> keys, float time)
     {
         if (time <= keys[0].Time)
         {
@@ -178,8 +210,8 @@ public sealed class UnityAnimationClip
             }
         }
 
-        Key left = keys[low];
-        Key right = keys[high];
+        UnityCurveKey left = keys[low];
+        UnityCurveKey right = keys[high];
         float duration = right.Time - left.Time;
         float t = (time - left.Time) / duration;
         float s = 1 - t;
@@ -194,17 +226,8 @@ public sealed class UnityAnimationClip
         return value;
     }
 
-    private enum Channel
-    {
-        Rotation,
-        Position,
-        Scale
-    }
-
     private sealed class Track
     {
-        public Dictionary<Channel, Key[]> Curves { get; } = [];
+        public Dictionary<UnityTransformChannel, UnityTransformCurve> Curves { get; } = [];
     }
-
-    private readonly record struct Key(float Time, Vector4 Value, Vector4 Incoming, Vector4 Outgoing);
 }

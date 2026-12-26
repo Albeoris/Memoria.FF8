@@ -27,26 +27,21 @@ public sealed partial class Ff9Battle
         BeginPage(Dialog);
     }
 
+    private DialogContext DialogContext => new(_progress, Resources.Assets, null, MessageValues, -1);
+
     private void BeginPage(DialogState dialog)
     {
         DialogPage page = _pages[dialog.Page];
-        dialog.Timing = null;
-        dialog.SubstitutionLengths = null;
-        dialog.Timer = page.Timer;
-        dialog.PromptButton = 0;
-        dialog.ChoiceCount = 0;
-        dialog.CancelChoice = -1;
-        dialog.ResolveTiming(page, _progress, Resources.Assets, null, MessageValues);
-        dialog.BeginStep(page, 0, -1, ref _signal, ref _choice);
-        Message = page.Source[..dialog.Timing![0].VisibleLength];
+        dialog.BeginPage(page, DialogContext, ref _signal, ref _choice);
+        Message = page.Source[..page.Steps[0].VisibleLength];
     }
 
     private void TickDialog(DialogState dialog, int pressed)
     {
         DialogPage page = _pages[dialog.Page];
-        if (!dialog.Advance(page, -1, ref pressed, ref _signal, ref _choice))
+        if (!dialog.Advance(page, DialogContext, ref pressed, ref _signal, ref _choice))
         {
-            Message = page.Source[..dialog.Timing![dialog.Step.GetValueOrDefault()].VisibleLength];
+            Message = page.Source[..page.Steps[dialog.Step.GetValueOrDefault()].VisibleLength];
         }
         else if (++dialog.Page < _pages.Length)
         {
@@ -69,19 +64,13 @@ public sealed partial class Ff9Battle
     private void RestoreDialog(DialogState dialog)
     {
         _pages = ReadPages(dialog.TextId);
-        if ((uint)dialog.Page >= _pages.Length || dialog.SignalFrame < 0)
+        if ((uint)dialog.Page >= _pages.Length)
         {
             throw new InvalidDataException("Invalid saved battle dialog.");
         }
         DialogPage page = _pages[dialog.Page];
-        int step = dialog.Step ??= page.Steps.Length - 1;
-        if ((uint)step >= page.Steps.Length || (uint)dialog.WaitTicks > page.Steps[step].Wait ||
-            (dialog.WaitTicks == 0) != (page.Steps[step].Wait == 0) || dialog.ChoiceCount > 0 && !dialog.Available(dialog.Selection))
-        {
-            throw new InvalidDataException("Invalid saved battle dialog position.");
-        }
+        dialog.Restore(page, DialogContext);
         Dialog = dialog;
-        dialog.ResolveTiming(page, _progress, Resources.Assets, null, MessageValues);
-        Message = page.Source[..dialog.Timing![step].VisibleLength];
+        Message = page.Source[..page.Steps[dialog.Step.GetValueOrDefault()].VisibleLength];
     }
 }

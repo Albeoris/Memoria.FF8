@@ -11,6 +11,7 @@ public static class BattleTests
     {
         TestSceneLayout();
         TestEffectDirectory();
+        TestDrawPackets();
         TestTexturePage();
         TestMotion();
         TestObjectPackets();
@@ -19,6 +20,47 @@ public static class BattleTests
             TestInstalled(gameRoot);
             TestModel(gameRoot);
         }
+    }
+
+    private static void TestDrawPackets()
+    {
+        byte[] source = new byte[52];
+        source[3] = 12;
+        source[7] = 0x4A;
+        source[14] = 53;
+        source[26] = 0x42;
+        source[27] = 1;
+        source[40] = 207;
+        source[44] = 254;
+        source[45] = 255;
+        source[49] = 110;
+        BattleDrawPacket copy = new(source);
+        Require(copy.ScreenCopy && copy.Textured && copy.SemiTransparent && copy.PolygonSize == 4 && copy.Shaded, "screen copy command shape");
+        Require(copy.Palette == 53 && copy.Page(44) == 322 && BattleDrawPacket.IsDisplay(copy.Page(44)), "per-primitive texture and palette");
+        Require(copy.PolygonPosition(3).X == -2 && copy.PolygonTexel(3).Y == 110 && copy.Color(3).X == 207, "last interleaved vertex");
+        source[3] = 4;
+        source[7] = 0xE7;
+        source[8] = 254;
+        source[9] = 255;
+        source[10] = 7;
+        source[12] = 10;
+        source[16] = 2;
+        source[18] = 3;
+        BattleDrawPacket move = new(source);
+        Require(move.Length == 20 && move.ImageMove == new BattleImageMove(7, -2, 53, 10, 3, 2), "signed display copy with trailing data");
+        source[7] = 0x66;
+        BattleDrawPacket sprite = new(source);
+        Require(sprite.Page(123) == 123 && sprite.SpriteSize.X == 2 && sprite.SpriteSize.Y == 3, "sprite size and inherited page");
+        source[7] = 0x3C;
+        try
+        {
+            _ = new BattleDrawPacket(source);
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Accepted a short textured four-vertex packet.");
     }
 
     private static void TestObjectPackets()
@@ -73,7 +115,11 @@ public static class BattleTests
     private sealed class TestVram : IPsxTextureSource
     {
         public ushort[] Words { get; } = new ushort[PsxTexturePage.Width * PsxTexturePage.Height];
-        public ReadOnlySpan<ushort> Row(int y) => Words.AsSpan(y * PsxTexturePage.Width, PsxTexturePage.Width);
+
+        public void CopyRow(int x, int y, Span<ushort> destination)
+        {
+            Words.AsSpan(y * PsxTexturePage.Width + x, destination.Length).CopyTo(destination);
+        }
     }
 
     private static void TestMotion()

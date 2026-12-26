@@ -8,23 +8,45 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
 {
     private const int Width = PsxTexturePage.Width;
     private const int Height = PsxTexturePage.Height;
-    private readonly short[][] rows;
+    // A tile spans one PSX page column. Cloning a full 1024-word row for
+    // short palette moves would retain untouched words in every frame.
+    private const int TileWidth = 64;
+    private const int TileHeight = 16;
+    private const int Columns = Width / TileWidth;
+    private const int TileCount = Columns * (Height / TileHeight);
+    private readonly short[][] tiles;
+    private readonly bool[] owned = new bool[TileCount];
 
     public Ff9BattleEffectMemory()
     {
-        rows = new short[Height][];
-        Array.Fill(rows, new short[Width]);
+        tiles = new short[TileCount][];
+        Array.Fill(tiles, new short[TileWidth * TileHeight]);
     }
 
     private Ff9BattleEffectMemory(short[][] pixels)
     {
-        rows = pixels;
+        tiles = pixels;
     }
 
     public Ff9BattleEffectMemory Copy()
     {
-        return new Ff9BattleEffectMemory((short[][])rows.Clone());
+        Array.Clear(owned);
+        return new Ff9BattleEffectMemory((short[][])tiles.Clone());
     }
+
+    private short[] Writable(int tile)
+    {
+        if (!owned[tile])
+        {
+            tiles[tile] = (short[])tiles[tile].Clone();
+            owned[tile] = true;
+        }
+        return tiles[tile];
+    }
+
+    private static int Index(int x, int y) => y / TileHeight * Columns + x / TileWidth;
+    private static int Offset(int x, int y) => y % TileHeight * TileWidth + x % TileWidth;
+    private static int Chunk(int x, int length) => Math.Min(TileWidth - x % TileWidth, length);
 
     public void Transfer(int x, int y, int width, int height, nint address, bool store)
     {
@@ -34,20 +56,25 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
             throw new InvalidDataException("Null effect image buffer.");
         }
 
-        for (int row = 0; row < height; row++)
+        for (int row = y; row < y + height; row++)
         {
-            int index = y + row;
-            if (store)
+            int column = x;
+            while (column < x + width)
             {
-                Marshal.Copy(rows[index], x, address, width);
+                int count = Chunk(column, x + width - column);
+                int tile = Index(column, row);
+                int offset = Offset(column, row);
+                if (store)
+                {
+                    Marshal.Copy(tiles[tile], offset, address, count);
+                }
+                else
+                {
+                    Marshal.Copy(address, Writable(tile), offset, count);
+                }
+                address += count * 2;
+                column += count;
             }
-            else
-            {
-                short[] line = (short[])rows[index].Clone();
-                Marshal.Copy(address, line, x, width);
-                rows[index] = line;
-            }
-            address += width * 2;
         }
     }
 
@@ -64,12 +91,24 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
     {
         Validate(sourceX, sourceY, width, height);
         Validate(x, y, width, height);
+        Span<short> line = stackalloc short[width];
         for (int i = 0; i < height; i++)
         {
             int row = y > sourceY ? height - 1 - i : i;
-            short[] line = (short[])rows[y + row].Clone();
-            Array.Copy(rows[sourceY + row], sourceX, line, x, width);
-            rows[y + row] = line;
+            CopyRow(sourceX, sourceY + row, MemoryMarshal.Cast<short, ushort>(line));
+            int column = 0;
+            while (column < width)
+            {
+                int count = Chunk(x + column, width - column);
+                int tile = Index(x + column, y + row);
+                int offset = Offset(x + column, y + row);
+                ReadOnlySpan<short> part = line.Slice(column, count);
+                if (!part.SequenceEqual(tiles[tile].AsSpan(offset, count)))
+                {
+                    part.CopyTo(Writable(tile).AsSpan(offset));
+                }
+                column += count;
+            }
         }
     }
 
@@ -81,5 +120,56 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
         }
     }
 
-    public ReadOnlySpan<ushort> Row(int y) => MemoryMarshal.Cast<short, ushort>(rows[y]);
+    public bool SharesTexture(Ff9BattleEffectMemory other, PsxTextureLayout layout)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        // Pages use whole tiles and wrap horizontally within each source row.
+        for (int y = layout.Y; y < layout.Y + PsxTexturePage.Size; y += TileHeight)
+        {
+            for (int x = layout.X; x < layout.X + layout.RowWords; x += TileWidth)
+            {
+                int tile = Index(x % Width, y);
+                if (!ReferenceEquals(tiles[tile], other.tiles[tile]))
+                {
+                    return false;
+                }
+            }
+        }
+
+        // Only the addressed palette words matter. Another effect can write
+        // neighboring colors in the same tile, including on the next line.
+        int address = layout.PaletteY * Width + layout.PaletteX;
+        int remaining = layout.PaletteWords;
+        while (remaining > 0)
+        {
+            int x = address % Width;
+            int y = address / Width % Height;
+            int count = Chunk(x, remaining);
+            int tile = Index(x, y);
+            int at = Offset(x, y);
+            if (!ReferenceEquals(tiles[tile], other.tiles[tile]) && !tiles[tile].AsSpan(at, count).SequenceEqual(other.tiles[tile].AsSpan(at, count)))
+            {
+                return false;
+            }
+            remaining -= count;
+            address += count;
+        }
+        return true;
+    }
+
+    public void CopyRow(int x, int y, Span<ushort> destination)
+    {
+        while (!destination.IsEmpty)
+        {
+            int count = Chunk(x, destination.Length);
+            Span<short> data = tiles[Index(x, y)].AsSpan(Offset(x, y), count);
+            MemoryMarshal.Cast<short, ushort>(data).CopyTo(destination);
+            x += count;
+            destination = destination[count..];
+        }
+    }
 }

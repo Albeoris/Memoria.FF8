@@ -114,7 +114,7 @@ public static partial class UnityTests
             files.AddRange(Directory.GetFiles(data, "level*").Where(path => int.TryParse(Path.GetFileName(path).AsSpan(5), out _)).Select(set.Open));
             HashSet<int> classes = [];
             HashSet<int> formats = [];
-            Dictionary<(UnityArchive, long), UnityShaderLayout> shaders = [];
+            Dictionary<(UnityArchive, long), CheckedShader> shaders = [];
             foreach (UnityArchive file in files)
             {
                 Require(file.FormatVersion == 15 && file.UnityVersion.StartsWith("5.2.", StringComparison.Ordinal), "installed Unity version");
@@ -162,7 +162,9 @@ public static partial class UnityTests
         }
     }
 
-    private static void CheckObject(UnityAssetSet set, UnityArchive file, UnityObject asset, bool first, HashSet<int> formats, Dictionary<(UnityArchive, long), UnityShaderLayout> shaders)
+    private sealed record CheckedShader(UnityShaderLayout Layout, UnityShaderVariants? FirstPass);
+
+    private static void CheckObject(UnityAssetSet set, UnityArchive file, UnityObject asset, bool first, HashSet<int> formats, Dictionary<(UnityArchive, long), CheckedShader> shaders)
     {
         if (asset.ClassId is 28 or 43 or 48 or 49 or 74)
         {
@@ -194,15 +196,37 @@ public static partial class UnityTests
                 {
                     (UnityArchive source, UnityObject program) = set.Resolve(file, material.Shader);
                     Require(program.ClassId == 48, "material shader reference");
-                    if (!shaders.TryGetValue((source, program.PathId), out UnityShaderLayout? layout))
+                    if (!shaders.TryGetValue((source, program.PathId), out CheckedShader? compiled))
                     {
-                        layout = UnityShaderLayout.Read(source.ReadShader(program));
-                        shaders.Add((source, program.PathId), layout);
+                        UnityShaderLayout parsed = UnityShaderLayout.Read(source.ReadShader(program));
+                        compiled = new CheckedShader(parsed, parsed.SubShaders.Count == 0 ? null : new UnityShaderVariants(parsed.SubShaders[0].Passes[0], "d3d9"));
+                        shaders.Add((source, program.PathId), compiled);
                     }
+                    UnityShaderLayout layout = compiled.Layout;
+                    if (compiled.FirstPass != null)
+                    {
+                        // Explicit forward-lighting profile for a format check. Actual scene keywords are chosen by the renderer.
+                        UnityShaderStages stages = compiled.FirstPass.Select(material, ["DIRECTIONAL", "SHADOWS_OFF", "LIGHTMAP_OFF", "DIRLIGHTMAP_OFF", "DYNAMICLIGHTMAP_OFF", "SOFTPARTICLES_OFF", "DUMMY"]);
+                        Require(stages.Vertex.Source.Stage == "vp" && stages.Fragment.Source.Stage == "fp", "material program stages");
+                    }
+                    Require(layout.BindProperties(material).Count == layout.Properties.Count, "declared shader material values");
                     UnityShaderPass state = layout.SubShaders.Count == 0 ? UnityShaderLayout.FirstPass(set, source, program) : layout.SubShaders[0].Passes[0].State;
                     UnityShaderPass resolved = state.Resolve(material, layout.Properties);
                     Require(resolved.QueueIndex >= 0 && !resolved.Blend.Contains('[') && resolved.DepthWrite is "On" or "Off", "installed material render state");
                 }
+                break;
+            case 23:
+            case 137:
+            case 212:
+                UnityRenderer renderer = file.ReadRenderer(asset);
+                Require(set.Resolve(file, renderer.Settings.Owner).Asset.ClassId == 1, "renderer owner");
+                Require(renderer switch
+                {
+                    UnityMeshRenderer mesh => mesh.AdditionalVertexStreams.IsNull,
+                    UnitySpriteRenderer spriteRenderer => spriteRenderer.Sprite.IsNull || set.Resolve(file, spriteRenderer.Sprite).Asset.ClassId == 213,
+                    UnitySkinnedRenderer skin => skin.BlendShapeWeights.Count == 0 && !skin.RootBone.IsNull && set.Resolve(file, skin.RootBone).Asset.ClassId == 4,
+                    _ => false
+                }, "installed renderer payload");
                 break;
             case 28:
                 UnityTexture2D texture = file.ReadTexture2D(asset);
@@ -215,8 +239,13 @@ public static partial class UnityTests
                     Require(texture.DecodeRgba32().Length == texture.Width * texture.Height * 4, "decoded texture size");
                 }
                 break;
-            case 43 when first:
-                Require(UnityMesh.Read(file, asset).Vertices.Length > 0, "mesh vertices");
+            case 33:
+                UnityMeshFilter filter = file.ReadMeshFilter(asset);
+                Require(set.Resolve(file, filter.Owner).Asset.ClassId == 1 && (filter.Mesh.IsNull || set.Resolve(file, filter.Mesh).Asset.ClassId == 43), "mesh filter links");
+                break;
+            case 43:
+                UnityMesh geometry = UnityMesh.Read(file, asset);
+                Require(geometry.Vertices.Length > 0 && geometry.Ranges.Count == geometry.Submeshes.Count && geometry.BoneNameHashes.Count == geometry.BindPoses.Count, "installed mesh geometry and bone names");
                 break;
             case 48:
                 UnityShader shader = file.ReadShader(asset);
@@ -230,8 +259,11 @@ public static partial class UnityTests
                     }
                 }
                 break;
-            case 74 when first:
-                Require(UnityAnimationClip.Read(file, asset).FrameCount > 0, "animation clip");
+            case 74:
+                UnityAnimationClip clip = UnityAnimationClip.Read(file, asset);
+                Require(clip.FrameCount > 0 && clip.Curves.All(c => c.PreInfinity == 2 && c.PostInfinity == 2), "installed transform clip");
+                Require(clip.Motion.Indices.Count == 155 && clip.Motion.DeltaPose.Goals.Count == 4 && clip.Motion.Options.KeepOriginalPositionY &&
+                    clip.Bindings.Count == 0 && clip.ObjectMapping.Count == 0 && clip.Events.Count == 0, "legacy animation trailer");
                 break;
             case 84:
                 Require(file.ReadRenderTexture(asset).Width > 0, "render texture size");
@@ -249,6 +281,24 @@ public static partial class UnityTests
                 break;
             case 115:
                 Require(file.ReadMonoScript(asset).ClassName.Length > 0, "script type name");
+                break;
+            case 142:
+                UnityBundleCatalog catalog = file.Containers.OfType<UnityBundleCatalog>().Single();
+                Require(file.Bundle is { LevelsRequired: 1 } info && info.MinimumStreamedBytes == info.HeaderSize + info.StoredBytes &&
+                    info.FileOffset == info.DirectorySize && info.StoredBytes - info.FileOffset - info.FileSize <= 1, "installed single-level bundle storage");
+                Require(catalog.RuntimeCompatibility == 1 && !catalog.IsStreamedScene && catalog.BundleName.Length > 0 &&
+                    catalog.Entries.All(e => e.Preloads.Span.Contains(e.Asset)), "installed bundle preload membership");
+                break;
+            case 147:
+                UnityResourceCatalog catalogEntries = file.Containers.OfType<UnityResourceCatalog>().Single();
+                Require(catalogEntries.Dependencies.Count > 0 && catalogEntries.Dependencies.Values.Any(d => d.Count > 0), "installed resource dependencies");
+                break;
+            case 150:
+                UnityPreloadData preload = file.ReadPreloadData(asset);
+                foreach (UnityReference pointer in preload.Assets.Concat(preload.Dependencies))
+                {
+                    set.Resolve(file, pointer);
+                }
                 break;
             case 213:
                 UnitySprite sprite = file.ReadSprite(asset);

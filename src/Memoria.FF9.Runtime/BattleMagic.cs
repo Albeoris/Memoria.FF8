@@ -6,10 +6,11 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Battle
 {
-    // Negative values restore HP. A null result means the program missed.
-    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage)
+    // A null amount means no HP calculation. The symbol distinguishes immunity from a miss.
+    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, out BattleImpactSymbol symbols)
     {
         mpDamage = null;
+        symbols = BattleImpactSymbol.None;
         switch (ability.Program)
         {
             case 9:
@@ -20,7 +21,7 @@ public sealed partial class Ff9Battle
             case 21:
             case 23:
             case 85:
-                return MagicDamage(actor, target, ability);
+                return MagicDamage(actor, target, ability, ref symbols);
             case 11:
             case 14:
             case 108:
@@ -28,6 +29,7 @@ public sealed partial class Ff9Battle
             {
                 if (ability.Program is 14 or 108 && target.Has(BattleCondition.EasyKill))
                 {
+                    symbols = BattleImpactSymbol.Guard;
                     return null;
                 }
                 if (ability.Program == 14 && IsUndead(target))
@@ -39,7 +41,7 @@ public sealed partial class Ff9Battle
                     return null;
                 }
 
-                return AlterStatus(target, ability) ? 0 : null;
+                return ApplyStatus(target, _catalog.AddedStatuses[ability.AddedStatus], out symbols);
             }
             case 12:
                 uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~target.PermanentStatuses;
@@ -57,7 +59,8 @@ public sealed partial class Ff9Battle
                 int percent = ability.Power;
                 bool absorbed = false;
                 int defense = 0;
-                if (!ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref absorbed))
+                symbols = ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref absorbed);
+                if (symbols != BattleImpactSymbol.None)
                 {
                     return null;
                 }
@@ -70,12 +73,13 @@ public sealed partial class Ff9Battle
                 ItemWeapon weapon = actor.Weapon ?? throw new InvalidDataException("A weapon is required for this combat skill.");
                 if ((weapon.Element & target.Elements.Immune) != 0)
                 {
+                    symbols = BattleImpactSymbol.Guard;
                     return null;
                 }
                 int damage = Damage(actor, target, 19, weapon.Power * ability.Power / 10, false, out _, weapon.Element);
                 if (ability.Rate > _random.Word() % 100)
                 {
-                    AlterStatus(target, ability);
+                    symbols |= AlterStatus(target, ability) & BattleImpactSymbol.Death;
                 }
 
                 return damage;
@@ -83,7 +87,7 @@ public sealed partial class Ff9Battle
             case 20:
             case 32:
             case 39:
-                return WeaponSkill(actor, target, ability, out mpDamage);
+                return WeaponSkill(actor, target, ability, out mpDamage, ref symbols);
             case 22:
             case 25:
                 bool eligible = ability.Program == 22 ? ability.Rate > 0 && target.Level % ability.Rate == 0 : !target.Has(BattleCondition.EasyKill);
@@ -135,14 +139,15 @@ public sealed partial class Ff9Battle
                 uint effect = _catalog.AddedStatuses[actor.Weapon!.AddedStatus];
                 if ((effect & (uint)BattleCondition.Death) != 0 && target.Has(BattleCondition.EasyKill))
                 {
+                    symbols = BattleImpactSymbol.Guard;
                     return null;
                 }
-                return AlterStatus(target, effect) ? 0 : null;
+                return ApplyStatus(target, effect, out symbols);
             case 48:
             case 83:
                 return SpearDamage(actor, target, ability);
             case 49:
-                return target.IsPlayer ? Revive(actor, target, _catalog.Abilities[73]) : MagicDamage(actor, target, ability with { Program = 9 });
+                return target.IsPlayer ? Revive(actor, target, _catalog.Abilities[73]) : MagicDamage(actor, target, ability with { Program = 9 }, ref symbols);
             case 50:
                 return SixDragons(target);
             case 51:
@@ -184,7 +189,8 @@ public sealed partial class Ff9Battle
                 int multiplier = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
                 int defense = target.Defense;
                 bool absorbed = false;
-                if (!ApplyElement(actor, target, ability.Element, ref multiplier, ref defense, ref absorbed))
+                symbols = ApplyMagicElement(actor, target, ability.Element, ref multiplier, ref defense, ref absorbed);
+                if (symbols != BattleImpactSymbol.None)
                 {
                     return null;
                 }
@@ -210,9 +216,9 @@ public sealed partial class Ff9Battle
                 _progress.AddItem(254, 1);
                 return 0;
             case 86:
-                return Atomos(actor, target, ability);
+                return Atomos(actor, target, ability, ref symbols);
             case 87:
-                return Odin(actor, target, ability);
+                return Odin(actor, target, ability, ref symbols);
             case 88:
                 BattlePerformance source = Performance ?? throw new InvalidOperationException("Self-destruct requires an active command.");
                 source.Sacrifice ??= actor.Hp;
@@ -250,7 +256,7 @@ public sealed partial class Ff9Battle
                 ChangeTrance(target, true);
                 return 0;
             case 97:
-                return target.Member != null && (target.Member.Category & 2) == 0 && AlterStatus(target, ability) ? 0 : null;
+                return target.Member != null && (target.Member.Category & 2) == 0 ? ApplyStatus(target, _catalog.AddedStatuses[ability.AddedStatus], out symbols) : null;
             case 99:
                 return MagicHits(actor, target, ability) ? target.Level * ability.Power : null;
             case 101:
@@ -271,12 +277,12 @@ public sealed partial class Ff9Battle
                 {
                     status |= (uint)BattleCondition.Protect;
                 }
-                return AlterStatus(target, status) ? 0 : null;
+                return ApplyStatus(target, status, out symbols);
             case 104:
                 int count = _machine.Globals[192];
                 return count == 0 ? 0 : count > 13 ? 9999 : 1 << (count - 1);
             case 105:
-                return RandomAilments(target);
+                return RandomAilments(target, ref symbols);
             case 106:
                 if (!target.IsPlayer)
                 {
@@ -296,7 +302,7 @@ public sealed partial class Ff9Battle
         return target.Has(BattleCondition.Zombie) || (target.Monster?.Category & 16) > 0;
     }
 
-    private int? RandomAilments(BattleUnit target)
+    private int? RandomAilments(BattleUnit target, ref BattleImpactSymbol symbols)
     {
         if (target.Has(BattleCondition.Petrify | BattleCondition.Death))
         {
@@ -313,7 +319,7 @@ public sealed partial class Ff9Battle
             BattleCondition condition = (BattleCondition)(1u << bit);
             if ((condition & pool) != 0)
             {
-                AlterStatus(target, (uint)condition);
+                symbols |= AlterStatus(target, (uint)condition) & BattleImpactSymbol.Death;
             }
             else if (condition == BattleCondition.LowHp && target.Alive)
             {
@@ -343,20 +349,24 @@ public sealed partial class Ff9Battle
         return ability.Cursor is >= 3 and <= 5 && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? 0)) > 1;
     }
 
-    private static bool ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery)
+    private static BattleImpactSymbol ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool checkFlight = true)
     {
-        if (actor.Supports(SupportAbility.MagicElementNull))
+        if (!actor.Supports(SupportAbility.MagicElementNull) && !ApplyElement(actor, target, element, ref multiplier, ref defense, ref recovery))
         {
-            // Earth still checks the target's position even when elemental affinities are ignored.
-            return (element & 8) == 0 || !target.Has(BattleCondition.Float) && (target.Monster?.Category & 128) is null or 0;
+            return BattleImpactSymbol.Guard;
         }
-        return ApplyElement(actor, target, element, ref multiplier, ref defense, ref recovery);
+        // Earth checks the target's position separately from elemental immunity.
+        if (checkFlight && (element & 8) != 0 && (target.Has(BattleCondition.Float) || (target.Monster?.Category & 128) > 0))
+        {
+            return BattleImpactSymbol.Miss;
+        }
+        return BattleImpactSymbol.None;
     }
 
     private static bool ApplyElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery)
     {
         BattleElementDefense resistance = target.Elements;
-        if ((element & resistance.Immune) != 0 || (element & 8) != 0 && (target.Has(BattleCondition.Float) || (target.Monster?.Category & 128) > 0))
+        if ((element & resistance.Immune) != 0)
         {
             return false;
         }
@@ -380,7 +390,7 @@ public sealed partial class Ff9Battle
         return true;
     }
 
-    private int? MagicDamage(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    private int? MagicDamage(BattleUnit actor, BattleUnit target, BattleAttack ability, ref BattleImpactSymbol symbols)
     {
         bool drain = ability.Program is 15 or 16;
         if (drain && (actor == target || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
@@ -438,14 +448,15 @@ public sealed partial class Ff9Battle
             {
                 multiplier /= 2;
             }
-            if (!ApplyMagicElement(actor, target, ability.Element, ref multiplier, ref defense, ref recovery))
+            symbols = ApplyMagicElement(actor, target, ability.Element, ref multiplier, ref defense, ref recovery, checkFlight: ability.Program != 23);
+            if (symbols != BattleImpactSymbol.None)
             {
                 return null;
             }
 
             if (ability.Program is 9 or 85 && ability.Rate > _random.Word() % 100)
             {
-                AlterStatus(target, ability);
+                symbols |= AlterStatus(target, ability) & BattleImpactSymbol.Death;
             }
         }
 
@@ -478,30 +489,45 @@ public sealed partial class Ff9Battle
         return recovery ? -amount : amount;
     }
 
-    private bool AlterStatus(BattleUnit target, BattleAttack ability)
+    private int? ApplyStatus(BattleUnit target, uint statuses, out BattleImpactSymbol symbols)
+    {
+        symbols = AlterStatus(target, statuses);
+        return symbols is BattleImpactSymbol.Guard or BattleImpactSymbol.Miss ? null : 0;
+    }
+
+    private BattleImpactSymbol AlterStatus(BattleUnit target, BattleAttack ability)
     {
         return AlterStatus(target, _catalog.AddedStatuses[ability.AddedStatus]);
     }
 
-    private bool AlterStatus(BattleUnit target, uint statuses)
+    private BattleImpactSymbol AlterStatus(BattleUnit target, uint statuses)
     {
-        uint blocked = target.ImmuneStatuses;
-        for (uint current = target.Status; current != 0; current &= current - 1)
+        // A multi-status command is guarded only if every requested bit is immune.
+        uint susceptible = statuses & ~target.ImmuneStatuses;
+        if (susceptible == 0)
         {
-            blocked |= _catalog.Statuses[BitOperations.TrailingZeroCount(current)].Block;
+            return BattleImpactSymbol.Guard;
         }
 
-        uint changes = statuses & ~blocked;
-        if (changes == 0)
-        {
-            return false;
-        }
-
-        for (uint bits = changes; bits != 0; bits &= bits - 1)
+        bool applied = false;
+        BattleImpactSymbol symbols = BattleImpactSymbol.None;
+        for (uint bits = susceptible; bits != 0; bits &= bits - 1)
         {
             int index = BitOperations.TrailingZeroCount(bits);
             BattleStatusData status = _catalog.Statuses[index];
-            BattleCondition condition = (BattleCondition)(1u << index);
+            uint bit = 1u << index;
+            uint blocked = target.PermanentStatuses | (target.Status & 0x8800ff7f);
+            for (uint current = target.Status; current != 0; current &= current - 1)
+            {
+                blocked |= _catalog.Statuses[BitOperations.TrailingZeroCount(current)].Block;
+            }
+            if ((blocked & bit) != 0)
+            {
+                continue;
+            }
+
+            applied = true;
+            BattleCondition condition = (BattleCondition)bit;
             if (condition is BattleCondition.Slow or BattleCondition.Haste)
             {
                 BattleCondition opposite = condition == BattleCondition.Haste ? BattleCondition.Slow : BattleCondition.Haste;
@@ -517,8 +543,16 @@ public sealed partial class Ff9Battle
                 target.Status &= ~(uint)BattleCondition.Mini;
                 continue;
             }
+            if (condition is BattleCondition.Venom or BattleCondition.Death or BattleCondition.Confuse or BattleCondition.Berserk or BattleCondition.Sleep)
+            {
+                InterruptOrders(target);
+            }
             if (condition == BattleCondition.Death)
             {
+                if (target.Hp > 0)
+                {
+                    symbols |= BattleImpactSymbol.Death;
+                }
                 target.Hp = 0;
                 target.UpdateHealth();
                 continue;
@@ -527,6 +561,6 @@ public sealed partial class Ff9Battle
             StartStatusTimers(target, (uint)condition);
         }
 
-        return true;
+        return applied ? symbols : BattleImpactSymbol.Miss;
     }
 }

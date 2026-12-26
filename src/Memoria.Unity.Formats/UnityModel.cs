@@ -2,7 +2,11 @@ using System.Numerics;
 
 namespace Memoria.Unity.Formats;
 
-public sealed record UnityModelNode(string Name, string Path, int ParentIndex, UnityLocalTransform Rest, bool Active);
+public sealed record UnityModelNode(string Name, string Path, int ParentIndex, UnityLocalTransform Rest, bool Active)
+{
+    public uint Layer { get; init; }
+    public ushort Tag { get; init; }
+}
 public sealed record UnityModelMaterial(string Name, UnityTexture2D? Texture, Vector2 Scale, Vector2 Offset)
 {
     public bool IsAssigned { get; init; } = true;
@@ -12,7 +16,10 @@ public sealed record UnityModelMaterial(string Name, UnityTexture2D? Texture, Ve
     public IReadOnlyDictionary<string, UnityRenderTexture> RenderTargets { get; init; } = new Dictionary<string, UnityRenderTexture>();
     public Vector4 Color => Properties?.Colors.GetValueOrDefault("_Color", Vector4.One) ?? Vector4.One;
 }
-public sealed record UnityModelRenderer(int NodeIndex, bool Enabled, UnityMesh Mesh, IReadOnlyList<int> Bones, IReadOnlyList<UnityModelMaterial> Materials);
+public sealed record UnityModelRenderer(int NodeIndex, bool Enabled, UnityMesh Mesh, IReadOnlyList<int> Bones, IReadOnlyList<UnityModelMaterial> Materials)
+{
+    public UnityRenderer? Source { get; init; }
+}
 
 /// <summary>Posed model-space vertices with top-left UVs suitable for DecodeRgba32.</summary>
 public sealed record UnityModelPart(string Name, int NodeIndex, Vector3[] Vertices, Vector2[] Uvs, int[] Indices, UnityTexture2D? Texture)
@@ -60,23 +67,22 @@ public sealed class UnityModel
                 throw new InvalidDataException("A Unity transform cannot appear twice in one hierarchy.");
             }
 
-            UnityReader reader = UnityModelData.Open(archive, archive.Resolve(item.Transform), 4);
-            long owner = reader.Reference();
+            UnityTransform transform = archive.ReadTransform(archive.Resolve(item.Transform));
+            long owner = Local(transform.Owner);
             GameObject current = index == 0 ? gameObject : ReadGameObject(archive, archive.Resolve(owner));
             if (owner != current.Id || current.Transform != item.Transform)
             {
                 throw new InvalidDataException("Inconsistent GameObject and Transform links.");
             }
 
-            Quaternion rotation = new(reader.Number(), reader.Number(), reader.Number(), reader.Number());
+            Quaternion rotation = transform.Local.Rotation;
             if (rotation.LengthSquared() == 0)
             {
                 throw new InvalidDataException("Invalid zero rotation in Unity transform.");
             }
 
-            UnityLocalTransform local = new(reader.Point(), Quaternion.Normalize(rotation), reader.Point());
-            long[] children = reader.References();
-            if (reader.Reference() != item.Parent)
+            UnityLocalTransform local = transform.Local with { Rotation = Quaternion.Normalize(rotation) };
+            if (Local(transform.Parent) != item.Parent)
             {
                 throw new InvalidDataException("Inconsistent parent in Unity transform hierarchy.");
             }
@@ -84,15 +90,15 @@ public sealed class UnityModel
             int parentIndex = item.Parent == 0 ? -1 : transforms[item.Parent];
             string path = parentIndex < 0 ? "" : parentIndex == 0 ? current.Name : nodes[parentIndex].Path + "/" + current.Name;
             bool active = current.Active && (parentIndex < 0 || nodes[parentIndex].Active);
-            nodes.Add(new UnityModelNode(current.Name, path, parentIndex, local, active));
+            nodes.Add(new UnityModelNode(current.Name, path, parentIndex, local, active) { Layer = current.Layer, Tag = current.Tag });
             if (current.Renderer != 0)
             {
                 pending.Add((current, index));
             }
 
-            foreach (long child in children)
+            foreach (UnityReference child in transform.Children)
             {
-                queue.Enqueue((child, item.Transform));
+                queue.Enqueue((Local(child), item.Transform));
             }
         }
 
@@ -100,51 +106,58 @@ public sealed class UnityModel
         Dictionary<UnityReference, UnityMesh> loadedMeshes = [];
         foreach ((GameObject owner, int node) in pending)
         {
-            bool skinned = owner.Filter == 0;
-            UnityReader reader = UnityModelData.Open(archive, archive.Resolve(owner.Renderer), skinned ? 137 : 23);
-            if (reader.Reference() != owner.Id)
+            UnityRenderer renderer = archive.ReadRenderer(archive.Resolve(owner.Renderer));
+            if (Local(renderer.Settings.Owner) != owner.Id)
             {
                 throw new InvalidDataException("A renderer must belong to its GameObject.");
             }
-            bool enabled = reader.Byte() != 0;
-            reader.Skip(3 + 40); // Shadow flags, lightmap indices and tiling.
-            UnityReference[] materialIds = reader.Pointers();
-            if (skinned)
+            if (renderer.Settings.Subsets.Count != 0 || renderer is UnityMeshRenderer { AdditionalVertexStreams.IsNull: false })
             {
-                reader.Skip(reader.Count(4) * 4L); // Static batch subset.
-                reader.Skip(12 + 8 + 12 + 8 + 8); // Batch root, probe settings and anchor, sorting and skin settings.
+                throw new NotSupportedException("Static batching and additional Unity vertex streams are not supported.");
             }
-            else
+            IReadOnlyList<UnityReference> materialIds = renderer.Settings.Materials;
+            UnityReference meshId;
+            IReadOnlyList<UnityReference> bones;
+            if (renderer is UnitySkinnedRenderer skin && owner.Filter == 0)
             {
-                reader = UnityModelData.Open(archive, archive.Resolve(owner.Filter), 33);
-                if (reader.Reference() != owner.Id)
+                meshId = skin.Mesh;
+                bones = skin.Bones;
+            }
+            else if (renderer is UnityMeshRenderer && owner.Filter != 0)
+            {
+                UnityMeshFilter filter = archive.ReadMeshFilter(archive.Resolve(owner.Filter));
+                if (Local(filter.Owner) != owner.Id)
                 {
                     throw new InvalidDataException("A mesh filter must belong to its GameObject.");
                 }
+                meshId = filter.Mesh;
+                bones = [];
             }
-            UnityReference meshId = reader.Pointer();
+            else
+            {
+                throw new InvalidDataException("Mismatched Unity renderer and mesh filter.");
+            }
             if (!loadedMeshes.TryGetValue(meshId, out UnityMesh? mesh))
             {
                 (UnityArchive source, UnityObject asset) = Resolve(assets, archive, meshId);
                 mesh = UnityMesh.Read(source, asset);
                 loadedMeshes.Add(meshId, mesh);
             }
-            long[] bones = skinned ? reader.References() : [];
-            if (skinned && bones.Length != mesh.BindPoses.Count || materialIds.Length != mesh.Submeshes.Count)
+            if (renderer is UnitySkinnedRenderer && bones.Count != mesh.BindPoses.Count || materialIds.Count != mesh.Submeshes.Count)
             {
                 throw new InvalidDataException("Unity skin and mesh tables disagree.");
             }
 
-            int[] boneIndices = new int[bones.Length];
-            for (int i = 0; i < bones.Length; i++)
+            int[] boneIndices = new int[bones.Count];
+            for (int i = 0; i < bones.Count; i++)
             {
-                if (!transforms.TryGetValue(bones[i], out boneIndices[i]))
+                if (!transforms.TryGetValue(Local(bones[i]), out boneIndices[i]))
                 {
                     throw new InvalidDataException("A skin references a bone outside the model.");
                 }
             }
 
-            UnityModelMaterial[] bindings = new UnityModelMaterial[materialIds.Length];
+            UnityModelMaterial[] bindings = new UnityModelMaterial[materialIds.Count];
             for (int i = 0; i < bindings.Length; i++)
             {
                 UnityReference materialId = materialIds[i];
@@ -164,7 +177,7 @@ public sealed class UnityModel
                 bindings[i] = material;
             }
 
-            renderers.Add(new UnityModelRenderer(node, enabled, mesh, boneIndices, bindings));
+            renderers.Add(new UnityModelRenderer(node, renderer.Settings.Enabled, mesh, boneIndices, bindings) { Source = renderer });
         }
 
         Meshes = renderers.Select(renderer => renderer.Mesh).ToArray();
@@ -172,15 +185,13 @@ public sealed class UnityModel
 
     private static GameObject ReadGameObject(UnityArchive archive, UnityObject asset)
     {
-        UnityReader reader = UnityModelData.Open(archive, asset, 1);
-        int count = reader.Count(16);
+        UnityGameObject source = archive.ReadGameObject(asset);
         long transform = 0;
         long renderer = 0;
         long filter = 0;
-        for (int i = 0; i < count; i++)
+        foreach ((int component, UnityReference pointer) in source.Components)
         {
-            int component = reader.Int32();
-            long id = reader.Reference();
+            long id = Local(pointer);
             switch (component)
             {
                 case 4:
@@ -196,10 +207,16 @@ public sealed class UnityModel
             }
         }
 
-        reader.Skip(4);
-        string name = reader.AlignedString();
-        reader.Skip(2);
-        return new GameObject(asset.PathId, name, transform, renderer, filter, reader.Byte() != 0);
+        return new GameObject(asset.PathId, source.Name, transform, renderer, filter, source.Active, source.Layer, source.Tag);
+    }
+
+    private static long Local(UnityReference pointer)
+    {
+        if (pointer.FileId != 0)
+        {
+            throw new NotSupportedException("Expected a local Unity hierarchy link.");
+        }
+        return pointer.PathId;
     }
 
     private static (UnityArchive Archive, UnityObject Asset) Resolve(UnityAssetSet? assets, UnityArchive archive, UnityReference pointer)
@@ -293,5 +310,5 @@ public sealed class UnityModel
         return new UnitySkin(this).Update(transforms);
     }
 
-    private sealed record GameObject(long Id, string Name, long Transform, long Renderer, long Filter, bool Active);
+    private sealed record GameObject(long Id, string Name, long Transform, long Renderer, long Filter, bool Active, uint Layer, ushort Tag);
 }

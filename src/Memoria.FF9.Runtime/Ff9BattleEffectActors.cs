@@ -108,7 +108,7 @@ internal sealed partial class Ff9BattleEffectNative
     }
 
     // Only the visual copy moves. The logical actor belongs to the battle scheduler.
-    private sealed class Actor
+    internal sealed class Actor
     {
         private readonly Ff9BattleEffectRig rig;
         private Vector3 origin;
@@ -122,7 +122,14 @@ internal sealed partial class Ff9BattleEffectNative
         private bool translucent;
         private bool weaponTranslucent;
         private bool motionOverride;
-        private int rotation;
+        private int? specialMotion;
+        private bool positionOverride;
+        private bool meshOverride;
+        private bool weaponHidden;
+        private bool stopped;
+        private Vector3? rotation;
+        private Vector3? axisScale;
+        private const float DegreesPerUnit = 360f / 4096;
 
         public BattleUnit Unit { get; }
         public Vector3 Position { get; private set; }
@@ -145,13 +152,14 @@ internal sealed partial class Ff9BattleEffectNative
 
         public Ff9BattleEffectPose Pose()
         {
-            Ff9BattleEffectPose pose = !motionOverride && SequencePose != null
-                ? SequencePose
-                : new Ff9BattleEffectPose(Position, Unit.Heading + rotation * (360f / 4096), motion, motionFrame, hidden, hiddenMeshes);
-            return pose with
+            Ff9BattleEffectPose? animation = motionOverride ? null : SequencePose;
+            Vector3 angles = Angles;
+            return new Ff9BattleEffectPose(CurrentPosition, angles.Y, animation?.Motion ?? motion, animation?.MotionFrame ?? motionFrame, hidden, meshOverride ? hiddenMeshes : SequencePose?.HiddenMeshes ?? hiddenMeshes, specialMotion ?? animation?.AnimationId, SequencePose?.Scale)
             {
-                Hidden = hidden,
-                HiddenMeshes = hiddenMeshes,
+                Pitch = angles.X,
+                Roll = angles.Z,
+                AxisScale = axisScale,
+                WeaponHidden = weaponHidden,
                 ColorOffset = color,
                 WeaponColorOffset = weaponColor,
                 Translucent = translucent,
@@ -161,7 +169,7 @@ internal sealed partial class Ff9BattleEffectNative
 
         public void Advance()
         {
-            if (!Unit.MotionPaused)
+            if (!stopped && !Unit.MotionPaused)
             {
                 motionFrame++;
             }
@@ -174,47 +182,94 @@ internal sealed partial class Ff9BattleEffectNative
 
         public Vector3 Joint(int bone)
         {
-            return rig.Joint(Unit, SequencePose ?? Pose(), bone, TranceModel);
+            Vector3 world = rig.JointMatrix(Unit, Pose(), bone, TranceModel).Translation;
+            return new Vector3(world.X, -world.Y, world.Z);
         }
 
-        public int Handle(int operation, int a, int b, int c, nint address)
+        private Vector3 CurrentPosition => positionOverride ? Position : SequencePose?.Position ?? Position;
+        private Vector3 Angles => rotation ?? new Vector3(0, SequencePose?.Heading ?? Unit.Heading, 0);
+
+        private int MotionLength()
         {
-            motionOverride |= operation is 2 or 4 or 11 or 12;
-            Modified |= motionOverride || operation == 18;
+            if ((motionOverride ? specialMotion : SequencePose?.AnimationId) is int clip)
+            {
+                return rig.Clip(clip).FrameCount;
+            }
+            int current = motionOverride ? motion : SequencePose?.Motion ?? motion;
+            return Math.Max(1, rig.Clip(Unit, current).FrameCount);
+        }
+
+        public int Handle(int operation, int a, int b, int c, int d, nint address)
+        {
+            Modified |= operation is 2 or 4 or 6 or 11 or 12 or 13 or 16 or 18 or 19 or 33;
             switch (operation)
             {
                 case 1:
-                    Store(address, (a & 1) == 0 ? SequencePose?.Position ?? Position : origin, a >= 2);
+                    Store(address, (a & 1) == 0 ? CurrentPosition : origin, a >= 2);
                     break;
                 case 2:
+                    positionOverride = true;
                     Position = new Vector3(Marshal.ReadInt16(address), Marshal.ReadInt16(address, 2), Marshal.ReadInt16(address, 4));
                     break;
                 case 3:
-                    Store(address, new Vector3(0, a == 0 ? -rotation : rotation + Unit.Heading * 4096 / 360, 0));
+                    Vector3 basis = Vector3.UnitY * Unit.Heading;
+                    Vector3 current = Angles;
+                    current.Y -= MathF.Floor(current.Y / 360) * 360;
+                    Vector3 result = a switch
+                    {
+                        0 => basis - current,
+                        1 => current,
+                        _ => basis
+                    };
+                    Store(address, result / DegreesPerUnit, a == 3);
                     break;
                 case 4:
                     rotation = a switch
                     {
-                        0 => 0,
-                        1 => 2048,
-                        _ => Marshal.ReadInt16(address, 2) - 2048 - Unit.Heading * 4096 / 360
+                        0 => Vector3.UnitY * Unit.Heading,
+                        1 => Angles with { Y = Unit.Heading + 180 },
+                        2 => new Vector3(Marshal.ReadInt16(address), Marshal.ReadInt16(address, 2) - 2048, Marshal.ReadInt16(address, 4)) * DegreesPerUnit,
+                        _ => throw new NotSupportedException($"Unsupported battle rotation mode {a}.")
                     };
                     break;
                 case 5:
-                    int scale = Ff9BattlePose.Scale(Unit, SequencePose?.Scale);
-                    Marshal.WriteInt32(address, scale);
-                    Marshal.WriteInt32(address, 4, scale);
-                    Marshal.WriteInt32(address, 8, scale);
-                    return 1;
+                    Vector3 scale = axisScale ?? new Vector3(Ff9BattlePose.Scale(Unit, SequencePose?.Scale));
+                    Marshal.WriteInt32(address, (int)scale.X);
+                    Marshal.WriteInt32(address, 4, (int)scale.Y);
+                    Marshal.WriteInt32(address, 8, (int)scale.Z);
+                    break;
+                case 6:
+                    if ((a & 128) == 0)
+                    {
+                        axisScale = null;
+                    }
+                    if ((a & 1) != 0)
+                    {
+                        axisScale = new Vector3(b, c, d);
+                    }
+                    break;
                 case 9:
-                    return rig.Clip(Unit, motion).FrameCount;
+                    return MotionLength();
                 case 10:
-                    return motionFrame;
+                    return motionOverride ? motionFrame : SequencePose?.MotionFrame ?? motionFrame;
                 case 11:
-                    motionFrame = a;
+                    motionFrame = Math.Clamp(a, 0, MotionLength() - 1);
+                    motionOverride = true;
                     break;
                 case 12:
-                    motion = a == -1 ? Ff9BattlePose.DefaultIdle(Unit) : (byte)a;
+                case 16:
+                    motionOverride = true;
+                    specialMotion = null;
+                    motion = a == -1 || operation == 16 ? Ff9BattlePose.DefaultIdle(Unit) : (byte)a;
+                    motionFrame = 0;
+                    break;
+                case 13:
+                    bool prior = stopped;
+                    stopped = a != 0;
+                    return prior ? 1 : 0;
+                case 33:
+                    specialMotion = rig.Motions.Resolve(b, a);
+                    motionOverride = true;
                     motionFrame = 0;
                     break;
                 case 14 when a == 0:
@@ -222,12 +277,18 @@ internal sealed partial class Ff9BattleEffectNative
                     break;
                 case 14 when a == 1:
                     return (int)Joint(b).Y;
+                case 14 when a == 2:
+                    StoreJoint(address, rig.JointMatrix(Unit, Pose(), b, TranceModel));
+                    break;
                 case 15:
                     return Unit.Targetable ? 1 : 0;
                 case 17:
                     return hidden ? 1 : 0;
                 case 18:
                     hidden = a != 0;
+                    break;
+                case 19:
+                    weaponHidden = a == 0;
                     break;
                 case 20 when a is 0 or 1:
                     uint statuses = Unit.Status | (a == 1 ? Unit.Monster?.PermanentStatuses ?? 0 : 0);
@@ -236,6 +297,7 @@ internal sealed partial class Ff9BattleEffectNative
                     return Unit.AttachedTo.HasValue ? 1 : 0;
                 case 25 when a is 0 or 1 or 2:
                     Modified = true;
+                    meshOverride = true;
                     hiddenMeshes = a switch
                     {
                         0 => ushort.MaxValue,
@@ -268,6 +330,19 @@ internal sealed partial class Ff9BattleEffectNative
                     break;
             }
             return 0;
+        }
+
+        private static void StoreJoint(nint address, Matrix4x4 world)
+        {
+            // The plugin reads a column-vector fixed-point rotation, padded to a
+            // word boundary, followed by three full-width coordinates (Y down).
+            Store(address, new Vector3(-world.M11, -world.M21, world.M31) * 4096);
+            Store(address + 6, new Vector3(-world.M12, world.M22, -world.M32) * 4096);
+            Store(address + 12, new Vector3(world.M13, world.M23, world.M33) * 4096);
+            Marshal.WriteInt16(address, 18, 0);
+            Marshal.WriteInt32(address, 20, (int)world.M41);
+            Marshal.WriteInt32(address, 24, (int)-world.M42);
+            Marshal.WriteInt32(address, 28, (int)world.M43);
         }
 
         private static void Store(nint address, Vector3 position, bool horizontalOnly = false)

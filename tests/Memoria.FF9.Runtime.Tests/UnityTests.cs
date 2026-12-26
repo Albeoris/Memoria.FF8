@@ -15,6 +15,7 @@ public static partial class UnityTests
         TestPixels();
         TestTypeTrees();
         TestRotationTiming();
+        TestSpriteClock();
         TestShaderLayouts();
         TestFieldMapManifest();
         TestCardSheets();
@@ -35,10 +36,17 @@ public static partial class UnityTests
             byte[] bundle = BuildBundle();
             File.WriteAllBytes(path, bundle);
             long textOffset;
+            long catalogOffset;
             using (UnityArchive archive = UnityArchive.Open(path))
             {
                 UnityObject text = archive.Assets[SamplePath.ToUpperInvariant()];
                 textOffset = text.Offset;
+                catalogOffset = archive.Objects[1].Offset;
+                UnityBundleCatalog catalog = (UnityBundleCatalog)archive.Containers.Single();
+                Require(archive.Bundle is { HeaderSize: 60, DirectorySize: 20, FileOffset: 20, LevelsRequired: 1 } info && info.MinimumStreamedBytes == bundle.Length &&
+                    info.FileSize + info.HeaderSize + info.FileOffset == bundle.Length && archive.UserInformation.Length == 0, "UnityRaw streaming and physical sizes");
+                Require(catalog.Name == "sample" && catalog.BundleName == "test" && catalog.MainAsset.Asset.PathId == TextId && catalog.Dependencies.Single() == "base", "bundle catalog and dependencies");
+                Require(catalog.Entries.Count == 2 && catalog.Entries[1].Preloads.Span[0].PathId == 2 && catalog.MainAsset.Preloads.Length == 2, "shared preload slices");
                 Require(archive.UnityVersion == "5.2.3p2" && archive.Objects.Count == 3 && text.PathId == TextId, "serialized file index");
                 Require(archive.Entries.Count == 2 && archive.Assets.Count == 1 && archive.Entries[1].Value.ClassId == UnityObject.Texture2D, "subassets in container order");
                 Require(archive.ReadName(text) == "odd" && archive.ReadTextAsset(text).SequenceEqual(new byte[] { 0xFE, 0, 0xAB }), "aligned binary TextAsset");
@@ -61,7 +69,16 @@ public static partial class UnityTests
                 Expect<InvalidDataException>(() => archive.ReadTextAsset(archive.Objects[TextId]));
             }
 
-            File.WriteAllBytes(path, bundle[..^1]);
+            BinaryPrimitives.WriteInt32LittleEndian(bundle.AsSpan((int)catalogOffset + 16), 1);
+            File.WriteAllBytes(path, bundle);
+            Expect<InvalidDataException>(() => UnityArchive.Open(path).Dispose());
+            BinaryPrimitives.WriteInt32LittleEndian(bundle.AsSpan((int)catalogOffset + 16), 0);
+            int pathEnd = bundle.AsSpan().IndexOf(Encoding.UTF8.GetBytes(SamplePath)) + SamplePath.Length;
+            BinaryPrimitives.WriteInt32LittleEndian(bundle.AsSpan((pathEnd + 3) & ~3), int.MaxValue);
+            File.WriteAllBytes(path, bundle);
+            Expect<InvalidDataException>(() => UnityArchive.Open(path).Dispose());
+
+            File.WriteAllBytes(path, BuildBundle()[..^1]);
             Expect<InvalidDataException>(() => UnityArchive.Open(path).Dispose());
         }
         finally
@@ -177,15 +194,30 @@ public static partial class UnityTests
         Align();
         int objects = (int)data.Position;
         WriteString("sample");
-        writer.Write(0); // Preloads
         writer.Write(2);
         foreach (long id in ids[1..])
         {
-            WriteString(SamplePath);
-            writer.Write(0L);
             writer.Write(0);
             writer.Write(id);
         }
+        writer.Write(2);
+        for (int i = 0; i < 2; i++)
+        {
+            WriteString(SamplePath);
+            writer.Write(i);
+            writer.Write(1);
+            writer.Write(0);
+            writer.Write(ids[i + 1]);
+        }
+        writer.Write(0);
+        writer.Write(2);
+        writer.Write(0);
+        writer.Write(TextId);
+        writer.Write(1);
+        WriteString("test");
+        writer.Write(1);
+        WriteString("base");
+        writer.Write(0);
         int text = (int)data.Position;
         WriteString("odd");
         writer.Write(3);

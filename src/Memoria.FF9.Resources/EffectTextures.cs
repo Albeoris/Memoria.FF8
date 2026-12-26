@@ -6,7 +6,10 @@ using static System.Reflection.Metadata.ILOpCode;
 
 namespace Memoria.FF9.Resources;
 
-public readonly record struct EffectPageKey(int Page, int Palette);
+public readonly record struct EffectPageKey(int Page, int Palette)
+{
+    public static EffectPageKey FromPacket(int page, int palette) => new(page & 0x19f, palette & 0x7fff);
+}
 public sealed record EffectTexture(UnityTexture2D Image, float OriginY, float Height);
 internal sealed record EffectPageBinding(EffectPageKey Key, string Name, bool FromArena, float OriginY, float Height);
 

@@ -19,7 +19,7 @@ public sealed partial class Ff9Battle
     internal sealed record Messages(DialogState? Dialog, DialogWait? Owner, string? Message, bool Title, int Priority, int Duration,
         Dictionary<int, int> Values, int? ScannedSlot, bool Detect, int Page, int Signal, int Choice);
 
-    internal sealed record Presentation(int Camera, BattleCameraSample[] CameraSamples, ScreenFade? Fade, FallState?[] Falls, int NextDeathSound, int OpeningFrame = 0);
+    internal sealed record Presentation(int Camera, BattleCameraSample[] CameraSamples, ScreenFade? Fade, FallState?[] Falls, int NextDeathSound, int OpeningFrame = 0, bool MusicFaded = false, BattleFigure[]? Figures = null);
     internal sealed record EscapeState(int Hold, bool Held, bool Queued, bool Flee, int Fade);
 
     internal Snapshot Capture(bool randomEncounter)
@@ -36,7 +36,7 @@ public sealed partial class Ff9Battle
         Messages text = new(Dialog, _messageOwner, BattleMessage, BattleTitle, _messagePriority, _messageDuration,
             new(MessageValues), ScannedSlot, _detectItems, _inspectionPage, _signal, _choice);
         Presentation visuals = new(Camera, cameraSamples.Skip(cameraIndex).ToArray(), Fade,
-            _knockouts.Select(track => track?.Capture()).ToArray(), _nextDeathSound, OpeningFrame);
+            _knockouts.Select(track => track?.Capture()).ToArray(), _nextDeathSound, OpeningFrame, MusicFaded, [.. figures]);
         EscapeState escape = new(_escapeHold, _escapeHeld, _escapeQueued, _flee, _escapeFade);
         return new Snapshot(Resources.Id, randomEncounter, PatternIndex, StartType, Frame, Phase,
             _initialized, Result, _inResult, _pendingResult, VictoryPose, NextMap, machine,
@@ -45,14 +45,14 @@ public sealed partial class Ff9Battle
             _eidolonOwner, _eidolonAbility, _eidolonTime, _awaitingSummon);
     }
 
-    internal static Ff9Battle Restore(Ff9Resources resources, GameProgress progress, byte[] globals, Snapshot saved)
+    internal static Ff9Battle Restore(Ff9Resources resources, GameProgress progress, byte[] globals, Snapshot saved, bool retainEffectGraphics)
     {
         if (progress.LastBattle != saved.Id || saved.Frame < 0 || saved.Frame > progress.Ticks ||
             saved.Phase is not (ScriptPhase or ActivePhase or EscapePhase or DefeatPhase or ClosePhase))
         {
             throw new InvalidDataException("Invalid saved battle encounter.");
         }
-        return new Ff9Battle(resources.LoadBattle(saved.Id), progress, resources.Party, globals, null, saved.Pattern, saved);
+        return new Ff9Battle(resources.LoadBattle(saved.Id), progress, resources.Party, globals, null, saved.Pattern, saved, retainEffectGraphics);
     }
 
     private void RestoreState(Snapshot saved)
@@ -211,5 +211,7 @@ public sealed partial class Ff9Battle
         }
         _nextDeathSound = visuals.NextDeathSound;
         OpeningFrame = visuals.OpeningFrame;
+        MusicFaded = visuals.MusicFaded;
+        RestoreFigures(visuals.Figures);
     }
 }

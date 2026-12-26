@@ -240,7 +240,8 @@ public sealed class Ff9FieldRendererTests
         Assert.Equal(new Vector3(32, 16, 0), fade.Sample(12));
         Assert.Equal(Vector3.Zero, fade.Sample(13));
         restored.SetSprite(0, new ModelEffect(130, -1, 0, 0));
-        Assert.Empty(restored.Sprites);
+        Assert.False(restored.Sprites.ContainsKey(130));
+        Assert.Equal(-4, restored.SpriteValue(0, 160).A);
         Assert.Empty(restored.SpriteClocks);
 
         restored.Sprites[131] = new ModelEffect(131, 1, 0, 0);
@@ -248,10 +249,76 @@ public sealed class Ff9FieldRendererTests
         restored.SetSprite(0, new ModelEffect(131, 1, 1, 0));
         restored.SetSprite(0, new ModelEffect(131, 2, 0, 0));
         restored.SetSprite(0, new ModelEffect(131, 4, 1, 0));
+        restored.SetSprite(0, new ModelEffect(130, 10, 0, 0), frameCount: 4);
         restored.Frame++;
         Assert.True(restored.SpriteVisible(0));
         restored.Frame++;
-        Assert.False(restored.SpriteVisible(0));
+        Assert.True(restored.SpriteVisible(0));
+        Assert.Equal(48, restored.SpritePhase(0));
+    }
+
+    [Fact]
+    public void InstalledSpriteCornersUseTheFieldProjectionAndSampleTexelCenters()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX field resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        foreach (var (map, reference, frame) in new[] { (50, 43, 0), (2929, 980, 2), (2553, 464, 0), (2553, 992, 0) })
+        {
+            FieldResources field = resources.LoadField(map);
+            var camera = field.Background!.Cameras[0];
+            Assert.True(Matrix4x4.Invert(camera.WorldToCamera, out Matrix4x4 inverse));
+            Vector3 position = Vector3.Transform(new Vector3(0, 0, 4000), inverse);
+            FieldState state = new() { Map = map };
+            state.SetSprite(0, new ModelEffect(130, reference, 0, 0));
+            state.SetSprite(0, new ModelEffect(135, (int)position.X, (int)position.Y, (int)position.Z));
+            state.SetSprite(0, new ModelEffect(140, 0, 0, 2048));
+            state.SetSprite(0, new ModelEffect(161, frame, 0, 0));
+            state.SetSprite(0, new ModelEffect(165, 100, -30, 0));
+            state.SetSprite(0, new ModelEffect(170, 400, 0, 0));
+            FieldCameraView view = FieldCameraView.Resolve(camera, state, null);
+            Capture capture = new();
+            renderer.DrawScene(capture, field, state, view);
+            var triangles = capture.Triangles.Where(t => t.Material.Texture?.Width == 256).ToArray();
+            if (reference == 464)
+            {
+                Assert.Empty(triangles);
+                continue;
+            }
+
+            FieldSps animation = resources.ReadFieldSps(field.BackgroundId!, reference);
+            SpsSprite[] primitives = animation.Frames[frame];
+            Assert.Equal(2 * primitives.Length, triangles.Length);
+            Assert.All(triangles, t => Assert.Equal(TriangleSampler.LinearClamp, t.Material.Sampler));
+            SpsSprite sprite = primitives[0];
+            TriangleVertex a = triangles[0].Vertex;
+            TriangleVertex b = triangles[1].Vertex;
+            Assert.Equal((sprite.Uv + new Vector2(0.5f)) / 256, a.Uv);
+            Assert.Equal(a.Uv + new Vector2((animation.Size.X - 1) / 256, 0), b.Uv);
+            Assert.True(triangles[2].Vertex.Depth < a.Depth);
+
+            Vector3 origin = state.SpriteVector(0, 135);
+            Vector2 start = sprite.Center - animation.Size * 2;
+            if (map == 2929)
+            {
+                // A half turn becomes a negative quarter turn in the Y-down plane.
+                Assert.True(camera.TryProject(origin * 0.9925f + new Vector3(start.Y, -start.X, 0), out Vector3 corner));
+                Vector2 expected = new Vector2(320, 224) + (new Vector2(corner.X, corner.Y) - view.Center) * 2;
+                Assert.InRange(Vector2.Distance(a.Position, expected), 0, 0.001f);
+                Assert.Equal(a.Depth, b.Depth);
+                Assert.True(b.Position.Y < a.Position.Y);
+            }
+            else
+            {
+                Assert.True(camera.TryProject(origin, out Vector3 center));
+                Vector2 expected = new Vector2(320, 224) + (new Vector2(center.X, center.Y) - view.Center - start * camera.FocalLength / center.Z) * 2;
+                Assert.InRange(Vector2.Distance(a.Position, expected), 0, 0.001f);
+                float ordering = center.Z / 4 + camera.DepthOffset + field.SpriteDepth(0) + primitives.Length / 100f;
+                Assert.Equal(0.5f + ordering / 65536, a.Depth);
+                Assert.True(b.Position.X < a.Position.X);
+            }
+        }
     }
 
     [Fact]

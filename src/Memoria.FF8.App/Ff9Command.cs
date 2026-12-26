@@ -72,7 +72,9 @@ internal static class Ff9Command
 
         GraphicsHostReadiness.RequireBackend(options.RequestedGraphicsBackend);
         using Ff9Resources resources = new(root, language);
-        Ff9Session session = resume == null ? Ff9Session.NewGame(resources) : Ff9Session.Restore(resources, File.ReadAllBytes(resume));
+        Ff9Session session = resume == null
+            ? Ff9Session.NewGame(resources, retainEffectGraphics: !headless)
+            : Ff9Session.Restore(resources, File.ReadAllBytes(resume), retainEffectGraphics: !headless);
         if (!headless)
         {
             using Ff9Game game = new(resources, session, MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory), output, autoPlay, options);

@@ -1,6 +1,8 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -8,6 +10,133 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff9BattleEffectRenderingTests
 {
+    [Fact]
+    public void EffectActorAndArenaShareTheAnimatedJointTransform()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        Ff9Battle battle = new(resources.LoadBattle(226), progress, resources.Party, new byte[2048], 1);
+        BattleUnit unit = battle.Units.Single(actor => actor.IsPlayer);
+        Ff9BattleEffectRig rig = new(resources);
+        Ff9BattleEffectNative.Actor actor = new(rig, unit, 1, battle.Resources.Scene.Patterns[battle.PatternIndex], 0);
+        nint buffer = Marshal.AllocHGlobal(32);
+        try
+        {
+            Marshal.WriteInt16(buffer, 512);
+            Marshal.WriteInt16(buffer, 2, 2048);
+            Marshal.WriteInt16(buffer, 4, -1024);
+            actor.Handle(4, 2, 0, 0, 0, buffer);
+            actor.Handle(6, 129, 4096, 2048, 8192, buffer);
+            actor.Handle(19, 0, 0, 0, 0, buffer);
+            Ff9BattleEffectPose pose = actor.Pose();
+            Assert.True(pose.WeaponHidden);
+            Assert.Equal(45, pose.Pitch);
+            Assert.Equal(0, pose.Heading);
+            Assert.Equal(-90, pose.Roll);
+            Matrix4x4 world = Ff9BattleEffectRig.World(unit, pose.Position, pose);
+            Vector3 axis = Vector3.TransformNormal(Vector3.UnitX, world);
+            Assert.True(Vector3.Distance(axis, Vector3.Normalize(new Vector3(0, 1, 1))) < 0.0001f);
+            Assert.Equal(0.5f, Vector3.TransformNormal(Vector3.UnitY, world).Length(), 5);
+            Assert.Equal(2, Vector3.TransformNormal(Vector3.UnitZ, world).Length(), 5);
+            actor.Handle(5, 0, 0, 0, 0, buffer);
+            Assert.Equal(2048, Marshal.ReadInt32(buffer, 4));
+            Assert.Equal(8192, Marshal.ReadInt32(buffer, 8));
+            int bone = resources.Catalog.BattleModels.WeaponBone(unit.Member!.SerialId);
+            actor.Handle(14, 2, bone, 0, 0, buffer);
+            Vector3 joint = actor.Joint(bone);
+            Assert.NotEqual(Vector3.Zero, joint);
+            Assert.Equal((int)joint.X, Marshal.ReadInt32(buffer, 20));
+            Assert.Equal((int)joint.Y, Marshal.ReadInt32(buffer, 24));
+            Assert.Equal((int)joint.Z, Marshal.ReadInt32(buffer, 28));
+            Assert.Equal(0, Marshal.ReadInt16(buffer, 18));
+            Assert.Equal(0, actor.Handle(13, 1, 0, 0, 0, buffer));
+            actor.Advance();
+            Assert.Equal(0, actor.Pose().MotionFrame);
+            Assert.Equal(1, actor.Handle(13, 0, 0, 0, 0, buffer));
+            actor.Advance();
+            Assert.Equal(1, actor.Pose().MotionFrame);
+            actor.Handle(6, 0, 0, 0, 0, buffer);
+            actor.Handle(4, 0, 0, 0, 0, buffer);
+            actor.Handle(19, 1, 0, 0, 0, buffer);
+            Assert.False(actor.Pose().WeaponHidden);
+            Assert.Null(actor.Pose().AxisScale);
+            Assert.Equal(unit.Heading, actor.Pose().Heading);
+            Assert.Equal(4096, unit.Scale);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [Fact]
+    public void TextureSharingTracksTheActualPaletteAndWrappingPage()
+    {
+        Ff9BattleEffectMemory original = new();
+        PsxTextureLayout indexed = new(0x84, 0x7FFF);
+        PsxTextureLayout direct = new(0x10F, 0);
+        nint buffer = Marshal.AllocHGlobal(2);
+        try
+        {
+            Marshal.WriteInt16(buffer, 31);
+            Ff9BattleEffectMemory next = original.Copy();
+            next.Transfer(260, 511, 1, 1, buffer, store: false);
+            Assert.True(original.SharesTexture(next, indexed));
+            Assert.True(original.SharesTexture(next, direct));
+            next.Transfer(10, 0, 1, 1, buffer, store: false);
+            Assert.False(original.SharesTexture(next, indexed));
+            next.Transfer(10, 200, 1, 1, buffer, store: false);
+            Assert.False(original.SharesTexture(next, direct));
+            Ff9BattleEffectMemory changed = next.Copy();
+            changed.Transfer(256, 200, 1, 1, buffer, store: false);
+            Assert.False(next.SharesTexture(changed, indexed));
+            Assert.True(next.SharesTexture(changed, direct));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [Fact]
+    public void PageMovesAcrossTilesKeepBothVersionsIndependent()
+    {
+        Ff9BattleEffectMemory before = new();
+        short[] original = Enumerable.Range(1, 200).Select(i => (short)i).ToArray();
+        nint buffer = Marshal.AllocHGlobal(original.Length * sizeof(short));
+        try
+        {
+            Marshal.Copy(original, 0, buffer, original.Length);
+            before.Transfer(58, 15, 100, 2, buffer, store: false);
+            Ff9BattleEffectMemory after = before.Copy();
+            after.Move(58, 15, 100, 2, 60, 16);
+            Assert.Equal(original, Read(after, 60, 16));
+            Assert.Equal(original, Read(before, 58, 15));
+            before.Move(58, 15, 99, 2, 59, 15);
+            short[] shifted = Read(before, 58, 15);
+            Assert.Equal(original[..99], shifted[1..100]);
+            Assert.Equal(original[100..199], shifted[101..200]);
+            Assert.Equal(original, Read(after, 60, 16));
+            Assert.Throws<InvalidDataException>(() => after.Move(0, 0, 64, 16, 961, 0));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+
+        short[] Read(Ff9BattleEffectMemory memory, int x, int y)
+        {
+            short[] words = new short[original.Length];
+            memory.Transfer(x, y, 100, 2, buffer, store: true);
+            Marshal.Copy(buffer, words, 0, words.Length);
+            return words;
+        }
+    }
+
     [Theory]
     [InlineData(336, 1, 362)]
     [InlineData(338, 1, 293)]
@@ -31,7 +160,7 @@ public sealed class Ff9BattleEffectRenderingTests
         PartyState.Initialize(resources.Party, headlessProgress);
         headlessProgress.Party.Slots = [.. progress.Party.Slots];
         byte[] headlessGlobals = new byte[2048];
-        Ff9Battle headless = new(encounter, headlessProgress, resources.Party, headlessGlobals, seed);
+        Ff9Battle headless = new(encounter, headlessProgress, resources.Party, headlessGlobals, seed, retainEffectGraphics: false);
         BattleCommandTiming? previous = null;
         bool delayed = false;
         Sink sink = new();

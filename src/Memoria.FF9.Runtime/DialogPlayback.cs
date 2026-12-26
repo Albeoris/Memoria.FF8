@@ -4,13 +4,45 @@ using static Memoria.FF9.Runtime.Ff9Session;
 
 namespace Memoria.FF9.Runtime;
 
+internal readonly record struct DialogContext(GameProgress Progress, Ff9Resources Resources, FieldResources? Field, IReadOnlyDictionary<int, int> Values, int ChoiceMask);
+
 public sealed partial class DialogState
 {
+    internal void BeginPage(DialogPage page, DialogContext context, ref int signal, ref int choice)
+    {
+        Timing = null;
+        SubstitutionLengths = null;
+        Timer = page.Timer;
+        PromptButton = 0;
+        ChoiceCount = 0;
+        CancelChoice = -1;
+        ResolveTiming(page, context);
+        BeginStep(page, 0, context.ChoiceMask, ref signal, ref choice);
+    }
+
+    internal void Restore(DialogPage page, DialogContext context)
+    {
+        // Earlier saves without a step already displayed the page and emitted its signals.
+        int step = Step ??= page.Steps.Length - 1;
+        if ((uint)step >= page.Steps.Length || (uint)WaitTicks > page.Steps[step].Wait ||
+            (WaitTicks == 0) != (page.Steps[step].Wait == 0) || SignalFrame < 0 ||
+            ChoiceCount > 0 && !Available(Selection))
+        {
+            throw new InvalidDataException($"Invalid playback position in message {TextId}.");
+        }
+        // A wait can expire on the next tick even if no printing frame was saved.
+        if (SignalFrame.HasValue || WaitTicks > 0)
+        {
+            ResolveTiming(page, context);
+        }
+        PromptButton = WaitTicks == 0 ? ButtonFor(page.Button) : 0;
+    }
+
     internal int VisibleCharacters => SignalFrame is int frame && Timing != null
         ? Timing[Step.GetValueOrDefault()].VisibleCharacters(frame / (double)FieldTicksPerSecond)
         : int.MaxValue;
 
-    internal DialogStep[] ResolveTiming(DialogPage page, GameProgress progress, Ff9Resources resources, FieldResources? field, IReadOnlyDictionary<int, int> values)
+    internal DialogStep[] ResolveTiming(DialogPage page, DialogContext context)
     {
         if (Timing != null)
         {
@@ -36,7 +68,7 @@ public sealed partial class DialogState
         {
             int count = SubstitutionLengths is { } stored && lengths.Count < stored.Length
                 ? stored[lengths.Count]
-                : progress.MessageParts(resources, field, marker, values).Sum(part => DialogPage.CharacterCount(part.Text));
+                : context.Progress.MessageParts(context.Resources, context.Field, marker, context.Values).Sum(part => DialogPage.CharacterCount(part.Text));
             if (count < 0 || count > ushort.MaxValue)
             {
                 throw new InvalidDataException("Invalid dialog substitution length.");
@@ -63,7 +95,7 @@ public sealed partial class DialogState
         }
     }
 
-    internal void BeginStep(DialogPage page, int index, int mask, ref int signal, ref int choice)
+    private void BeginStep(DialogPage page, int index, int mask, ref int signal, ref int choice)
     {
         DialogStep step = (Timing ?? throw new InvalidOperationException("The message has no timeline."))[index];
         Step = index;
@@ -86,8 +118,12 @@ public sealed partial class DialogState
     }
 
     /// <summary>Returns true when the caller can open the next page or release the event thread.</summary>
-    internal bool Advance(DialogPage page, int mask, ref int triggered, ref int signal, ref int choice)
+    internal bool Advance(DialogPage page, DialogContext context, ref int triggered, ref int signal, ref int choice)
     {
+        if (Timing == null && (SignalFrame.HasValue || WaitTicks > 0))
+        {
+            ResolveTiming(page, context);
+        }
         if (SignalFrame is int frame)
         {
             DialogStep step = Timing![Step.GetValueOrDefault()];
@@ -103,7 +139,7 @@ public sealed partial class DialogState
         {
             if (--WaitTicks == 0)
             {
-                BeginStep(page, Step.GetValueOrDefault() + 1, mask, ref signal, ref choice);
+                BeginStep(page, Step.GetValueOrDefault() + 1, context.ChoiceMask, ref signal, ref choice);
             }
             return false;
         }

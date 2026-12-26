@@ -40,8 +40,18 @@ internal enum BattleCondition : uint
     GradualPetrify = 1u << 31
 }
 
+[Flags]
+public enum BattleImpactSymbol
+{
+    None = 0,
+    Miss = 1,
+    Guard = 2,
+    Death = 4
+}
+
 public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical, int Motion)
 {
+    public BattleImpactSymbol Symbols { get; init; } = Damage.HasValue ? BattleImpactSymbol.None : BattleImpactSymbol.Miss;
     public int? MpDamage { get; init; }
 }
 
@@ -198,7 +208,7 @@ public sealed partial class BattleUnit
     internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
 
-    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null)
+    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None)
     {
         int motion;
         if (IsPlayer)
@@ -209,7 +219,11 @@ public sealed partial class BattleUnit
         {
             motion = Hp == 0 && (Monster!.Flags & 2) != 0 ? 3 : 2 + StandAnimation;
         }
-        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage };
+        if (damage == null && (symbols & BattleImpactSymbol.Guard) == 0)
+        {
+            symbols |= BattleImpactSymbol.Miss;
+        }
+        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols };
     }
 
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
@@ -229,6 +243,17 @@ public sealed partial class BattleUnit
         else if (IsPlayer && Hp * 6 <= MaxHp)
         {
             Status |= (uint)BattleCondition.LowHp;
+        }
+    }
+
+    internal void PrepareVictory()
+    {
+        // Keep the persistent ailments, KO, critical HP, trance and any permanent effects.
+        const uint temporary = 0xbfffbc00;
+        Status &= ~temporary | PermanentStatuses;
+        if (CanFight)
+        {
+            FaceOpponent();
         }
     }
 

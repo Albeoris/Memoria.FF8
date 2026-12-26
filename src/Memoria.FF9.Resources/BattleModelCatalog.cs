@@ -45,6 +45,7 @@ public sealed class BattleModelCatalog
         ArenaMaterials = reader.ArenaMaterials();
         Arena = reader.ReadArenaProfiles();
         StatusLighting = reader.ReadStatusLighting();
+        EffectMotions = reader.ReadEffectMotions(clips);
     }
 
     public IReadOnlyDictionary<string, string> Scenes { get; }
@@ -52,6 +53,7 @@ public sealed class BattleModelCatalog
     public IReadOnlyDictionary<int, (int Group, int Material)[]> ArenaMaterials { get; }
     public ArenaProfiles Arena { get; }
     public BattleStatusLighting StatusLighting { get; }
+    public BattleEffectMotions EffectMotions { get; }
 
     // The alternate models follow the ordinary motion rows and share their animation banks.
     public bool HasTranceModel(int serial) => (uint)serial < party.Length - motions.GetLength(0);

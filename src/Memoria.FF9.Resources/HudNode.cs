@@ -29,14 +29,15 @@ internal sealed class HudNode
     private readonly Dictionary<string, UnityField> components = new(StringComparer.Ordinal);
     private readonly Lazy<HudNode[]> children;
     private readonly Lazy<HudNode>? rowTemplate;
+    private readonly Lazy<HudNode>? prototype;
 
-    private HudNode(UnityAssetSet links, UnityArchive level, UnityTransform transform)
+    private HudNode(UnityAssetSet links, UnityArchive level, UnityTransform transform, bool includeInactiveTweens)
     {
         (UnityArchive source, UnityObject definition) = links.Resolve(level, transform.Owner);
         UnityGameObject owner = source.ReadGameObject(definition);
         Name = owner.Name;
         Position = new Vector2(transform.Local.Position.X, transform.Local.Position.Y);
-        children = new Lazy<HudNode[]>(() => transform.Children.Select(pointer => Open(links, level, pointer)).ToArray());
+        children = new Lazy<HudNode[]>(() => transform.Children.Select(pointer => Open(links, level, pointer, includeInactiveTweens)).ToArray());
         foreach (UnityComponent reference in owner.Components)
         {
             if (reference.ClassId != 114)
@@ -54,7 +55,18 @@ internal sealed class HudNode
                 components.Add(type, list);
                 rowTemplate = new Lazy<HudNode>(() => Open(links, file, list["itemPrefab"].Reference()));
             }
-            else if (type is "UIWidget" or "UILabel" or "UISprite" or "UILocalize" || behaviour.Enabled && type is "TweenColor" or "TweenAlpha" or "UISpriteAnimation")
+            else if (type == "HUDMessage")
+            {
+                UnityField message = links.ReadTree(file, item);
+                components.Add(type, message);
+                prototype = new Lazy<HudNode>(() =>
+                {
+                    (UnityArchive archive, UnityObject prefab) = links.Resolve(file, message["prototype"].Reference());
+                    UnityReference root = archive.ReadGameObject(prefab).Components.Single(component => component.ClassId == 4).Object;
+                    return Open(links, archive, root, true);
+                });
+            }
+            else if (type is "UIWidget" or "UILabel" or "UISprite" or "UILocalize" || behaviour.Enabled && type is "TweenColor" or "TweenAlpha" or "UISpriteAnimation" || includeInactiveTweens && type is "TweenPosition" or "TweenAlpha")
             {
                 components.Add(type, links.ReadTree(file, item));
             }
@@ -65,11 +77,12 @@ internal sealed class HudNode
     public Vector2 Position { get; }
     public IReadOnlyList<HudNode> Children => children.Value;
     public HudNode RowTemplate => rowTemplate?.Value ?? throw new InvalidDataException($"Missing UI row template on '{Name}'.");
+    public HudNode Prototype => prototype?.Value ?? throw new InvalidDataException($"Missing UI prototype on '{Name}'.");
 
-    public static HudNode Open(UnityAssetSet links, UnityArchive source, UnityReference reference)
+    public static HudNode Open(UnityAssetSet links, UnityArchive source, UnityReference reference, bool includeInactiveTweens = false)
     {
         (UnityArchive file, UnityObject item) = links.Resolve(source, reference);
-        return new HudNode(links, file, file.ReadTransform(item));
+        return new HudNode(links, file, file.ReadTransform(item), includeInactiveTweens);
     }
 
     public HudNode Child(string name)

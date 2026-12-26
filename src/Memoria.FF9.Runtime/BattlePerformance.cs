@@ -14,6 +14,10 @@ public sealed record Ff9BattleEffectPose(Vector3 Position, float Heading, int Mo
     public Vector3 WeaponColorOffset { get; init; }
     public bool Translucent { get; init; }
     public bool WeaponTranslucent { get; init; }
+    public bool WeaponHidden { get; init; }
+    public float Pitch { get; init; }
+    public float Roll { get; init; }
+    public Vector3? AxisScale { get; init; }
 }
 
 public sealed record BattleCommandTiming(BattleActionKind Kind, int Slot, int Ability, int TargetMask, int Start, int Impact, int End);
@@ -27,6 +31,7 @@ internal sealed class BattlePerformance
     internal sealed record Snapshot(Launch Opening, BattleCommandTiming Timing, BattleReflection? Reflection, bool ItemSpent, bool Miss, int? Sacrifice);
 
     private readonly Dictionary<int, int> impacts = [];
+    private readonly List<(int Frame, int Mask)> figures = [];
     private readonly Launch opening;
     public Snapshot Capture() => new(opening, Timing, Reflection, ItemSpent, Miss, Sacrifice);
     public BattleCommandTiming Timing { get; }
@@ -42,6 +47,44 @@ internal sealed class BattlePerformance
     public bool HasCalculation { get; }
     public int? Sacrifice { get; set; }
     public int TargetsAt(int frame) => impacts.GetValueOrDefault(frame);
+
+    public int FigureFrame(int frame, int mask)
+    {
+        if (opening.Action.Program is 40 or 41)
+        {
+            return frame;
+        }
+        int next = int.MaxValue;
+        foreach ((int at, int targets) in figures)
+        {
+            if (at >= frame && (targets & mask) != 0)
+            {
+                next = Math.Min(next, at);
+            }
+        }
+        return next == int.MaxValue ? frame : next;
+    }
+
+    private void AddEvents(Ff9BattleEffectNative execution, int start)
+    {
+        foreach (int titleFrame in execution.TitleFrames)
+        {
+            Titles.Add(start + titleFrame);
+        }
+        foreach (int signalFrame in execution.SignalFrames)
+        {
+            EventSignals.Add(start + signalFrame);
+        }
+        foreach ((int frame, int mask) in execution.Impacts)
+        {
+            int at = start + frame;
+            impacts[at] = impacts.GetValueOrDefault(at) | mask;
+        }
+        foreach ((int frame, int mask) in execution.Figures)
+        {
+            figures.Add((start + frame, mask));
+        }
+    }
 
     public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command)
     {
@@ -149,21 +192,7 @@ internal sealed class BattlePerformance
                 signalFinish = signalStart + signal.FinishFrame;
             }
 
-            foreach (int titleFrame in execution.TitleFrames)
-            {
-                Titles.Add(start + offset + titleFrame);
-            }
-
-            foreach (int signalFrame in execution.SignalFrames)
-            {
-                EventSignals.Add(start + offset + signalFrame);
-            }
-
-            foreach ((int frame, int mask) in execution.Impacts)
-            {
-                int at = start + offset + frame;
-                impacts[at] = impacts.GetValueOrDefault(at) | mask;
-            }
+            AddEvents(execution, start + offset);
         }
 
         if (Sequence != null)
@@ -189,21 +218,7 @@ internal sealed class BattlePerformance
             {
                 throw new InvalidDataException("A reflected spell ended before its return impact.");
             }
-            foreach (int titleFrame in execution.TitleFrames)
-            {
-                Titles.Add(start + offset + titleFrame);
-            }
-
-            foreach (int signalFrame in execution.SignalFrames)
-            {
-                EventSignals.Add(start + offset + signalFrame);
-            }
-
-            foreach ((int frame, int mask) in execution.Impacts)
-            {
-                int at = returned.Frame + frame;
-                impacts[at] = impacts.GetValueOrDefault(at) | mask;
-            }
+            AddEvents(execution, returned.Frame);
         }
 
         // Scripted sequences issue no combat program. Their start receipt corresponds

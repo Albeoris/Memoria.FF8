@@ -1,4 +1,6 @@
+using System.Globalization;
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
 
@@ -143,7 +145,7 @@ internal sealed partial class Ff9Scene
 
         int gap = margin;
         DrawCountdown(bounds, size);
-        DrawImpacts(battle, bounds, size);
+        DrawImpacts(battle, bounds);
         DrawPartyHud(battle, bounds);
 
         if ((battle.Message ?? battle.BattleMessage) is { } message)
@@ -169,43 +171,44 @@ internal sealed partial class Ff9Scene
         };
     }
 
-    private void DrawImpacts(Ff9Battle battle, Rectangle bounds, float size)
+    private void DrawImpacts(Ff9Battle battle, Rectangle bounds)
     {
-        foreach (BattleUnit unit in battle.Units)
+        BattleViewport viewport = new(bounds);
+        foreach (BattleFigure figure in battle.Figures)
         {
-            if (unit.Hidden || unit.LastImpact is not { } impact)
+            int age = battle.Frame - figure.Frame - 1;
+            if (age < 0 || combat.FigureAnchor(figure.Slot) is not { } anchor)
             {
                 continue;
-            }
-            int age = battle.Frame - impact.Frame - 1;
-            if (age < 0 || age >= Ff9Session.FieldTicksPerSecond)
-            {
-                continue;
-            }
-            float phase = age / (float)Ff9Session.FieldTicksPerSecond;
-            float font = size * (impact.Critical ? 1.6f : 1.25f);
-            var anchor = combat.ActorCenter(unit.Slot);
-            float y = bounds.Top + anchor.Y - font * (1.8f + 1.2f * MathF.Sin(phase * MathF.PI));
-            if (impact.Damage != 0)
-            {
-                DrawValue(impact.Damage, "");
-                y -= font * 1.2f;
-            }
-            if (impact.MpDamage.HasValue)
-            {
-                DrawValue(impact.MpDamage, " MP");
             }
 
-            void DrawValue(int? damage, string suffix)
+            BattleFigureHud hud = resources.BattleFigures;
+            float seconds = age / (float)Ff9Session.FieldTicksPerSecond;
+            float opacity = hud.Opacity(seconds);
+            if (opacity <= 0)
             {
-                string value = damage.HasValue ? Math.Abs(damage.Value).ToString(System.Globalization.CultureInfo.InvariantCulture) + suffix : "Miss";
-                Vector2 dimensions = text.MeasureWrapped(value, font, bounds.Width);
-                Vector2 top = new(bounds.Left + anchor.X - dimensions.X / 2, y);
-                Color color = damage < 0 ? Color.LightGreen : impact.Critical ? Accent : Color.White;
-                text.DrawLine(batch, value, font, top + new Vector2(2), Color.Black);
-                text.DrawLine(batch, value, font, top, color);
+                continue;
             }
+
+            bool critical = figure.Kind == BattleFigureKind.Critical;
+            BattleFigureHud.Style style = critical ? hud.Critical : figure.Amount < 0 ? hud.Restore : hud.Damage;
+            string value = figure.Kind switch
+            {
+                BattleFigureKind.Miss => resources.InterfaceText["Miss"],
+                BattleFigureKind.Guard => resources.InterfaceText["Guard"],
+                BattleFigureKind.Death => resources.InterfaceText["Death"],
+                BattleFigureKind.Critical => resources.InterfaceText["Critical"],
+                BattleFigureKind.Mp => Math.Abs(figure.Amount).ToString(CultureInfo.InvariantCulture) + " " + resources.InterfaceText["MPCaption"],
+                _ => Math.Abs(figure.Amount).ToString(CultureInfo.InvariantCulture)
+            };
+            System.Numerics.Vector2 origin = new((anchor.X + bounds.Left - bounds.Center.X) / viewport.Scale, (bounds.Center.Y - bounds.Top - anchor.Y) / viewport.Scale);
+            origin.Y += hud.Rise(style, seconds);
+            if (critical)
+            {
+                origin.Y += hud.Label.FontSize / 2f;
+            }
+            Color color = critical ? Color.Yellow : new Color(style.Color.X, style.Color.Y, style.Color.Z, style.Color.W);
+            DrawHudLabel(viewport, hud.Label, origin, value, color, opacity);
         }
     }
-
 }

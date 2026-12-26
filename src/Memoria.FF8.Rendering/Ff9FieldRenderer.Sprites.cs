@@ -3,18 +3,18 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private readonly Dictionary<int, FieldSps> effects = [];
     private readonly Dictionary<(int Page, int Palette), PixelImage> pages = [];
     private string? effectMap;
     private FieldTextureBank? effectTextures;
 
-    private void DrawSprites(ITriangleRenderer target, FieldState state, int depthShift, View view, int queue)
+    private void DrawSprites(ITriangleRenderer target, FieldState state, View view, int queue)
     {
         if (state.Sprites.Count == 0)
         {
@@ -30,13 +30,12 @@ public sealed partial class Ff9FieldRenderer
         {
             effectMap = origin;
             effectTextures = null;
-            effects.Clear();
             pages.Clear();
         }
 
         foreach ((int key, ModelEffect command) in state.Sprites)
         {
-            if (command.Operation != 130 || command.A < 0)
+            if (command.Operation != 130 || command.A < 0 || loaded?.SuppressesSprite(command.A) == true)
             {
                 continue;
             }
@@ -64,34 +63,41 @@ public sealed partial class Ff9FieldRenderer
                 {
                     throw new InvalidDataException($"Missing SPS attachment bone {attachment.B} on model {actor.Model}.");
                 }
-                position = (pose.Transforms[bone] * pose.World).Translation;
+                position = (pose.Transforms[bone] * pose.World).Translation + state.SpriteVector(slot, 165);
             }
 
-            position += state.SpriteVector(slot, 165);
-            if (!view.Camera.TryProject(position, out Vector3 projected))
+            FieldSpriteProjection? projection = loaded?.SpriteProjection;
+            Vector3 origin3D = position * (projection?.PositionScale ?? 1);
+            if (!ProjectSprite(view, origin3D, projection.HasValue, out Vector3 projected))
             {
                 continue;
             }
-            if (!effects.TryGetValue(command.A, out FieldSps? effect))
-            {
-                effects.Add(command.A, effect = resources.ReadFieldSps(origin, command.A));
-            }
 
-            long frame = state.SpritePhase(slot) >> 4;
+            FieldSps effect = resources.ReadFieldSps(origin, command.A);
             int count = effect.Frames.Length;
-            if (frame >= count && (state.SpriteFlags(slot) & 8) != 0)
+            long frame = state.SpritePhase(slot, count) >> 4;
+            SpsSprite[] primitives = effect.Frames[(frame % count + count) % count];
+            if (primitives.Length == 0)
             {
                 continue;
             }
 
-            Vector2 center = view.Screen(new Vector2(projected.X, projected.Y));
-            int offset = loaded?.SpriteDepth(slot) ?? 0;
-            float depth = Depth(MathF.ScaleB(projected.Z, -depthShift) + view.Camera.DepthOffset + state.SpriteValue(slot, 170).A + offset);
-            float scale = state.SpriteValue(slot, 145, 4096).A / 4096f * view.Scale * view.Camera.FocalLength / projected.Z;
+            Vector2 center = new(projected.X, projected.Y);
+            float depth = projected.Z / 4 + view.Camera.DepthOffset;
+            float scale = state.SpriteValue(slot, 145, 4096).A / 4096f;
             Vector3 rotation = state.SpriteVector(slot, 140) * (MathF.Tau / 4096);
-            Matrix4x4 transform = Matrix4x4.CreateFromYawPitchRoll(rotation.Y, -rotation.X, rotation.Z);
-            Vector2 right = new Vector2(transform.M11, transform.M12) * scale;
-            Vector2 down = new Vector2(transform.M21, transform.M22) * scale;
+            if (projection is FieldSpriteProjection world)
+            {
+                rotation /= -world.AngleDivisor;
+            }
+            else
+            {
+                scale *= view.Camera.FocalLength / projected.Z;
+                depth += loaded?.SpriteDepth(slot) ?? 0;
+            }
+
+            // Convert the original Y-up Euler rotation and negative mesh Y scale to field coordinates.
+            Matrix4x4 transform = Matrix4x4.CreateScale(scale, scale, 1) * Matrix4x4.CreateFromYawPitchRoll(rotation.Y, -rotation.X, rotation.Z);
             int fade = state.SpriteValue(slot, 155, 128).A;
             float divisor = loaded?.SpriteColorDivisor(command.A, fade) ?? 127f;
             TriangleMaterial material = pass.Material with { Texture = SpritePage(effect, origin), ClipRectangle = view.Clip };
@@ -99,25 +105,61 @@ public sealed partial class Ff9FieldRenderer
             {
                 material = material with { ActorOpacity = 0.25f, ActorOpacityReplacesAlpha = true, MinimumAlpha = 0 };
             }
-            foreach (SpsSprite sprite in effect.Frames[(frame % count + count) % count])
+            Vector2 extent = effect.Size * 2;
+            Vector2 du = new((effect.Size.X - 1) / 256, 0);
+            Vector2 dv = new(0, (effect.Size.Y - 1) / 256);
+            for (int i = 0; i < primitives.Length; i++)
             {
+                SpsSprite sprite = primitives[i];
                 Vector3 rgb = fade < 0 ? sprite.Color : sprite.Color * fade / 256;
                 Vector4 color = new(MathF.Floor(rgb.X) / divisor, MathF.Floor(rgb.Y) / divisor, MathF.Floor(rgb.Z) / divisor, 1);
-                Vector2 start = sprite.Center - effect.Size * 2;
-                Vector2 corner = center + right * start.X + down * start.Y;
-                Vector2 u = right * effect.Size.X * 4;
-                Vector2 v = down * effect.Size.Y * 4;
-                Vector2 uv = sprite.Uv / 256;
-                Vector2 du = new(effect.Size.X / 256, 0);
-                Vector2 dv = new(0, effect.Size.Y / 256);
-                TriangleVertex a = new(corner, depth, 1, uv, color);
-                TriangleVertex b = new(corner + u, depth, 1, uv + du, color);
-                TriangleVertex c = new(corner + v, depth, 1, uv + dv, color);
-                TriangleVertex d = new(corner + u + v, depth, 1, uv + du + dv, color);
+                Vector2 uv = (sprite.Uv + new Vector2(0.5f)) / 256;
+                Vector2 start = sprite.Center - extent;
+                Vector2 end = sprite.Center + extent;
+                if (!Corner(start, uv, out TriangleVertex a) || !Corner(new Vector2(end.X, start.Y), uv + du, out TriangleVertex b) ||
+                    !Corner(new Vector2(start.X, end.Y), uv + dv, out TriangleVertex c) || !Corner(end, uv + du + dv, out TriangleVertex d))
+                {
+                    continue;
+                }
                 target.Draw(a, b, c, material);
-                target.Draw(c, b, d, material);
+                target.Draw(b, d, c, material);
+
+                bool Corner(Vector2 point, Vector2 texcoord, out TriangleVertex vertex)
+                {
+                    if (projection.HasValue)
+                    {
+                        Vector3 corner = origin3D + Vector3.Transform(new Vector3(point, 0), transform);
+                        if (!ProjectSprite(view, corner, true, out Vector3 screen))
+                        {
+                            vertex = default;
+                            return false;
+                        }
+                        vertex = new TriangleVertex(new Vector2(screen.X, screen.Y), Depth(depth - i / 100f), 1, texcoord, color);
+                    }
+                    else
+                    {
+                        Vector3 local = Vector3.Transform(new Vector3(point, (primitives.Length - i) / 100f), transform);
+                        vertex = new TriangleVertex(center + new Vector2(local.X, local.Y) * view.Scale, Depth(depth + local.Z), 1, texcoord, color);
+                    }
+                    return true;
+                }
             }
         }
+    }
+
+    private static bool ProjectSprite(View view, Vector3 position, bool worldPlane, out Vector3 projected)
+    {
+        Vector3 point = Vector3.Transform(position, view.Camera.WorldToCamera);
+        // Billboards behind the camera are discarded. A world-space plane projects
+        // each corner using the absolute divisor but keeps the signed origin depth.
+        if (point.Z == 0 || !worldPlane && point.Z < 0)
+        {
+            projected = default;
+            return false;
+        }
+        float scale = view.Camera.FocalLength * view.Scale / Math.Abs(point.Z);
+        projected = new Vector3(view.Principal + new Vector2(point.X, point.Y) * scale, point.Z);
+        return true;
     }
 
     private PixelImage SpritePage(FieldSps effect, string origin)

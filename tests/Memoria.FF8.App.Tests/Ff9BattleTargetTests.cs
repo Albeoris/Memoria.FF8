@@ -167,6 +167,27 @@ public sealed class Ff9BattleTargetTests
         battle.Tick();
         scene.Draw(gpu, battle, 320, 220);
         Assert.Equal([TriangleBlend.Replace, TriangleBlend.Subtract, TriangleBlend.Alpha, TriangleBlend.AlphaAdd], capture.Blends);
+        while (battle.Frame <= command.Impact)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(2, battle.Figures.Count);
+        Assert.All(battle.Figures, figure =>
+        {
+            Assert.Equal(command.Impact + 12, figure.Frame);
+            Assert.Equal(BattleFigureKind.Hp, figure.Kind);
+            Assert.True(figure.Amount > 0);
+        });
+        while (battle.Frame <= command.Impact + 12)
+        {
+            battle.Tick();
+        }
+        scene.Draw(gpu, battle, 320, 220);
+        Assert.All(battle.Figures, figure =>
+        {
+            Assert.NotNull(scene.FigureAnchor(figure.Slot));
+            Assert.NotEqual(scene.ActorCenter(figure.Slot), scene.FigureAnchor(figure.Slot));
+        });
         while (battle.Frame < command.End)
         {
             battle.Tick();

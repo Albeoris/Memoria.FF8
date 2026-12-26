@@ -86,7 +86,7 @@ public sealed partial class BattleRewards
                 member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
             }
 
-            int[] mastered = (member.Category & 16) == 0 && member.MenuType < 8 ? AwardAbilities(member, catalog) : [];
+            int[] mastered = member.UsesAbilityPoints ? AwardAbilities(member, catalog) : [];
             _members.Add(member.Slot, new BattleMemberReward(member.Experience - previousExperience, member.Level - previousLevel, mastered));
         }
 

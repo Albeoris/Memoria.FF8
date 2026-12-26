@@ -279,6 +279,65 @@ public sealed class Ff9MenuRenderingTests
     }
 
     [Fact]
+    public void BattleFiguresResumeBetweenContactAndDisplay()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? entry = Environment.GetEnvironmentVariable("MEMORIA_FF9_BATTLE_ENTRY");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path) && File.Exists(entry), "Select installed FFIX resources and a standalone field save before the first encounter.");
+        using Ff9Resources resources = new(path);
+        BattleFigureHud hud = resources.BattleFigures;
+        Assert.Equal(36, hud.Label.FontSize);
+        Assert.Equal(1, hud.Opacity(0.5f));
+        Assert.InRange(hud.Opacity(0.6f), 0.44f, 0.45f);
+        Assert.Equal(0, hud.Opacity(0.8f));
+        Assert.InRange(hud.Rise(hud.Critical, 0.25f), 111, 112);
+        Assert.True(hud.Rise(hud.Damage, 0.18f) > hud.Rise(hud.Damage, 0.5f));
+        Assert.True(hud.Rise(hud.Restore, 0.18f) < hud.Rise(hud.Restore, 0.5f));
+
+        Ff9Session session = Ff9Session.Restore(resources, File.ReadAllBytes(entry));
+        Ff9AutoPlayController driver = new(session);
+        for (int i = 0; i < 1200 && session.Battle == null; i++)
+        {
+            session.Tick(driver.NextInput());
+        }
+        Ff9Battle battle = Assert.IsType<Ff9Battle>(session.Battle);
+        Assert.Equal(336, battle.Resources.Id);
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        for (int i = 0; i < 600 && scene.AdvanceBattleOpening(battle); i++)
+        {
+        }
+        for (int i = 0; i < 600 && battle.Figures.Count == 0; i++)
+        {
+            session.Tick(battle.AutoPlayInput());
+        }
+        BattleFigure pending = Assert.Single(battle.Figures);
+        Assert.Equal(BattleFigureKind.Hp, pending.Kind);
+        Assert.True(pending.Frame >= battle.Frame);
+        byte[] contact = session.Capture();
+        Color[] first = Present();
+        session = Ff9Session.Restore(resources, contact);
+        battle = Assert.IsType<Ff9Battle>(session.Battle);
+        scene.Invalidate();
+        Assert.Equal(pending, Assert.Single(battle.Figures));
+        Assert.True(first.AsSpan().SequenceEqual(Present()));
+
+        Color[] Present()
+        {
+            while (battle.Frame <= pending.Frame + 5)
+            {
+                session.Tick(battle.AutoPlayInput());
+            }
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
+    [Fact]
     public void BattleResultTextResumesWithTheSameVisibleCharacters()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

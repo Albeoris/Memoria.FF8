@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Memoria.Unity.Formats;
 
 /// <summary>Unity 5.2 serialized ShaderLab metadata. Program bodies remain inert slices of the selected shader.</summary>
-public sealed record UnityShaderLayout(string Name, IReadOnlyDictionary<string, UnityShaderProperty> Properties, IReadOnlyList<UnitySubShader> SubShaders, string? Fallback)
+public sealed partial record UnityShaderLayout(string Name, IReadOnlyDictionary<string, UnityShaderProperty> Properties, IReadOnlyList<UnitySubShader> SubShaders, string? Fallback)
 {
     public static UnityShaderLayout Read(UnityShader shader)
     {
@@ -43,7 +43,7 @@ public sealed record UnityShaderLayout(string Name, IReadOnlyDictionary<string, 
     }
 }
 
-public sealed record UnityShaderProperty(string DisplayName, string Type, string DefaultValue, IReadOnlyList<string> Attributes);
+public sealed partial record UnityShaderProperty(string DisplayName, string Type, string DefaultValue, IReadOnlyList<string> Attributes);
 public sealed record UnitySubShader(int Lod, IReadOnlyDictionary<string, string> Tags, IReadOnlyList<UnityShaderPassLayout> Passes);
 public sealed record UnityShaderPassLayout(string? Name, int? ProgramId, UnityShaderPass State, IReadOnlyDictionary<string, string> Tags, IReadOnlyDictionary<string, string> Directives, IReadOnlyDictionary<string, string> Stencil, IReadOnlyList<UnityShaderProgram> Programs);
 public sealed record UnityShaderProgram(string Stage, string Backend, IReadOnlyList<string> Keywords, IReadOnlyList<UnityShaderBinding> Bindings, ReadOnlyMemory<char> Body);

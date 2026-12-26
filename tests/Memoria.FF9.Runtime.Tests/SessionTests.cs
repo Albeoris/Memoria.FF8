@@ -65,6 +65,7 @@ internal static class SessionTests
         Ff9Session after = Ff9Session.Restore(resources, resumed.Capture());
         TestPrompts(resources, resumed.Capture());
         TestDialogFocus(resources, resumed.Capture());
+        TestMusic(resources, resumed.Capture());
         TestFloorCommands(resources, resumed.Capture());
         TestAttachment(resources, resumed.Capture());
         after.Tick(new FieldInput(0, 0, 1));
@@ -74,6 +75,7 @@ internal static class SessionTests
         AdvanceUntil(resumed, _ => resumed.Battle != null, 1024);
         Require(resumed.Battle?.Resources.Id == 336, "event selected first encounter");
         int battleFrame = resumed.State.Frame;
+        TestMusic(resources, resumed.Capture());
         BattleSnapshotTests.ResumeOpening(resources, resumed);
         Require(resumed.State.Frame == battleFrame && resumed.Progress.BattleResult == 1, "victory resumes the suspended field");
         Ff9Session returned = Ff9Session.Restore(resources, resumed.Capture());
@@ -487,6 +489,35 @@ internal static class SessionTests
         Require(measured[1].VisibleCharacters(0.25) == 9 && measured[1].Duration == 0.75, "speed persists across waits and the final run is included");
     }
 
+    private static void TestMusic(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session session = Ff9Session.Restore(resources, ready);
+        MovementTests.Commands(session, [
+            0xc5, 0, 0, 0, 7, 0,
+            0xc6, 0, 1, 0x42, 7, 0, 64, 0, 0,
+            0xc5, 0, 0, 8, 7, 0,
+            0xc5, 0, 0, 0, 0, 0, 4
+        ]).Tick();
+        Ff9Session restored = Ff9Session.Restore(resources, session.Capture());
+        Require(restored.Progress.Music == new FieldMusicState(new FieldTrack(0), new FieldTrack(7, 64, Held: true)), "a silent host preserves the current and suspended tracks");
+        if (restored.Battle is { } battle)
+        {
+            Require(restored.BattleMusic == restored.Progress.Music.Current?.Id, "the encounter reuses track zero");
+            List<FieldSound> sounds = [];
+            battle.Sound += sounds.Add;
+            MovementTests.Commands(battle, [0x4a, 0, 40, 0, 0, 4]).Tick();
+            Ff9Session faded = Ff9Session.Restore(resources, restored.Capture());
+            Require(faded.Battle is { MusicFaded: true } && sounds is [{ Command: 0x8601, Parameter: 30, Value: 0 }], "battle music remains faded on load");
+            faded.Battle!.Sound += sounds.Add;
+            faded.Tick();
+            Require(sounds.Count(sound => sound.Command == 0x8601) == 1, "loading a faded battle does not reissue the fade");
+        }
+        MovementTests.Commands(restored, [0xc5, 0, 0, 9, 0xff, 0xff, 4]).Tick();
+        Require(restored.Progress.Music == new FieldMusicState(new FieldTrack(7, 64), null), "the first music command after restore can resume the saved track");
+        MovementTests.Commands(restored, [0xc5, 0, 0, 1, 7, 0, 4]).Tick();
+        Require(Ff9Session.Restore(resources, restored.Capture()).Progress.Music == default, "saves without a field track remain silent");
+    }
+
     private static void TestDialogFocus(Ff9Resources resources, byte[] ready)
     {
         Ff9Session game = Ff9Session.Restore(resources, ready);
@@ -548,6 +579,18 @@ internal static class SessionTests
         game = Ff9Session.Restore(resources, game.Capture());
         game.Tick();
         Require(game.State.Signal == 7, "completed dialog signal cannot replay");
+
+        // A pre-typewriter save has the current WAIT, but no print clock or frozen name lengths.
+        game = Ff9Session.Restore(resources, ready);
+        game.State.Dialogs[window] = new DialogState { TextId = 154, Step = 0, WaitTicks = 1 };
+        game = Ff9Session.Restore(resources, game.Capture());
+        DialogState waiting = game.State.Dialogs[window];
+        Require(waiting.SubstitutionLengths is { Length: > 0 } && waiting.WaitTicks == 1, "loading a pending wait resolves its timeline without spending the final tick");
+        game.Tick();
+        DialogPage resumedPage = game.Field.Page(154, 0);
+        string prefix = resumedPage.Source[..resumedPage.Steps[0].VisibleLength];
+        int previousLength = game.Progress.MessageParts(resources, game.Field, prefix, game.State.MessageValues).Sum(part => DialogPage.CharacterCount(part.Text));
+        Require(waiting is { Step: 1, WaitTicks: 0, SignalFrame: 0 } && game.VisibleCharacters(waiting, resumedPage) == previousLength + 1, "the first tick after the wait starts the next printed segment");
     }
 
     private static void TestPrompts(Ff9Resources resources, byte[] ready)

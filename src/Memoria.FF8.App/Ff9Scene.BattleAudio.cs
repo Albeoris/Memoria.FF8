@@ -28,8 +28,7 @@ internal sealed partial class Ff9Scene
         PrepareBattleAudio(session.Battle);
         if (battleAudio is { MusicSelected: false } && battleEntry is not { MusicDue: false })
         {
-            int? track = resources.ReadEncounterMusic(session.World != null).Track(session.State.Map, battleAudio.Battle.Resources.Id);
-            battleAudio.StartMusic(track, fieldAudio);
+            battleAudio.StartMusic(session.BattleMusic, fieldAudio);
         }
         fieldAudio?.Update(elapsed, pause || ShowingResult || battleAudio is { ReplacesMusic: true }, pauseEffects: battleAudio is { MusicSelected: true });
         battleAudio?.Update(elapsed, pause);
@@ -62,6 +61,10 @@ internal sealed class Ff9BattleAudio : IDisposable
         else
         {
             continuingMusic = field;
+        }
+        if (Battle.MusicFaded)
+        {
+            Dispatch(Ff9Battle.MuteMusic);
         }
     }
 

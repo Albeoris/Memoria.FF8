@@ -87,7 +87,7 @@ public sealed record FieldMirrorQueue(IReadOnlySet<int> Fields, int Queue);
 
 internal sealed record FieldDepthOverride(int Field, int FirstOverlay, int LastOverlay, int Depth);
 
-internal sealed record FieldVisualCatalog(FieldMapManifest Manifest, string Language, string Background, int Overlay, int Sprite, IReadOnlySet<int> Fields, int Slot, int Depth, IReadOnlySet<(int Field, int Reference)> FullRange, float FullDivisor, FieldDepthOverride Absolute, FieldMirrorQueue Mirror, FieldActorDisplay Actors, FieldOverlayDisplay Layers);
+internal sealed record FieldVisualCatalog(FieldMapManifest Manifest, string Language, string Background, int Overlay, int Sprite, IReadOnlySet<int> Fields, int Slot, int Depth, IReadOnlySet<(int Field, int Reference)> FullRange, float FullDivisor, FieldDepthOverride Absolute, FieldMirrorQueue Mirror, FieldActorDisplay Actors, FieldOverlayDisplay Layers, FieldSpriteDisplay Sprites);
 
 internal sealed partial class PartyTableReader
 {
@@ -146,7 +146,7 @@ internal sealed partial class PartyTableReader
         {
             throw Invalid();
         }
-        return new FieldVisualCatalog(manifest, language, background, overlay, sprite, fields, slot, depth, pairs, divisor, ReadDepthOverride(), ReadMirrorQueue(), ReadActorDisplay(), ReadOverlayDisplay());
+        return new FieldVisualCatalog(manifest, language, background, overlay, sprite, fields, slot, depth, pairs, divisor, ReadDepthOverride(), ReadMirrorQueue(), ReadActorDisplay(), ReadOverlayDisplay(), ReadSpriteDisplay());
     }
 
     private (HashSet<int> Fields, int Skip) VisualFields()

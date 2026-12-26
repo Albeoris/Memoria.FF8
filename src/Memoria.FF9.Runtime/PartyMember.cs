@@ -44,6 +44,8 @@ public sealed class PartyMember
     public ushort SpiritGrowth { get; set; }
     public ushort CapacityGrowth { get; set; }
 
+    public bool UsesAbilityPoints => (Category & 16) == 0 && MenuType < 8;
+
     public bool HasSupport(SupportAbility ability)
     {
         return (uint)ability < 64 && (EquippedSupport & (1UL << (int)ability)) != 0;

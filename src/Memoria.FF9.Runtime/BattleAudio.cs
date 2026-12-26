@@ -6,6 +6,16 @@ public sealed partial class Ff9Battle
 {
     public event Action<FieldSound>? Sound;
 
+    public bool MusicFaded { get; private set; }
+
+    public static FieldSound MuteMusic => new(0x8601, 0, 0, 0, 0);
+
+    private void FadeMusic()
+    {
+        MusicFaded = true;
+        Sound?.Invoke(MuteMusic with { Parameter = 30 });
+    }
+
     // Sound requests are sampled along with the picture, then delivered once
     // at simulation time, independent of presentation speed and frame drops.
     private void TickSounds(BattlePerformance performance)

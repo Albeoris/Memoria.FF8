@@ -10,6 +10,7 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
 {
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
     private readonly Dictionary<int, UnityModel> models = [];
+    public BattleEffectMotions Motions => resources.Catalog.BattleModels.EffectMotions;
 
     public UnityAnimationClip Clip(BattleUnit actor, int motion)
     {
@@ -37,26 +38,30 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
         return model;
     }
 
-    public static Matrix4x4 World(BattleUnit unit, Vector3 position, float heading, int? scale = null)
+    public static Matrix4x4 World(BattleUnit unit, Vector3 position, Ff9BattleEffectPose? pose)
     {
         position.Y = -position.Y;
-        return Matrix4x4.CreateScale(Ff9BattlePose.Scale(unit, scale) / 4096f) * Matrix4x4.CreateRotationZ(MathF.PI) * Matrix4x4.CreateRotationY(heading * MathF.PI / 180) * Matrix4x4.CreateTranslation(position);
+        Vector3 scale = pose?.AxisScale ?? new Vector3(Ff9BattlePose.Scale(unit, pose?.Scale));
+        float heading = pose?.Heading ?? unit.Heading;
+        float pitch = pose?.Pitch ?? 0;
+        float roll = pose?.Roll ?? 0;
+        // The imported rig faces down its local Y axis. Unity applies Euler rotations Z, X, Y.
+        Matrix4x4 rotation = Matrix4x4.CreateRotationZ(MathF.PI + roll * MathF.PI / 180) * Matrix4x4.CreateRotationX(pitch * MathF.PI / 180) * Matrix4x4.CreateRotationY(heading * MathF.PI / 180);
+        return Matrix4x4.CreateScale(scale / 4096f) * rotation * Matrix4x4.CreateTranslation(position);
     }
 
-    public Vector3 Joint(BattleUnit unit, Ff9BattleEffectPose pose, int bone, bool? tranceModel = null)
+    public Matrix4x4 JointMatrix(BattleUnit unit, Ff9BattleEffectPose pose, int bone, bool? tranceModel = null)
     {
         UnityModel model = Model(unit, tranceModel);
         int node = model.FindNode("bone" + bone.ToString("D3", CultureInfo.InvariantCulture));
         if (node < 0)
         {
-            return Vector3.Zero;
+            return Matrix4x4.Identity;
         }
 
         UnityAnimationClip clip = pose.AnimationId is int animation ? Clip(animation) : Clip(unit, pose.Motion);
         float time = SampleTime(clip, pose);
-        Vector3 local = model.Transforms(clip, time)[node].Translation;
-        Vector3 world = Vector3.Transform(local, World(unit, pose.Position, pose.Heading, pose.Scale));
-        return new Vector3(world.X, -world.Y, world.Z);
+        return model.Transforms(clip, time)[node] * World(unit, pose.Position, pose);
     }
 
     public static float SampleTime(UnityAnimationClip clip, Ff9BattleEffectPose pose)

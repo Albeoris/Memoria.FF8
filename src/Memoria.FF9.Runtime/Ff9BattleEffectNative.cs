@@ -1,5 +1,3 @@
-using System.Buffers;
-using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Memoria.FF9.Formats;
@@ -11,7 +9,7 @@ internal sealed record Ff9BattleScreenCapture(int Frame, int SourceX, int Source
 
 internal sealed record Ff9BattleGroundCapture(int Frame, int X, int Y, int Width, int Height, int CameraX, int CameraY, int CameraZ);
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea, Ff9BattleScreenCapture? Screen, int NativeFrame, int? Snapshot);
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea, bool SamplesScreen, Ff9BattleScreenCapture? Screen, int NativeFrame, int? Snapshot);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -35,6 +33,7 @@ internal sealed partial class Ff9BattleEffectNative
     private int? snapshot;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
+    public List<(int Frame, int TargetMask)> Figures { get; } = [];
     public List<int> SignalFrames { get; } = [];
     public List<int> TitleFrames { get; } = [];
     public int StartFrame { get; private set; }
@@ -102,7 +101,7 @@ internal sealed partial class Ff9BattleEffectNative
             throw new PlatformNotSupportedException("The selected battle effects module requires Windows.");
         }
 
-        if ((uint)cue.Id >= 512)
+        if ((uint)cue.Id >= resources.BattleEffectStyles.Length)
         {
             throw new InvalidDataException($"Invalid battle effect index {cue.Id}.");
         }
@@ -122,8 +121,8 @@ internal sealed partial class Ff9BattleEffectNative
             Bind<Play>(module, "SFX_Play")(cue.Id, data, data?.Length ?? 0, MakeRequest(action ?? throw new InvalidOperationException()));
 
             int counter = 0;
-            ArrayBufferWriter<byte> packets = new();
-            byte[] packet = new byte[1024];
+            byte[] buffer = new byte[1024];
+            BattleEffectStyle style = resources.BattleEffectStyles[cue.Id];
             while (frames.Count < 4096)
             {
                 if (sequence != null)
@@ -166,39 +165,16 @@ internal sealed partial class Ff9BattleEffectNative
                 float[] matrix = new float[13];
                 Marshal.Copy(camera(0), matrix, 0, matrix.Length);
                 finish();
-                packets.Clear();
                 bool writesArea = false;
-                if (begin() != 0)
-                {
-                    int depth = 0;
-                    nint address;
-                    while ((address = next(ref depth)) != 0)
-                    {
-                        int bytes = (Marshal.ReadByte(address, 3) + 1) * 4;
-                        if (bytes < 8 || packets.WrittenCount > 4 * 1024 * 1024)
-                        {
-                            throw new InvalidDataException($"Invalid primitive stream in battle effect {cue.Id}.");
-                        }
-                        Marshal.Copy(address, packet, 0, bytes);
-                        if (packet[7] == 0xE7 && bytes >= 20)
-                        {
-                            CopyRectangle(packet.AsSpan(8, 12));
-                        }
-                        else
-                        {
-                            writesArea |= packet[7] == 0xE4;
-                            packets.Write(packet.AsSpan(0, bytes));
-                        }
-                    }
-                }
-
+                bool samplesScreen = false;
+                byte[] packets = begin() != 0 ? ReadDraws(next, ref buffer, style, out writesArea, out samplesScreen) : [];
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
-                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea, screen, counter, snapshot));
+                frames.Add(new Ff9BattleEffectFrame(packets, memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea, samplesScreen, screen, counter, snapshot));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
                 }
-                shared = true;
+                shared = battle.RetainEffectGraphics;
             }
 
             throw new InvalidDataException($"Battle effect {cue.Id} did not terminate.");
@@ -229,14 +205,64 @@ internal sealed partial class Ff9BattleEffectNative
         }
     }
 
-    private void CopyRectangle(ReadOnlySpan<byte> command)
+    private byte[] ReadDraws(NextPacket next, ref byte[] buffer, BattleEffectStyle style, out bool writesArea, out bool samplesScreen)
     {
-        int sourceX = BinaryPrimitives.ReadUInt16LittleEndian(command[2..]);
-        int sourceY = BinaryPrimitives.ReadInt16LittleEndian(command);
-        int width = BinaryPrimitives.ReadUInt16LittleEndian(command[6..]);
-        int height = BinaryPrimitives.ReadUInt16LittleEndian(command[4..]);
-        int x = BinaryPrimitives.ReadUInt16LittleEndian(command[10..]);
-        int y = BinaryPrimitives.ReadUInt16LittleEndian(command[8..]);
+        const int limit = 4 * 1024 * 1024;
+        writesArea = false;
+        samplesScreen = false;
+        int depth = 0;
+        int currentPage = 0;
+        int bytes = 0;
+        int retained = 0;
+        nint address;
+        while ((address = next(ref depth)) != 0)
+        {
+            int length = BattleDrawPacket.ByteCount(Marshal.ReadByte(address, 3));
+            bytes += length;
+            if (bytes > limit)
+            {
+                throw new InvalidDataException($"Oversized primitive stream in battle effect {cue.Id}.");
+            }
+
+            // Always consume the same commands and apply transfers. A headless
+            // host reuses one packet slot instead of retaining the vertex stream.
+            if (retained + length > buffer.Length)
+            {
+                Array.Resize(ref buffer, buffer.Length * 2);
+            }
+            Marshal.Copy(address, buffer, retained, length);
+            BattleDrawPacket packet = new(buffer.AsSpan(retained, length));
+            if (packet.Code == 0xE7)
+            {
+                CopyRectangle(packet.ImageMove);
+                continue;
+            }
+            if (!battle.RetainEffectGraphics)
+            {
+                continue;
+            }
+
+            retained += length;
+            if (packet.Code == 0xE1)
+            {
+                currentPage = packet.Page(currentPage);
+            }
+            else if (packet.Code == 0xE4)
+            {
+                writesArea = true;
+            }
+            else if (!samplesScreen && packet.Code < 0xE0 && packet.Textured && style.Transfer != EffectImageTransfer.Capture)
+            {
+                int page = packet.Page(currentPage);
+                samplesScreen = BattleDrawPacket.IsDisplay(page) || style.Screen is { } binding && binding.Key == EffectPageKey.FromPacket(page, packet.Palette);
+            }
+        }
+        return buffer.AsSpan(0, retained).ToArray();
+    }
+
+    private void CopyRectangle(BattleImageMove command)
+    {
+        var (sourceX, sourceY, width, height, x, y) = command;
         // E7 reads from the display when its origin is inside the screen
         // area. The signed Y coordinate can place part of the crop above it.
         if (sourceX < 320 && sourceY < 240)
@@ -264,8 +290,17 @@ internal sealed partial class Ff9BattleEffectNative
             int operation = code >>> 24;
             switch (operation)
             {
+                case 18 when cue.Id == resources.Catalog.BattleModels.EffectMotions.PauseOnDisappear:
+                    if (actors.TryGetValue(code & 255, out Actor? paused))
+                    {
+                        paused.Handle(13, 1, 0, 0, 0, address);
+                    }
+                    return 0;
                 case 23:
                     Impacts.Add((frames.Count, code & 255));
+                    return 0;
+                case 24:
+                    Figures.Add((frames.Count, code & 255));
                     return 0;
                 case 29:
                     sounds.Add(new BattleSoundCue(BattleSoundSource.General, cue.Id, 1110));
@@ -338,7 +373,7 @@ internal sealed partial class Ff9BattleEffectNative
                     soundRate = a;
                     return 0;
                 default:
-                    return actors.TryGetValue(code & 255, out Actor? actor) ? actor.Handle(operation, a, b, c, address) : 0;
+                    return actors.TryGetValue(code & 255, out Actor? actor) ? actor.Handle(operation, a, b, c, d, address) : operation == 9 ? 1 : 0;
             }
         }
         catch (Exception error)

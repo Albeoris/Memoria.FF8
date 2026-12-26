@@ -7,6 +7,12 @@ internal sealed partial class Ff9FieldAudio
 {
     public void Dispatch(FieldSound sound)
     {
+        if (FieldMusicState.IsMusic(sound))
+        {
+            ApplyMusic(musicState.Apply(sound), sound);
+            return;
+        }
+
         // Script operands are signed. The sound protocol uses a 16-bit command
         // with bit 6 choosing one of the two resident effect slots.
         int command = sound.Command & 0xffbf;
@@ -17,19 +23,6 @@ internal sealed partial class Ff9FieldAudio
         int third = sound.Balance;
         switch (command)
         {
-            case 0x0000:
-            case 0x0700:
-                Play(Ff9SoundBank.Music, id, 127, held: command == 0x0700);
-                return;
-            case 0x0800:
-                SuspendMusic(id);
-                return;
-            case 0x0900:
-                if (savedMusic != null)
-                {
-                    Play(Ff9SoundBank.Music, savedMusic.Key.Id, 127);
-                }
-                return;
             case 0xd000:
             case 0xd080:
                 Play(Ff9SoundBank.Effect, id, third, second, command == 0xd080 ? slot : -1);
@@ -48,15 +41,13 @@ internal sealed partial class Ff9FieldAudio
         for (int i = channels.Count - 1; i >= 0; i--)
         {
             Channel channel = channels[i];
-            if (channel == savedMusic && command == 0x0109 || !Matches(channel, command, id, slot))
+            if (!Matches(channel, command, id, slot))
             {
                 continue;
             }
 
             switch (command)
             {
-                case 0x0100:
-                case 0x0109:
                 case 0x1189:
                 case 0x2100:
                 case 0x5180:
@@ -78,7 +69,6 @@ internal sealed partial class Ff9FieldAudio
                     channel.Held = command == 0x1880;
                     UpdatePause(channel);
                     break;
-                case 0x4201:
                 case 0x5501:
                 case 0x5581:
                 case 0x6201:
@@ -88,8 +78,6 @@ internal sealed partial class Ff9FieldAudio
                 case 0x9281:
                     Fade(channel, second, 0);
                     break;
-                case 0x8301:
-                case 0x8601:
                 case 0x9601:
                 case 0x9681:
                     Fade(channel, second, first / 60d);
@@ -98,11 +86,6 @@ internal sealed partial class Ff9FieldAudio
                 case 0xd381:
                     Fade(channel, third, second / 60d);
                     break;
-                case 0xc401:
-                case 0xcb01:
-                    Fade(channel, third, first / 60d, second);
-                    break;
-                case 0x4203:
                 case 0x5503:
                 case 0x5583:
                 case 0x9203:
@@ -122,20 +105,65 @@ internal sealed partial class Ff9FieldAudio
         }
     }
 
-    private void SuspendMusic(int id)
+    public void RestoreMusic(FieldMusicState state)
     {
-        Channel? current = channels.Find(item => item.Key.Bank == Ff9SoundBank.Music && item != savedMusic && (id == -1 || item.Key.Id == id));
-        if (current == null)
+        ApplyMusic(state, null);
+    }
+
+    private void ApplyMusic(FieldMusicState state, FieldSound? cue)
+    {
+        musicState = state;
+        for (int i = channels.Count - 1; i >= 0; i--)
         {
+            Key key = channels[i].Key;
+            if (key.Bank == Ff9SoundBank.Music && key.Id != state.Current?.Id && key.Id != state.Suspended?.Id)
+            {
+                Remove(i);
+            }
+        }
+        if (state.Current is { } current)
+        {
+            ApplyTrack(current, cue);
+        }
+        if (state.Suspended is { } suspendedTrack)
+        {
+            ApplyTrack(suspendedTrack, cue);
+        }
+    }
+
+    private void ApplyTrack(FieldTrack track, FieldSound? cue)
+    {
+        Key key = new(Ff9SoundBank.Music, track.Id);
+        Channel? channel = channels.Find(item => item.Key == key);
+        if (channel == null)
+        {
+            // A completed stream stays silent until a play request or a load.
+            if (cue is { } request && (request.Id != track.Id || (request.Command & 0xffbf) is not (0 or 0x0700)))
+            {
+                return;
+            }
+            Play(key.Bank, key.Id, track.Volume, slot: key.Id, held: track.Held, pitch: track.Pitch);
             return;
         }
-        if (savedMusic != null)
+
+        if (cue == null)
         {
-            Remove(channels.IndexOf(savedMusic));
+            Fade(channel, track.Volume, 0);
         }
-        savedMusic = current;
-        current.Held = true;
-        UpdatePause(current);
+        else if (FieldMusicState.Fade(track.Id, cue.Value) is { } fade)
+        {
+            Fade(channel, fade.Destination, fade.Duration / 60d, fade.Start);
+        }
+        if (channel.Pitch != track.Pitch)
+        {
+            channel.Pitch = track.Pitch;
+            SetPitch(channel);
+        }
+        if (channel.Held != track.Held)
+        {
+            channel.Held = track.Held;
+            UpdatePause(channel);
+        }
     }
 
     private static bool Matches(Channel channel, int command, int id, int slot)
@@ -143,8 +171,6 @@ internal sealed partial class Ff9FieldAudio
         bool selected = channel.Key.Id == id || id == -1;
         switch (channel.Key.Bank)
         {
-            case Ff9SoundBank.Music:
-                return (command & 0x3000) == 0 && (selected || command is 0x0109 or 0x8601 or 0xcb01);
             case Ff9SoundBank.Stream:
                 return (command & 0x3000) == 0x2000;
             case Ff9SoundBank.Effect:

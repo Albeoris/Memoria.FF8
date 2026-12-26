@@ -4,6 +4,54 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Battle
 {
+    private void QueueForcedAttack(BattleUnit actor)
+    {
+        bool party = actor.Has(BattleCondition.Confuse) && (_random.Byte() & 1) != 0;
+        BattleUnit[] targets = Units.Where(unit => unit.IsPlayer == party && unit.Active && unit.Alive && unit.Targetable).ToArray();
+        int mask = targets.Length == 0 ? 0 : targets[_random.Byte() % targets.Length].Mask;
+        actor.Status &= ~(uint)BattleCondition.Defend;
+        actor.Queued = true;
+        _commands.Enqueue(new Command(BattleActionKind.Attack, actor.Slot, mask, _catalog.Commands[1].Ability, 1));
+    }
+
+    private void InterruptOrders(BattleUnit actor)
+    {
+        // Only pending orders are removed. A command already at its impact
+        // and system orders such as death or a call to Phoenix keep their slot.
+        for (int i = _commands.Count; i > 0; i--)
+        {
+            Command order = _commands.Dequeue();
+            if (order.Slot != actor.Slot || order.CommandId >= 54 || order.Kind is BattleActionKind.Death or BattleActionKind.ScriptSequence or BattleActionKind.Trance)
+            {
+                _commands.Enqueue(order);
+            }
+            else if (!order.Reaction && order.Kind != BattleActionKind.Counter)
+            {
+                actor.Queued = false;
+                if (actor.IsPlayer)
+                {
+                    actor.Atb = 0;
+                }
+            }
+        }
+    }
+
+    private void ShareTroubleDamage(BattleUnit target, int amount)
+    {
+        foreach (BattleUnit ally in Units)
+        {
+            if (ally == target || ally.IsPlayer != target.IsPlayer || !ally.Active || !ally.Targetable || !ally.Alive)
+            {
+                continue;
+            }
+
+            int damage = ally.Has(BattleCondition.Petrify) ? 0 : amount / 2;
+            ally.Hp = Math.Max(0, ally.Hp - damage);
+            ally.UpdateHealth();
+            ally.ShowImpact(Frame, damage, false, 0);
+        }
+    }
+
     private void StartStatusTimers(BattleUnit actor, uint changed)
     {
         for (uint bits = changed; bits != 0; bits &= bits - 1)
@@ -55,13 +103,11 @@ public sealed partial class Ff9Battle
                 if (actor.PulseTime[index] <= 0)
                 {
                     bool restore = condition == BattleCondition.Regen && !actor.Has(BattleCondition.Zombie) && (actor.Monster?.Category & 16) is null or 0;
-                    int amount = actor.MaxHp / 16;
-                    actor.Hp = Math.Clamp(actor.Hp + (restore ? amount : -amount), 0, actor.MaxHp);
-                    if (condition == BattleCondition.Venom)
-                    {
-                        actor.Mp = Math.Max(0, actor.Mp - actor.MaxMp / 16);
-                    }
-
+                    int hp = (restore ? -actor.MaxHp : actor.MaxHp) / 16;
+                    int? mp = condition == BattleCondition.Venom ? actor.MaxMp / 16 : null;
+                    actor.Hp = Math.Clamp(actor.Hp - hp, 0, actor.MaxHp);
+                    actor.Mp = Math.Max(0, actor.Mp - mp.GetValueOrDefault());
+                    ShowPeriodicChange(actor, hp, mp);
                     actor.UpdateHealth();
                     if (!actor.Alive)
                     {
@@ -87,13 +133,15 @@ public sealed partial class Ff9Battle
             actor.Status &= ~mask;
             if (condition == BattleCondition.Doom)
             {
-                actor.Hp = 0;
-                actor.UpdateHealth();
-                return;
+                if (AlterStatus(actor, (uint)BattleCondition.Death) == BattleImpactSymbol.Death)
+                {
+                    ShowStatusSymbol(actor, BattleImpactSymbol.Death);
+                    return;
+                }
             }
-            else if (condition == BattleCondition.GradualPetrify && (actor.ImmuneStatuses & (uint)BattleCondition.Petrify) == 0)
+            else if (condition == BattleCondition.GradualPetrify && AlterStatus(actor, (uint)BattleCondition.Petrify) != BattleImpactSymbol.None)
             {
-                actor.Status |= (uint)BattleCondition.Petrify;
+                ShowStatusSymbol(actor, BattleImpactSymbol.Miss);
             }
         }
     }

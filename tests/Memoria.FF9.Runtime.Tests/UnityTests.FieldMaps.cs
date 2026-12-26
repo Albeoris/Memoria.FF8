@@ -71,6 +71,7 @@ public static partial class UnityTests
             }
 
             TestInstalledBearings(resources);
+            TestInstalledSprites(resources);
             Require(resources.LoadField(53).MoveDepth(29, 173, 100) == 73 && resources.LoadField(1610).MoveDepth(6, 123, 100) == 123, "field overlay move offsets");
             FieldResources absolute = resources.LoadField(2351);
             Require(absolute.MoveDepth(3, 0, 7) == 3000 && absolute.MoveDepth(17, 15, -16) == 3000 && absolute.MoveDepth(2, 15, -16) == 65535 && absolute.MoveDepth(18, 12, 9) == 21, "absolute depth predicate and relative wrapping");

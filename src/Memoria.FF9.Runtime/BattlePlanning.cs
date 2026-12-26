@@ -331,7 +331,9 @@ public sealed partial class Ff9Battle
         }
         int element = ability?.Program is 9 or 63 ? ability.Element : weapon.Element;
         bool absorbed = false;
-        bool hits = magic ? ApplyMagicElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) : ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed);
+        bool hits = ability?.Program is 9 or 63
+            ? ApplyMagicElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) == BattleImpactSymbol.None
+            : ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed);
         if (!hits || absorbed)
         {
             return 0;

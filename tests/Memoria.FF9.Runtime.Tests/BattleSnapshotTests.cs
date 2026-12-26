@@ -52,7 +52,9 @@ internal static class BattleSnapshotTests
             byte[] data = session.Capture();
             using MemoryStream stream = new(data);
             Require(Ff9Session.ReadSaveLanguage(stream) == resources.Language, "battle saves expose the selected event language");
-            Ff9Session loaded = Ff9Session.Restore(resources, data);
+            // Cross the presentation boundary in both directions. Reconstruct
+            // retained commands from the launch facts, without firing impacts.
+            Ff9Session loaded = Ff9Session.Restore(resources, data, retainEffectGraphics: steps.Count % 2 == 0);
             Require(loaded.Battle?.Frame == battle.Frame && loaded.Battle.CurrentTiming == battle.CurrentTiming, $"battle clock and timing at {step}");
             Require(loaded.Capture().AsSpan().SequenceEqual(data), $"the snapshot round-trips at {step}");
             return loaded;
