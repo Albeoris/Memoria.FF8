@@ -1,0 +1,278 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.Rendering;
+
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses);
+
+/// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
+internal sealed partial class Ff9BattleEffectNative
+{
+    private static readonly object ModuleLock = new();
+    private readonly Ff9Resources resources;
+    private readonly Dictionary<int, Actor> actors;
+    private readonly Ff9Battle battle;
+    private readonly BattleAction? action;
+    private readonly BattleEffectCue cue;
+    private readonly List<Ff9BattleEffectFrame> frames = [];
+    private Ff9BattleEffectMemory memory = new();
+    private bool shared;
+    private Exception? callbackFailure;
+    private int commandFlag;
+    private int light = 128;
+
+    public int ImpactFrame { get; private set; } = -1;
+    public int SignalFrame { get; private set; } = -1;
+    public int StartFrame { get; private set; }
+    public Vector3 Target { get; }
+    public int TargetSlot { get; }
+    public bool Overlay { get; private set; }
+
+    private Ff9BattleEffectNative(Ff9Resources resources, Ff9Battle battle, Ff9BattleEffectRig? rig = null)
+    {
+        this.resources = resources;
+        this.battle = battle;
+        int players = battle.Units.Count(unit => unit.IsPlayer);
+        BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
+        rig ??= new Ff9BattleEffectRig(resources);
+        actors = battle.Units.ToDictionary(unit => unit.Mask, unit => new Actor(rig, unit, players, formation));
+    }
+
+    public Ff9BattleEffectNative(Ff9Resources resources, Ff9BattleEffectRig rig, Ff9Battle battle, BattleAction action, BattleEffectCue cue) : this(resources, battle, rig)
+    {
+        this.action = action;
+        this.cue = cue;
+        Actor first = actors.Values.First(actor => (actor.Unit.Mask & action.TargetMask) != 0);
+        Target = first.Joint(first.Unit.Monster?.CameraBones[3] ?? 0);
+        TargetSlot = first.Unit.Slot;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Callback(int code, int a, int b, int c, int d, nint address);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void Initialize(Callback callback);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void Configure(byte[] initialization);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void Play(int id, byte[]? data, int length, byte[] request);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate byte Update(ref int frame);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int Send(int command, int a = 0, int b = 0, int c = 0);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate nint Camera(int debug);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void LateUpdate();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate byte BeginRender();
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate nint NextPacket(ref int depth);
+
+    // Independent battle actions can overlap. Collect one complete stream at a time,
+    // leaving no DLL handles or native pointers in the frame history.
+    public IReadOnlyList<Ff9BattleEffectFrame> Capture(Ff9BattleEffectSequence? sequence)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new PlatformNotSupportedException("The selected battle effects module requires Windows.");
+        }
+
+        if ((uint)cue.Id >= 512)
+        {
+            throw new InvalidDataException($"Invalid battle effect index {cue.Id}.");
+        }
+
+        byte[]? data = resources.ReadBattleEffect(cue.Id);
+        Overlay = data != null;
+        return RunModule<IReadOnlyList<Ff9BattleEffectFrame>>(module =>
+        {
+            Update advance = Bind<Update>(module, "SFX_Update");
+            Send send = Bind<Send>(module, "SFX_SendIntData");
+            Camera camera = Bind<Camera>(module, "SFX_UpdateCamera");
+            LateUpdate finish = Bind<LateUpdate>(module, "SFX_LateUpdate");
+            BeginRender begin = Bind<BeginRender>(module, "SFX_BeginRender");
+            NextPacket next = Bind<NextPacket>(module, "SFX_GetPrim");
+            Bind<Configure>(module, "SFX_InitBattle")(MakeScene());
+            Bind<Play>(module, "SFX_Play")(cue.Id, data, data?.Length ?? 0, MakeRequest(action ?? throw new InvalidOperationException()));
+
+            int counter = 0;
+            ArrayBufferWriter<byte> packets = new();
+            byte[] packet = new byte[1024];
+            while (frames.Count < 4096)
+            {
+                if (sequence != null)
+                {
+                    int tick = sequence.Request + frames.Count;
+                    actors[1 << sequence.Slot].SequencePose = tick < sequence.Count ? sequence[tick] : null;
+                }
+                int running = advance(ref counter);
+                if (callbackFailure != null)
+                {
+                    throw new InvalidDataException($"Effect {cue.Id} callback failed.", callbackFailure);
+                }
+                if (running == 0)
+                {
+                    return frames;
+                }
+
+                if (StartFrame == 0 && send(8) != 0)
+                {
+                    sequence?.Ready(frames.Count + 1);
+                    if (sequence == null || sequence.Start <= frames.Count + 1)
+                    {
+                        StartFrame = frames.Count + 1;
+                        send(9);
+                    }
+                }
+
+                float[] matrix = new float[13];
+                Marshal.Copy(camera(0), matrix, 0, matrix.Length);
+                finish();
+                packets.Clear();
+                if (begin() != 0)
+                {
+                    int depth = 0;
+                    nint address;
+                    while ((address = next(ref depth)) != 0)
+                    {
+                        int bytes = (Marshal.ReadByte(address, 3) + 1) * 4;
+                        if (bytes < 8 || packets.WrittenCount > 4 * 1024 * 1024)
+                        {
+                            throw new InvalidDataException($"Invalid primitive stream in battle effect {cue.Id}.");
+                        }
+                        Marshal.Copy(address, packet, 0, bytes);
+                        if (packet[7] == 0xE7 && bytes >= 20)
+                        {
+                            CopyRectangle(packet.AsSpan(8, 12));
+                        }
+                        else
+                        {
+                            packets.Write(packet.AsSpan(0, bytes));
+                        }
+                    }
+                }
+
+                var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
+                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses));
+                foreach (Actor actor in actors.Values)
+                {
+                    actor.Advance();
+                }
+                shared = true;
+            }
+
+            throw new InvalidDataException($"Battle effect {cue.Id} did not terminate.");
+        });
+    }
+
+    private static T Bind<T>(nint module, string name) where T : Delegate
+    {
+        return Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module, name));
+    }
+
+    private T RunModule<T>(Func<nint, T> run)
+    {
+        lock (ModuleLock)
+        {
+            nint module = NativeLibrary.Load(resources.BattleEffectPluginPath);
+            Callback callback = Handle;
+            try
+            {
+                Bind<Initialize>(module, "SFX_InitSystem")(callback);
+                return run(module);
+            }
+            finally
+            {
+                NativeLibrary.Free(module);
+                GC.KeepAlive(callback);
+            }
+        }
+    }
+
+    private void CopyRectangle(ReadOnlySpan<byte> command)
+    {
+        int sourceX = BinaryPrimitives.ReadUInt16LittleEndian(command[2..]);
+        int sourceY = BinaryPrimitives.ReadUInt16LittleEndian(command);
+        int width = BinaryPrimitives.ReadUInt16LittleEndian(command[6..]);
+        int height = BinaryPrimitives.ReadUInt16LittleEndian(command[4..]);
+        int x = BinaryPrimitives.ReadUInt16LittleEndian(command[10..]);
+        int y = BinaryPrimitives.ReadUInt16LittleEndian(command[8..]);
+        WritableMemory().Move(sourceX, sourceY, width, height, x, y);
+    }
+
+    private Ff9BattleEffectMemory WritableMemory()
+    {
+        if (shared)
+        {
+            memory = memory.Copy();
+            shared = false;
+        }
+        return memory;
+    }
+
+    private int Handle(int code, int a, int b, int c, int d, nint address)
+    {
+        try
+        {
+            int operation = code >>> 24;
+            switch (operation)
+            {
+                case 23:
+                    ImpactFrame = frames.Count;
+                    return 0;
+                case 100:
+                    WritableMemory().Transfer(a, b, c, d, address, store: false);
+                    return 0;
+                case 101:
+                    // Resident effects also fetch executable effect commands from image memory.
+                    memory.Transfer(a, b, c, d, address, store: true);
+                    return 0;
+                case 102:
+                    WritableMemory().Move(a, b, address);
+                    return 0;
+                case 112:
+                    // The battle clock owns script state. Rendering must never mutate the event VM.
+                    SignalFrame = frames.Count;
+                    return 0;
+                case 114:
+                    commandFlag = a;
+                    return 0;
+                case 115:
+                    return commandFlag;
+                case 117:
+                    return light;
+                case 118:
+                    light = a;
+                    return 0;
+                case 121:
+                    return battle.ActiveMask & 15;
+                case 123:
+                    return actors.Values.Count(actor => actor.Unit.IsPlayer == (a == 0) && actor.Unit.Alive);
+                case 124:
+                    return battle.Camera;
+                default:
+                    return actors.TryGetValue(code & 255, out Actor? actor) ? actor.Handle(operation, a, b, c, address) : 0;
+            }
+        }
+        catch (Exception error)
+        {
+            // Keep failures on the managed side of the ABI boundary.
+            callbackFailure ??= error;
+            return 0;
+        }
+    }
+}

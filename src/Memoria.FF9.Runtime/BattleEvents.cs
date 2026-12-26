@@ -12,6 +12,9 @@ public sealed partial class Ff9Battle
         {
             0 => _random.Byte(),
             6 or 33 => _progress.Gil,
+            17 => _progress.TimerSeconds,
+            20 => (int)Math.Min(8388607, _progress.Ticks / Ff9Session.FieldTicksPerSecond),
+            21 => _progress.TimerVisible ? 1 : 0,
             24 => Resources.Id,
             25 => SequencePlaying ? 1 : 0,
             26 => _inResult ? 1 : 0,
@@ -19,6 +22,7 @@ public sealed partial class Ff9Battle
             28 or 36 or 37 => ReadAction(index),
             29 => _currentCommand?.Ability ?? 0,
             41 => Rewards.Experience,
+            42 => Units.Any(unit => unit.Member?.SerialId is 10 or 11) ? throw new NotSupportedException("Last Phoenix command status.") : 0,
             44 => Rewards.AbilityPoints,
             30 or 34 => Phase,
             31 => PatternIndex,
@@ -43,7 +47,7 @@ public sealed partial class Ff9Battle
                 BattleActionKind.Attack => 1,
                 BattleActionKind.Defend => 4,
                 BattleActionKind.Item => 14,
-                BattleActionKind.Spell => Unit(current.Slot).Member!.Commands.First(id => _catalog.Commands[id].Abilities.Contains(current.Ability)),
+                BattleActionKind.Spell => FindAbilityCommand(Unit(current.Slot).Member!, current.Ability),
                 BattleActionKind.EnemyCommand => 47,
                 BattleActionKind.Counter => 53,
                 BattleActionKind.Death => 54,
@@ -51,6 +55,11 @@ public sealed partial class Ff9Battle
                 _ => 0
             }
         };
+    }
+
+    private int FindAbilityCommand(PartyMember member, int ability)
+    {
+        return member.Commands.Concat(_catalog.TranceMenus[member.MenuType]).First(id => _catalog.Commands[id].Abilities.Contains(ability));
     }
 
     int IEventHost.ReadObject(int id, int property)
@@ -173,6 +182,24 @@ public sealed partial class Ff9Battle
                 break;
             case 71:
                 RegisterBonus(unit);
+                break;
+            case 72:
+                unit.Strength = (byte)value;
+                break;
+            case 73:
+                unit.Magic = (byte)value;
+                break;
+            case 74:
+                unit.Defense = (byte)value;
+                break;
+            case 75:
+                unit.Evasion = (byte)value;
+                break;
+            case 76:
+                unit.MagicDefense = (byte)value;
+                break;
+            case 77:
+                unit.MagicEvasion = (byte)value;
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle member write {property}.");

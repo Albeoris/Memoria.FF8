@@ -50,6 +50,10 @@ internal sealed partial class Ff9Scene
             {
                 output.AppendLine();
             }
+            else if (tag.StartsWith("DBTN=", StringComparison.Ordinal))
+            {
+                output.Append('[').Append(tag[5..]).Append(']');
+            }
             else if (tag.StartsWith("NUMB=", StringComparison.Ordinal) && int.TryParse(tag[5..], CultureInfo.InvariantCulture, out int index))
             {
                 output.Append(values.GetValueOrDefault(index));

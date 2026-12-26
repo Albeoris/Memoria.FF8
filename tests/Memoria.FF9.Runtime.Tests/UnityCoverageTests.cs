@@ -1,0 +1,265 @@
+using System.Buffers.Binary;
+using Memoria.Unity.Formats;
+
+namespace Memoria.FF9.Runtime.Tests;
+
+public static partial class UnityTests
+{
+    private static void TestTypeTrees()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            byte[] binary = BuildBundle(withTrees: true);
+            File.WriteAllBytes(path, binary);
+            using (UnityAssetSet set = new())
+            {
+                UnityArchive archive = set.Open(path);
+                Require(archive.Bundle?.FileName == "sample" && archive.FormatVersion == 15 && archive.TargetPlatform == 5 && archive.HasTypeTrees, "bundle revision and platform");
+                UnityObject text = archive.Objects[TextId];
+                UnityField tree = set.ReadTree(archive, text);
+                Require(tree.Node.Type == "TextAsset" && tree["m_Name"].String() == "odd", "built-in and local type names");
+                Require(tree["m_Script"].ByteArray().Span.SequenceEqual(archive.ReadTextAsset(text)), "type-tree binary array alignment");
+                Require(tree["m_PathName"].String().Length == 0, "empty trailing field");
+                set.ValidateTree(archive, text);
+                Require(set.Resolve(archive, new UnityReference(0, TextId)).Asset == text, "signed local path ID");
+                Expect<InvalidDataException>(() => set.Resolve(archive, new UnityReference(1, TextId)));
+                Expect<InvalidDataException>(() => set.Resolve(archive, default));
+                byte[] damaged = archive.ReadObject(text);
+                BinaryPrimitives.WriteInt32LittleEndian(damaged.AsSpan(8), -1);
+                Expect<InvalidDataException>(() => UnityField.Parse(damaged, tree.Node));
+                Expect<InvalidDataException>(() => UnityField.Parse([.. archive.ReadObject(text), 0], tree.Node));
+            }
+
+            // An unterminated local type name cannot read into the next table.
+            int label = binary.AsSpan().IndexOf("m_PathName\0"u8);
+            Require(label >= 0, "local field label fixture");
+            binary[label + "m_PathName".Length] = 1;
+            File.WriteAllBytes(path, binary);
+            Expect<InvalidDataException>(() => UnityArchive.Open(path).Dispose());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void WriteTree(BinaryWriter writer, int classId)
+    {
+        const uint common = 0x80000000;
+        uint index = 0;
+        if (classId != UnityObject.TextAsset)
+        {
+            writer.Write(1);
+            writer.Write(0);
+            Node(0, common + 106, common + 55, 0);
+            return;
+        }
+
+        ReadOnlySpan<byte> labels = "m_PathName\0"u8;
+        writer.Write(13);
+        writer.Write(labels.Length);
+        Node(0, common + 847, common + 55, -1);
+        foreach (uint name in new uint[] { common + 427, common + 490, 0 })
+        {
+            Node(1, common + 840, name, -1);
+            Node(2, common + 49, common + 49, -1, true);
+            Node(3, common + 222, common + 795, 4);
+            Node(3, common + 81, common + 106, 1);
+        }
+        writer.Write(labels);
+
+        void Node(byte depth, uint type, uint name, int size, bool array = false)
+        {
+            writer.Write((ushort)1);
+            writer.Write(depth);
+            writer.Write(array);
+            writer.Write(type);
+            writer.Write(name);
+            writer.Write(size);
+            writer.Write(index++);
+            writer.Write(array ? 0x4000 : 0);
+        }
+    }
+
+    private static void TestInstalledLayouts(string root)
+    {
+        string[] bundles = Directory.GetFiles(Path.Combine(root, "StreamingAssets"), "p0data*.bin");
+        string[] players = ["x64", "x86"];
+        bool sharedChecked = false;
+        foreach (string architecture in players)
+        {
+            string data = Path.Combine(root, architecture, "FF9_Data");
+            if (!File.Exists(Path.Combine(data, "mainData")))
+            {
+                continue;
+            }
+
+            UnityManagedTypes managed = UnityManagedTypes.Read(Directory.EnumerateFiles(Path.Combine(data, "Managed"), "*.dll"));
+            using UnityAssetSet set = new(managed, data);
+            List<UnityArchive> files = [];
+            foreach (string bundle in bundles)
+            {
+                UnityArchive archive = set.Open(bundle);
+                Require(archive.HasTypeTrees && archive.Bundle?.EngineVersion == archive.UnityVersion, "bundle type trees and player version");
+                if (!sharedChecked)
+                {
+                    files.Add(archive);
+                }
+            }
+
+            string[] names = ["mainData", "resources.assets", "Resources/unity default resources", "Resources/unity_builtin_extra"];
+            files.AddRange(names.Select(name => set.Open(Path.Combine(data, name))));
+            files.AddRange(Directory.GetFiles(data, "sharedassets*.assets").Select(set.Open));
+            files.AddRange(Directory.GetFiles(data, "level*").Where(path => int.TryParse(Path.GetFileName(path).AsSpan(5), out _)).Select(set.Open));
+            HashSet<int> classes = [];
+            HashSet<int> formats = [];
+            foreach (UnityArchive file in files)
+            {
+                Require(file.FormatVersion == 15 && file.UnityVersion.StartsWith("5.2.", StringComparison.Ordinal), "installed Unity version");
+                foreach (UnityObject asset in file.Objects.Values)
+                {
+                    try
+                    {
+                        bool first = classes.Add(asset.ClassId);
+                        CheckObject(set, file, asset, first, formats);
+                    }
+                    catch (Exception exception)
+                    {
+                        throw new InvalidDataException($"Unity object {Path.GetFileName(file.SourcePath)} {asset.PathId}, class {asset.ClassId}.", exception);
+                    }
+                }
+            }
+
+            Require(classes.IsSupersetOf([1, 4, 21, 28, 43, 48, 49, 65, 82, 89, 114, 115, 128, 141, 147, 212, 213, 224]), "player, scene, UI and shader layouts");
+            if (!sharedChecked)
+            {
+                Require(classes.IsSupersetOf([74, 84, 137, 142]), "animation, render texture, skin and bundle layouts");
+                Require(formats.SetEquals([1, 2, 3, 4, 5, 7, 10, 12]), "installed texture formats");
+                TestLinkedModels(set, root);
+            }
+            sharedChecked = true;
+        }
+        Require(sharedChecked, "installed player files");
+    }
+
+    private static void TestLinkedModels(UnityAssetSet set, string root)
+    {
+        UnityArchive movie = set.Open(Path.Combine(root, "StreamingAssets", "p0data7.bin"));
+        UnityModel screen = UnityModel.Read(set, movie, movie.Assets["assets/resources/commonasset/mbgdata/mbg.prefab"]);
+        Require(screen.Meshes.Count > 0 && screen.Renderers.SelectMany(r => r.Materials).Any(m => !m.IsAssigned), "external mesh and unassigned material slot");
+        UnityArchive world = set.Open(Path.Combine(root, "StreamingAssets", "p0data3.bin"));
+        UnityModel tile = UnityModel.Read(set, world, world.Assets["assets/resources/worldmap/prefabs/worlddisc1/r1/block[7][1].prefab"]);
+        Require(tile.Renderers.SelectMany(r => r.Materials).Any(m => m.RenderTargets.Count > 0), "render target property");
+
+        UnityArchive actors = set.Open(Path.Combine(root, "StreamingAssets", "p0data4.bin"));
+        UnityModel actor = UnityModel.Read(set, actors, actors.Assets["assets/resources/models/2/98/98.fbx"]);
+        foreach (UnityModelPart part in actor.Pose())
+        {
+            Require(part.Normals.Length == part.Vertices.Length && part.Normals.All(n => float.IsFinite(n.LengthSquared())), "posed vertex normals");
+            Require(part.Material?.Layers["_MainTex"] == part.Texture && part.Material?.Properties != null, "posed material binding");
+        }
+    }
+
+    private static void CheckObject(UnityAssetSet set, UnityArchive file, UnityObject asset, bool first, HashSet<int> formats)
+    {
+        if (asset.ClassId is 28 or 43 or 48 or 49 or 74)
+        {
+            // Validate bulk data without materializing every byte or every animation key in a test run.
+            set.ValidateTree(file, asset);
+        }
+        else
+        {
+            CheckPointers(set, file, set.ReadTree(file, asset));
+        }
+
+        switch (asset.ClassId)
+        {
+            case 1 when first:
+                Require(file.ReadGameObject(asset).Components.Count > 0, "GameObject components");
+                break;
+            case 4 when first:
+            case 224 when first:
+                Require((file.ReadTransform(asset).Rect != null) == (asset.ClassId == 224), "Transform kind");
+                break;
+            case 21:
+                UnityMaterial material = file.ReadMaterial(asset);
+                if (!material.Shader.IsNull)
+                {
+                    Require(set.Resolve(file, material.Shader).Asset.ClassId == 48, "material shader reference");
+                }
+                break;
+            case 28:
+                UnityTexture2D texture = file.ReadTexture2D(asset);
+                if (texture.IsEmpty)
+                {
+                    Require(texture.DecodeRgba32().Length == 0, "runtime-created empty texture");
+                }
+                else if (formats.Add(texture.Format))
+                {
+                    Require(texture.DecodeRgba32().Length == texture.Width * texture.Height * 4, "decoded texture size");
+                }
+                break;
+            case 43 when first:
+                Require(UnityMesh.Read(file, asset).Vertices.Length > 0, "mesh vertices");
+                break;
+            case 48:
+                UnityShader shader = file.ReadShader(asset);
+                Require(shader.DeclaredName == file.ReadShaderName(asset), "ShaderLab declaration and fast name lookup");
+                foreach (UnityReference dependency in shader.Dependencies)
+                {
+                    if (!dependency.IsNull)
+                    {
+                        set.Resolve(file, dependency);
+                    }
+                }
+                break;
+            case 74 when first:
+                Require(UnityAnimationClip.Read(file, asset).FrameCount > 0, "animation clip");
+                break;
+            case 84:
+                Require(file.ReadRenderTexture(asset).Width > 0, "render texture size");
+                break;
+            case 89:
+                UnityCubemap cube = file.ReadCubemap(asset);
+                Require(cube.Faces.Count == 6 && cube.Faces.All(face => face.DecodeRgba32().Length == face.Width * face.Height * 4), "cubemap faces");
+                break;
+            case 111:
+                file.ReadAnimation(asset);
+                break;
+            case 114:
+                UnityMonoBehaviour behaviour = file.ReadMonoBehaviour(asset);
+                Require(set.Resolve(file, behaviour.Script).Asset.ClassId == 115, "scripted component link");
+                break;
+            case 115:
+                Require(file.ReadMonoScript(asset).ClassName.Length > 0, "script type name");
+                break;
+            case 213:
+                UnitySprite sprite = file.ReadSprite(asset);
+                Require(sprite.Indices.Length % 3 == 0 && sprite.PixelsPerUnit > 0, "sprite topology and pixel scale");
+                break;
+        }
+    }
+
+    private static void CheckPointers(UnityAssetSet set, UnityArchive file, UnityField field)
+    {
+        if (field.Node.Type.StartsWith("PPtr<", StringComparison.Ordinal))
+        {
+            UnityReference reference = field.Reference();
+            if (!reference.IsNull)
+            {
+                set.Resolve(file, reference);
+            }
+            return;
+        }
+
+        if (field.Node.Children.Count == 0 || (field.Node.IsArray && field.Node.Children[1].Children.Count == 0))
+        {
+            return;
+        }
+        foreach (UnityField child in field.Node.IsArray ? field.Elements() : field.Fields())
+        {
+            CheckPointers(set, file, child);
+        }
+    }
+}

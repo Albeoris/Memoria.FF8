@@ -30,6 +30,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private BattleSequenceSignal? _sequence;
     private int _sequenceStart;
     private bool _initialized;
+    private int _messageDuration;
 
     private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability);
 
@@ -119,7 +120,6 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 }
             }
         }
-
     }
 
     public BattleResources Resources { get; }
@@ -129,7 +129,6 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public bool SequencePlaying => _sequence != null || _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence);
     public string? BattleMessage { get; private set; }
     public Dictionary<int, int> MessageValues { get; } = [];
-    private int _messageDuration;
     public IReadOnlyList<BattleUnit> Units { get; }
     public IReadOnlyList<BattleAction> Actions { get; }
     public int ActiveMask => Units.Where(unit => unit.Active).Sum(unit => unit.Mask);
@@ -166,6 +165,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             return;
         }
 
+        _progress.TickTimer();
         if (_messageDuration > 0 && --_messageDuration == 0)
         {
             BattleMessage = null;

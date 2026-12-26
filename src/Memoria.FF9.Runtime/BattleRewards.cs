@@ -69,21 +69,15 @@ public sealed class BattleRewards
         int share = recipients > 0 ? Experience / recipients : 0;
         foreach (PartyMember member in eligible)
         {
-            int before = member.Level;
             member.Experience = Math.Min(9999999, member.Experience + share);
             while (member.Level < catalog.Levels.Length && member.Experience >= catalog.Experience[member.Level])
             {
-                member.Level++;
+                member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
             }
 
             if ((member.Category & 16) == 0 && member.MenuType < 8)
             {
                 AwardAbilities(member, catalog);
-            }
-
-            if (before != member.Level)
-            {
-                member.Update(catalog, initialize: false, rebuild: true, BinaryPrimitives.ReadUInt16LittleEndian(globals));
             }
         }
 

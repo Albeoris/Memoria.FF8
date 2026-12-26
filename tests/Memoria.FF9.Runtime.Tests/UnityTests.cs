@@ -4,7 +4,7 @@ using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime.Tests;
 
-public static class UnityTests
+public static partial class UnityTests
 {
     private const long TextId = -5_000_000_001;
     private const string SamplePath = "assets/data/sample.bytes";
@@ -13,9 +13,11 @@ public static class UnityTests
     {
         TestBundle();
         TestPixels();
+        TestTypeTrees();
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);
+            TestInstalledLayouts(gameRoot);
         }
     }
 
@@ -38,6 +40,8 @@ public static class UnityTests
                 UnityTexture2D texture = archive.ReadTexture2D(archive.Objects[2]);
                 Require(texture.Name == "image" && texture.Width == 1 && texture.Height == 2 && texture.MipCount == 2, "Texture2D metadata");
                 Require(texture.DecodeRgba32().SequenceEqual(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }), "top-down ARGB conversion and mip selection");
+                Require(texture.DecodeRgba32(1).SequenceEqual(new byte[4]) && texture.Settings.Anisotropy == 1, "texture settings and smallest mip");
+                Expect<ArgumentOutOfRangeException>(() => texture.DecodeRgba32(2));
                 Expect<InvalidDataException>(() => archive.ReadTexture2D(text));
                 using UnityArchive other = UnityArchive.Open(path);
                 Expect<ArgumentException>(() => other.ReadTextAsset(text));
@@ -72,6 +76,7 @@ public static class UnityTests
         byte[] pixels = texture.DecodeRgba32();
         Require(pixels.AsSpan(0, 4).SequenceEqual(new byte[] { 0, 0, 255, 128 }) && pixels.AsSpan(^4).SequenceEqual(new byte[] { 255, 0, 0, 255 }), "DXT5 color, alpha and row order");
         CheckPixel(1, [64], [255, 255, 255, 64]);
+        CheckPixel(2, [0x43, 0xA7], [119, 68, 51, 170]);
         CheckPixel(3, [5, 6, 7], [5, 6, 7, 255]);
         CheckPixel(4, [5, 6, 7, 8], [5, 6, 7, 8]);
         CheckPixel(7, [0xE0, 7], [0, 255, 0, 255]);
@@ -105,7 +110,7 @@ public static class UnityTests
         Require(resources.ReadTextAsset(entry.Value).Length > 0 && resources.Entries.Count > resources.Assets.Count, "player mainData resource references");
     }
 
-    private static byte[] BuildBundle()
+    private static byte[] BuildBundle(bool withTrees = false)
     {
         using MemoryStream data = new();
         using BinaryWriter writer = new(data);
@@ -133,7 +138,7 @@ public static class UnityTests
         writer.Write(new byte[20]);
         writer.Write("5.2.3p2\0"u8);
         writer.Write(5);
-        writer.Write(false); // No embedded type trees
+        writer.Write(withTrees);
         int[] classes = [142, 49, 28];
         long[] ids = [1, TextId, 2];
         writer.Write(classes.Length);
@@ -141,6 +146,10 @@ public static class UnityTests
         {
             writer.Write(id);
             writer.Write(new byte[16]);
+            if (withTrees)
+            {
+                WriteTree(writer, id);
+            }
         }
         writer.Write(classes.Length);
         int[] offsets = new int[classes.Length];

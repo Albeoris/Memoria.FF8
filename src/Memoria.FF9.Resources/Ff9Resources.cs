@@ -39,7 +39,7 @@ public sealed partial class Ff9Resources : IDisposable
         }
 
         using FileStream assembly = File.OpenRead(Path.Combine(data, "Managed", "Assembly-CSharp.dll"));
-        Catalog = InstalledCatalog.Read(assembly);
+        Catalog = InstalledCatalog.Read(assembly, Language);
         assembly.Position = 0;
         Party = PartyCatalog.Read(assembly);
     }
@@ -96,7 +96,7 @@ public sealed partial class Ff9Resources : IDisposable
                 continue;
             }
 
-            byte[] sequences = ReadBytes(Bundle(2), $"{prefix}/{id:D3}.raw17.bytes");
+            ReadOnlySpan<byte> sequences = BattleSequence(id).Span;
             int effect = BattleSequenceSignal.ReadInitialEffect(sequences, i);
             if (effect != scene.Attacks[i].VisualId)
             {
@@ -163,13 +163,10 @@ public sealed partial class Ff9Resources : IDisposable
     public UnityModel ReadModel(int id)
     {
         UnityArchive source = Bundle(4);
-        string suffix = $"/{id}/{id}.fbx";
-        foreach ((string path, UnityObject asset) in source.Assets)
+        characterModels ??= IndexModels(source);
+        if (characterModels.TryGetValue(id, out UnityObject? asset))
         {
-            if (path.StartsWith("assets/resources/models/", StringComparison.OrdinalIgnoreCase) && path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
-            {
-                return UnityModel.Read(source, asset);
-            }
+            return UnityModel.Read(source, asset);
         }
         throw new FileNotFoundException($"Missing model {id}.");
     }

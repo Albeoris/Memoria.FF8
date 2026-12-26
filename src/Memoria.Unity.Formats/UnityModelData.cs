@@ -21,7 +21,7 @@ internal static class UnityModelData
 
     internal static UnityObject Resolve(this UnityArchive archive, long id)
     {
-        return archive.Objects.TryGetValue(id, out UnityObject? asset) ? asset : throw new InvalidDataException($"Unresolved Unity model reference {id}.");
+        return archive.Objects.TryGetValue(id, out UnityObject? asset) ? asset : throw new InvalidDataException($"Unresolved Unity object reference {id}.");
     }
 
     internal static long Reference(this UnityReader reader)
@@ -54,6 +54,16 @@ internal static class UnityModelData
         }
 
         return value;
+    }
+
+    internal static Vector2 Point2(this UnityReader reader)
+    {
+        return new Vector2(reader.Number(), reader.Number());
+    }
+
+    internal static Vector4 Point4(this UnityReader reader)
+    {
+        return new Vector4(reader.Number(), reader.Number(), reader.Number(), reader.Number());
     }
 
     internal static Vector3 Point(this UnityReader reader)

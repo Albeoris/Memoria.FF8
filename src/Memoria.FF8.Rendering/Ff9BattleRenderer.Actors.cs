@@ -1,0 +1,131 @@
+using System.Globalization;
+using System.Numerics;
+using Memoria.FF9.Runtime;
+using Memoria.Unity.Formats;
+
+namespace Memoria.FF8.Rendering;
+
+public sealed partial class Ff9BattleRenderer
+{
+    private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden)
+    {
+        public Matrix4x4 Bone(int index)
+        {
+            string name = "bone" + index.ToString("D3", CultureInfo.InvariantCulture);
+            int node = Model.FindNode(name);
+            if (node < 0)
+            {
+                throw new InvalidDataException($"Missing battle joint {name} on model {Model.Name}.");
+            }
+            return Transforms[node] * World;
+        }
+    }
+
+    private void DrawActor(ITriangleRenderer renderer, View view, Ff9Battle battle, BattleUnit unit)
+    {
+        Pose pose = Resolve(battle, unit);
+        UnityModel model = pose.Model;
+        Matrix4x4 camera = pose.World * view.Camera;
+        Vector3 min = new(float.MaxValue);
+        Vector3 max = new(float.MinValue);
+        foreach (UnityModelPart part in model.Skin(pose.Transforms))
+        {
+            if (!Visible(model, part.NodeIndex, effects.ActorPose(unit.Slot)?.HiddenMeshes ?? unit.HiddenMeshes))
+            {
+                continue;
+            }
+            foreach (int i in part.Indices)
+            {
+                min = Vector3.Min(min, part.Vertices[i]);
+                max = Vector3.Max(max, part.Vertices[i]);
+            }
+            if (!pose.Hidden)
+            {
+                DrawMesh(renderer, view, part, camera);
+            }
+        }
+
+        Vector3 center = min.X <= max.X ? (min + max) * 0.5f : Vector3.Zero;
+        centers[unit.Slot] = view.Project(Vector3.Transform(center, camera));
+        if (!pose.Hidden && unit.Weapon?.Model is string name && unit.Member is { } member)
+        {
+            if (!weapons.TryGetValue(name, out IReadOnlyList<UnityModelPart>? weapon))
+            {
+                weapons.Add(name, weapon = resources.ReadWeapon(name).Pose());
+            }
+            Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
+            foreach (UnityModelPart part in weapon)
+            {
+                DrawMesh(renderer, view, part, weaponCamera);
+            }
+        }
+    }
+
+    private Pose Resolve(Ff9Battle battle, BattleUnit unit)
+    {
+        if (actors.TryGetValue(unit.Slot, out Pose? cached))
+        {
+            return cached ?? throw new InvalidDataException($"Battle attachment cycle at slot {unit.Slot}.");
+        }
+        actors.Add(unit.Slot, null);
+        UnityModel model = effects.Rig.Model(unit);
+
+        Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
+        Matrix4x4 world;
+        int anchor = -1;
+        if (unit.AttachedTo is int owner)
+        {
+            BattleUnit other = battle.Units.Single(candidate => candidate.Slot == owner);
+            world = Resolve(battle, other).Bone(unit.AttachmentBone);
+            anchor = model.FindNode("bone000");
+        }
+        else
+        {
+            Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, battle.Resources.Scene.Patterns[battle.PatternIndex]);
+            world = Ff9BattleEffectRig.World(unit, position, effect?.Heading ?? unit.Heading);
+        }
+
+        int motion = effect?.Motion ?? StandMotion(unit);
+        UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
+        float seconds = (battle.Frame + openingFrame) / (float)Ff9Session.FieldTicksPerSecond;
+        float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : clip.DurationSeconds > 0 ? seconds % clip.DurationSeconds : 0;
+        Pose pose = new(model, model.Transforms(clip, sample, anchor), world, effect?.Hidden ?? unit.Hidden);
+        actors[unit.Slot] = pose;
+        return pose;
+    }
+
+    private static int StandMotion(BattleUnit unit)
+    {
+        if (!unit.IsPlayer)
+        {
+            return unit.StandAnimation;
+        }
+        if (!unit.Alive)
+        {
+            return 4;
+        }
+        if ((unit.Status & (1 << 15)) != 0)
+        {
+            return 13;
+        }
+        return (unit.Status & (1 << 9)) != 0 ? 1 : unit.StandAnimation;
+    }
+
+    private static bool Visible(UnityModel model, int index, int hiddenMeshes)
+    {
+        while (index >= 0)
+        {
+            UnityModelNode node = model.Nodes[index];
+            if (node.Name == "field_model" || !node.Active)
+            {
+                return false;
+            }
+            if (node.Name.StartsWith("mesh", StringComparison.Ordinal) && int.TryParse(node.Name.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int mesh) && mesh < 32 && (hiddenMeshes & (1 << mesh)) != 0)
+            {
+                return false;
+            }
+            index = node.ParentIndex;
+        }
+        return true;
+    }
+}

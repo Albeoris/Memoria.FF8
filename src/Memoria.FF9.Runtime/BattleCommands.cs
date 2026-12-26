@@ -109,7 +109,7 @@ public sealed partial class Ff9Battle
             int? result = null;
             if (command.Kind != BattleActionKind.Attack && program != 8)
             {
-                result = ApplyEnemyAbility(actor, target, ability);
+                result = ApplyAbility(actor, target, ability);
             }
             else if (Hits(actor, target))
             {
@@ -243,7 +243,7 @@ public sealed partial class Ff9Battle
         int variation = _random.Word() % (spread + 1);
         int basis = program switch
         {
-            1 or 7 or 8 => actor.Strength,
+            1 or 7 or 8 or 19 => actor.Strength,
             2 => (actor.Strength + actor.Spirit) / 2,
             3 => (actor.Strength + actor.Dexterity) / 2,
             4 => (actor.Strength + actor.Magic) / 2,
@@ -276,7 +276,7 @@ public sealed partial class Ff9Battle
             strength += strength / 2;
         }
 
-        if (actor.Heading == target.Heading)
+        if (program != 19 && actor.Heading == target.Heading)
         {
             strength += strength / 2;
         }
@@ -287,7 +287,7 @@ public sealed partial class Ff9Battle
         }
 
         int criticalRange = actor.Spirit / 4;
-        critical = criticalRange > 0 && _random.Word() % criticalRange > _random.Word() % 100;
+        critical = program != 19 && criticalRange > 0 && _random.Word() % criticalRange > _random.Word() % 100;
         if (critical)
         {
             strength *= 2;

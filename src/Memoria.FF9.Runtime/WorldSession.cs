@@ -64,6 +64,7 @@ public sealed partial class Ff9Session
 {
     public const int WorldTicksPerSecond = 20;
     private const int WorldStartupFrames = 5;
+    private bool worldEncounterEnabled;
 
     public WorldResources? World { get; private set; }
 
@@ -121,7 +122,8 @@ public sealed partial class Ff9Session
     private float UpdateWorld(WorldResources world, bool controlled)
     {
         WorldState state = Progress.World!;
-        bool previousMove = state.Moved;
+        // The script reads encounter eligibility from the previous movement sample.
+        worldEncounterEnabled = controlled && state.Moved && state.TitlePhase(State.Frame) == 3 && WorldPosition?.Terrain.Topography != 52;
         state.Moved = false;
         if (State.Frame < WorldStartupFrames || Machine.ControlId == 0)
         {
@@ -141,12 +143,11 @@ public sealed partial class Ff9Session
             int facing = actor.Direction * 16 + actor.WalkRemainder;
             int turn = SignedAngle(Angle(direction.X, direction.Y) - facing);
             SetFacing(actor, facing + (int)Math.Round(turn / 3.0));
-            bool encounters = previousMove && state.TitlePhase(State.Frame) == 3 && WorldPosition?.Terrain.Topography != 52;
             if (TryWorldStep(world, actor, direction, out float travelled))
             {
                 state.Moved = true;
                 Progress.Steps++;
-                if (encounters)
+                if (worldEncounterEnabled)
                 {
                     distance = travelled;
                 }
@@ -280,7 +281,7 @@ public sealed partial class Ff9Session
             {
                 int roll = Progress.Random.Byte() << 8 | Progress.Random.Byte();
                 int rate = (ushort)parameters.GetValueOrDefault(26);
-                return State.Frame > 400 && Progress.World.Moved && WorldPosition?.Terrain.Topography is >= 36 and <= 38 && roll % (rate + 1) == 1 ? 1 : 0;
+                return State.Frame > 400 && worldEncounterEnabled && WorldPosition?.Terrain.Topography is >= 36 and <= 38 && roll % (rate + 1) == 1 ? 1 : 0;
             }
             case 207:
                 return world.Zones[WorldPosition?.Terrain.AreaId ?? 0];

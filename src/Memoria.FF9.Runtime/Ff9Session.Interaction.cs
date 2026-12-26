@@ -12,6 +12,7 @@ public sealed partial class Ff9Session
     {
         FieldActor player = Actor(Machine.ControlId);
         Vector2 inputDirection = new(input.X, input.Z);
+        PlayerContact contact = State.Contact;
         if (inputDirection != Vector2.Zero)
         {
             Vector2 direction = Vector2.Normalize(inputDirection);
@@ -24,13 +25,19 @@ public sealed partial class Ff9Session
                 int turn = SignedAngle(Angle(direction.X, direction.Y) - facing);
                 SetFacing(player, facing + (int)Math.Round(turn * 0.4f));
                 Vector3 target = player.Position + new Vector3(direction.X * 30, 0, direction.Y * 30);
-                moved |= MovePlayer(player, target);
+                moved |= MovePlayer(player, target, ref contact);
             }
             if (moved)
             {
                 Progress.Steps++;
             }
         }
+
+        else
+        {
+            contact = contact.Advance(false);
+        }
+        State.Contact = contact;
 
         bool confirmed = (input.Buttons & ~State.LastButtons & ConfirmButton) != 0;
         FieldActor? talk = FindContact(player, player.Position, 3, out int talkId);
@@ -66,14 +73,14 @@ public sealed partial class Ff9Session
         return actor.Triangle >= 0 || Walkmesh.TryLocate(actor.Position.X, actor.Position.Z, out location, actor.Position.Y, State.AttributeMask);
     }
 
-    private bool MovePlayer(FieldActor actor, Vector3 target)
+    private bool MovePlayer(FieldActor actor, Vector3 target, ref PlayerContact contact)
     {
         if (!TryPlayerLocation(actor, out FieldLocation from))
         {
-            return ResolveContacts(actor, actor.Position, ref target) && Move(actor, target);
+            return ResolveContacts(actor, actor.Position, ref target, ref contact) && Move(actor, target);
         }
         target.Y = from.Position.Y;
-        if (!TryPlayerStep(actor, from, target, out FieldLocation location))
+        if (!TryPlayerStep(actor, from, target, ref contact, out FieldLocation location))
         {
             return false;
         }
@@ -83,8 +90,14 @@ public sealed partial class Ff9Session
 
     internal bool TryPlayerStep(FieldActor actor, FieldLocation from, Vector3 target, out FieldLocation location)
     {
+        PlayerContact contact = State.Contact;
+        return TryPlayerStep(actor, from, target, ref contact, out location);
+    }
+
+    internal bool TryPlayerStep(FieldActor actor, FieldLocation from, Vector3 target, ref PlayerContact contact, out FieldLocation location)
+    {
         location = from;
-        if (Walkmesh == null || !ResolveContacts(actor, from.Position, ref target))
+        if (Walkmesh == null || !ResolveContacts(actor, from.Position, ref target, ref contact))
         {
             return false;
         }
@@ -92,28 +105,38 @@ public sealed partial class Ff9Session
         return MovementGeometry.TryMove(Walkmesh, from, delta, actor.Size * 4, out location, State.AttributeMask) && location.Position != from.Position;
     }
 
-    private bool ResolveContacts(FieldActor actor, Vector3 start, ref Vector3 target)
+    private bool ResolveContacts(FieldActor actor, Vector3 start, ref Vector3 target, ref PlayerContact contact)
     {
         FieldActor? other = FindContact(actor, target, 0, out _);
-        if (other != null)
+        if (other == null)
         {
-            Vector2 separation = MovementGeometry.Horizontal(target - other.Position);
-            if (separation == Vector2.Zero)
-            {
-                return false;
-            }
-            Vector2 previous = MovementGeometry.Horizontal(start - other.Position);
-            if (separation.LengthSquared() < previous.LengthSquared())
-            {
-                Vector2 outward = Vector2.Normalize(separation) * (4 * (actor.Size + other.CollisionRadius));
-                target = new Vector3(other.Position.X + outward.X, target.Y, other.Position.Z + outward.Y);
-                if (FindContact(actor, target, 0, out _) != null)
-                {
-                    return false;
-                }
-            }
+            contact = contact.Advance(false);
+            return true;
         }
-        return true;
+
+        bool fixedObstacle = (other.Flags & 16) != 0;
+        if (fixedObstacle)
+        {
+            contact = default;
+        }
+
+        Vector2 separation = MovementGeometry.Horizontal(target - other.Position);
+        Vector2 previous = MovementGeometry.Horizontal(start - other.Position);
+        bool approaching = separation.LengthSquared() < previous.LengthSquared();
+        bool pass = contact.Timer < 0;
+        contact = contact.Advance(approaching && !fixedObstacle);
+        if (pass || !approaching)
+        {
+            return true;
+        }
+        if (separation == Vector2.Zero)
+        {
+            return false;
+        }
+
+        Vector2 outward = Vector2.Normalize(separation) * (4 * (actor.Size + other.CollisionRadius));
+        target = new Vector3(other.Position.X + outward.X, target.Y, other.Position.Z + outward.Y);
+        return FindContact(actor, target, 0, out _) == null;
     }
 
     private FieldActor? FindContact(FieldActor mover, Vector3 position, int tag, out int targetId)

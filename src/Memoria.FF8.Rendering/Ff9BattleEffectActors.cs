@@ -1,0 +1,217 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.Rendering;
+
+internal sealed partial class Ff9BattleEffectNative
+{
+    private byte[] MakeScene()
+    {
+        // Two camera flags, first spawn coordinates, eight 32-byte actor records
+        // and the optional initial camera matrices.
+        byte[] scene = new byte[352];
+        BattleSceneFlags flags = battle.Resources.Scene.Flags;
+        scene[2] = (byte)(flags.HasFlag(BattleSceneFlags.FixedCamera1) ? 1 : 0);
+        scene[3] = (byte)(flags.HasFlag(BattleSceneFlags.FixedCamera2) ? 1 : 0);
+        BattleSpawn spawn = battle.Resources.Scene.Patterns[battle.PatternIndex].Spawns[0];
+        Write(scene, 4, spawn.X);
+        Write(scene, 6, spawn.Z);
+
+        // Records are dense even when the party contains fewer than four characters.
+        // The battle mask inside each record retains the sparse gameplay slot number.
+        int index = 0;
+        foreach (Actor actor in actors.Values)
+        {
+            BattleUnit unit = actor.Unit;
+            Span<byte> record = scene.AsSpan(8 + 32 * index, 32);
+            index++;
+            record[0] = (byte)(unit.IsPlayer ? 1 : 0);
+            record[1] = (byte)(unit.Member?.Slot ?? unit.Slot - 4);
+            record[2] = (byte)(unit.AttachedTo.HasValue ? 1 : 0);
+            record[3] = (byte)unit.Position;
+            record[4] = unit.Monster?.CameraBones[3] ?? 0;
+            record[5] = (byte)(unit.Member?.Equipment[0] ?? 0);
+            record[6] = (byte)(unit.Member?.SerialId ?? 0);
+            if (unit.Member is PartyMember member)
+            {
+                record[7] = checked((byte)resources.Catalog.BattleModels.WeaponBone(member.SerialId));
+            }
+            BinaryPrimitives.WriteInt32LittleEndian(record[8..], actor.Radius);
+            BinaryPrimitives.WriteInt32LittleEndian(record[12..], actor.Radius);
+            BinaryPrimitives.WriteInt32LittleEndian(record[16..], actor.Radius * 2);
+            Write(record, 20, unit.Mask);
+            if (unit.Monster is BattleMonster monster)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    record[24 + i] = monster.CameraBones[i];
+                }
+            }
+
+            if (unit.Weapon is ItemWeapon weapon)
+            {
+                record[27] = (byte)weapon.Category;
+                Write(record, 28, weapon.Offset[0]);
+                Write(record, 30, weapon.Offset[1]);
+            }
+        }
+
+        return scene;
+    }
+
+    private byte[] MakeRequest(BattleAction action)
+    {
+        byte[] request = new byte[72];
+        Write(request, 0, 1 << action.Slot);
+        int targetCount = 0;
+        Vector3 total = default;
+        foreach (Actor actor in actors.Values)
+        {
+            if ((actor.Unit.Mask & action.TargetMask) != 0)
+            {
+                Write(request, 8 + 4 * targetCount, actor.Unit.Mask);
+                total += actor.Position;
+                targetCount++;
+            }
+        }
+        request[56] = (byte)targetCount;
+        request[58] = cue.Bone;
+        request[59] = cue.SecondBone;
+        Write(request, 60, (int)total.X / targetCount);
+        Write(request, 64, (int)total.Z / targetCount);
+        Write(request, 68, cue.Flags);
+        Write(request, 70, cue.Parameter);
+        return request;
+    }
+
+    private static void Write(Span<byte> buffer, int offset, int number)
+    {
+        BinaryPrimitives.WriteInt16LittleEndian(buffer[offset..], unchecked((short)number));
+    }
+
+    // Only the visual copy moves. The logical actor belongs to the battle scheduler.
+    private sealed class Actor
+    {
+        private readonly Ff9BattleEffectRig rig;
+        private readonly Vector3 origin;
+        private int motion;
+        private int motionFrame;
+        private bool hidden;
+        private int hiddenMeshes;
+        private int rotation;
+
+        public BattleUnit Unit { get; }
+        public Vector3 Position { get; private set; }
+        public int Radius => Unit.Monster?.Radius ?? 256;
+        public bool Modified { get; private set; }
+        public Ff9BattleEffectPose? SequencePose { get; set; }
+
+        public Actor(Ff9BattleEffectRig rig, BattleUnit unit, int players, BattlePattern pattern)
+        {
+            this.rig = rig;
+            Unit = unit;
+            motion = unit.StandAnimation;
+            hidden = unit.Hidden;
+            hiddenMeshes = unit.HiddenMeshes;
+            origin = Ff9BattlePose.Origin(unit, players, pattern);
+            Position = origin;
+        }
+
+        public Ff9BattleEffectPose Pose()
+        {
+            return new Ff9BattleEffectPose(Position, Unit.Heading + rotation * (360f / 4096), motion, motionFrame, hidden, hiddenMeshes);
+        }
+
+        public void Advance()
+        {
+            motionFrame++;
+        }
+
+        public Vector3 Joint(int bone)
+        {
+            return rig.Joint(Unit, SequencePose ?? Pose(), bone);
+        }
+
+        public int Handle(int operation, int a, int b, int c, nint address)
+        {
+            Modified |= operation is 2 or 4 or 11 or 12 or 18;
+            switch (operation)
+            {
+                case 1:
+                    Store(address, (a & 1) == 0 ? SequencePose?.Position ?? Position : origin, a >= 2);
+                    break;
+                case 2:
+                    Position = new Vector3(Marshal.ReadInt16(address), Marshal.ReadInt16(address, 2), Marshal.ReadInt16(address, 4));
+                    break;
+                case 3:
+                    Store(address, new Vector3(0, a == 0 ? -rotation : rotation + Unit.Heading * 4096 / 360, 0));
+                    break;
+                case 4:
+                    rotation = a switch
+                    {
+                        0 => 0,
+                        1 => 2048,
+                        _ => Marshal.ReadInt16(address, 2) - 2048 - Unit.Heading * 4096 / 360
+                    };
+                    break;
+                case 5:
+                    Marshal.WriteInt32(address, Unit.Scale);
+                    Marshal.WriteInt32(address, 4, Unit.Scale);
+                    Marshal.WriteInt32(address, 8, Unit.Scale);
+                    return 1;
+                case 9:
+                    return rig.Clip(Unit, motion).FrameCount;
+                case 10:
+                    return motionFrame;
+                case 11:
+                    motionFrame = a;
+                    break;
+                case 12:
+                    motion = a;
+                    motionFrame = 0;
+                    break;
+                case 14 when a == 0:
+                    Store(address, Joint(b));
+                    break;
+                case 14 when a == 1:
+                    return (int)Joint(b).Y;
+                case 15:
+                    return Unit.Targetable ? 1 : 0;
+                case 17:
+                    return hidden ? 1 : 0;
+                case 18:
+                    hidden = a != 0;
+                    break;
+                case 20 when a is 0 or 1:
+                    uint statuses = Unit.Status | (a == 1 ? Unit.Monster?.PermanentStatuses ?? 0 : 0);
+                    return (statuses & (uint)((c << 16) | b)) != 0 ? 1 : 0;
+                case 22:
+                    return Unit.AttachedTo.HasValue ? 1 : 0;
+                case 25 when a is 0 or 1 or 2:
+                    Modified = true;
+                    hiddenMeshes = a switch
+                    {
+                        0 => ushort.MaxValue,
+                        1 => hiddenMeshes | (Unit.Monster?.Meshes[1] ?? 0),
+                        _ => 0
+                    };
+                    break;
+            }
+            return 0;
+        }
+
+        private static void Store(nint address, Vector3 position, bool horizontalOnly = false)
+        {
+            Marshal.WriteInt16(address, (short)position.X);
+            if (!horizontalOnly)
+            {
+                Marshal.WriteInt16(address, 2, (short)position.Y);
+            }
+            Marshal.WriteInt16(address, 4, (short)position.Z);
+        }
+    }
+}

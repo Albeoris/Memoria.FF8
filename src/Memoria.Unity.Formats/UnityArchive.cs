@@ -3,12 +3,20 @@ using System.Collections.ObjectModel;
 namespace Memoria.Unity.Formats;
 
 /// <summary>Random access to UnityRaw v3 bundles and standalone Unity 5.2 player assets.</summary>
-public sealed class UnityArchive : IDisposable
+public sealed partial class UnityArchive : IDisposable
 {
     private readonly FileStream stream;
     private readonly Lock gate = new();
 
+    public string SourcePath => stream.Name;
+    public int FormatVersion => 15;
     public string UnityVersion { get; }
+    public int TargetPlatform { get; }
+    public UnityBundleInfo? Bundle { get; }
+    public bool HasTypeTrees { get; }
+    public IReadOnlyDictionary<int, UnitySerializedType> Types { get; }
+    public IReadOnlyList<UnityReference> Scripts { get; }
+    public IReadOnlyList<UnityExternalFile> Externals { get; }
     public IReadOnlyDictionary<long, UnityObject> Objects { get; }
 
     /// <summary>All local path references, including subassets sharing the same container path.</summary>
@@ -36,6 +44,12 @@ public sealed class UnityArchive : IDisposable
         this.stream = stream;
         UnitySerializedFile file = UnitySerializedFile.Read(stream);
         UnityVersion = file.UnityVersion;
+        TargetPlatform = file.TargetPlatform;
+        Bundle = file.Bundle;
+        HasTypeTrees = file.HasTypeTrees;
+        Types = new ReadOnlyDictionary<int, UnitySerializedType>(file.Types);
+        Scripts = file.Scripts.AsReadOnly();
+        Externals = file.Externals.AsReadOnly();
         Objects = new ReadOnlyDictionary<long, UnityObject>(file.Objects);
         List<KeyValuePair<string, UnityObject>> entries = [];
         ReadContainers(stream, file, 0, entries);
@@ -48,7 +62,7 @@ public sealed class UnityArchive : IDisposable
             {
                 using FileStream main = File.OpenRead(mainPath);
                 UnitySerializedFile manager = UnitySerializedFile.Read(main);
-                int index = manager.Externals.FindIndex(name => name.Equals(Path.GetFileName(stream.Name), StringComparison.OrdinalIgnoreCase));
+                int index = manager.Externals.FindIndex(item => item.Path.Equals(Path.GetFileName(stream.Name), StringComparison.OrdinalIgnoreCase));
                 if (index >= 0)
                 {
                     ReadContainers(main, manager, index + 1, entries);
@@ -141,6 +155,7 @@ public sealed class UnityArchive : IDisposable
             byte[] data = reader.Bytes(reader.Int32());
             reader.Align();
             reader.AlignedString(); // Path name follows the binary script field.
+            reader.Finish();
             return data;
         }
     }

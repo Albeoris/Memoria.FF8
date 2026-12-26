@@ -101,6 +101,42 @@ internal sealed class PartyTableReader(PEReader pe)
         };
     }
 
+    public int[] IndexedConstants(string type, string methodName, string destination, int count)
+    {
+        Open(type);
+        Dictionary<EntityHandle, int> values = [];
+        while (index < code.Length && !Next(Ret))
+        {
+            int value = Number();
+            values.Add(Token(Stsfld), value);
+        }
+
+        Open(type, methodName);
+        Span<byte> header = stackalloc byte[5];
+        header[0] = (byte)Switch;
+        BinaryPrimitives.WriteInt32LittleEndian(header[1..], count);
+        int table = code.AsSpan().IndexOf(header);
+        if (table < 0)
+        {
+            throw Invalid();
+        }
+        index = table + header.Length;
+        ReadOnlySpan<byte> offsets = Take(checked(count * 4));
+        int origin = index;
+        int[] result = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            index = checked(origin + BinaryPrimitives.ReadInt32LittleEndian(offsets[(i * 4)..]));
+            Expect(Ldarg_0);
+            if (!values.TryGetValue(Token(Ldsfld), out result[i]))
+            {
+                throw Invalid();
+            }
+            Field(Stfld, destination);
+        }
+        return result;
+    }
+
     public string? Text()
     {
         if (Next(Ldnull))
@@ -180,7 +216,7 @@ internal sealed class PartyTableReader(PEReader pe)
         return match ? count : throw Invalid();
     }
 
-    public T[] Rows<T>(string? type, Func<T> read)
+    public T[] Rows<T>(string? type, Func<T> read, bool constructed = true)
     {
         T[] result = new T[ArrayLength(type)];
         for (int i = 0; i < result.Length; i++)
@@ -191,7 +227,7 @@ internal sealed class PartyTableReader(PEReader pe)
                 throw Invalid();
             }
             result[i] = read();
-            if (type is not null)
+            if (constructed && type is not null)
             {
                 Constructor(type);
             }
@@ -218,6 +254,54 @@ internal sealed class PartyTableReader(PEReader pe)
             }
             values[position] = Number();
             Expect(type switch { "Byte" => Stelem_i1, "Int32" or "UInt32" => Stelem_i4, _ => Stelem_i2 });
+        }
+        return values;
+    }
+
+    public string[] CharacterNames(string language)
+    {
+        Open("FF9TextTool", "CharacterDefaultName");
+        string[] languages = ["US", "UK", "JP", "GR", "FR", "IT", "ES"];
+        foreach (string current in languages)
+        {
+            ReadOnlySpan<byte> prefix = [(byte)Ldc_i4_s, 20, (byte)Newarr];
+            int offset = code.AsSpan(index).IndexOf(prefix);
+            if (offset < 0)
+            {
+                throw Invalid();
+            }
+            index += offset;
+            string[] names = Rows("String", () => Text() ?? throw Invalid(), constructed: false);
+            if (current == language)
+            {
+                return names;
+            }
+        }
+        throw Invalid();
+    }
+
+    public string[,] TextMatrix()
+    {
+        int rows = Count();
+        int columns = Count();
+        Method(Newobj, ".ctor");
+        if ((long)rows * columns > code.Length)
+        {
+            throw Invalid();
+        }
+        string[,] values = new string[rows, columns];
+        for (int row = 0; row < rows; row++)
+        {
+            for (int column = 0; column < columns; column++)
+            {
+                Expect(Dup);
+                if (Number() != row || Number() != column)
+                {
+                    throw Invalid();
+                }
+                values[row, column] = Text() ?? "";
+                Method(Call, "Set");
+            }
         }
         return values;
     }

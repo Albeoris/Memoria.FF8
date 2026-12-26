@@ -102,6 +102,29 @@ internal sealed class UnityReader
         return BinaryPrimitives.ReadInt64LittleEndian(bytes);
     }
 
+    public UnityReference Pointer()
+    {
+        return new UnityReference(Int32(), Int64());
+    }
+
+    public UnityReference[] Pointers()
+    {
+        UnityReference[] references = new UnityReference[Count(12)];
+        for (int i = 0; i < references.Length; i++)
+        {
+            references[i] = Pointer();
+        }
+        return references;
+    }
+
+    public void Finish()
+    {
+        if (Remaining != 0)
+        {
+            throw new InvalidDataException($"Unity object leaves {Remaining} unread bytes.");
+        }
+    }
+
     public int Count(int minimumRecordSize)
     {
         int count = Int32();

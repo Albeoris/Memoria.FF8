@@ -7,14 +7,50 @@ namespace Memoria.FF9.Runtime;
 public readonly record struct FieldInput(int Buttons, int X = 0, int Z = 0);
 public readonly record struct FieldSound(int Command, int Id, int Parameter, int Value, int Balance);
 public readonly record struct ModelEffect(int Operation, int A, int B, int C);
-public readonly record struct ScreenFade(int Mode, int Frames, int Delay, int Red, int Green, int Blue);
+public readonly record struct ScreenFade(int Mode, int Frames, int Delay, int Red, int Green, int Blue)
+{
+    public int? StartFrame { get; init; }
+    public Vector3 Origin { get; init; }
+    public Vector3 OtherFilter { get; init; }
+
+    public ScreenFade Begin(int frame, ScreenFade? previous)
+    {
+        if (previous is not { } last)
+        {
+            return this with { StartFrame = frame };
+        }
+
+        // Additive and subtractive filters keep independent channel values.
+        bool sameFilter = ((Mode ^ last.Mode) & 2) == 0;
+        Vector3 color = last.Sample(frame);
+        return this with
+        {
+            StartFrame = frame,
+            Origin = sameFilter ? color : last.OtherFilter,
+            OtherFilter = sameFilter ? last.OtherFilter : color
+        };
+    }
+
+    public Vector3 Sample(int frame)
+    {
+        Vector3 destination = new(Red, Green, Blue);
+        if (Frames <= 0 || StartFrame == null)
+        {
+            return destination;
+        }
+
+        float progress = Math.Clamp((frame - StartFrame.Value) / (float)Frames, 0, 1);
+        return Vector3.Lerp(Origin, destination, progress);
+    }
+}
+
 public readonly record struct OverlayAttachment(int Index, int X, int Y, int SurroundMode, int Red, int Green, int Blue);
 
 public readonly record struct TexturePlayback(int StartFrame, bool Loop);
 
 public sealed class FieldActor
 {
-    internal const int ColorActive = 1024;
+    public const int ColorActive = 1024;
     internal const int ColorPending = 2048;
 
     public int Pitch { get; set; }
@@ -52,6 +88,9 @@ public sealed class FieldActor
     public int JumpEnd { get; set; }
     public Vector3 Scale { get; set; } = new(64);
     public bool ShadowDisabled { get; set; }
+    public bool ShadowScaleSpecified { get; set; }
+    public int? ShadowDirection { get; set; }
+    public int? ShadowIntensity { get; set; }
     public Vector2 ShadowScale { get; set; }
     public Vector2 ShadowOffset { get; set; }
     public int Model { get; set; } = -1;
@@ -99,8 +138,34 @@ public sealed class MovieState
 
 public readonly record struct CameraBounds(int MinX, int MaxX, int MinY, int MaxY);
 
-public sealed class FieldState
+/// <summary>Field collision timing shared by player movement and input planning.</summary>
+public readonly record struct PlayerContact(int Timer, bool Recent)
 {
+    private const int HoldDuration = 25;
+
+    public PlayerContact Advance(bool pressing)
+    {
+        if (Timer < 0)
+        {
+            return new PlayerContact(Timer + 1, false);
+        }
+        if (!pressing && !Recent)
+        {
+            return default;
+        }
+
+        // Continuing to press against a character allows a brief crossing window.
+        // The window applies only to actor collisions. Walkmesh walls remain solid.
+        int next = Timer >= HoldDuration ? -HoldDuration : Timer + 1;
+        return new PlayerContact(next, pressing);
+    }
+}
+
+public sealed partial class FieldState
+{
+    public PlayerContact Contact { get; set; }
+    public int SoundPan { get; set; }
+    public int SoundVolume { get; set; }
     public int ChoiceMask { get; set; } = -1;
     public int InitialChoice { get; set; }
     public Dictionary<int, CameraBounds> Viewports { get; set; } = [];

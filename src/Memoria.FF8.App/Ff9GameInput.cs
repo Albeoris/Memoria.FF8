@@ -23,6 +23,15 @@ internal sealed class Ff9GameInput
         {
             down |= Ff9Session.CancelButton;
         }
+        if ((buttons & 0x20) != 0)
+        {
+            down |= Ff9Session.MenuButton;
+        }
+        if ((buttons & 0x80) != 0)
+        {
+            down |= Ff9Session.SpecialButton;
+        }
+        pending |= down & ~held.Buttons;
         if (input.Confirm)
         {
             pending |= Ff9Session.ConfirmButton;

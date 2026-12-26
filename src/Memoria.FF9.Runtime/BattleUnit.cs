@@ -120,13 +120,13 @@ public sealed class BattleUnit
     public uint ImmuneStatuses { get; }
     internal int SleepTime { get; set; }
     public int Dexterity { get; }
-    public int Strength { get; }
-    public int Magic { get; }
+    public int Strength { get; internal set; }
+    public int Magic { get; internal set; }
     public int Spirit { get; }
-    public int Defense { get; }
-    public int Evasion { get; }
-    public int MagicDefense { get; }
-    public int MagicEvasion { get; }
+    public int Defense { get; internal set; }
+    public int Evasion { get; internal set; }
+    public int MagicDefense { get; internal set; }
+    public int MagicEvasion { get; internal set; }
     public int MaxAtb => (60 - Dexterity) * 160;
     public int Atb { get; internal set; }
     public bool Targetable { get; internal set; }

@@ -83,55 +83,62 @@ internal sealed partial class Ff9Scene
 
     private void DrawBattle(Ff9Battle battle, Rectangle bounds, float size, int margin, string confirm, string cancel)
     {
-        batch.Draw(pixel, bounds, new Color(11, 16, 30));
-        int gap = margin;
-        int width = (bounds.Width - 3 * gap) / 2;
-        int row = (int)Math.Ceiling(size * 2.5);
-        if (width <= 2 * gap)
+        if (combat.Opening || bounds.Width <= margin * 4)
         {
             return;
         }
 
-        for (int team = 0; team < 2; team++)
+        int gap = margin;
+        int row = (int)Math.Ceiling(size * 1.45f);
+        int width = (bounds.Width - 3 * margin) / 2;
+        int bottom = bounds.Bottom - gap;
+        int panelHeight = row * battle.Units.Count(unit => unit.IsPlayer) + margin;
+        Rectangle panel = new(bounds.Right - gap - width, bottom - panelHeight, width, panelHeight);
+        Panel(panel, margin);
+        int x = panel.Left + gap;
+        int y = panel.Top + gap / 2;
+        foreach (BattleUnit unit in battle.Units)
         {
-            int left = gap + team * (width + gap);
-            Rectangle panel = new(left, bounds.Center.Y - row * 3, width, row * 5 + gap);
-            Panel(panel, margin);
-            int x = left + gap;
-            int y = panel.Top + gap;
-            text.DrawLine(batch, team == 0 ? "Party" : "Opponents", size, new Vector2(x, y), EdgeColor);
-            foreach (BattleUnit unit in battle.Units)
+            if (unit.Member == null || !unit.Active || unit.Hidden)
             {
-                if (unit.IsPlayer != (team == 0) || unit.Hidden)
-                {
-                    continue;
-                }
-
-                y += row;
-                bool selected = unit.IsPlayer ? battle.ReadySlot == unit.Slot : battle.SelectedTarget == unit.Slot;
-                string prefix = selected ? "▶ " : "";
-                string name = unit.IsPlayer ? $"Member {unit.Slot + 1}" : $"Enemy {unit.Slot - 3}";
-                Color color = !unit.Alive ? Color.Gray : selected ? Accent : Color.White;
-                text.DrawLineClipped(batch, $"{prefix}{name}   {unit.Hp}/{unit.MaxHp} HP", size * 0.85f, new Vector2(x, y), color, panel);
-                int bar = width - 2 * gap;
-                int fill = (int)(bar * Math.Clamp(unit.Atb / (float)unit.MaxAtb, 0, 1));
-                Rectangle gauge = new(x, y + (int)(size * 1.4f), bar, Math.Max(1, gap / 3));
-                batch.Draw(pixel, gauge, Color.Black);
-                if (fill > 0)
-                {
-                    gauge.Width = fill;
-                    batch.Draw(pixel, gauge, unit.CanAct ? Accent : Color.Gray);
-                }
+                continue;
             }
+            bool selected = battle.ReadySlot == unit.Slot;
+            string prefix = selected ? "▶ " : "";
+            string name = resources.Catalog.CharacterNames[unit.Member.MenuType];
+            Color color = !unit.Alive ? Color.Gray : selected ? Accent : Color.White;
+            text.DrawLineClipped(batch, $"{prefix}{name}", size * 0.83f, new Vector2(x, y), color, panel);
+            text.DrawLineClipped(batch, $"{unit.Hp}/{unit.MaxHp} HP", size * 0.83f, new Vector2(x + width * 0.36f, y), color, panel);
+            text.DrawLineClipped(batch, $"{unit.Mp} MP", size * 0.83f, new Vector2(x + width * 0.73f, y), color, panel);
+            int bar = width - 2 * gap;
+            int fill = (int)(bar * Math.Clamp(unit.Atb / (float)unit.MaxAtb, 0, 1));
+            Rectangle gauge = new(x, y + row - gap / 2, bar, Math.Max(1, gap / 4));
+            batch.Draw(pixel, gauge, Color.Black);
+            if (fill > 0)
+            {
+                gauge.Width = fill;
+                batch.Draw(pixel, gauge, unit.CanAct ? Accent : Color.Gray);
+            }
+            y += row;
         }
 
-        if (battle.Message is { } message)
+        if ((battle.Message ?? battle.BattleMessage) is { } message)
         {
-            DrawPanel(Memoria.FF9.Formats.FieldMessages.PlainText(message), bounds, bounds.Bottom - gap, gap, size, Color.White);
+            DrawPanel(Memoria.FF9.Formats.FieldMessages.PlainText(message), bounds, bounds.Top + gap, gap, size, Color.White, atTop: true);
         }
         else if (battle.ReadySlot.HasValue)
         {
-            DrawPanel($"← →  Target      {confirm}  Attack      {cancel}  Defend", bounds, bounds.Bottom - gap, gap, size, Color.White);
+            string target = "";
+            if (battle.SelectedTarget >= 4)
+            {
+                int index = battle.Resources.Scene.Patterns[battle.PatternIndex].Spawns[battle.SelectedTarget - 4].MonsterIndex;
+                if (battle.Resources.Messages.TryGetValue(index, out string? title))
+                {
+                    target = Memoria.FF9.Formats.FieldMessages.PlainText(title);
+                }
+            }
+            string prompt = $"←  {target}  →\n{confirm}  {battle.SelectedAction}     {cancel}  Defend\n↑  Spell     ↓  Item";
+            DrawPanel(prompt, new Rectangle(bounds.Left, bounds.Top, width + gap * 2, bounds.Height), bottom, gap, size * 0.83f, Color.White);
         }
     }
 }

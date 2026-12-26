@@ -24,8 +24,12 @@ public sealed partial class Ff9FieldRenderer
             }
 
             ActorPose pose = ResolvePose(state, id);
-            Matrix4x4 camera = pose.World * view.Camera.WorldToCamera;
-            Vector4 color = Shade(actor.Color);
+            Matrix4x4? reflection = Mirror(actor);
+            int blend = actor.Effects.TryGetValue(0, out ModelEffect transparency) ? transparency.A & 255 : -1;
+            float? slice = actor.Effects.TryGetValue(4, out ModelEffect cut) && cut.A != 0 ? cut.B : null;
+            FieldActorLight light = lighting.Sample(actor.Model, actor.Floor, (actor.Attributes & 4) != 0);
+            Vector4 color = (actor.Attributes & FieldActor.ColorActive) != 0 ? Shade(actor.Color) : new Vector4(light.Color / 128, 1);
+            AnimateTextures(id, actor, pose.Model, state.Frame);
             foreach (UnityModelPart part in pose.Model.Skin(pose.Transforms))
             {
                 UnityModelNode node = pose.Model.Nodes[part.NodeIndex];
@@ -39,15 +43,21 @@ public sealed partial class Ff9FieldRenderer
                     continue;
                 }
 
-                PixelImage? image = null;
-                if (part.Texture is { } texture && !textures.TryGetValue(texture, out image))
+                PixelImage? image = part.Material is { } binding ? currentImages.GetValueOrDefault(binding) : null;
+                if (image == null && part.Texture is { } texture)
                 {
-                    textures.Add(texture, image = Decode(texture));
+                    image = textures.Get(texture);
                 }
 
-                TriangleMaterial material = new(image, TriangleBlend.Alpha, TriangleDepthComparison.LessEqual, true, 0.1f, TriangleSampler.LinearWrap) { ClipRectangle = view.Clip };
-                DrawPart(target, view, scene.DepthShift, part, camera, color, material);
+                TriangleMaterial material = ActorMaterial(image, view.Clip, blend);
+                DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, slice);
+                if (reflection is { } plane)
+                {
+                    Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? new Vector4(mirror.A, mirror.B, mirror.C, 128) / 128 : Vector4.One;
+                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World * plane, tint, ActorMaterial(image, view.Clip, -1));
+                }
             }
+            DrawShadow(target, view, scene.DepthShift, actor, pose, light);
         }
     }
 
@@ -86,7 +96,7 @@ public sealed partial class Ff9FieldRenderer
             // Models reflect local X. Their Y is already positive down, like the walkmesh.
             Vector3 scale = new(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z);
             float heading = (actor.Direction * 16 + actor.WalkRemainder) * MathF.Tau / 4096;
-            Matrix4x4 rotation = Matrix4x4.CreateFromYawPitchRoll(heading, actor.Pitch * MathF.Tau / 256, actor.Roll * MathF.Tau / 256);
+            Matrix4x4 rotation = Matrix4x4.CreateRotationX(actor.Pitch * MathF.Tau / 256) * Matrix4x4.CreateRotationY(heading) * Matrix4x4.CreateRotationZ(actor.Roll * MathF.Tau / 256);
             world = Matrix4x4.CreateScale(scale / 64f) * rotation * Matrix4x4.CreateTranslation(actor.Position);
         }
 
@@ -123,23 +133,41 @@ public sealed partial class Ff9FieldRenderer
         return model.Transforms(clip, sample / clip.SampleRate, anchor);
     }
 
-    private static void DrawPart(ITriangleRenderer target, View view, int depthShift, UnityModelPart part, Matrix4x4 camera, Vector4 color, TriangleMaterial material)
+    private static void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, float? slice = null)
     {
-        CameraSpaceVertex[] vertices = new CameraSpaceVertex[part.Vertices.Length];
+        Matrix4x4 transform = slice.HasValue ? world : world * view.Camera.WorldToCamera;
+        CameraSpaceVertex[] vertices = new CameraSpaceVertex[points.Length];
         for (int i = 0; i < vertices.Length; i++)
         {
-            vertices[i] = new CameraSpaceVertex(Vector3.Transform(part.Vertices[i], camera), part.Uvs[i]);
+            vertices[i] = new CameraSpaceVertex(Vector3.Transform(points[i], transform), uvs[i]);
         }
 
-        Span<CameraSpaceVertex> clipped = stackalloc CameraSpaceVertex[4];
+        Span<CameraSpaceVertex> sliced = stackalloc CameraSpaceVertex[4];
         Vector4 clip = view.Clip;
         Vector2 principal = view.Principal;
         float focal = view.Camera.FocalLength * view.Scale;
-        for (int i = 0; i < part.Indices.Length; i += 3)
+        for (int i = 0; i < indices.Length; i += 3)
         {
-            CameraSpaceVertex first = vertices[part.Indices[i]];
-            CameraSpaceVertex second = vertices[part.Indices[i + 1]];
-            CameraSpaceVertex third = vertices[part.Indices[i + 2]];
+            CameraSpaceVertex first = vertices[indices[i]];
+            CameraSpaceVertex second = vertices[indices[i + 1]];
+            CameraSpaceVertex third = vertices[indices[i + 2]];
+            if (slice is float height)
+            {
+                int size = ClipSlice([first, second, third], sliced, height, view.Camera.WorldToCamera);
+                for (int j = 2; j < size; j++)
+                {
+                    Submit(sliced[0], sliced[j - 1], sliced[j]);
+                }
+            }
+            else
+            {
+                Submit(first, second, third);
+            }
+        }
+
+        void Submit(CameraSpaceVertex first, CameraSpaceVertex second, CameraSpaceVertex third)
+        {
+            Span<CameraSpaceVertex> clipped = stackalloc CameraSpaceVertex[4];
             int count = CameraSpaceTriangleSubmission.ClipNear([first, second, third], clipped);
             for (int k = 2; k < count; k++)
             {

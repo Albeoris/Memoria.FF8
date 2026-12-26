@@ -70,7 +70,7 @@ public sealed record WorldBlock(int Column, int Row, bool IsSea, bool Switchable
     public Vector3 Origin => new(Column * WorldGrid.BlockSize, 0, -Row * WorldGrid.BlockSize);
 }
 
-public sealed class WorldResources
+public sealed partial class WorldResources
 {
     private const string Root = "assets/resources/worldmap/";
     private readonly UnityArchive archive;
@@ -102,7 +102,9 @@ public sealed class WorldResources
         }
         AreaNames = Array.AsReadOnly(names[..tables.Zones.Length]);
         Zones = Array.AsReadOnly(tables.Zones);
-        encounters = WorldEncounter.ReadImage(archive.ReadTextAsset(Asset($"wmap/disc{disc}/disc.img.bytes")));
+        byte[] image = archive.ReadTextAsset(Asset($"wmap/disc{disc}/disc.img.bytes"));
+        encounters = WorldEncounter.ReadImage(image);
+        beachPeriods = WorldImage.BeachPeriods(image);
         byte[] header = archive.ReadTextAsset(Asset($"wmap/disc{disc}/model_h.hed.bytes"));
         map = archive.ReadTextAsset(Asset("wmap/map.bin.bytes"));
         if (header.Length < 4 || BinaryPrimitives.ReadUInt16LittleEndian(header) != WorldGrid.Columns || BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(2)) != WorldGrid.Rows || map.Length != blocks.Length)
@@ -194,7 +196,8 @@ public sealed class WorldResources
             {
                 throw new NotSupportedException("Expected block-local world mesh coordinates.");
             }
-            byte[] filter = Component(Reference(transform, 0, 1), 33);
+            UnityObject owner = Reference(transform, 0, 1);
+            byte[] filter = Component(owner, 33);
             UnityObject asset = Reference(filter, 12, 43);
             if (!meshes.TryGetValue(asset.PathId, out WorldMesh? mesh))
             {
@@ -205,6 +208,7 @@ public sealed class WorldResources
                 }
                 mesh = new WorldMesh(source.Name, source.Vertices, source.Uvs, source.Submeshes[0], source.Tangents);
                 meshes.Add(asset.PathId, mesh);
+                meshOwners.Add(mesh, owner);
             }
             slots[i] = mesh;
         }

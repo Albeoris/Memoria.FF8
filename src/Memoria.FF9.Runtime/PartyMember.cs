@@ -35,6 +35,11 @@ public sealed class PartyMember
     public int[] Abilities { get; set; } = [];
     public int[] AbilityPoints { get; set; } = [];
     public int BaseCharacterId { get; set; }
+    public ushort DexterityGrowth { get; set; }
+    public ushort StrengthGrowth { get; set; }
+    public ushort MagicGrowth { get; set; }
+    public ushort SpiritGrowth { get; set; }
+    public ushort CapacityGrowth { get; set; }
 
     internal void Validate(PartyCatalog catalog)
     {
@@ -82,6 +87,35 @@ public sealed class PartyMember
         }
     }
 
+    internal void LevelUp(PartyCatalog catalog, int scenario)
+    {
+        // Attribute growth is accumulated in units of 1/32 and survives changes of equipment.
+        if (Capacity == 0)
+        {
+            StrengthGrowth += 3;
+            MagicGrowth += 3;
+            SpiritGrowth++;
+            CapacityGrowth += 5;
+        }
+
+        foreach (int id in Equipment)
+        {
+            if (id == byte.MaxValue)
+            {
+                continue;
+            }
+
+            ItemBonus bonus = catalog.Bonuses[catalog.Items[id].Bonus];
+            DexterityGrowth += (ushort)bonus.Dexterity;
+            StrengthGrowth += (ushort)bonus.Strength;
+            MagicGrowth += (ushort)bonus.Magic;
+            SpiritGrowth += (ushort)bonus.Spirit;
+        }
+
+        Level++;
+        Update(catalog, initialize: false, rebuild: true, scenario);
+    }
+
     internal void Update(PartyCatalog catalog, bool initialize, bool rebuild, int scenario)
     {
         CharacterId = catalog.CharacterIds[MenuType];
@@ -91,14 +125,14 @@ public sealed class PartyMember
         }
         PartyBaseStats stats = catalog.BaseStats[BaseCharacterId];
         PartyLevel growth = catalog.Levels[Level - 1];
-        Dexterity = stats.Dexterity + Level / 10;
-        Strength = stats.Strength + Level * 3 / 10;
-        Magic = stats.Magic + Level * 3 / 10;
-        Spirit = stats.Spirit + Level * 3 / 20;
+        Dexterity = stats.Dexterity + Level / 10 + DexterityGrowth / 32;
+        Strength = stats.Strength + Level * 3 / 10 + StrengthGrowth / 32;
+        Magic = stats.Magic + Level * 3 / 10 + MagicGrowth / 32;
+        Spirit = stats.Spirit + Level * 3 / 20 + SpiritGrowth / 32;
         if (rebuild)
         {
             int used = MaxCapacity - Capacity;
-            MaxCapacity = Math.Min(99, stats.Capacity + Level * 4 / 10);
+            MaxCapacity = Math.Min(99, stats.Capacity + Level * 4 / 10 + CapacityGrowth / 32);
             Capacity = Math.Max(0, MaxCapacity - used);
             MaxHp = Math.Min(9999, growth.HpFactor * Math.Min(Strength, catalog.StatLimits[1]) / 50);
             MaxMp = Math.Min(999, growth.MpFactor * Math.Min(Magic, catalog.StatLimits[2]) / 100);

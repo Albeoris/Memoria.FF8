@@ -10,6 +10,10 @@ public sealed class UnityAnimationClip
     public string Name { get; }
     public float DurationSeconds { get; private set; }
     public float SampleRate { get; }
+    public int WrapMode { get; }
+    public bool HighQualityCurves { get; }
+    public Vector3 BoundsCenter { get; }
+    public Vector3 BoundsExtent { get; }
     public int FrameCount { get; }
     public IReadOnlyCollection<string> Paths => tracks.Keys;
 
@@ -28,7 +32,7 @@ public sealed class UnityAnimationClip
         Name = reader.AlignedString();
         bool legacy = reader.Byte() != 0;
         bool compressed = reader.Byte() != 0;
-        reader.Skip(1);
+        HighQualityCurves = reader.Byte() != 0;
         reader.Align();
         if (!legacy || compressed)
         {
@@ -56,7 +60,9 @@ public sealed class UnityAnimationClip
 
         // Include both the initial sample and the final key.
         FrameCount = (int)MathF.Round(DurationSeconds * SampleRate) + 1;
-        reader.Skip(4 + 24); // Wrap mode and local bounds.
+        WrapMode = reader.Int32();
+        BoundsCenter = reader.Point();
+        BoundsExtent = reader.Point();
         if (reader.Int32() != 0)
         {
             throw new NotSupportedException("Unity muscle animation is not supported.");

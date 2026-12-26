@@ -7,14 +7,23 @@ namespace Memoria.FF9.Resources;
 /// <summary>Reads literal catalog initializers from the selected PC release without loading the assembly into the runtime.</summary>
 public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, IReadOnlyDictionary<int, string> Backgrounds, IReadOnlyDictionary<int, int> Locations, IReadOnlyDictionary<int, string> Messages, IReadOnlyDictionary<int, string> Animations, IReadOnlyDictionary<int, string> Movies)
 {
-    public static InstalledCatalog Read(Stream stream)
+    public BattleModelCatalog BattleModels { get; private init; } = null!;
+    public IReadOnlyList<string> CharacterNames { get; private init; } = [];
+
+    public static InstalledCatalog Read(Stream stream, string language = "US")
     {
         using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
         MetadataReader metadata = pe.GetMetadataReader();
         Initializer events = new(pe, metadata, "FF9DBAll");
         Initializer fields = new(pe, metadata, "EventEngineUtils");
         Initializer movies = new(pe, metadata, "MBG");
-        return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable());
+        Initializer battle = new(pe, metadata, "FF9BattleDB");
+        Initializer models = new(pe, metadata, "ModelFactory");
+        return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
+        {
+            BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), battle.Strings("GEO"), battle.Strings("Animation"), models.Names("upscaleTable"), models.Names("revertUpscaleTable")),
+            CharacterNames = new PartyTableReader(pe).CharacterNames(language)
+        };
     }
 
     private sealed class Initializer
@@ -51,8 +60,15 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
 
         public Dictionary<int, string> Strings(string name)
         {
-            return Read(name, StringLiteral);
+            return Read<int, string>(name, IntegerLiteral, StringLiteral);
         }
+
+        public Dictionary<string, string> Names(string name)
+        {
+            return Read<string, string>(name, StringLiteral, StringLiteral);
+        }
+
+        private static int IntegerLiteral(MetadataReader metadata, ref ReadOnlySpan<byte> data) => Integer(ref data);
 
         private static string StringLiteral(MetadataReader metadata, ref ReadOnlySpan<byte> data)
         {
@@ -125,12 +141,12 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
 
         public Dictionary<int, int> Numbers(string name)
         {
-            return Read(name, static (MetadataReader _, ref ReadOnlySpan<byte> data) => Integer(ref data));
+            return Read<int, int>(name, IntegerLiteral, IntegerLiteral);
         }
 
         private delegate T Literal<T>(MetadataReader reader, ref ReadOnlySpan<byte> data);
 
-        private Dictionary<int, T> Read<T>(string name, Literal<T> read)
+        private Dictionary<TKey, T> Read<TKey, T>(string name, Literal<TKey> readKey, Literal<T> read) where TKey : notnull
         {
             FieldDefinitionHandle field = type.GetFields().SingleOrDefault(handle => metadata.StringComparer.Equals(metadata.GetFieldDefinition(handle).Name, name));
             if (field.IsNil)
@@ -159,11 +175,11 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
                 ReadOnlySpan<byte> data = code.AsSpan(start + 1, end - start - 2);
                 ExpectMember(ref data, ".ctor");
                 data = data[1..];
-                Dictionary<int, T> values = [];
+                Dictionary<TKey, T> values = [];
                 while (!data.IsEmpty)
                 {
                     Expect(ref data, load);
-                    int key = Integer(ref data);
+                    TKey key = readKey(metadata, ref data);
                     T value = read(metadata, ref data);
                     Expect(ref data, 0x6f);
                     ExpectMember(ref data, "Add");

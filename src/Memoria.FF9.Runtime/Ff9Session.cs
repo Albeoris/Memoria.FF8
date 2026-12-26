@@ -68,7 +68,7 @@ public sealed partial class Ff9Session : IEventHost
         }
 
         failed = true;
-        input = controls;
+        input = controls with { Buttons = FieldButtons(controls.Buttons) };
         if (Battle != null)
         {
             Battle.Tick(controls);
@@ -91,6 +91,7 @@ public sealed partial class Ff9Session : IEventHost
             failed = false;
             return;
         }
+        Progress.TickTimer();
         if (State.Naming.HasValue)
         {
             if ((input.Buttons & ~State.LastButtons & ConfirmButton) != 0)
@@ -98,7 +99,7 @@ public sealed partial class Ff9Session : IEventHost
                 State.Naming = null;
             }
             Progress.Ticks++;
-            State.LastButtons = controls.Buttons;
+            State.LastButtons = input.Buttons;
             failed = false;
             return;
         }
@@ -167,6 +168,16 @@ public sealed partial class Ff9Session : IEventHost
         failed = false;
     }
 
+    private static int FieldButtons(int buttons)
+    {
+        // Event expressions may poll either the logical action or its physical button.
+        int physical = (buttons & ConfirmButton) != 0 ? 0x2000 : 0;
+        physical |= (buttons & CancelButton) != 0 ? 0x4000 : 0;
+        physical |= (buttons & SpecialButton) != 0 ? 0x8000 : 0;
+        physical |= (buttons & MenuButton) != 0 ? 0x1000 : 0;
+        return buttons | physical;
+    }
+
     private void ChangeField(int map)
     {
         Progress.World = null;
@@ -201,7 +212,7 @@ public sealed partial class Ff9Session : IEventHost
         {
             throw new InvalidDataException("Unsupported FFIX save version or event language.");
         }
-        if (snapshot.Progress == null || snapshot.Field == null || snapshot.Machine == null || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame)
+        if (snapshot.Progress == null || snapshot.Field == null || snapshot.Machine?.Globals?.Length != 2048 || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame)
         {
             throw new InvalidDataException("Invalid FFIX session state.");
         }
@@ -275,6 +286,23 @@ public sealed partial class Ff9Session : IEventHost
         {
             actor.Place(new Vector3(x, y ?? actor.Position.Y, z));
         }
+    }
+
+    private void ProjectSound(Vector3 position, int gain)
+    {
+        FieldCamera camera = Field.Background?.Cameras[State.Camera] ?? throw new InvalidDataException("A positioned sound requires a field camera.");
+        camera.TryProject(position, out Vector3 projected);
+        int depth = Math.Clamp((int)projected.Z / 4 + camera.DepthOffset, 0, 4095);
+        int x = Math.Clamp((int)(projected.X - CameraCenter().X + 160), -320, 639);
+        int edge = depth / 32;
+        State.SoundPan = x switch
+        {
+            < 0 => (x + 320) * edge / 320,
+            >= 320 => 255 - edge + (x - 320) * edge / 320,
+            _ => edge + x * (256 - 2 * edge) / 320
+        };
+        int volume = (4096 - depth) * 127 / 4096;
+        State.SoundVolume = Math.Min(127, volume * gain >> 7);
     }
 
     private void Project(int id)

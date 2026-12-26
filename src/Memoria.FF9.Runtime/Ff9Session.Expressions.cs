@@ -24,8 +24,12 @@ public sealed partial class Ff9Session
             13 => State.ScreenY,
             14 => State.Movie?.Frame ?? 0,
             15 => State.Movie == null ? 16 : State.Movie.Ended ? 1 : 0,
+            17 => Progress.TimerSeconds,
             19 => Progress.Cards.Count,
             20 => (int)Math.Min(8388607, Progress.Ticks / FieldTicksPerSecond),
+            21 => Progress.TimerVisible ? 1 : 0,
+            22 => State.SoundPan,
+            23 => State.SoundVolume,
             24 => Progress.LastBattle,
             26 => 0,
             27 => Progress.BattleResult,
@@ -50,6 +54,16 @@ public sealed partial class Ff9Session
             7 => actor.Animation.Frame,
             _ => throw new NotSupportedException($"Unsupported field object property {property}.")
         };
+    }
+
+    void IEventHost.WriteObject(int id, int property, int value)
+    {
+        // Object operands are read-only. A compound assignment still leaves its
+        // arithmetic result on the stack, available to the enclosing command.
+        if (property is < 0 or > 7)
+        {
+            throw new NotSupportedException($"Unsupported field object property {property}.");
+        }
     }
 
     int IEventHost.Evaluate(EventObject actor, int operation, int[] operands)

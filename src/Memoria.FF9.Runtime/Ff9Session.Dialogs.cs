@@ -8,6 +8,7 @@ public sealed class DialogState
 {
     public int Owner { get; set; }
     public int TextId { get; set; }
+    public int PromptButton { get; set; }
     public int Flags { get; set; }
     public int ChoiceCount { get; set; }
     public int CancelChoice { get; set; } = -1;
@@ -38,6 +39,8 @@ public sealed partial class Ff9Session
 {
     public const int ConfirmButton = 0x20000;
     public const int CancelButton = 0x10000;
+    public const int MenuButton = 0x1000000;
+    public const int SpecialButton = 0x80000;
 
     private void OpenDialog(int window, int flags, int textId, EventObject owner)
     {
@@ -46,6 +49,7 @@ public sealed partial class Ff9Session
             throw new InvalidDataException($"Missing field message {textId} on map {Field.Id}.");
         }
         DialogState dialog = new() { Owner = owner.Id, TextId = textId, Flags = flags };
+        int buttonCount = 0;
         int initial = (flags & 1) != 0 ? State.Choice : State.InitialChoice;
         if ((flags & 1) == 0)
         {
@@ -62,6 +66,10 @@ public sealed partial class Ff9Session
             string[] tag = part[..end].Split('=', ',');
             switch (tag[0])
             {
+                case "DBTN":
+                    buttonCount++;
+                    dialog.PromptButton = buttonCount == 1 ? ButtonFor(tag[1]) : 0;
+                    break;
                 case "TIME":
                     dialog.Timer = Number(tag[1]);
                     break;
@@ -84,6 +92,22 @@ public sealed partial class Ff9Session
         State.Dialogs[window] = dialog;
 
         static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
+    }
+
+    private static int ButtonFor(string name)
+    {
+        return name switch
+        {
+            "UP" => 0x10,
+            "RIGHT" => 0x20,
+            "DOWN" => 0x40,
+            "LEFT" => 0x80,
+            "TRIANGLE" => MenuButton,
+            "CIRCLE" => ConfirmButton,
+            "CROSS" => CancelButton,
+            "SQUARE" => SpecialButton,
+            _ => 0
+        };
     }
 
     private void WaitForDialog(EventObject actor, int window)

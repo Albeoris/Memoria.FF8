@@ -31,7 +31,7 @@ public sealed partial class Ff9Battle
         }
 
         int spell = FindSpell(actor);
-        if (spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0)
+        if (spell >= 0 && (_catalog.Abilities[spell].Program == 19 || (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0))
         {
             return Aim(enemy.Slot, 1);
         }
@@ -67,11 +67,16 @@ public sealed partial class Ff9Battle
             return -1;
         }
 
-        foreach (int command in member.Commands)
+        int[] commands = _catalog.Menus[member.MenuType];
+        int[] current = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : commands;
+        for (int i = 0; i < commands.Length; i++)
         {
-            foreach (int ability in _catalog.Commands[command].Abilities)
+            int[] standard = _catalog.Commands[commands[i]].Abilities;
+            int[] available = _catalog.Commands[current[i]].Abilities;
+            for (int j = 0; j < Math.Min(standard.Length, available.Length); j++)
             {
-                if (member.Abilities.Contains(ability) && _catalog.Abilities[ability].Program == 9 && _catalog.Abilities[ability].MpCost <= actor.Mp)
+                int ability = available[j];
+                if (member.Abilities.Contains(standard[j]) && _catalog.Abilities[ability].Program is 9 or 19 && _catalog.Abilities[ability].MpCost <= actor.Mp)
                 {
                     return ability;
                 }

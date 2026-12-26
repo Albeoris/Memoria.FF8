@@ -36,6 +36,7 @@ public sealed class UnityMesh
     public Vector3[] Normals { get; }
     public Vector4[] Tangents { get; }
     public Vector2[] Uvs { get; }
+    public Vector2[] SecondaryUvs { get; }
     public IReadOnlyList<int[]> Submeshes { get; }
     public IReadOnlyList<Matrix4x4> BindPoses { get; }
     public IReadOnlyList<UnityBoneWeight> BoneWeights { get; }
@@ -143,7 +144,8 @@ public sealed class UnityMesh
         Vertices = new Vector3[vertexCount];
         Normals = new Vector3[vertexCount];
         Tangents = channels.Length > 7 && channels[7].Components == 4 ? new Vector4[vertexCount] : [];
-        Uvs = new Vector2[vertexCount];
+        Uvs = channels[3].Components >= 2 ? new Vector2[vertexCount] : [];
+        SecondaryUvs = channels.Length > 4 && channels[4].Components >= 2 ? new Vector2[vertexCount] : [];
         for (int i = 0; i < vertexCount; i++)
         {
             Vertices[i] = ReadVector(channels[0], i);
@@ -159,8 +161,16 @@ public sealed class UnityMesh
                 }
                 Tangents[i] = new Vector4(ReadVector(tangent, i), w);
             }
-            Vector3 uv = ReadVector(channels[3], i);
-            Uvs[i] = new Vector2(uv.X, uv.Y);
+            if (Uvs.Length != 0)
+            {
+                Vector3 uv = ReadVector(channels[3], i);
+                Uvs[i] = new Vector2(uv.X, uv.Y);
+            }
+            if (SecondaryUvs.Length != 0)
+            {
+                Vector3 uv = ReadVector(channels[4], i);
+                SecondaryUvs[i] = new Vector2(uv.X, uv.Y);
+            }
         }
 
         Submeshes = ReadIndices(ranges, indexData, vertexCount);
@@ -213,9 +223,9 @@ public sealed class UnityMesh
             channels[i] = new Channel(stream, offset, components);
         }
 
-        if (channels.Length < 4 || channels[0].Components != 3 || channels[1].Components != 3 || channels[3].Components < 2)
+        if (channels.Length < 4 || channels[0].Components != 3 || channels[1].Components != 3 || channels[3].Components == 1 || (channels.Length > 4 && channels[4].Components == 1))
         {
-            throw new InvalidDataException("Missing position, normal, or UV channel.");
+            throw new InvalidDataException("Invalid position, normal or UV channel.");
         }
 
         return channels;

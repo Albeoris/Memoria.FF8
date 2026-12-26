@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -15,7 +14,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
     private const float ViewHeight = 224;
     private readonly Dictionary<int, UnityModel> models = [];
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
-    private readonly Dictionary<UnityTexture2D, PixelImage> textures = new(ReferenceEqualityComparer.Instance);
+    private readonly UnityTextureCache textures = new();
     private readonly Dictionary<int, Vector3> positions = [];
     private readonly HashSet<int> moving = [];
     private FieldResources? loaded;
@@ -38,18 +37,22 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
     public void DrawScene(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
     {
+        DrawScene(target, session.Field, session.State, session.CurrentView(), width, height);
+    }
+
+    public void DrawScene(ITriangleRenderer target, FieldResources field, FieldState state, FieldCameraView viewport, int width = 640, int height = 448)
+    {
         ValidateSize(width, height);
-        if (!ReferenceEquals(session.Field, loaded))
+        if (!ReferenceEquals(field, loaded))
         {
-            LoadField(session.Field);
+            LoadField(field);
         }
 
-        if (session.Field.Background is not { } scene || atlas == null)
+        if (field.Background is not { } scene || atlas == null)
         {
             return;
         }
 
-        FieldState state = session.State;
         if ((uint)state.Camera >= scene.Cameras.Count)
         {
             throw new InvalidDataException($"Missing camera {state.Camera} on field {state.Map}.");
@@ -57,14 +60,24 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
         TrackMovement(state);
         FieldCamera camera = scene.Cameras[state.Camera];
-        FieldCameraView viewport = session.CurrentView();
         float scale = Math.Min(width / ViewWidth, height / ViewHeight);
         View view = new(camera, viewport.Center, new Vector2(width * 0.5f, height * 0.5f), scale);
         PrepareTiles(scene, state, viewport.Focus, view);
         DrawTiles(target, view, atlas, transparent: false);
         DrawActors(target, state, scene, view);
+        DrawSprites(target, state, scene.DepthShift, view);
         DrawTiles(target, view, atlas, transparent: true);
         DrawBorders(target, view);
+        if (state.Fade is { } fade)
+        {
+            Vector3 tint = fade.Sample(state.Frame) / 255;
+            if (tint != Vector3.Zero)
+            {
+                TriangleBlend blend = (fade.Mode & 2) != 0 ? TriangleBlend.Subtract : TriangleBlend.Add;
+                TriangleMaterial material = new(null, blend, TriangleDepthComparison.Always, false);
+                TrianglePrimitives.Quad(target, view.OutputCenter - view.HalfSize, view.HalfSize * 2, 0, new Vector4(tint, 1), material, Vector2.One);
+            }
+        }
     }
 
     private static void ValidateSize(int width, int height)
@@ -78,14 +91,19 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         PixelImage? next = null;
         if (field.Background is { } scene && field.BackgroundId is { } id)
         {
-            next = Decode(resources.ReadAtlas(id));
+            next = UnityTextureCache.Decode(resources.ReadAtlas(id));
             PrepareAtlas(scene, next);
         }
 
         atlas = next;
+        lighting = resources.ReadLighting(field);
         loaded = field;
         models.Clear();
         textures.Clear();
+        textureSets.Clear();
+        textureFrames.Clear();
+        blinkTimers.Clear();
+        currentImages.Clear();
         clips.Clear();
         positions.Clear();
         moving.Clear();
@@ -111,12 +129,6 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         }
 
         previousFrame = state.Frame;
-    }
-
-    private static PixelImage Decode(UnityTexture2D image)
-    {
-        Rgba32[] pixels = MemoryMarshal.Cast<byte, Rgba32>(image.DecodeRgba32().AsSpan()).ToArray();
-        return new PixelImage(image.Width, image.Height, pixels);
     }
 
     private static Vector4 Shade(int[]? components)

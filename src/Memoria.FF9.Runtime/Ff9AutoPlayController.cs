@@ -14,8 +14,11 @@ public sealed class Ff9AutoPlayController
     private readonly Queue<FieldInput> path = [];
     private string? visitKey;
     private string? pending;
+    private FieldActor? contactRegion;
     private int confirmations;
     private Vector3? lastPosition;
+    private DialogState? answeredPrompt;
+    private (int Map, int Scenario, Vector3 From, Vector3 Target, int AtFrame)? failedRoute;
     private readonly Dictionary<(int Field, int Scenario, int Owner, int Message), int> answers = [];
 
     public Ff9AutoPlayController(Ff9Session session)
@@ -37,6 +40,15 @@ public sealed class Ff9AutoPlayController
         FieldState field = session.State;
         bool canConfirm = (field.LastButtons & Ff9Session.ConfirmButton) == 0;
         FieldInput confirm = canConfirm ? new FieldInput(Ff9Session.ConfirmButton) : default;
+        if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.PromptButton != 0 && dialog.Timer < 0 && (dialog.Flags & 32) != 0) is { } prompt)
+        {
+            if (ReferenceEquals(answeredPrompt, prompt) || (field.LastButtons & prompt.PromptButton) != 0)
+            {
+                return default;
+            }
+            answeredPrompt = prompt;
+            return new FieldInput(prompt.PromptButton);
+        }
         int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
         if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.ChoiceCount > 0) is { } choice)
         {
@@ -70,12 +82,13 @@ public sealed class Ff9AutoPlayController
             }
             path.Clear();
             lastPosition = null;
-            return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (field.Bubble != 0 ? confirm : default);
+            bool prompted = field.Bubble != 0 || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && (dialog.Flags & 128) != 0);
+            return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (prompted ? confirm : default);
         }
 
-        string current = $"{field.Map}/{scenario}";
+        string current = $"{field.Map}/{scenario}/{session.Machine.ControlId}";
         FieldActor player = field.Actors[session.Machine.ControlId];
-        if (visitKey != current || lastPosition == player.Position && path.Count > 0)
+        if (visitKey != current || lastPosition == player.Position && path.Count > 0 && field.Contact.Timer == 0)
         {
             if (visitKey != null && pending != null)
             {
@@ -96,6 +109,10 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0 && pending != null)
         {
+            if (contactRegion != null && ApproachCenter(player, contactRegion) is { } approach)
+            {
+                return approach;
+            }
             if (confirmations < 2)
             {
                 if (canConfirm)
@@ -110,9 +127,18 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0)
         {
-            if (Ff9AutoPlayRoute.Leader(field.Map, scenario) is int leader && field.Actors.TryGetValue(leader, out FieldActor? guide))
+            if (Ff9AutoPlayRoute.Destination(field, scenario) is Vector3 destination)
             {
-                FindRoute(player, guide, 2);
+                if (failedRoute is { } retry && retry.Map == field.Map && retry.Scenario == scenario && retry.From == player.Position && retry.Target == destination && field.Frame - retry.AtFrame < Ff9Session.FieldTicksPerSecond)
+                {
+                    return default;
+                }
+                if (!FindRoute(player, destination, player.Size * 8, []))
+                {
+                    failedRoute = (field.Map, scenario, player.Position, destination, field.Frame);
+                    return default;
+                }
+                failedRoute = null;
                 if (path.Count == 0)
                 {
                     return default;
@@ -165,12 +191,42 @@ public sealed class Ff9AutoPlayController
             if (FindRoute(player, target.Actor, target.Tag))
             {
                 pending = step.Event.Id;
+                contactRegion = target.Tag == 2 && target.Actor.Region.Length > 0 ? target.Actor : null;
                 confirmations = 0;
                 planner.BeginEvent(key, pending);
                 return;
             }
             planner.Block(key, step.Event.Id, "Interaction is unreachable on the active walkmesh.", AutoPlayBlockKind.Walking);
         }
+    }
+
+    // Some region scripts test height or distance inside the polygon on each contact.
+    // Continue inward while control is available and the next step makes progress.
+    private FieldInput? ApproachCenter(FieldActor player, FieldActor region)
+    {
+        if (!session.TryPlayerLocation(player, out FieldLocation from))
+        {
+            return null;
+        }
+        Vector2 center = Center(region);
+        Vector2 position = MovementGeometry.Horizontal(from.Position);
+        float distance = Vector2.DistanceSquared(center, position);
+        FieldInput? best = null;
+        foreach (FieldInput step in Directions)
+        {
+            Vector3 next = from.Position + 30 * Vector3.Normalize(new Vector3(step.X, 0, step.Z));
+            if (!session.TryPlayerStep(player, from, next, out FieldLocation location))
+            {
+                continue;
+            }
+            float remaining = Vector2.DistanceSquared(center, MovementGeometry.Horizontal(location.Position));
+            if (remaining < distance)
+            {
+                best = step;
+                distance = remaining;
+            }
+        }
+        return best;
     }
 
     private static Vector2 Center(FieldActor target)
@@ -188,21 +244,106 @@ public sealed class Ff9AutoPlayController
     }
 
     private static readonly FieldInput[] Directions = [new(0, 0, 1), new(0, 1, 0), new(0, 0, -1), new(0, -1, 0), new(0, 1, 1), new(0, -1, 1), new(0, 1, -1), new(0, -1, -1)];
-    private sealed record Step(FieldLocation Position, FieldInput Input, Step? Previous, int Count);
+    private sealed record Step(FieldLocation Position, PlayerContact Contact, FieldInput Input, Step? Previous, int Count);
 
     private bool FindRoute(FieldActor player, FieldActor target, int tag)
+    {
+        int radius = 4 * (tag == 3 ? player.TalkRadius + target.TalkRadius : player.CollisionRadius + target.CollisionRadius);
+        Vector2 center = Center(target);
+        return FindRoute(player, new Vector3(center.X, target.Position.Y, center.Y), radius, target.Region);
+    }
+
+    // Straight-line distance is misleading on stairways and bridges. Work back
+    // through the walkable links once to guide the input search around floors
+    // above or below the destination. Every actual step still uses player collision.
+    private sealed class RouteDistances
+    {
+        private readonly Vector3[] centers;
+        private readonly float[] costs;
+        private readonly int[] successors;
+
+        public RouteDistances(FieldWalkmesh mesh, FieldLocation destination, byte mask)
+        {
+            int count = mesh.Triangles.Count;
+            centers = new Vector3[count];
+            costs = new float[count];
+            successors = new int[count];
+            Array.Fill(costs, float.PositiveInfinity);
+            Array.Fill(successors, -1);
+
+            List<int>?[] incoming = new List<int>?[count];
+            for (int i = 0; i < count; i++)
+            {
+                FieldTriangle triangle = mesh.Triangles[i];
+                if (!triangle.IsWalkable(mask))
+                {
+                    continue;
+                }
+
+                var (a, b, c) = mesh.GetTriangle(i);
+                centers[i] = (a + b + c) / 3;
+                Connect(triangle.Neighbors.A);
+                Connect(triangle.Neighbors.B);
+                Connect(triangle.Neighbors.C);
+
+                void Connect(int next)
+                {
+                    if (next >= 0)
+                    {
+                        (incoming[next] ??= []).Add(i);
+                    }
+                }
+            }
+
+            PriorityQueue<int, float> queue = new();
+            int goal = destination.TriangleIndex;
+            centers[goal] = destination.Position;
+            costs[goal] = 0;
+            queue.Enqueue(goal, 0);
+            while (queue.TryDequeue(out int next, out float distance))
+            {
+                if (distance > costs[next] || incoming[next] is not { } previous)
+                {
+                    continue;
+                }
+
+                foreach (int index in previous)
+                {
+                    float candidate = distance + Vector3.Distance(centers[index], centers[next]);
+                    if (costs[index] > candidate)
+                    {
+                        costs[index] = candidate;
+                        successors[index] = next;
+                        queue.Enqueue(index, candidate);
+                    }
+                }
+            }
+        }
+
+        public float Remaining(FieldLocation location, Vector3 destination)
+        {
+            int next = successors[location.TriangleIndex];
+            return next < 0 ? Vector3.Distance(location.Position, destination) : Vector3.Distance(location.Position, centers[next]) + costs[next];
+        }
+    }
+
+    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region)
     {
         if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
             return false;
         }
-        Vector2 center = Center(target);
-        int radius = 4 * (tag == 3 ? player.TalkRadius + target.TalkRadius : player.CollisionRadius + target.CollisionRadius);
+        Vector2 center = MovementGeometry.Horizontal(destination);
+        RouteDistances? distances = null;
+        if (region.Length == 0 && session.Walkmesh is { } mesh && mesh.TryLocate(destination.X, destination.Z, out FieldLocation goal, destination.Y, session.State.AttributeMask))
+        {
+            distances = new RouteDistances(mesh, goal, session.State.AttributeMask);
+        }
         PriorityQueue<Step, float> queue = new();
         HashSet<(int Triangle, int X, int Z)> seen = [];
         const float stride = 30;
         float cell = stride / MathF.Sqrt(2);
-        queue.Enqueue(new Step(from, default, null, 0), 0);
+        queue.Enqueue(new Step(from, session.State.Contact, default, null, 0), 0);
         while (queue.TryDequeue(out Step? node, out _) && seen.Count < 16384)
         {
             Vector2 point = new(node.Position.Position.X, node.Position.Position.Z);
@@ -211,13 +352,16 @@ public sealed class Ff9AutoPlayController
                 continue;
             }
 
-            bool reached = target.Region.Length > 0 ? Ff9Session.InRegion(target.Region, point) : Vector3.Distance(target.Position, node.Position.Position) < radius;
+            bool reached = region.Length > 0 ? Ff9Session.InRegion(region, point) : Vector3.Distance(destination, node.Position.Position) < radius;
             if (reached)
             {
                 Stack<FieldInput> reversed = [];
                 while (node.Previous != null)
                 {
-                    reversed.Push(node.Input);
+                    for (int tick = node.Previous.Count; tick < node.Count; tick++)
+                    {
+                        reversed.Push(node.Input);
+                    }
                     node = node.Previous;
                 }
                 foreach (FieldInput input in reversed)
@@ -230,11 +374,24 @@ public sealed class Ff9AutoPlayController
             foreach (FieldInput input in Directions)
             {
                 Vector2 next = point + stride * Vector2.Normalize(new Vector2(input.X, input.Z));
-                if (session.TryPlayerStep(player, node.Position, new Vector3(next.X, node.Position.Position.Y, next.Y), out FieldLocation location))
+                Vector3 target = new(next.X, node.Position.Position.Y, next.Y);
+                PlayerContact contact = node.Contact;
+                int cost = node.Count;
+                bool moved;
+                FieldLocation location;
+                do
                 {
-                    int cost = node.Count + 1;
-                    float distance = Vector2.Distance(MovementGeometry.Horizontal(location.Position), center);
-                    queue.Enqueue(new Step(location, input, node, cost), cost + distance / stride);
+                    cost++;
+                    moved = session.TryPlayerStep(player, node.Position, target, ref contact, out location);
+                }
+                while (!moved && contact.Timer != 0 && contact.Recent);
+
+                if (moved)
+                {
+                    float distance = region.Length == 0
+                        ? distances?.Remaining(location, destination) ?? Vector3.Distance(location.Position, destination)
+                        : Vector2.Distance(MovementGeometry.Horizontal(location.Position), center);
+                    queue.Enqueue(new Step(location, contact, input, node, cost), cost + distance / stride);
                 }
             }
         }

@@ -64,6 +64,10 @@ internal static class SessionTests
         AdvanceUntil(roofs, _ => roofs.Battle?.Resources.Id == 338, 6000);
         AdvanceUntil(roofs, state => state.Map == 64, 3000);
         Require(roofs.Progress.BattleResult == 1, "roof crossings and stage battle transition to the duel");
+        Ff9Session duel = Ff9Session.Restore(resources, roofs.Capture());
+        int purse = duel.Progress.Gil;
+        AdvanceUntil(duel, state => state.Map == 150, 5000);
+        Require(duel.Progress.Gil == purse + 10000, "duel reward from reacting to the displayed button prompts");
     }
 
     private static void TestInventory()

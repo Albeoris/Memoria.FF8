@@ -1,0 +1,229 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Text.Json;
+using Memoria.FF8.Rendering;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.Assets.Tests;
+
+public sealed class Ff9FieldRendererTests
+{
+    [Fact]
+    public void FloorAndLadderColorsUseTheModelProfileWithSignedLightAdjustments()
+    {
+        byte[] configuration =
+        [
+            0, 0, 3, 0, 0, 0, 3, 3, 2, 2, 0, 0,
+            1, 0, 0, 1, 2, 1, 0, 0, 255, 255, 255, 255,
+            2, 0, 0, 1, 0, 0, 3, 0, 255, 255, 255, 255,
+            0, 0, 255, 2, 254, 0, 0, 0, 1, 4, 255, 255,
+            255, 255, 7, 9, 16, 16, 16, 0,
+            45, 0, 4, 8, 15, 14, 13, 0
+        ];
+        FieldLighting lights = FieldLighting.Parse(configuration);
+        Assert.Equal(new FieldActorLight(new Vector3(144, 136, 128), 56, 10), lights.Sample(0, -1, false));
+        Assert.Equal(new FieldActorLight(new Vector3(104, 112, 104), 24, 10), lights.Sample(45, 4, false));
+        Assert.Equal(new FieldActorLight(new Vector3(120, 112, 128), 24, 10), lights.Sample(45, 1, true));
+        Assert.Throws<InvalidDataException>(() => FieldLighting.Parse(configuration.AsSpan(0, configuration.Length - 1)));
+    }
+
+    [Fact]
+    public void IndexedSpritesFollowBothTextureUploadTablesAndRejectMissingFrames()
+    {
+        byte[] bank = new byte[70];
+        BinaryPrimitives.WriteInt32LittleEndian(bank, 52);
+        BinaryPrimitives.WriteInt32LittleEndian(bank.AsSpan(4), 12);
+        bank[8] = 1;
+        bank[14] = 1;
+        bank[16] = 16;
+        bank[18] = 1;
+        bank[22] = 31;
+        bank[25] = 124;
+        bank[52] = 68;
+        bank[56] = 1;
+        bank[64] = 1;
+        bank[66] = 1;
+        bank[68] = 0x21;
+        byte[] page = FieldTextureBank.Parse(bank).DecodeRgba32(0, 64);
+        Assert.Equal(new byte[] { 248, 0, 0, 255, 0, 0, 248, 255, 0, 0, 0, 0 }, page[..12]);
+        Assert.Throws<InvalidDataException>(() => FieldTextureBank.Parse(bank.AsSpan(0, 69)));
+
+        byte[] effect =
+        [
+            1, 128, 0, 0, 64, 0, 9, 17, 20, 0,
+            1, 0, 4, 7, 1, 0, 30, 50, 80, 0,
+            1, 255, 1, 0
+        ];
+        FieldSps animation = FieldSps.Parse(effect);
+        Assert.Equal(new Vector2(16, 8), animation.Size);
+        Assert.Equal(new SpsSprite(new Vector2(-4, 4), new Vector2(4, 7), new Vector3(30, 50, 80)), Assert.Single(Assert.Single(animation.Frames)));
+        effect[8] = 99;
+        Assert.Throws<InvalidDataException>(() => FieldSps.Parse(effect));
+    }
+
+    [Fact]
+    public void TextureAnimationReadsIndependentSourceAndDestinationAndUsesFixedPointTime()
+    {
+        byte[] table =
+        [
+            1, 0, 0, 0,
+            0, 2, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 24, 0, 0, 0,
+            2, 0, 3, 0, 5, 0, 6, 0, 36, 0, 0, 0,
+            1, 0, 2, 0, 7, 0, 4, 0
+        ];
+        FieldTextureTrack track = Assert.Single(FieldTextureTrack.Parse(table, "target,source\n1,0\n"));
+        Assert.Equal(1, track.Destination);
+        Assert.Equal(0, track.Source);
+        Assert.Equal(new Vector2(4, 3), track.Target);
+        Assert.Equal(new Vector2(10, 6), track.Size);
+        Assert.Equal(4, track.Duration);
+        Assert.Equal(new Vector2(2, 2), track.Frames[track.Sample(1)]);
+        Assert.Equal(new Vector2(14, 4), track.Frames[track.Sample(2)]);
+        table[32] = 255;
+        Assert.Throws<InvalidDataException>(() => FieldTextureTrack.Parse(table, null));
+    }
+
+    [Fact]
+    public void PausedSpriteAndInterruptedFadeResumeAtTheRecordedPhase()
+    {
+        FieldState state = new();
+        state.SetSprite(0, new ModelEffect(130, 10, 0, 0));
+        state.SetSprite(0, new ModelEffect(160, 8, 0, 0));
+        state.Frame = 3;
+        Assert.Equal(16, state.SpritePhase(0));
+        state.SetSprite(0, new ModelEffect(131, 1, 0, 0));
+        state.Frame = 9;
+        Assert.Equal(24, state.SpritePhase(0));
+        state.SetSprite(0, new ModelEffect(131, 1, 1, 0));
+        state.SetSprite(0, new ModelEffect(160, -4, 0, 0));
+        state.Fade = new ScreenFade(2, 4, 255, 128, 64, 0).Begin(9, null);
+        state.Frame = 11;
+        JsonSerializerOptions options = new() { IncludeFields = true };
+        FieldState restored = JsonSerializer.Deserialize<FieldState>(JsonSerializer.Serialize(state, options), options)!;
+        Assert.Equal(20, restored.SpritePhase(0));
+        ScreenFade fade = new ScreenFade(2, 2, 255, 0, 0, 0).Begin(restored.Frame, restored.Fade);
+        Assert.Equal(new Vector3(32, 16, 0), fade.Sample(12));
+        Assert.Equal(Vector3.Zero, fade.Sample(13));
+        restored.SetSprite(0, new ModelEffect(130, -1, 0, 0));
+        Assert.Empty(restored.Sprites);
+        Assert.Empty(restored.SpriteClocks);
+
+        restored.Sprites[131] = new ModelEffect(131, 1, 0, 0);
+        Assert.False(restored.SpriteVisible(0));
+        restored.SetSprite(0, new ModelEffect(131, 1, 1, 0));
+        restored.SetSprite(0, new ModelEffect(131, 2, 0, 0));
+        restored.SetSprite(0, new ModelEffect(131, 4, 1, 0));
+        restored.Frame++;
+        Assert.True(restored.SpriteVisible(0));
+        restored.Frame++;
+        Assert.False(restored.SpriteVisible(0));
+    }
+
+    [Fact]
+    public void InstalledFieldSubmitsTintedSkinShadowAttachedFlameAndCameraRelativeOverlay()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        using Ff9Resources resources = new(path);
+        FieldResources field = resources.LoadField(50);
+        FieldState state = new() { Map = field.Id, Frame = 8 };
+        FieldActor actor = new() { Flags = 1, Model = 98, Idle = 2715, Floor = 0 };
+        state.Actors[1] = actor;
+        state.SetSprite(0, new ModelEffect(130, 43, 0, 0));
+        state.SetSprite(0, new ModelEffect(150, 1, 12, 0));
+        state.SetSprite(0, new ModelEffect(156, 1, 0, 0));
+        state.SetSprite(0, new ModelEffect(155, 255, 0, 0));
+        actor.TextureAnimations[0] = new TexturePlayback(0, true);
+        FieldCameraView view = FieldCameraView.Resolve(field.Background!.Cameras[0], state, actor);
+        Ff9FieldRenderer renderer = new(resources);
+        Capture first = new();
+        renderer.DrawScene(first, field, state, view);
+        Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.PointClamp && t.Material.DepthWrite);
+        Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(13, 12, 12, 16) / 16);
+        Assert.Contains(first.Triangles, t => t.Material.Blend == TriangleBlend.Subtract && t.Material.Texture?.Width == 64 && !t.Material.DepthWrite);
+        Assert.Contains(first.Triangles, t => t.Material.Blend == TriangleBlend.Add && t.Material.Texture?.Width == 256 && !t.Material.DepthWrite);
+
+        actor.ShadowDisabled = true;
+        actor.Attributes |= FieldActor.ColorActive;
+        actor.Color = [64, 128, 64];
+        actor.TextureAnimations[0] = new TexturePlayback(0, false);
+        state.SetSprite(0, new ModelEffect(131, 1, 0, 0));
+        state.Fade = new ScreenFade(2, 4, 255, 128, 64, 0).Begin(6, null);
+        Capture second = new();
+        renderer.DrawScene(second, field, state, view with { Center = view.Center + Vector2.UnitX });
+        Assert.DoesNotContain(second.Triangles, t => t.Material.Texture?.Width is 64 or 256);
+        Assert.Contains(second.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(0.5f, 1, 0.5f, 1));
+        Assert.Contains(second.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && first.Triangles.All(other => other.Material.Texture != t.Material.Texture));
+        Assert.Equal(new Vector4(64 / 255f, 32 / 255f, 0, 1), second.Triangles[^1].Vertex.Color);
+        Assert.Equal(TriangleBlend.Subtract, second.Triangles[^1].Material.Blend);
+
+        float before = first.Triangles.First(t => t.Material.Sampler == TriangleSampler.LinearWrap).Vertex.Position.X;
+        float after = second.Triangles.First(t => t.Material.Sampler == TriangleSampler.LinearWrap).Vertex.Position.X;
+        Assert.InRange(Math.Abs(after - before + 2), 0, 0.001f);
+
+        actor.Effects[4] = new ModelEffect(4, 1, short.MinValue, 0);
+        Capture sliced = new();
+        renderer.DrawScene(sliced, field, state, view);
+        Assert.DoesNotContain(sliced.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap);
+        actor.Effects[8] = new ModelEffect(8, 1, 0, 0);
+        actor.Effects[11] = new ModelEffect(11, 64, 64, 64);
+        Capture mirror = new();
+        renderer.DrawScene(mirror, field, state, view);
+        Assert.Contains(mirror.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(0.5f, 0.5f, 0.5f, 1));
+    }
+
+    [Fact]
+    public void ScrollingStripWrapsAtBothViewportEdgesAndCanBeHidden()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        using Ff9Resources resources = new(path);
+        FieldResources field = resources.LoadField(50);
+        FieldState state = new() { Map = field.Id, Frame = 8 };
+        FieldSprite tile = new(0, 0, 0, 1, FieldBlend.Normal, 0, 0);
+        FieldOverlay strip = new(0, 6, 16, 16, 0, 0, 0, 256, 0, 0, [tile]);
+        var camera = field.Background!.Cameras[0];
+        field = field with { Background = new FieldBackground(0, 0, 0, 2, [camera], [strip], [], []) };
+        FieldCameraView view = new(new Vector2(160, 112), Vector2.Zero, Vector2.Zero);
+        Ff9FieldRenderer renderer = new(resources);
+        Capture visible = new();
+        renderer.DrawScene(visible, field, state, view);
+        Assert.Equal(42, visible.Triangles.Count);
+        Assert.Equal(-16, visible.Triangles.Min(t => t.Vertex.Position.X));
+        Assert.Contains(visible.Triangles, triangle => triangle.Vertex.Position.X >= 624);
+
+        state.OverlayVisibility[0] = false;
+        Capture hidden = new();
+        renderer.DrawScene(hidden, field, state, view);
+        Assert.Empty(hidden.Triangles);
+    }
+
+    private sealed class Capture : ITriangleRenderer
+    {
+        public List<(TriangleVertex Vertex, TriangleMaterial Material)> Triangles { get; } = [];
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
+        {
+            Triangles.Clear();
+        }
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            Triangles.Add((a, material));
+        }
+
+        public void End()
+        {
+        }
+    }
+}

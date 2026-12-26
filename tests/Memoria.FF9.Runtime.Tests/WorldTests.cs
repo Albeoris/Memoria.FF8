@@ -20,6 +20,7 @@ public static class WorldTests
             TestEntry(world);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSession(resources);
+            TestCavernExit(resources);
         }
     }
 
@@ -39,14 +40,18 @@ public static class WorldTests
         WorldMesh underside = new("underside", vertices, new Vector2[3], [1, 0, 2], tangents);
         Require(!underside.TryProject(1, -1, out _, out _) && underside.TryProject(1, -1, out _, out _, verifyPlacement: true), "surface orientation");
         tangents[0].X = 0.5f;
-        try
-        {
-            _ = new WorldMesh("malformed", vertices, new Vector2[3], [0, 1, 2], tangents);
-            throw new InvalidOperationException("Accepted a fractional terrain code.");
-        }
-        catch (InvalidDataException)
-        {
-        }
+        RejectInvalid(() => new WorldMesh("malformed", vertices, new Vector2[3], [0, 1, 2], tangents));
+        RejectInvalid(() => WorldEntry.FromGlobals(new byte[72]));
+        RejectInvalid(() => WorldEncounter.ReadImage(new byte[15]));
+        byte[] image = new byte[4096];
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(8), uint.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(12), 1);
+        RejectInvalid(() => WorldEncounter.ReadImage(image));
+        BinaryPrimitives.WriteUInt32LittleEndian(image.AsSpan(8), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(2048), 67);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(2064), 272);
+        BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(2068), 2048);
+        RejectInvalid(() => WorldEncounter.ReadImage(image));
 
         byte[] globals = new byte[2048];
         globals[64] = 7;
@@ -116,17 +121,7 @@ public static class WorldTests
 
     private static void TestSession(Ff9Resources resources)
     {
-        // Start an isolated field initializer with the scenario active immediately before the first crossing.
-        byte[] globals = new byte[2048];
-        BinaryPrimitives.WriteUInt16LittleEndian(globals, 2400);
-        GameProgress progress = new();
-        PartyState.Initialize(resources.Party, progress);
-        progress.Random.State = 8638558553614062452UL;
-        FieldState field = new() { Map = 262 };
-        EventMachine machine = new(EventProgram.Parse(resources.ReadEvent("field", field.Map)), new InitializationHost(), globals);
-        machine.BindParty(progress.Party.Slots);
-        var snapshot = new { Version = 1, resources.Language, Progress = progress, Field = field, Machine = machine.Capture() };
-        Ff9Session session = Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(snapshot, new JsonSerializerOptions { IncludeFields = true }));
+        Ff9Session session = StartField(resources, 262, 2400);
         for (int i = 0; i < 180 && session.World == null; i++)
         {
             session.Tick(Aim(session, 1130, 2900));
@@ -141,6 +136,9 @@ public static class WorldTests
         Advance(session, game => game.State.UserControl && game.State.Dialogs.Count == 0, 12);
         Require(BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 2411 && session.WorldPosition?.BlockIndex == 283, "continuation after the guide");
         byte[] ready = session.Capture();
+        Ff9Session invalid = Ff9Session.Restore(resources, ready);
+        invalid.Progress.World!.Clock = Ff9Session.FieldTicksPerSecond;
+        RejectInvalid(() => Ff9Session.Restore(resources, invalid.Capture()));
 
         // The script checks the title phase before reporting the blocked forest entrance.
         Ff9Session forest = Ff9Session.Restore(resources, ready);
@@ -185,6 +183,44 @@ public static class WorldTests
         Require(walk.Battle?.Resources.Scene.Monsters.Count > 0, "installed encounter initialized");
     }
 
+    private static void TestCavernExit(Ff9Resources resources)
+    {
+        Ff9Session session = StartField(resources, 311, 2540);
+        for (int i = 0; i < 120 && session.World == null; i++)
+        {
+            session.Tick(Aim(session, -325, -1090));
+        }
+
+        Require(session.World?.EventId == 9011 && session.State.Frame == 0, "Ice Cavern exit selected the later world event");
+        Advance(session, game => game.State.Frame >= 12, 24);
+        Require(session.State.UserControl && session.Machine.ControlId == 14 && session.WorldPosition?.Terrain.AreaId == 2, "cavern exit landing and controller");
+        Vector3 airship = session.State.Actors[8].Position;
+        session = Ff9Session.Restore(resources, session.Capture());
+        for (int i = 0; i < 20 && !session.State.Dialogs.ContainsKey(7); i++)
+        {
+            session.Tick(new FieldInput(0, 1));
+        }
+        Require(session.State.Actors[8].Position != airship && session.WorldPosition?.EventTag == 0x9A91 && session.State.Dialogs.ContainsKey(7), "world actor motion and second entrance prompt after restore");
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Advance(session, game => game.World == null, 64);
+        Require(session.State.Map == 311, "world script chose the opposite cave entrance");
+        Advance(session, game => game.Machine.ControlId != 0, 8);
+    }
+
+    private static Ff9Session StartField(Ff9Resources resources, int map, ushort scenario)
+    {
+        byte[] globals = new byte[2048];
+        BinaryPrimitives.WriteUInt16LittleEndian(globals, scenario);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Random.State = 96;
+        FieldState field = new() { Map = map };
+        EventMachine machine = new(EventProgram.Parse(resources.ReadEvent("field", field.Map)), new InitializationHost(), globals);
+        machine.BindParty(progress.Party.Slots);
+        var snapshot = new { Version = 1, resources.Language, Progress = progress, Field = field, Machine = machine.Capture() };
+        return Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(snapshot, new JsonSerializerOptions { IncludeFields = true }));
+    }
+
     private static FieldInput Aim(Ff9Session game, int x, int z)
     {
         Vector3 position = game.State.Actors[game.Machine.ControlId].Position;
@@ -217,6 +253,19 @@ public static class WorldTests
         public int Evaluate(EventObject actor, int operation, int[] operands) => throw new NotSupportedException();
         public int ReadSystem(int index) => throw new NotSupportedException();
         public int ReadObject(int id, int property) => throw new NotSupportedException();
+    }
+
+    private static void RejectInvalid(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Accepted invalid world data.");
     }
 
     private static void Require(bool condition, string name)

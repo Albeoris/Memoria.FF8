@@ -1,0 +1,205 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using Memoria.FF8.Audio;
+using Memoria.FF8.Media;
+using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class Ff9FieldAudioTests
+{
+    [Fact]
+    public void AkbRangesIncludeOnlyTheEmbeddedVorbisStream()
+    {
+        byte[] source = new byte[AkbAudio.PayloadOffset + 64];
+        "AKB2"u8.CopyTo(source);
+        BinaryPrimitives.WriteInt32LittleEndian(source.AsSpan(8), source.Length);
+        source[0xe2] = 2;
+        BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(0xe6), 44100);
+        source[0xe8] = 58;
+        source[0xf0] = 3;
+        source[0xf4] = 12;
+        Span<byte> ogg = source.AsSpan(AkbAudio.PayloadOffset);
+        "OggS"u8.CopyTo(ogg);
+        ogg[26] = 1;
+        ogg[27] = 30;
+        "\x01vorbis"u8.CopyTo(ogg[28..]);
+        ogg[39] = 2;
+        BinaryPrimitives.WriteInt32LittleEndian(ogg[40..], 44100);
+        Assert.Equal(new AkbAudio(2, 44100, 58, 3, 12), AkbAudio.Parse(source));
+        Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source.AsSpan(0, 100)));
+        source[0xe8] = 65;
+        Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source));
+        source[0xe8] = 58;
+        source[0xf4] = 1;
+        Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source));
+    }
+
+    [Fact]
+    public async Task ResidentLoopFollowsEnvelopeAndPauseWithoutRestarting()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio audio = new(output, Resolve, Decode, Fail);
+        audio.Dispatch(new FieldSound(unchecked((short)0xd0c0), 7, 0, 128, 127));
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        Assert.Equal((4000, 4000), Read(mixer));
+        audio.Dispatch(new FieldSound(0xd0c0, 7, 0, 128, 127));
+        Assert.Equal((5000, 5000), Read(mixer));
+        Assert.Equal((4000, 4000), Read(mixer));
+        audio.Dispatch(new FieldSound(0xd381, 7, 0, 60, 0));
+        audio.Update(TimeSpan.FromMilliseconds(500), false);
+        Assert.InRange(Read(mixer).Left, 2499, 2501);
+        audio.Update(TimeSpan.FromSeconds(3), true);
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Update(TimeSpan.Zero, false);
+        Assert.InRange(Read(mixer).Left, 1999, 2001);
+        audio.Update(TimeSpan.FromMilliseconds(500), false);
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Dispatch(new FieldSound(0x9281, 7, 0, 127, 0));
+        Assert.Equal((4000, 4000), Read(mixer));
+        audio.Dispatch(new FieldSound(0x5180, 7, 0, 0, 0));
+        Assert.Equal((0, 0), Read(mixer));
+    }
+
+    [Fact]
+    public async Task OneShotPanStopAndPreloadUseSeparateChannels()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio audio = new(output, Resolve, Decode, Fail);
+        audio.Dispatch(new FieldSound(0x0700, 7, 0, 0, 0));
+        audio.Dispatch(new FieldSound(0xd000, 7, 0, 0, 127));
+        Assert.Equal((3000, 0), await FirstFrame(audio, mixer));
+        audio.Dispatch(new FieldSound(0x5100, 7, 0, 0, 0));
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Dispatch(new FieldSound(0, 7, 0, 0, 0));
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        audio.Dispatch(new FieldSound(0x0800, 7, 0, 0, 0));
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Dispatch(new FieldSound(0, 8, 0, 0, 0));
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        audio.Dispatch(new FieldSound(0x0900, -1, 0, 0, 0));
+        Assert.Equal((4000, 4000), Read(mixer));
+        audio.Dispatch(new FieldSound(0x0109, -1, 0, 0, 0));
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Dispatch(new FieldSound(0x620a, -1, 0, 0, 0));
+        Assert.Equal(0, output.Movie.Gain);
+    }
+
+    [Fact]
+    public async Task StopCancelsPendingDecodeBeforeReplayingTheSameSound()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        TaskCompletionSource active = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requested = 0;
+        using Ff9FieldAudio audio = new(output, Resolve, DecodeWithDelay, Fail);
+        audio.Dispatch(new FieldSound(0xd000, 7, 0, 128, 127));
+        await active.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        audio.Dispatch(new FieldSound(0x5100, 7, 0, 0, 0));
+        audio.Dispatch(new FieldSound(0xd000, 7, 0, 128, 127));
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        Assert.Equal(2, requested);
+
+        async Task<byte[]> DecodeWithDelay(Ff9AudioSource source, CancellationToken token)
+        {
+            if (++requested == 1)
+            {
+                active.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            return await Decode(source, token);
+        }
+    }
+
+    private static Ff9AudioSource Resolve(Ff9SoundBank bank, int id) => new("synthetic", 0, new AkbAudio(1, 44100, 0, 1, 3));
+
+    private static Task<byte[]> Decode(Ff9AudioSource source, CancellationToken token)
+    {
+        byte[] frames = new byte[8];
+        BinaryPrimitives.WriteInt16LittleEndian(frames, 3000);
+        BinaryPrimitives.WriteInt16LittleEndian(frames.AsSpan(2), 4000);
+        BinaryPrimitives.WriteInt16LittleEndian(frames.AsSpan(4), 5000);
+        BinaryPrimitives.WriteInt16LittleEndian(frames.AsSpan(6), 9000);
+        return Task.FromResult(frames);
+    }
+
+    private static void Fail(Exception error) => Assert.Fail(error.Message);
+
+    private static (int Left, int Right) Read(PcmMixer mixer)
+    {
+        Span<short> samples = stackalloc short[2];
+        mixer.Render(samples);
+        return (samples[0], samples[1]);
+    }
+
+    private static async Task<(int Left, int Right)> FirstFrame(Ff9FieldAudio audio, PcmMixer mixer)
+    {
+        Stopwatch timer = Stopwatch.StartNew();
+        while (timer.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            audio.Update(TimeSpan.Zero, false);
+            var pair = Read(mixer);
+            if (pair != (0, 0))
+            {
+                return pair;
+            }
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+        throw new TimeoutException("No audible field sample reached the mixer.");
+    }
+
+    [Fact]
+    public async Task InstalledEffectsAndMovieAudioDecodeFromBundleRanges()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? tools = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(game) || string.IsNullOrWhiteSpace(tools), "Select an FFIX installation and FFmpeg tools.");
+        using Ff9Resources resources = new(game);
+        Ff9AudioSource effect = Assert.IsType<Ff9AudioSource>(resources.FindAudio(Ff9SoundBank.Effect, 643));
+        Assert.True(effect.Format.LoopEnd > effect.Format.LoopStart);
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio audio = new(output, resources, tools, Fail);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Sound += audio.Dispatch;
+        // A field command with a 16-bit code and ID, a 24-bit attribute, pan and volume.
+        byte[] entry = [0, 1, 0, 0, 4, 0, 0xc8, 0, 0x80, 0xd0, 0x83, 2, 0, 0, 0, 128, 125, 4];
+        byte[] binary = [(byte)'E', (byte)'V', 2, 1, .. new byte[124], 8, 0, (byte)entry.Length, 0, 0, 0, 0, 0, .. entry];
+        EventMachine machine = new(EventProgram.Parse(binary), session, new byte[2048]);
+        machine.Tick();
+        session.Sound -= audio.Dispatch;
+        short[] frames = new short[4096];
+        Stopwatch timer = Stopwatch.StartNew();
+        do
+        {
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), "Field sound did not reach the mixer.");
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+            audio.Update(TimeSpan.Zero, false);
+            mixer.Render(frames);
+        }
+        while (!frames.Any(value => value != 0));
+
+        int movie = resources.Catalog.Movies.First(pair => pair.Value.Equals("FMV001", StringComparison.OrdinalIgnoreCase)).Key;
+        Ff9AudioSource track = Assert.IsType<Ff9AudioSource>(resources.MovieAudio(movie));
+        string path = resources.MoviePath(movie);
+        MovieInformation information = FfmpegMovieDecoder.Probe(tools, path);
+        using FfmpegMovieDecoder decoder = new(tools, path, 1, information, selected: null, externalAudioPath: Ff9FieldAudio.DecoderInput(track));
+        timer.Restart();
+        while (true)
+        {
+            if (decoder.TryGetAudio(out byte[]? pcm))
+            {
+                Assert.NotEmpty(pcm!);
+                break;
+            }
+            Assert.Null(decoder.Error);
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(10), "Movie audio seek timed out.");
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+    }
+}

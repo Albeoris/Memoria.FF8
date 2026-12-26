@@ -97,16 +97,38 @@ public sealed partial class Ff9FieldRenderer
                 }
             }
 
+            bool loop = (motion.Flags & 4) != 0;
+            float repeatX = loop && motion.DeltaX != 0 ? overlay.Width * view.Scale : 0;
+            float repeatY = loop && motion.DeltaY != 0 ? overlay.Height * view.Scale : 0;
+            float size = view.Scale * 16;
             foreach (FieldSprite sprite in overlay.Sprites)
             {
                 Vector2 start = view.Screen(origin + new Vector2(sprite.X, sprite.Y));
-                float size = view.Scale * 16;
-                if (start.X >= clip.Z || start.Y >= clip.W || start.X + size <= clip.X || start.Y + size <= clip.Y)
+                if (repeatX > 0)
+                {
+                    start.X -= repeatX * MathF.Floor((start.X + size - clip.X) / repeatX);
+                }
+                if (repeatY > 0)
+                {
+                    start.Y -= repeatY * MathF.Floor((start.Y + size - clip.Y) / repeatY);
+                }
+                if (start.X >= clip.Z || start.Y >= clip.W || (repeatX == 0 && start.X + size <= clip.X) || (repeatY == 0 && start.Y + size <= clip.Y))
                 {
                     continue;
                 }
 
-                tiles.Add(new Tile(start, sprite, color, depth + sprite.Depth));
+                // Wrap the tiles themselves so a moving strip can cross the camera
+                // edge without exposing an empty band on the opposite side.
+                for (float y = start.Y; y < clip.W; y = repeatY > 0 ? y + repeatY : clip.W)
+                {
+                    for (float x = start.X; x < clip.Z; x = repeatX > 0 ? x + repeatX : clip.Z)
+                    {
+                        if (x + size > clip.X && y + size > clip.Y)
+                        {
+                            tiles.Add(new Tile(new Vector2(x, y), sprite, color, depth + sprite.Depth));
+                        }
+                    }
+                }
             }
         }
 
@@ -138,7 +160,9 @@ public sealed partial class Ff9FieldRenderer
                 FieldBlend.AddQuarter => TriangleBlend.QuarterAdd,
                 _ => throw new InvalidDataException("Unknown field blend mode.")
             };
-            TriangleMaterial material = new(atlas, blend, TriangleDepthComparison.LessEqual, !transparent, 0.1f, TriangleSampler.PointClamp) { ClipRectangle = view.Clip };
+            bool depthWrite = sprite.Blend is FieldBlend.Normal or FieldBlend.Alpha;
+            float threshold = sprite.Blend == FieldBlend.Add ? 0.01f : 0.1f;
+            TriangleMaterial material = new(atlas, blend, TriangleDepthComparison.LessEqual, depthWrite, threshold, TriangleSampler.PointClamp) { ClipRectangle = view.Clip };
             Vector2 cell = new(sprite.AtlasIndex % columns * Pitch + Padding, sprite.AtlasIndex / columns * Pitch + Padding);
             Vector2 end = (cell + new Vector2(TileSize)) / extent;
             TrianglePrimitives.Quad(target, tile.Start, size, Depth(tile.Depth), tile.Color, material, end, cell / extent, pointSampleRectangle: true);

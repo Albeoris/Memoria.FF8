@@ -28,34 +28,17 @@ public readonly record struct WorldEncounter(ushort First, ushort Second, ushort
 
     public static WorldEncounter[] ReadImage(ReadOnlySpan<byte> image)
     {
-        const int sectorSize = 2048;
         const int rowSize = 10;
         const int rowCount = 355;
-        if (image.Length < 16)
-        {
-            throw new InvalidDataException("Missing world image directory.");
-        }
-
-        // Sector entry 1 contains the common data pack. Entry 3 in that pack holds the encounter rows.
-        uint sector = BinaryPrimitives.ReadUInt32LittleEndian(image[8..]);
-        uint length = BinaryPrimitives.ReadUInt32LittleEndian(image[12..]);
-        if (length == 0 || (long)sector + length > image.Length / sectorSize)
-        {
-            throw new InvalidDataException("Invalid world data pack range.");
-        }
-        ReadOnlySpan<byte> pack = image.Slice((int)sector * sectorSize, (int)length * sectorSize);
-        int count = BinaryPrimitives.ReadInt32LittleEndian(pack);
-        int start = BinaryPrimitives.ReadInt32LittleEndian(pack[16..]);
-        int end = BinaryPrimitives.ReadInt32LittleEndian(pack[20..]);
-        if (count < 5 || count >= pack.Length / 4 || start < (count + 1) * 4 || end > pack.Length || (long)start + rowCount * rowSize > end)
+        ReadOnlySpan<byte> rows = WorldImage.Section(image, 3);
+        if (rows.Length < rowCount * rowSize)
         {
             throw new InvalidDataException("Invalid world encounter record range.");
         }
-
         WorldEncounter[] encounters = new WorldEncounter[rowCount];
         for (int i = 0; i < encounters.Length; i++)
         {
-            ReadOnlySpan<byte> row = pack.Slice(start + i * rowSize, rowSize);
+            ReadOnlySpan<byte> row = rows.Slice(i * rowSize, rowSize);
             encounters[i] = new WorldEncounter(BinaryPrimitives.ReadUInt16LittleEndian(row), BinaryPrimitives.ReadUInt16LittleEndian(row[2..]), BinaryPrimitives.ReadUInt16LittleEndian(row[4..]), BinaryPrimitives.ReadUInt16LittleEndian(row[6..]), row[8], row[9]);
         }
         return encounters;

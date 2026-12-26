@@ -7,7 +7,7 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Battle
 {
     // Negative values restore HP. A null result means the program missed.
-    private int? ApplyEnemyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability)
     {
         switch (ability.Program)
         {
@@ -29,6 +29,22 @@ public sealed partial class Ff9Battle
                 }
 
                 return AlterStatus(target, ability) ? 0 : null;
+            }
+            case 19:
+            {
+                ItemWeapon weapon = actor.Weapon ?? throw new InvalidDataException("A weapon is required for this combat skill.");
+                if (weapon.Element != 0)
+                {
+                    throw new NotSupportedException("Elemental weapon skill.");
+                }
+
+                int damage = Damage(actor, target, 19, weapon.Power * ability.Power / 10, false, out _);
+                if (ability.Rate > _random.Word() % 100)
+                {
+                    AlterStatus(target, ability);
+                }
+
+                return damage;
             }
             case 26:
                 return ability.Power * 100 + ability.Rate;

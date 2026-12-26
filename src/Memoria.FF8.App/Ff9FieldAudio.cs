@@ -1,0 +1,295 @@
+using Memoria.FF8.Audio;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8;
+
+/// <summary>Field sound voices. Commands, decoder completions and the cache are owned by the presentation thread.</summary>
+internal sealed partial class Ff9FieldAudio : IDisposable
+{
+    private const int CacheLimit = 16 * 1024 * 1024;
+    private readonly PcmAudioOutput output;
+    private readonly Func<Ff9SoundBank, int, Ff9AudioSource?> find;
+    private readonly Func<Ff9AudioSource, CancellationToken, Task<byte[]>> decode;
+    private readonly Action<Exception> report;
+    private readonly AudioDecodeQueue effects;
+    private readonly AudioDecodeQueue music;
+    private readonly List<Channel> channels = [];
+    private readonly Dictionary<Key, Sample> samples = [];
+    private readonly Queue<Key> cached = [];
+    private int cachedBytes;
+    private readonly double movieGain;
+    private Channel? savedMusic;
+    private int streamVolume = 127;
+    private double time;
+    private bool suspended;
+
+    private readonly record struct Key(Ff9SoundBank Bank, int Id);
+
+    private sealed record Sample(byte[] Bytes, int Rate, int Channels, int LoopStart, bool Loop);
+
+    private sealed class Channel(Key key, int slot, int volume, int pan)
+    {
+        public Key Key { get; } = key;
+        public int Slot { get; } = slot;
+        public Ramp Volume { get; set; } = new(volume);
+        public int Pan { get; set; } = pan;
+        public int Pitch { get; set; }
+        public bool Held { get; set; }
+        public bool FadingOut { get; set; }
+        public PcmAudioOutput.Buffer? Voice { get; set; }
+    }
+
+    private readonly record struct Ramp(double Initial, double Target, double Start, double End)
+    {
+        public Ramp(double value) : this(value, value, 0, 0)
+        {
+        }
+
+        public double At(double now)
+        {
+            return now >= End ? Target : Initial + (Target - Initial) * Math.Clamp((now - Start) / (End - Start), 0, 1);
+        }
+    }
+
+    public Ff9FieldAudio(PcmAudioOutput output, Ff9Resources resources, string mediaToolsDirectory, Action<Exception> report)
+        : this(output, resources.FindAudio, (source, token) => PcmAudioDecoder.DecodeAsync(mediaToolsDirectory, DecoderInput(source), null, source.Format.SampleRate, source.Format.Channels, token), report)
+    {
+    }
+
+    internal Ff9FieldAudio(PcmAudioOutput output, Func<Ff9SoundBank, int, Ff9AudioSource?> find, Func<Ff9AudioSource, CancellationToken, Task<byte[]>> decode, Action<Exception> report)
+    {
+        this.output = output;
+        movieGain = output.Movie.Gain;
+        this.find = find;
+        this.decode = decode;
+        this.report = report;
+        effects = new AudioDecodeQueue(report);
+        music = new AudioDecodeQueue(report);
+    }
+
+    internal static string DecoderInput(Ff9AudioSource source)
+    {
+        long end = checked(source.Offset + source.Format.EncodedLength);
+        return FormattableString.Invariant($"subfile,,start,{source.Offset},end,{end},,:file:{source.Path}");
+    }
+
+    public void Update(TimeSpan elapsed, bool pause)
+    {
+        if (suspended != pause)
+        {
+            suspended = pause;
+            foreach (Channel channel in channels)
+            {
+                UpdatePause(channel);
+            }
+        }
+
+        if (!suspended)
+        {
+            time += elapsed.TotalSeconds;
+        }
+        effects.Pump();
+        music.Pump();
+        for (int i = channels.Count - 1; i >= 0; i--)
+        {
+            Channel channel = channels[i];
+            if (channel.FadingOut && time >= channel.Volume.End || !suspended && !channel.Held && channel.Voice is { IsPlaying: false })
+            {
+                Remove(i);
+            }
+            else if (channel.Voice != null && channel.Volume.Start != channel.Volume.End)
+            {
+                SetVolume(channel);
+                if (time >= channel.Volume.End)
+                {
+                    channel.Volume = new Ramp(channel.Volume.Target);
+                }
+            }
+        }
+    }
+
+    private void Play(Ff9SoundBank bank, int id, int volume, int pan = 128, int slot = -1, bool held = false)
+    {
+        Key key = new(bank, id);
+        if (bank != Ff9SoundBank.Effect || slot >= 0)
+        {
+            for (int i = channels.Count - 1; i >= 0; i--)
+            {
+                Channel previous = channels[i];
+                if (previous.Key.Bank != bank || previous.Slot != slot)
+                {
+                    continue;
+                }
+                if (previous == savedMusic && previous.Key != key)
+                {
+                    continue;
+                }
+                if (previous.Key == key && bank != Ff9SoundBank.Stream)
+                {
+                    if (!held)
+                    {
+                        if (previous == savedMusic)
+                        {
+                            savedMusic = null;
+                        }
+                        previous.Held = false;
+                        UpdatePause(previous);
+                    }
+                    return;
+                }
+                Remove(i);
+            }
+        }
+
+        Channel channel = new(key, slot, volume, pan) { Held = held };
+        channels.Add(channel);
+        AudioDecodeQueue queue = Decoder(key);
+        if (queue.IsPending(key))
+        {
+            return;
+        }
+
+        try
+        {
+            if (samples.TryGetValue(key, out Sample? cachedSample))
+            {
+                Start(channel, cachedSample);
+                return;
+            }
+
+            Ff9AudioSource source = find(bank, id) ?? throw new InvalidDataException($"Missing FFIX {bank} sound {id}.");
+            queue.Queue(key, token => Decode(source, token), sample => Ready(key, sample), error => Failed(key, error));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or NotSupportedException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
+        {
+            Failed(key, ex);
+        }
+    }
+
+    private AudioDecodeQueue Decoder(Key key) => key.Bank == Ff9SoundBank.Music ? music : effects;
+
+    private async Task<Sample> Decode(Ff9AudioSource source, CancellationToken token)
+    {
+        byte[] pcm = await decode(source, token).ConfigureAwait(false);
+        int frameSize = source.Format.Channels * sizeof(short);
+        if (pcm.Length == 0 || pcm.Length % frameSize != 0)
+        {
+            throw new InvalidDataException("A field sound did not produce complete PCM frames.");
+        }
+        int end = Math.Min(source.Format.LoopEnd, pcm.Length / frameSize);
+        bool loop = end > source.Format.LoopStart;
+        if (loop && end * frameSize < pcm.Length)
+        {
+            Array.Resize(ref pcm, end * frameSize);
+        }
+        return new Sample(pcm, source.Format.SampleRate, source.Format.Channels, loop ? source.Format.LoopStart : 0, loop);
+    }
+
+    private void Ready(Key key, Sample sample)
+    {
+        if (key.Bank == Ff9SoundBank.Effect && sample.Bytes.Length <= CacheLimit)
+        {
+            while (cachedBytes + sample.Bytes.Length > CacheLimit && cached.TryDequeue(out Key first))
+            {
+                cachedBytes -= samples[first].Bytes.Length;
+                samples.Remove(first);
+            }
+            samples.Add(key, sample);
+            cached.Enqueue(key);
+            cachedBytes += sample.Bytes.Length;
+        }
+
+        foreach (Channel channel in channels)
+        {
+            if (channel.Key == key && channel.Voice == null)
+            {
+                Start(channel, sample);
+            }
+        }
+    }
+
+    private void Start(Channel channel, Sample sample)
+    {
+        PcmMixBus bus = channel.Key.Bank == Ff9SoundBank.Music ? output.Music : output.Effects;
+        channel.Voice = output.Create(sample.Bytes, sample.Rate, sample.Channels, bus);
+        SetVolume(channel);
+        SetPan(channel);
+        SetPitch(channel);
+        channel.Voice.Play(sample.Loop, sample.LoopStart, startPaused: suspended || channel.Held);
+    }
+
+    private void SetVolume(Channel channel)
+    {
+        channel.Voice?.Volume(Gain(channel.Volume.At(time) / 127));
+    }
+
+    private static int Gain(double level)
+    {
+        return level <= 0 ? -10000 : (int)Math.Clamp(Math.Round(2000 * Math.Log10(level)), -10000, 0);
+    }
+
+    private static void SetPan(Channel channel)
+    {
+        int position = Math.Clamp(channel.Pan, 0, 255);
+        channel.Voice?.Pan(position < 128 ? Gain(position / 128d) : -Gain((255 - position) / 127d));
+    }
+
+    private static void SetPitch(Channel channel)
+    {
+        channel.Voice?.FrequencyRatio(1 + 2 * Math.Clamp(channel.Pitch, -127, 255) / 255d);
+    }
+
+    private void UpdatePause(Channel channel)
+    {
+        if (suspended || channel.Held)
+        {
+            channel.Voice?.Pause();
+        }
+        else
+        {
+            channel.Voice?.Resume();
+        }
+    }
+
+    private void Failed(Key key, Exception error)
+    {
+        for (int i = channels.Count - 1; i >= 0; i--)
+        {
+            if (channels[i].Key == key && channels[i].Voice == null)
+            {
+                Remove(i);
+            }
+        }
+        report(error);
+    }
+
+    private void Remove(int index)
+    {
+        Channel channel = channels[index];
+        channels.RemoveAt(index);
+        if (channel == savedMusic)
+        {
+            savedMusic = null;
+        }
+        channel.Voice?.Dispose();
+        if (channel.Voice == null && !channels.Any(item => item.Key == channel.Key))
+        {
+            Decoder(channel.Key).Cancel(channel.Key);
+        }
+    }
+
+    public void Dispose()
+    {
+        effects.Dispose();
+        music.Dispose();
+        foreach (Channel channel in channels)
+        {
+            channel.Voice?.Dispose();
+        }
+        channels.Clear();
+        samples.Clear();
+        cached.Clear();
+        cachedBytes = 0;
+    }
+}

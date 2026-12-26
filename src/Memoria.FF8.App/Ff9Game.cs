@@ -23,6 +23,7 @@ internal sealed class Ff9Game : GamePresentationHost
     private UiPreferences preferences;
     private ControllerDevice? controller;
     private Ff9Scene scene = null!;
+    private Ff9FieldAudio? fieldAudio;
     private long tickUnits;
     private bool paused;
 
@@ -46,6 +47,11 @@ internal sealed class Ff9Game : GamePresentationHost
     {
         controller = new ControllerDevice();
         scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences));
+        audioOutput.Music.Gain = preferences.MusicVolume / 100d;
+        audioOutput.Effects.Gain = preferences.SoundVolume / 100d;
+        audioOutput.Movie.Gain = preferences.SoundVolume / 100d;
+        fieldAudio = new Ff9FieldAudio(audioOutput, resources, mediaToolsDirectory, error => scene.Notice($"Sound unavailable. {error.Message}"));
+        session.Sound += fieldAudio.Dispatch;
     }
 
     protected override void OnDeactivated(object sender, EventArgs args)
@@ -100,6 +106,7 @@ internal sealed class Ff9Game : GamePresentationHost
         }
 
         bool suspended = paused || !IsActive && preferences.PauseOnFocusLoss;
+        fieldAudio?.Update(gameTime.ElapsedGameTime, suspended || session.Battle != null);
         scene.UpdateMovie(session, suspended);
         if (!suspended)
         {
@@ -134,6 +141,11 @@ internal sealed class Ff9Game : GamePresentationHost
         while (tickUnits >= TimeSpan.TicksPerSecond)
         {
             tickUnits -= TimeSpan.TicksPerSecond;
+            if (session.Battle is { Frame: 0 } battle && scene.AdvanceBattleOpening(battle))
+            {
+                controls.Clear();
+                continue;
+            }
             FieldInput input = automatic?.NextInput() ?? controls.Take();
             session.Tick(input);
             if (session.State.Movie is { Playing: true, Ended: false })
@@ -172,6 +184,12 @@ internal sealed class Ff9Game : GamePresentationHost
 
     protected override void UnloadContent()
     {
+        if (fieldAudio != null)
+        {
+            session.Sound -= fieldAudio.Dispatch;
+            fieldAudio.Dispose();
+            fieldAudio = null;
+        }
         controller?.Dispose();
         scene?.Dispose();
         base.UnloadContent();

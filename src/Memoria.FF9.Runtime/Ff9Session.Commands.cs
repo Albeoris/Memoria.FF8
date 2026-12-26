@@ -65,7 +65,7 @@ public sealed partial class Ff9Session
                 break;
             case 0x36:
             case 0x87:
-                (opcode == 0x87 ? Actor(args.ObjectId()) : owner).Direction = args.Byte() & 255;
+                SetFacing(opcode == 0x87 ? Actor(args.ObjectId()) : owner, args.Byte() << 4);
                 break;
             case 0x47:
                 owner.FocusFlags = args.Byte();
@@ -155,7 +155,7 @@ public sealed partial class Ff9Session
                 State.Signal = args.Byte();
                 break;
             case 0xec:
-                State.Fade = new ScreenFade(args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte());
+                State.Fade = new ScreenFade(args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte()).Begin(State.Frame, State.Fade);
                 break;
             case 0xef:
                 State.HereIcon = args.Byte();
@@ -166,9 +166,19 @@ public sealed partial class Ff9Session
                 break;
             case 0x81:
                 owner.ShadowScale = new(args.Byte(), args.Byte());
+                owner.ShadowScaleSpecified = true;
                 break;
             case 0x82:
                 owner.ShadowOffset = new(args.Int16(), args.Int16());
+                break;
+            case 0x83:
+                owner.ShadowDirection = args.Byte();
+                break;
+            case 0x84:
+                owner.ShadowDirection = null;
+                break;
+            case 0x85:
+                owner.ShadowIntensity = args.Byte();
                 break;
             case 0x29:
             {
@@ -294,7 +304,7 @@ public sealed partial class Ff9Session
                 int slot = args.Byte();
                 int operation = args.Byte();
                 int value = opcode == 0xb3 ? args.Int16() : args.Byte();
-                State.Sprites[(slot << 8) | operation] = new ModelEffect(operation, value, args.Int16(), args.Int16());
+                State.SetSprite(slot, new ModelEffect(operation, value, args.Int16(), args.Int16()));
                 break;
             }
             case 0xb4:
@@ -406,6 +416,18 @@ public sealed partial class Ff9Session
                 }
                 State.Naming = Progress.Party.Find(index)?.Slot ?? throw new InvalidDataException($"Unknown name entry {index}.");
                 return EventResult.Stop;
+            }
+            case 0xe7:
+            {
+                int animation = args.Byte();
+                int selected = args.Byte();
+                IReadOnlyList<FieldAnimationFrame> frames = Field.Background!.Animations[animation].Frames;
+                for (int i = 0; i < frames.Count; i++)
+                {
+                    State.OverlayVisibility[frames[i].OverlayIndex] = i == selected;
+                }
+                State.Animations[animation].Flags = 1;
+                break;
             }
             case 0x5f:
                 State.Animations[args.Byte()].SetFrame(args.Byte());
@@ -681,6 +703,23 @@ public sealed partial class Ff9Session
             case 0x37:
                 owner.Pitch = args.Byte() & 255;
                 owner.Roll = args.Byte() & 255;
+                break;
+            case 0x89:
+            case 0x8a:
+            {
+                var position = opcode == 0x8a ? Actor(args.ObjectId()).Position : new System.Numerics.Vector3(args.Int16(), args.Int16(), args.Int16());
+                ProjectSound(position, args.Byte());
+                break;
+            }
+            case 0x69:
+                Progress.TimerTicks = Math.Max(0, args.Int16()) * FieldTicksPerSecond;
+                break;
+            case 0x7d:
+                Progress.TimerRunning = args.Byte() != 0;
+                break;
+            case 0x8d:
+                Progress.TimerVisible = args.Byte() != 0;
+                Progress.TimerRunning = false;
                 break;
             default:
                 throw new NotSupportedException($"Unsupported field command 0x{opcode:X2} on map {Field.Id}.");

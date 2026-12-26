@@ -9,6 +9,7 @@ public static class BattleRuntimeTests
     public static void Run(string? gameRoot)
     {
         TestSavedRandom();
+        BattleProgressTests.TestSelectors();
         if (gameRoot == null)
         {
             return;
@@ -22,6 +23,7 @@ public static class BattleRuntimeTests
         TestControls(opening, resources.Party);
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
+        BattleProgressTests.TestInstalled(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_418") == "1")
         {
             BattleSignalTests.Run(gameRoot);

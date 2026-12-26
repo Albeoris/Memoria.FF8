@@ -16,6 +16,8 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly Ff9Resources resources;
     private readonly string mediaToolsDirectory;
     private readonly Ff9FieldRenderer field;
+    private readonly Ff9WorldRenderer world;
+    private readonly Ff9BattleRenderer combat;
     private readonly GpuTriangleRenderer triangles;
     private readonly SpriteBatch batch;
     private readonly SystemTextRenderer text;
@@ -36,6 +38,8 @@ internal sealed partial class Ff9Scene : IDisposable
         this.resources = resources;
         this.mediaToolsDirectory = mediaToolsDirectory;
         field = new Ff9FieldRenderer(resources);
+        world = new Ff9WorldRenderer(resources);
+        combat = new Ff9BattleRenderer(resources);
         triangles = new GpuTriangleRenderer(device);
         batch = new SpriteBatch(device);
         text = new SystemTextRenderer(device) { FontFamily = preferences.DialogueFontFamily };
@@ -44,6 +48,16 @@ internal sealed partial class Ff9Scene : IDisposable
     }
 
     public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
+
+    public bool AdvanceBattleOpening(Ff9Battle battle)
+    {
+        if (!combat.AdvanceOpening(battle))
+        {
+            return false;
+        }
+        renderedTick = -1;
+        return true;
+    }
 
     public void UpdateMovie(Ff9Session session, bool pause)
     {
@@ -62,8 +76,9 @@ internal sealed partial class Ff9Scene : IDisposable
                 string path = resources.MoviePath(current.Id);
                 double position = current.Ticks / (double)Ff9Session.FieldTicksPerSecond;
                 MovieInformation information = ReadMovieInformation(path, current.Timing);
-                // The installed movie is a silent video stream. FFIX keeps its soundtrack separately.
-                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, audioEnabled: false);
+                // The external stream shares the decoder's seek, pause and playback clock.
+                Ff9AudioSource? track = resources.MovieAudio(current.Id);
+                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, externalAudioPath: track == null ? null : Ff9FieldAudio.DecoderInput(track));
             }
             catch (Exception ex) when (ex is IOException or Win32Exception or InvalidDataException)
             {
@@ -127,10 +142,21 @@ internal sealed partial class Ff9Scene : IDisposable
         }
 
         bool showMovie = session.State.Movie is { Playing: true, Ended: false };
-        bool showField = !showMovie && session.Battle == null && session.Field.Background != null;
-        if (showField && (session.Progress.Ticks != renderedTick || renderedBounds != bounds))
+        bool showMap = !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
+        if (showMap && (session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
-            field.Draw(triangles, session, bounds.Width, bounds.Height);
+            if (session.Battle is { } battle)
+            {
+                combat.Draw(triangles, battle, bounds.Width, bounds.Height);
+            }
+            else if (session.World != null)
+            {
+                world.Draw(triangles, session, bounds.Width, bounds.Height);
+            }
+            else
+            {
+                field.Draw(triangles, session, bounds.Width, bounds.Height);
+            }
             renderedTick = session.Progress.Ticks;
             renderedBounds = bounds;
         }
@@ -144,7 +170,7 @@ internal sealed partial class Ff9Scene : IDisposable
             {
                 movie?.Draw(batch, bounds);
             }
-            else if (showField)
+            else if (showMap)
             {
                 batch.Draw(triangles.Target, bounds, Color.White);
             }
@@ -166,6 +192,7 @@ internal sealed partial class Ff9Scene : IDisposable
     public void Dispose()
     {
         CloseMovie();
+        combat.Dispose();
         pixel.Dispose();
         text.Dispose();
         batch.Dispose();

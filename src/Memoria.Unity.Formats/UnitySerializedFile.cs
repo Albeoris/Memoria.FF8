@@ -3,18 +3,31 @@ namespace Memoria.Unity.Formats;
 /// <summary>Position of a v15 serialized object. Offset is absolute, including any enclosing bundle.</summary>
 public sealed record UnityObject(long PathId, int ClassId, long Offset, int Size)
 {
+    public int TypeId { get; init; }
+    public short ScriptIndex { get; init; } = -1;
+    public bool IsStripped { get; init; }
+
     public const int Texture2D = 28;
     public const int TextAsset = 49;
     public const int AssetBundle = 142;
     public const int ResourceManager = 147;
 }
 
-internal sealed record UnitySerializedFile(string UnityVersion, Dictionary<long, UnityObject> Objects, List<string> Externals)
+public readonly record struct UnityReference(int FileId, long PathId)
+{
+    public bool IsNull => PathId == 0;
+}
+
+public sealed record UnityExternalFile(string Path, string Guid, int Type, string AssetPath);
+
+public sealed record UnityBundleInfo(string PlayerVersion, string EngineVersion, string FileName);
+
+internal sealed record UnitySerializedFile(string UnityVersion, int TargetPlatform, UnityBundleInfo? Bundle, bool HasTypeTrees, Dictionary<int, UnitySerializedType> Types, Dictionary<long, UnityObject> Objects, List<UnityReference> Scripts, List<UnityExternalFile> Externals)
 {
     public static UnitySerializedFile Read(Stream stream)
     {
         UnityReader file = new(stream, 0, stream.Length);
-        (long offset, long size) = file.Bytes(9).AsSpan().SequenceEqual("UnityRaw\0"u8) ? ReadBundleDirectory(file, stream) : (0L, stream.Length);
+        (long offset, long size, UnityBundleInfo? bundle) = file.Bytes(9).AsSpan().SequenceEqual("UnityRaw\0"u8) ? ReadBundleDirectory(file, stream) : (0L, stream.Length, null);
         UnityReader header = new(stream, offset, size);
         uint metadataSize = header.BigEndian32();
         uint serializedSize = header.BigEndian32();
@@ -33,8 +46,18 @@ internal sealed record UnitySerializedFile(string UnityVersion, Dictionary<long,
 
         UnityReader metadata = new(stream, offset + header.Position, metadataSize);
         string unityVersion = metadata.CString();
-        metadata.Skip(4); // Target platform
-        SkipTypes(metadata);
+        int platform = metadata.Int32();
+        bool hasTypeTree = metadata.Byte() != 0;
+        Dictionary<int, UnitySerializedType> types = [];
+        int typeCount = metadata.Count(20);
+        for (int i = 0; i < typeCount; i++)
+        {
+            UnitySerializedType type = UnitySerializedType.Read(metadata, hasTypeTree);
+            if (!types.TryAdd(type.TypeId, type))
+            {
+                throw new InvalidDataException($"Duplicate Unity type ID {type.TypeId}.");
+            }
+        }
         int objectCount = metadata.Count(25);
         Dictionary<long, UnityObject> objects = [];
         for (int i = 0; i < objectCount; i++)
@@ -43,47 +66,60 @@ internal sealed record UnitySerializedFile(string UnityVersion, Dictionary<long,
             long pathId = metadata.Int64();
             long relative = (uint)metadata.Int32();
             int length = metadata.Int32();
-            metadata.Skip(4); // Type ID, distinct from the class ID for scripts
+            int typeId = metadata.Int32();
             int classId = metadata.UInt16();
-            metadata.Skip(3); // Script type index and stripped flag
+            short scriptIndex = unchecked((short)metadata.UInt16());
+            bool stripped = metadata.Byte() != 0;
+            if (!types.ContainsKey(typeId) || classId != (typeId < 0 ? 114 : typeId))
+            {
+                throw new InvalidDataException($"Invalid Unity type {typeId} for class {classId}.");
+            }
             if (length < 0 || relative + length > size - dataOffset || pathId == 0)
             {
                 throw new InvalidDataException($"Invalid Unity object {pathId} at offset {relative} with size {length}.");
             }
-            if (!objects.TryAdd(pathId, new UnityObject(pathId, classId, offset + dataOffset + relative, length)))
+            UnityObject entry = new(pathId, classId, offset + dataOffset + relative, length)
+            {
+                TypeId = typeId,
+                ScriptIndex = scriptIndex,
+                IsStripped = stripped
+            };
+            if (!objects.TryAdd(pathId, entry))
             {
                 throw new InvalidDataException($"Duplicate Unity object ID {pathId}.");
             }
         }
 
+        List<UnityReference> scripts = [];
         int scriptCount = metadata.Count(12);
         for (int i = 0; i < scriptCount; i++)
         {
-            metadata.Skip(4);
+            int fileId = metadata.Int32();
             metadata.Align();
-            metadata.Skip(8);
+            scripts.Add(new UnityReference(fileId, metadata.Int64()));
         }
         int externalCount = metadata.Count(22);
-        List<string> externals = [];
+        List<UnityExternalFile> externals = [];
         for (int i = 0; i < externalCount; i++)
         {
-            metadata.SkipCString();
-            metadata.Skip(20); // GUID and type
-            externals.Add(metadata.CString());
+            string assetPath = metadata.CString();
+            string guid = Convert.ToHexString(metadata.Bytes(16));
+            int type = metadata.Int32();
+            externals.Add(new UnityExternalFile(metadata.CString(), guid, type, assetPath));
         }
         metadata.SkipCString(); // User information
-        return new UnitySerializedFile(unityVersion, objects, externals);
+        return new UnitySerializedFile(unityVersion, platform, bundle, hasTypeTree, types, objects, scripts, externals);
     }
 
-    private static (long Offset, long Size) ReadBundleDirectory(UnityReader file, Stream stream)
+    private static (long Offset, long Size, UnityBundleInfo Bundle) ReadBundleDirectory(UnityReader file, Stream stream)
     {
         uint version = file.BigEndian32();
         if (version != 3)
         {
             throw new NotSupportedException($"Unsupported UnityRaw bundle version {version}.");
         }
-        file.SkipCString(); // Player version
-        file.SkipCString(); // Engine revision
+        string player = file.CString();
+        string engine = file.CString();
         file.Skip(4); // Minimum streamed bytes
         uint headerSize = file.BigEndian32();
         file.Skip(4); // Levels required for streaming
@@ -105,31 +141,13 @@ internal sealed record UnitySerializedFile(string UnityVersion, Dictionary<long,
         {
             throw new NotSupportedException("Expected a single serialized file in the UnityRaw bundle.");
         }
-        directory.SkipCString(); // Serialized file name
+        string name = directory.CString();
         uint offset = directory.BigEndian32();
         uint size = directory.BigEndian32();
         if (offset < directorySize || offset + (long)size > stored)
         {
             throw new InvalidDataException("UnityRaw directory entry is outside the data section.");
         }
-        return (headerSize + (long)offset, size);
-    }
-
-    private static void SkipTypes(UnityReader metadata)
-    {
-        bool hasTypeTree = metadata.Byte() != 0;
-        int typeCount = metadata.Count(20);
-        for (int i = 0; i < typeCount; i++)
-        {
-            int typeId = metadata.Int32();
-            metadata.Skip(typeId < 0 ? 32 : 16); // Script hash for negative type IDs, then type hash
-            if (hasTypeTree)
-            {
-                int nodes = metadata.Count(24);
-                int stringBytes = metadata.Int32();
-                metadata.Skip(nodes * 24L);
-                metadata.Skip(stringBytes);
-            }
-        }
+        return (headerSize + (long)offset, size, new UnityBundleInfo(player, engine, name));
     }
 }
