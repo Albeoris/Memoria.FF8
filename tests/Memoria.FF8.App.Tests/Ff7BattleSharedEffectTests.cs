@@ -1038,7 +1038,7 @@ public sealed class Ff7BattleSharedEffectTests
             ModelMask = 0x70,
             ActorRoot = slot => new(slot == 5 ? -1100 : 1100, 0, -3500),
             BoneCount = _ => 7,
-            TentaclePose = (_, joints) => joints.Fill(Matrix4x4.CreateTranslation(0, -1500, -3500))
+            EffectPose = (_, joints) => joints.Fill(Matrix4x4.CreateTranslation(0, -1500, -3500))
         };
         Ff7BattlePrimaryState retract = Ff7BattlePrimaryEffects.ScheduleTentacles(new());
         SceneCameraPlacement tentacleView = new(new(150, -3600, -8500), new(0, -1300, -3500));
@@ -1068,6 +1068,22 @@ public sealed class Ff7BattleSharedEffectTests
                 JointPoint = (actor, _) => actor == 4 ? new(-1100, -680, 1100) : new(425, -825, -721)
             };
             Verify(atomicRay, $"Atomic Ray {resource}", draw => draw is Ff7BattlePrimaryAtomicRayDraw packet && packet.Resource == resource, new(new(150, -3600, -8500), new(0, -1300, 0)), effectContext: atomicContext);
+        }
+        IReadOnlyList<short> flashes = Ff7PcExecutableData.LoadBattleActorModelResources(installation).FinalDissolveFlashes!.Value;
+        Ff7BattlePrimaryContext dissolveContext = context with
+        {
+            ModelMask = 0x11,
+            BoneCount = _ => 49,
+            EffectPose = (_, joints) => joints.Fill(Matrix4x4.CreateTranslation(0, -1500, 0)),
+            JointPoint = (_, _) => new(0, -1500, 0),
+            FinalDissolveFlashes = () => flashes
+        };
+        Ff7BattlePrimaryState dissolve = Ff7BattlePrimaryEffects.ScheduleFinalDissolve(new(), dissolveContext);
+        SceneCameraPlacement dissolveView = new(new(100, -2700, -5000), new(0, -1500, 0));
+        Verify(dissolve, "Dissolving fragments", draw => draw is Ff7BattlePrimaryFinalDissolveFragmentsDraw, dissolveView, finalFade: new(0, 0, 0, 1023), effectContext: dissolveContext, maxTicks: 760);
+        foreach (bool line in new[] { false, true })
+        {
+            Verify(dissolve, $"Dissolving model {line}", draw => draw is Ff7BattlePrimaryFinalDissolveModelDraw packet && packet.Line == line, dissolveView, finalFade: new(0, 0, 0, 1023), effectContext: dissolveContext, maxTicks: 760);
         }
         VerifyReviveFade();
         Verify(Ff7BattlePrimaryEffects.ScheduleTranquilizer(new(), 0x10), "Tranquilizer", draw => draw is Ff7BattlePrimaryTranquilizerDraw);
@@ -1196,7 +1212,7 @@ public sealed class Ff7BattleSharedEffectTests
             }
         }
 
-        void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches, SceneCameraPlacement? viewpoint = null, bool transparent = false, Ff7BattleRenderer? arena = null, Ff7BattleStageFadeState? finalFade = null, Ff7BattlePrimaryContext? effectContext = null, Ff7BattleRngState? effectSeed = null)
+        void Verify(Ff7BattlePrimaryState state, string layer, Func<Ff7BattlePrimaryDraw, bool> matches, SceneCameraPlacement? viewpoint = null, bool transparent = false, Ff7BattleRenderer? arena = null, Ff7BattleStageFadeState? finalFade = null, Ff7BattlePrimaryContext? effectContext = null, Ff7BattleRngState? effectSeed = null, int maxTicks = 260)
         {
             Ff7BattleRenderer active = arena ?? renderer;
             random.Restore(effectSeed ?? seed);
@@ -1210,7 +1226,7 @@ public sealed class Ff7BattleSharedEffectTests
             bool emitted = false;
             bool observed = false;
             var hidden = Array.Empty<Microsoft.Xna.Framework.Color>();
-            for (int tick = 0; tick < 260 && state.HasCallbacks; tick++)
+            for (int tick = 0; tick < maxTicks && state.HasCallbacks; tick++)
             {
                 state = Ff7BattlePrimaryEffects.Advance(state, effectContext ?? context);
                 if (observed && !transparent || !state.Draws.Any(matches))

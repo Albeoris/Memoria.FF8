@@ -76,14 +76,27 @@ public sealed partial class Ff7BattleRenderer
         return new(faces.ToImmutable());
     }
 
-    private void DrawArena(ITriangleRenderer renderer, CameraView view, ModelColorBlend? stageTint = null, CrossoverNativeStageColor? guestStageColor = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressed = null)
+    private void DrawArena(ITriangleRenderer renderer, CameraView view, ModelColorBlend? stageTint = null, CrossoverNativeStageColor? guestStageColor = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressed = null, Ff7BattlePrimaryState? primary = null)
     {
         Ff7ModelMaterialState material = BeginArenaMaterial();
         int[] offsets = PrepareArenaCameraPositions(view);
-        for (int partIndex = 0; partIndex < arena.Geometry.Count; partIndex++)
+        bool finalStage = arena.StageData.Span is [4, ..];
+        Ff7BattleFinalStage stage = primary?.FinalStage ?? default;
+        int partCount = finalStage ? Ff7BattleFinalStage.PartCount : arena.Geometry.Count;
+        for (int i = 0; i < partCount; i++)
         {
+            int partIndex = finalStage ? stage.PartIndex(i) : i;
+            if (partIndex < 0)
+            {
+                continue;
+            }
             PcPolygonModel model = arena.Geometry[partIndex].Polygon;
             ReadOnlyMemory<Vector3> positions = arenaCameraPositions.AsMemory(offsets[partIndex], model.Vertices.Count);
+            if (finalStage && partIndex == 7)
+            {
+                short roll = stage.Angles(primary?.Tick ?? -1).Z;
+                WriteCameraPositions(model, FinalStageTransform(roll), view, arenaCameraPositions.AsSpan(offsets[partIndex], model.Vertices.Count));
+            }
             DrawModel(renderer, model, arenaTextures, Matrix4x4.Identity, view, material, colorBlend: stageTint, guestStageColor: guestStageColor, arenaPart: partIndex, suppressedArenaPrimitives: suppressed, cameraPositions: positions);
             EndArenaPart(material, partIndex);
         }

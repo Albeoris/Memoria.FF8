@@ -258,7 +258,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 if (!guestEffects.Any(effect => effect.HideArena))
                 {
-                    DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives);
+                    DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, primary);
                 }
                 if (whirlsand is not null)
                 {

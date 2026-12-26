@@ -52,6 +52,7 @@ public sealed partial class Ff7BattleSession
             Ff7BattleHitmarkOwnerCallback { Target: -1, Anchor: not null, Definition.Cues: not null, CollisionRadius: 0 } => true,
             Ff7BattleTimedBillboard billboard => billboard.IsValid,
             Ff7BattleReviveFade { Position: not null } => true,
+            Ff7BattleFinalDissolveWhite => true,
             Ff7BattleGunDustCallback { Position: not null } => true,
             Ff7BattleWaveSpark { Position: not null, Napalm: true } => true,
             _ => IsValidTailLaserSecondary(callback) || IsValidElectromagSecondary(callback)
@@ -268,6 +269,7 @@ public sealed partial class Ff7BattleSession
                 Ff7BattleSummonSparkEmitter sparks => sparks.Position is null || sparks.Age > 22,
                 Ff7BattleTimedBillboard billboard => !billboard.IsValid,
                 Ff7BattleReviveFade revive => revive.Position is null || revive.Age > 15,
+                Ff7BattleFinalDissolveWhite white => white.Age > 60,
                 Ff7BattleSummonSpark spark => !ValidSpark(spark),
                 _ => false
             };

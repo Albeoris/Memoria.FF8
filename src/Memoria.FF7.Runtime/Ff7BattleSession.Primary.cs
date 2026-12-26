@@ -47,10 +47,12 @@ public sealed partial class Ff7BattleSession
             ActorScale = slot => GetActorScale(slot),
             ShadowScale = slot => animations!.ShadowScale(ActorModel(slot)),
             ShadowParameters = slot => animations!.ShadowParameters(ActorModel(slot)),
-            TentaclePose = ReadTentaclePose,
+            EffectPose = ReadEffectPose,
             TentacleGround = animations?.ActorResources?.TentacleGround is { } ground ? () => ground.Value : null,
+            FinalDissolveFlashes = animations?.ActorResources?.FinalDissolveFlashes is { } flashes ? () => flashes.Value : null,
             ActorRoot = slot => VisualPlacement(slot).Position,
             CurrentCamera = () => RenderCameraOutput,
+            SuperNovaProjection = ReadSuperNovaProjection,
             PointPan = SoundPointPan,
             ScriptCamera = () => CameraOutput
         };

@@ -578,6 +578,27 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryAtomicRayDraw atomicRay:
                     DrawAtomicRay(renderer, atomicRay, view);
                     break;
+                case Ff7BattlePrimaryFinalDissolveModelDraw finalDissolveModel:
+                    DrawFinalDissolveModel(renderer, finalDissolveModel, view);
+                    break;
+                case Ff7BattlePrimaryFinalDissolveFragmentsDraw finalDissolveFragments:
+                    DrawFinalDissolveFragments(renderer, finalDissolveFragments, view);
+                    break;
+                case Ff7BattlePrimarySuperNovaIntroDraw superNovaIntro:
+                    DrawSuperNovaIntro(renderer, superNovaIntro, view);
+                    break;
+                case Ff7BattlePrimarySuperNovaEarthDraw superNovaEarth:
+                    DrawSuperNovaEarth(renderer, superNovaEarth, view);
+                    break;
+                case Ff7BattlePrimarySuperNovaPlanetDraw superNovaPlanet:
+                    DrawSuperNovaPlanet(renderer, superNovaPlanet, view);
+                    break;
+                case Ff7BattlePrimarySuperNovaBurstDraw superNovaBurst:
+                    DrawSuperNovaBurst(renderer, superNovaBurst, view);
+                    break;
+                case Ff7BattlePrimarySuperNovaSunDraw superNovaSun:
+                    DrawSuperNovaSun(renderer, superNovaSun, view);
+                    break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);
                     break;

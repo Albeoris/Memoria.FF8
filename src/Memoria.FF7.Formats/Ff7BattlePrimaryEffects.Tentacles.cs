@@ -3,11 +3,11 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public delegate void Ff7BattleTentaclePose(int slot, Span<Matrix4x4> joints);
+public delegate void Ff7BattleEffectPose(int slot, Span<Matrix4x4> joints);
 
-public readonly record struct Ff7BattleTentacleJoint(float Xx, float Xy, float Xz, float Yx, float Yy, float Yz, float Zx, float Zy, float Zz, float X, float Y, float Z)
+public readonly record struct Ff7BattleEffectJoint(float Xx, float Xy, float Xz, float Yx, float Yy, float Yz, float Zx, float Zy, float Zz, float X, float Y, float Z)
 {
-    internal static Ff7BattleTentacleJoint From(Matrix4x4 transform)
+    internal static Ff7BattleEffectJoint From(Matrix4x4 transform)
     {
         return new(transform.M11, transform.M12, transform.M13, transform.M21, transform.M22, transform.M23, transform.M31, transform.M32, transform.M33, transform.M41, transform.M42, transform.M43);
     }
@@ -36,7 +36,7 @@ public sealed record Ff7BattlePrimaryTentaclesActor(int ActorSlot, Ff7BattleBrav
 public sealed record Ff7BattlePrimaryTentaclesSmoke(Ff7BattleBraverPoint Position, int Scale) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryTentaclesTerrainDraw(int Time, bool Mirrored) : Ff7BattlePrimaryDraw;
 public sealed record Ff7BattlePrimaryTentaclesSmokeDraw(Ff7BattleBraverPoint Position, int Scale, int Frame) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattlePrimaryTentaclesActorDraw(int ActorSlot, ImmutableArray<Ff7BattleTentacleJoint> Joints) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryTentaclesActorDraw(int ActorSlot, ImmutableArray<Ff7BattleEffectJoint> Joints) : Ff7BattlePrimaryDraw;
 
 public static partial class Ff7BattlePrimaryEffects
 {
@@ -173,22 +173,27 @@ public static partial class Ff7BattlePrimaryEffects
         short y = (short)(emerged ? 0 : actor.Emerge ? 5000 - actor.Age * 333 : actor.Origin.Y + actor.Age * 166);
         pass.WriteActorModel(new(slot, emerged ? pass.ReadActorModel(slot) with { Visible = true } : null, WorldY: y));
         EmitTentacleSmoke(actor.Origin.X, actor.Origin.Z, false, pass, context);
-        int count = context.BoneCount?.Invoke(slot) ?? throw new InvalidOperationException("FFVII tentacles require the actor skeleton.");
-        if (count is <= 1 or > 64 || context.TentaclePose is null)
+        float shift = y - context.ActorRoot!(slot).Y;
+        pass.Emit(new Ff7BattlePrimaryTentaclesActorDraw(slot, CaptureEffectPose(context, slot, shift)));
+        return actor with { Age = actor.Age + 1 };
+    }
+
+    private static ImmutableArray<Ff7BattleEffectJoint> CaptureEffectPose(Ff7BattlePrimaryContext context, int slot, float shift = 0)
+    {
+        int count = context.BoneCount?.Invoke(slot) ?? throw new InvalidOperationException("The FFVII body effect requires the actor skeleton.");
+        if (count is <= 1 or > 64 || context.EffectPose is null)
         {
-            throw new InvalidOperationException("FFVII tentacles require a complete joint pose.");
+            throw new InvalidOperationException("The FFVII body effect requires a complete joint pose.");
         }
         Span<Matrix4x4> pose = stackalloc Matrix4x4[count];
-        context.TentaclePose(slot, pose);
-        float shift = y - context.ActorRoot!(slot).Y;
-        var joints = ImmutableArray.CreateBuilder<Ff7BattleTentacleJoint>(count - 1);
+        context.EffectPose(slot, pose);
+        var joints = ImmutableArray.CreateBuilder<Ff7BattleEffectJoint>(count - 1);
         for (int i = 1; i < count; i++)
         {
             pose[i].M42 += shift;
-            joints.Add(Ff7BattleTentacleJoint.From(pose[i]));
+            joints.Add(Ff7BattleEffectJoint.From(pose[i]));
         }
-        pass.Emit(new Ff7BattlePrimaryTentaclesActorDraw(slot, joints.MoveToImmutable()));
-        return actor with { Age = actor.Age + 1 };
+        return joints.MoveToImmutable();
     }
 
     private static void EmitTentacleSmoke(int x, int z, bool cloud, PrimaryPass pass, Ff7BattlePrimaryContext context)

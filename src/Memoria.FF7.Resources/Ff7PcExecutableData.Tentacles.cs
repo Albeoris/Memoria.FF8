@@ -37,42 +37,50 @@ public sealed partial class Ff7PcExecutableData
 
     public static ImmutableArray<Ff7BattleExplosionMesh?> LoadBattleTentacles(Ff7Installation installation)
     {
-        return ReadBattleTentacles(File.ReadAllBytes(installation.ResolveDataFile("battle/enemy012.dat")));
+        return ReadBattleEffectBody(File.ReadAllBytes(installation.ResolveDataFile("battle/enemy012.dat")));
     }
 
-    public static ImmutableArray<Ff7BattleExplosionMesh?> ReadBattleTentacles(ReadOnlySpan<byte> data)
+    public static ImmutableArray<Ff7BattleExplosionMesh?> ReadBattleEffectBody(ReadOnlySpan<byte> data)
     {
         if (data.Length < 12)
         {
-            throw new InvalidDataException("FFVII tentacles have no complete model index.");
+            throw new InvalidDataException("FFVII effect body has no complete model index.");
         }
         int count = BinaryPrimitives.ReadInt32LittleEndian(data);
         int start = BinaryPrimitives.ReadInt32LittleEndian(data[4..]);
         int end = BinaryPrimitives.ReadInt32LittleEndian(data[8..]);
         if (count < 2 || count > (data.Length - 4) / 4 || start < count * 4 + 4 || end > data.Length || end - start < 4)
         {
-            throw new InvalidDataException("FFVII tentacles have an invalid body segment.");
+            throw new InvalidDataException("FFVII effect body has an invalid model segment.");
         }
         ReadOnlySpan<byte> model = data[start..end];
         int bones = BinaryPrimitives.ReadInt32LittleEndian(model);
-        if (bones is < 1 or > 63 || bones > (model.Length - 4) / 8)
+        if (bones is < 1 or > 63 || bones > (model.Length - 12) / 8)
         {
-            throw new InvalidDataException("FFVII tentacles have an invalid joint table.");
+            throw new InvalidDataException("FFVII effect body has an invalid joint table.");
         }
         Ff7BattleExplosionMesh?[] parts = new Ff7BattleExplosionMesh?[bones];
         int limit = model.Length;
         for (int bone = bones - 1; bone >= 0; bone--)
         {
-            int offset = BinaryPrimitives.ReadInt32LittleEndian(model[(8 + bone * 8)..]);
+            // The first row is the root. Mesh rows follow the body's numbered joints.
+            int offset = BinaryPrimitives.ReadInt32LittleEndian(model[(16 + bone * 8)..]);
             if (offset == 0)
             {
                 continue;
             }
-            if (offset < bones * 8 + 4 || offset > limit - 20)
+            if (offset < bones * 8 + 12 || offset > limit - 20)
             {
-                throw new InvalidDataException("FFVII tentacles have an invalid joint mesh.");
+                throw new InvalidDataException("FFVII effect body has an invalid joint mesh.");
             }
-            parts[bone] = ReadExplosionMesh(model[offset..limit], expectsTextures: false);
+            int vertexBytes = BinaryPrimitives.ReadInt32LittleEndian(model[offset..]);
+            if (vertexBytes < 0 || vertexBytes > limit - offset - 20)
+            {
+                throw new InvalidDataException("FFVII effect body has an invalid vertex table.");
+            }
+            int table = offset + 4 + vertexBytes;
+            bool textured = BinaryPrimitives.ReadUInt16LittleEndian(model[table..]) != 0 || BinaryPrimitives.ReadUInt16LittleEndian(model[(table + 4)..]) != 0;
+            parts[bone] = ReadExplosionMesh(model[offset..limit], textured);
             limit = offset;
         }
         return ImmutableArray.Create(parts);

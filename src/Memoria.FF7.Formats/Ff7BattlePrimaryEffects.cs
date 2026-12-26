@@ -6,6 +6,14 @@ namespace Memoria.FF7.Formats;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Callback")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTargetReaction), "TargetReaction")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceRelease), "ResourceRelease")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaRay), "SuperNovaRay")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaController), "SuperNovaController")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaEarth), "SuperNovaEarth")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaBurst), "SuperNovaBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaPlanet), "SuperNovaPlanet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinalDissolveController), "FinalDissolveController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinalDissolveParticle), "FinalDissolveParticle")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaIntro), "SuperNovaIntro")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryAtomicRayController), "AtomicRayController")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryAtomicRayLayer), "AtomicRayLayer")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryGlassController), "GlassController")]
@@ -513,6 +521,13 @@ public sealed record Ff7BattlePrimaryResourceRelease : Ff7BattlePrimaryCallback
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "Packet")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaSunDraw), "SuperNovaSun")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaEarthDraw), "SuperNovaEarth")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaBurstDraw), "SuperNovaBurst")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaPlanetDraw), "SuperNovaPlanet")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinalDissolveModelDraw), "FinalDissolveModel")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryFinalDissolveFragmentsDraw), "FinalDissolveFragments")]
+[JsonDerivedType(typeof(Ff7BattlePrimarySuperNovaIntroDraw), "SuperNovaIntro")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryAtomicRayDraw), "AtomicRay")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryTentaclesTerrainDraw), "TentaclesTerrain")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryGlassFlashDraw), "GlassFlash")]
@@ -774,8 +789,10 @@ public sealed record Ff7BattlePrimaryContext(Func<int, int, Vector3, Vector3> Ac
     public Func<Ff7BattleShadowFlareTables>? ShadowFlareTables { get; init; }
     public Func<ushort, Vector3>? TargetMaskCenter { get; init; }
     public Func<int, BattleShadowParameters>? ShadowParameters { get; init; }
-    public Ff7BattleTentaclePose? TentaclePose { get; init; }
+    public Ff7BattleEffectPose? EffectPose { get; init; }
+    public Func<IReadOnlyList<short>>? FinalDissolveFlashes { get; init; }
     public Func<Ff7BattleTentacleGround>? TentacleGround { get; init; }
+    public Func<(Ff7BattleParticlePoint Orbit, Ff7BattleParticlePoint Focus)>? SuperNovaProjection { get; init; }
     public Func<int, int>? BaseCollisionRadius { get; init; }
     public Func<int, int>? ActorScale { get; init; }
     public Func<int, (ushort X, ushort Z)>? ShadowScale { get; init; }
@@ -806,6 +823,10 @@ public sealed record Ff7BattlePrimaryState
     public Ff7BattleSearchScopeBasis? BeamGunBasis { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public short BreakYaw { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SuperNovaRockDrag { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleFinalStage FinalStage { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public Ff7BattleAtomicRayState? AtomicRay { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -1052,6 +1073,7 @@ public static partial class Ff7BattlePrimaryEffects
             return state with
             {
                 Tick = state.Tick + 1,
+                FinalStage = state.FinalStage.Advance(),
                 Draws = [],
                 SoundIds = [],
                 SoundReleases = [],
@@ -1069,7 +1091,7 @@ public static partial class Ff7BattlePrimaryEffects
                 ImpactTargets = 0
             };
         }
-        PrimaryPass pass = new(state, context);
+        PrimaryPass pass = new(state, context) { FinalStage = state.FinalStage.Advance() };
         for (int index = 0; index < Capacity; index++)
         {
             pass.Cursor = index;
@@ -1619,6 +1641,21 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryAtomicRayController:
             case Ff7BattlePrimaryAtomicRayLayer:
                 return ExecuteAtomicRay(callback, pass);
+            case Ff7BattlePrimarySuperNovaIntro:
+                return ExecuteSuperNovaIntro(callback, pass);
+            case Ff7BattlePrimaryFinalDissolveController:
+            case Ff7BattlePrimaryFinalDissolveParticle:
+                return ExecuteFinalDissolve(callback, pass, pass.Context!);
+            case Ff7BattlePrimarySuperNovaPlanet:
+                return ExecuteSuperNovaPlanet(callback, pass);
+            case Ff7BattlePrimarySuperNovaBurst:
+                return ExecuteSuperNovaBurst(callback, pass);
+            case Ff7BattlePrimarySuperNovaEarth:
+                return ExecuteSuperNovaEarth(callback, pass);
+            case Ff7BattlePrimarySuperNovaController:
+                return ExecuteSuperNova(callback, pass);
+            case Ff7BattlePrimarySuperNovaRay:
+                return ExecuteSuperNovaRay(callback, pass);
             case Ff7BattlePrimaryElectromagController electromag:
                 return ExecuteElectromag(electromag, pass);
             case Ff7BattlePrimaryElectromagCore:
@@ -1771,6 +1808,8 @@ public static partial class Ff7BattlePrimaryEffects
         public Ff7BattleBubblePool Bubbles;
         public Ff7BattleSearchScopeBasis? BeamGunBasis;
         public short BreakYaw;
+        public bool SuperNovaRockDrag;
+        public Ff7BattleFinalStage FinalStage;
         public Ff7BattleAtomicRayState? AtomicRay;
         public bool GlassBroken;
         public short StardustMarchFrame;
@@ -1852,6 +1891,8 @@ public static partial class Ff7BattlePrimaryEffects
             Bubbles = state.Bubbles;
             BeamGunBasis = state.BeamGunBasis;
             BreakYaw = state.BreakYaw;
+            SuperNovaRockDrag = state.SuperNovaRockDrag;
+            FinalStage = state.FinalStage;
             AtomicRay = state.AtomicRay;
             GlassBroken = state.GlassBroken;
             StardustMarchFrame = state.StardustMarchFrame;
@@ -1958,6 +1999,8 @@ public static partial class Ff7BattlePrimaryEffects
                 Slots = Slots,
                 BeamGunBasis = BeamGunBasis,
                 BreakYaw = BreakYaw,
+                SuperNovaRockDrag = SuperNovaRockDrag,
+                FinalStage = FinalStage,
                 AtomicRay = AtomicRay,
                 GlassBroken = GlassBroken,
                 StardustMarchFrame = StardustMarchFrame,

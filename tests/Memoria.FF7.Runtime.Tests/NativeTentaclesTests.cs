@@ -16,7 +16,7 @@ internal static class NativeTentaclesTests
         }
         Ff7Installation installation = Ff7Installation.Discover(root);
         var parts = Ff7PcExecutableData.LoadBattleTentacles(installation);
-        Check(parts.Length == 6 && parts[0] is null && parts.Sum(part => part?.Faces.Length ?? 0) == 15 && parts.Sum(part => part?.Vertices.Length ?? 0) == 28, "The selected tentacle mesh changed.");
+        Check(parts.Length == 6 && parts[0]?.Vertices[0] == new Vector3(237, -143, 13) && parts[4]?.Vertices.Length == 4 && parts[5] is null && parts.Sum(part => part?.Faces.Length ?? 0) == 15 && parts.Sum(part => part?.Vertices.Length ?? 0) == 28, "The selected tentacle mesh or its joint mapping changed.");
         NativeSceneEffectTests.CheckInstalled(installation, 0x97, 632, -1, Age, [(982, 0x3D1), (983, 0x3D1)], fixedPan: 64, restoreWhen: battle => battle.PrimaryEffects is { } primary && Age(primary) == 17, checkResult: battle => battle.Actors[0].Actor.HitPoints == 9999 && !battle.ActorModelOutput(5).Visible && !battle.ActorModelOutput(6).Visible);
         CheckRising(installation);
         NativeSceneEffectTests.CheckInstalled(installation, 0x96, null, -1, Age, [(982, 0x3D0), (983, 0x3D0)], observe: ObserveRising, restoreWhen: battle => battle.PrimaryEffects is { } primary && Age(primary) == 44, checkResult: battle => battle.Actors[0].Actor.HitPoints == 9999 && battle.ActorModelOutput(5).Visible && battle.ActorModelOutput(6).Visible && battle.Capture().Camera is { TentacleCamera: null, Scripts.ActiveAction: 0 });
@@ -43,7 +43,7 @@ internal static class NativeTentaclesTests
         {
             ModelMask = 0x70,
             ActorRoot = Root,
-            TentaclePose = (slot, joints) => joints.Fill(Matrix4x4.CreateTranslation(Root(slot))),
+            EffectPose = (slot, joints) => joints.Fill(Matrix4x4.CreateTranslation(Root(slot))),
             TentacleGround = () => ground
         };
         Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleRisingTentacles(new(), context);
@@ -99,7 +99,7 @@ internal static class NativeTentaclesTests
         {
             ModelMask = 0x70,
             ActorRoot = Root,
-            TentaclePose = (slot, joints) => joints.Fill(Matrix4x4.CreateTranslation(Root(slot)))
+            EffectPose = (slot, joints) => joints.Fill(Matrix4x4.CreateTranslation(Root(slot)))
         };
         Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleTentacles(new());
         int smoke = 0;

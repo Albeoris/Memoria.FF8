@@ -29,7 +29,7 @@ public sealed partial class Ff7BattleSession
         state = state with { Camera = camera with { Output = output, TentacleCamera = next.Retired ? null : next } };
     }
 
-    private void ReadTentaclePose(int slot, Span<Matrix4x4> joints)
+    private void ReadEffectPose(int slot, Span<Matrix4x4> joints)
     {
         (int clip, int frame) = VisualPose(slot);
         Ff7BattlePlacement placement = PosedActorPlacement(slot);

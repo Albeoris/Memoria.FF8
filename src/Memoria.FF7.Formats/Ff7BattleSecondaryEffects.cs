@@ -17,6 +17,7 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattleDelayedSoundCallback), "Sound")]
 [JsonDerivedType(typeof(Ff7BattleDelayedScreenPulseCallback), "ScreenPulse")]
 [JsonDerivedType(typeof(Ff7BattleScreenFadeCallback), "ScreenFade")]
+[JsonDerivedType(typeof(Ff7BattleFinalDissolveWhite), "FinalDissolveWhite")]
 [JsonDerivedType(typeof(Ff7BattleDelayedActorHitmarkCallback), "DelayedActorHitmark")]
 [JsonDerivedType(typeof(Ff7BattleBossDeathShakeCallback), "BossDeathShake")]
 [JsonDerivedType(typeof(Ff7BattleLimitPreparationEntry), "LimitPreparationEntry")]
@@ -308,6 +309,14 @@ public static partial class Ff7BattleSecondaryEffects
                     if (fade.Age < Ff7BattleScreenFadeCallback.HoldAge)
                     {
                         slots[cursor] = fade with { Age = fade.Age + 1 };
+                    }
+                    break;
+                case Ff7BattleFinalDissolveWhite white:
+                    int level = white.Age == 60 ? 255 : (white.Age * 4096 / 60 * 255) >> 12;
+                    EmitScreenPulse(new((byte)level, (byte)level, (byte)level));
+                    if (white.Age < 60)
+                    {
+                        slots[cursor] = white with { Age = white.Age + 1 };
                     }
                     break;
                 case Ff7BattleBossDeathShakeCallback shake:

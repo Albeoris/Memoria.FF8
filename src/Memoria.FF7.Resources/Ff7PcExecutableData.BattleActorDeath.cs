@@ -13,6 +13,9 @@ public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources D
     public Lazy<IReadOnlyList<short>>? StigmaCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? WhirlsandCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? TentacleCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? FinalDissolveCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? SuperNovaCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? FinalDissolveFlashes { get; init; }
     public Lazy<Ff7BattleTentacleGround>? TentacleGround { get; init; }
     public Lazy<Ff7BattleBetaField>? BetaField { get; init; }
     public Lazy<Ff7BattleShadowFlareTables>? ShadowFlareTables { get; init; }
@@ -39,6 +42,9 @@ public sealed partial class Ff7PcExecutableData
             StigmaCamera = new(() => ReadSummonCamera(image, 0x7E3320, 110)),
             WhirlsandCamera = new(() => ReadSummonCamera(image, 0x7E2BA8, 82)),
             TentacleCamera = new(() => ReadSummonCamera(image, 0x7E2938, 84)),
+            FinalDissolveCamera = new(() => ReadSummonCamera(image, 0x7E2D38, 54)),
+            SuperNovaCamera = new(() => ReadSummonCamera(image, 0x7D7248, 808)),
+            FinalDissolveFlashes = new(() => ReadFinalDissolveFlashes(image)),
             TentacleGround = new(() => LoadBattleTentacleGround(installation)),
             ShadowFlareTables = new(() => LoadBattleShadowFlareTables(installation)),
             BetaField = new(() => LoadBattleBeta(installation)),

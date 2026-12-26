@@ -34,6 +34,8 @@ public sealed partial class Ff7BattleSession
         ApplyStigmaCamera(primary);
         ApplyWhirlsandCamera(primary);
         ApplyTentacleCamera();
+        ApplyFinalDissolveCamera();
+        ApplySuperNovaCamera(primary);
         if (primary.ClearCameraActiveAction && state.Camera is { } camera)
         {
             state = state with { Camera = camera with { Scripts = camera.Scripts with { ActiveAction = 0 } } };
