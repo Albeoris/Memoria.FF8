@@ -109,7 +109,7 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.TextEntryEnabled = scene.IsTypingName;
         keyboard.NamingNavigationEnabled = session.State.Naming.HasValue && automatic == null;
         InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
-        bool movie = !scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false };
+        bool movie = !scene.ShowingResult && session.CanSkipMovie;
         if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
         {
             session.SkipMovie();
@@ -217,8 +217,8 @@ internal sealed class Ff9Game : GamePresentationHost
                 controls.Clear();
                 continue;
             }
-            FieldInput input = automatic?.NextInput() ?? controls.Take();
             Ff9Battle? previous = session.Battle;
+            FieldInput input = automatic?.NextInput() ?? controls.Take(previous == null && session.World == null ? session.State : null);
             session.Tick(input);
             if (session.Finished && previous == null)
             {

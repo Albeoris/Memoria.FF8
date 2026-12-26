@@ -8,6 +8,19 @@ Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New 
 
 Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes a standalone engine save. The default destination is `ff9/quick.ffsave` under the application's saves directory. Select **Continue from the FFIX quick save** on the next launch to use its game language. Keep backups before trying different routes. FFIX has a separate save format and no world travel to other titles.
 
+### Battle controls
+
+The button names below refer to actions in the controls profile. The on-screen hints follow the active keyboard or controller bindings.
+
+| Situation | Input |
+| --- | --- |
+| A party member is ready | Press **Confirm** to attack or **Cancel** to defend. Left and right change targets. |
+| Quick spell or item | Hold up for a spell or down for an item. Check the preview and press **Confirm**. Hold **Card** while confirming a spell to affect a group when available. |
+| Choose a specific action | Press **Menu**. Left and right move between commands. Up and down step through choices. Press **Confirm** to select, then choose a target if prompted. |
+| Another party member is ready | When the next character's name appears beside **Menu**, press **Menu** to switch without spending a turn. |
+| Choosing a target from the list | Press **Card** or one shoulder button to toggle single and group targeting for a compatible spell. Press **Cancel** to return to the list. |
+| Attempt to flee | Hold both shoulder buttons together during an encounter that allows escape. |
+
 ## Command line
 
 These PowerShell commands run from the distribution root. Set `MEMORIA_FF9_GAME_DIR` to the installation directory or pass `--game-dir` to each command. For a build from source, replace `.\Data\Memoria.FF8.exe` with `dotnet run --project src/Memoria.FF8.App -c Release --`.

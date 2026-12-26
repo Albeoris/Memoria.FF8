@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -38,6 +39,7 @@ internal static class ShopTests
         }
 
         using Ff9Resources resources = new(root);
+        CheckTravelBudget(resources);
         PartyCatalog catalog = resources.Party;
         restored.RemoveItem(6, 1);
         ShopMenu selling = new() { Selling = true };
@@ -92,6 +94,42 @@ internal static class ShopTests
         {
             game.Tick(new FieldInput(button));
             game.Tick();
+        }
+    }
+
+    private static void CheckTravelBudget(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.Progress.Inventory.Clear();
+        game.Progress.Gil = 4042;
+        game.Progress.AddItem(236, 18);
+        game.Progress.AddItem(240, 6);
+        game.Progress.AddItem(253, 5);
+        Visit(1104, 4860, 27);
+        Require(game.Progress.ItemCount(236) == 60 && game.Progress.ItemCount(240) == 12 && game.Progress.Gil == 1042, "supplies leave enough gil for an Ice Staff");
+        game = Ff9Session.Restore(resources, game.Capture());
+        Visit(1106, 4860, 5);
+        Require(game.Progress.ItemCount(72) == 1 && game.Progress.Gil == 1042 - resources.Party.Items[72].Price, "the next merchant can sell the reserved weapon after a save");
+
+        game = Ff9Session.NewGame(resources);
+        game.Progress.Inventory.Clear();
+        game.Progress.Gil = 3250;
+        Visit(1460, 6208, 28);
+        Require(game.Progress.ItemCount(242) == 3 && game.Progress.ItemCount(240) == 4, "a partial budget buys essential items without waiting for a full stock");
+        Visit(1456, 6208, 9);
+        Require(game.Progress.ItemCount(4) == 1 && game.Progress.Gil == 50, "the village weapon purchase remains affordable");
+
+        void Visit(int field, ushort scenario, int shop)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(game.Machine.Globals, scenario);
+            game.ChangeField(field);
+            game.State.Shop = new ShopMenu { Shop = shop };
+            Ff9AutoPlayController controller = new(game);
+            for (int tick = 0; tick < 512 && game.State.Shop != null; tick++)
+            {
+                game.Tick(controller.NextInput());
+            }
+            Require(game.State.Shop == null, $"the controller finished shopping on field {field}");
         }
     }
 

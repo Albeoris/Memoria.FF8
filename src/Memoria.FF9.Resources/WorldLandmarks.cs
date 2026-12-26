@@ -44,7 +44,47 @@ public enum WorldEffect
     Thunder2
 }
 
-public sealed record WorldEffectModel(UnityModelPart Mesh, UnityShaderPass Pass);
+public enum WorldFogRange
+{
+    None,
+    Scene,
+    Actor
+}
+
+public sealed record WorldEffectModel(UnityModelPart Mesh, UnityShaderPass Pass)
+{
+    public WorldFogRange RadialFog { get; init; }
+
+    internal static WorldEffectModel Read(UnityModelPart mesh, UnityShader shader)
+    {
+        UnityShaderLayout layout = UnityShaderLayout.Read(shader);
+        if (layout.SubShaders.Count == 0)
+        {
+            throw new NotSupportedException($"World effect shader '{layout.Name}' requires a fallback.");
+        }
+        UnityShaderPassLayout pass = layout.SubShaders[0].Passes[0];
+        // The global fog pass applies separately. Each vertex program can also
+        // supply a radial fade from either the scene or the actor distances.
+        WorldFogRange[] ranges = pass.DecodePrograms().Where(program => program.Source.Stage == "vp").Select(ReadFogRange).Distinct().ToArray();
+        if (ranges.Length != 1)
+        {
+            throw new NotSupportedException($"World effect shader '{layout.Name}' has no common vertex fog range.");
+        }
+        return new WorldEffectModel(mesh, pass.State) { RadialFog = ranges[0] };
+    }
+
+    private static WorldFogRange ReadFogRange(UnityDecodedProgram program)
+    {
+        HashSet<string> parameters = program.Bindings.Select(binding => binding.Name).ToHashSet(StringComparer.Ordinal);
+        return (parameters.Contains("unity_FogStart"), parameters.Contains("unity_FogEnd"), parameters.Contains("_FogStartDistance"), parameters.Contains("_FogEndDistance")) switch
+        {
+            (false, false, false, false) => WorldFogRange.None,
+            (true, true, false, false) => WorldFogRange.Scene,
+            (false, false, true, true) => WorldFogRange.Actor,
+            _ => throw new NotSupportedException("Ambiguous world effect vertex fog distances.")
+        };
+    }
+}
 
 public sealed partial class WorldResources
 {
@@ -68,7 +108,7 @@ public sealed partial class WorldResources
         {
             throw new InvalidDataException($"Invalid world landmark {effect}.");
         }
-        model = new WorldEffectModel(parts[0], UnityShaderPass.Read(archive.ReadShader(shader)));
+        model = WorldEffectModel.Read(parts[0], archive.ReadShader(shader));
         effects.Add(effect, model);
         return model;
     }

@@ -270,6 +270,8 @@ public sealed partial class FieldState
     public int[] InputMasks { get; set; } = [0, 0];
     public bool MovementMasked => (InputMasks[0] & 0xf0) != 0;
     public MovieState? Movie { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OpeningSkipRequested { get; set; }
     public EndingState? Ending { get; set; }
     public bool ScriptGameOver { get; set; }
     public ScreenFade? Fade { get; set; }

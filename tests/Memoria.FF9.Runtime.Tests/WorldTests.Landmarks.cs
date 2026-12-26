@@ -45,6 +45,13 @@ public static partial class WorldTests
         {
             WorldEffectModel model = world.EffectModel(effect);
             Require(model.Mesh.Texture != null && model.Mesh.Indices.Length >= 6 && model.Pass.QueueIndex is 2000 or 3000, $"world model and pass {effect}");
+            WorldFogRange expected = effect switch
+            {
+                WorldEffect.Windmill or WorldEffect.Core => WorldFogRange.Scene,
+                WorldEffect.Twister or WorldEffect.Spiral0 or WorldEffect.Spiral1 or WorldEffect.Spiral2 => WorldFogRange.Actor,
+                _ => WorldFogRange.None
+            };
+            Require(model.RadialFog == expected, $"world effect radial fog {effect}");
         }
         Require(world.EffectModel(WorldEffect.Twister).Pass.Blend == "One SrcAlpha", "twister blending");
         WorldTreeOcclusion tree = world.Landmarks.Tree;

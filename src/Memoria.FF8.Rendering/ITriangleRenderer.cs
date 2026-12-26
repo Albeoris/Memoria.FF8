@@ -48,7 +48,9 @@ public enum TriangleSampler
     LinearWrap,
     CutoutLinearClamp,
     AlphaWeightedLinearClamp,
-    LinearLegacyClamp
+    LinearLegacyClamp,
+    BilinearClamp,
+    BilinearWrap
 }
 public enum TriangleDepthMapping
 {
@@ -70,6 +72,7 @@ public enum SceneAlphaCoverage
 /// Luminance detail instead modulates the base brightness at any distance.</summary>
 public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness)
 {
+    public TriangleSampler Sampler { get; init; } = TriangleSampler.LinearWrap;
     public bool Luminance { get; init; }
     /// <summary>Use the perspective-correct interpolation of (1 - vertex depth) instead of reciprocal W.</summary>
     public bool ProjectedDepth { get; init; }

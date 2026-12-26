@@ -39,6 +39,7 @@ internal static class SessionTests
         TestScriptMenus(resources);
         TestNamePrompts(resources);
         TestPartySelection(resources);
+        TestPalaceLeaders(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
         var scene = resources.LoadField(guard.Field);
         var program = Memoria.FF9.Events.EventProgram.Parse(scene.Script);
@@ -47,6 +48,7 @@ internal static class SessionTests
         Require(battle.Scene.Monsters.Count == 3 && battle.Scene.Monsters[0].MaxHp == 10188 && battle.Messages.ContainsKey(19), "formation, script and message bank use the same scene");
         Ff9Session game = Ff9Session.NewGame(resources);
         TestGameOver(resources, game.Capture());
+        TestOpeningSkip(resources, game.Capture());
         Require(game.Progress.Party.Members.All(member => member.VictoryPose == resources.Party.Profiles[member.Slot].VictoryPose), "initial victory poses use the selected party profiles");
         Ff9Session poses = Ff9Session.Restore(resources, game.Capture());
         poses.Progress.Party.Members[4].VictoryPose = 0;
@@ -475,6 +477,31 @@ internal static class SessionTests
         Require(contact.Timer == 2 && contact.Advance(false) == default, "releasing pressure resets contact after one grace step");
     }
 
+    private static void TestPalaceLeaders(Ff9Resources resources)
+    {
+        foreach (int leader in new[] { 1, 4 })
+        {
+            Ff9Session session = Ff9Session.NewGame(resources, false);
+            session.Progress.Party.Slots = [leader, -1, -1, -1];
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, 9825);
+            session.Machine.Globals[2] = 71;
+            session.ChangeField(2215);
+            Ff9AutoPlayController driver = new(session);
+            for (int tick = 0; tick < 800 && session.State.Map == 2215; tick++)
+            {
+                session.Tick(driver.NextInput());
+            }
+            Require(session.State.Map == 2217 && (session.Machine.Globals[0xdfb / 8] & 0x38) == 0x38, $"leader {leader} lights all three candles before the first crossing");
+            session.Machine.Globals[2] = 73;
+            session.ChangeField(2216);
+            for (int tick = 0; tick < 600 && session.State.Map == 2216 && (session.Machine.Globals[0xde5 / 8] & 0x20) == 0; tick++)
+            {
+                session.Tick(driver.NextInput());
+            }
+            Require((session.Machine.Globals[0xde5 / 8] & 0x20) != 0, $"leader {leader} reaches the bloodstone after the candle");
+        }
+    }
+
     private static void TestPartySelection(Ff9Resources resources)
     {
         Ff9Session session = Ff9Session.NewGame(resources);
@@ -729,6 +756,25 @@ internal static class SessionTests
         Require(!session.ActiveTimeEventVisible, "event prompt suspended while control is disabled");
         session.State.ActiveTimeEventIcon |= 4;
         Require(session.ActiveTimeEventVisible, "scripted event prompt while control is disabled");
+    }
+
+    private static void TestOpeningSkip(Ff9Resources resources, byte[] start)
+    {
+        Ff9Session opening = Ff9Session.Restore(resources, start);
+        for (int tick = 0; tick <= 3; tick++)
+        {
+            Ff9Session skipped = Ff9Session.Restore(resources, opening.Capture());
+            Require(skipped.CanSkipMovie, "opening is skippable before playback and during the first image");
+            skipped.SkipMovie();
+            Ff9Session resumed = Ff9Session.Restore(resources, skipped.Capture());
+            for (int i = 0; i < 50 && resumed.Field.Id == opening.Field.Id; i++)
+            {
+                skipped.Tick();
+                resumed.Tick();
+            }
+            Require(resumed.Field.Id == 50 && !resumed.CanSkipMovie && !resumed.State.OpeningSkipRequested && resumed.Capture().AsSpan().SequenceEqual(skipped.Capture()), $"a skip at startup tick {tick} reaches the cargo hold with or without a restore");
+            opening.Tick();
+        }
     }
 
     private static void AdvanceUntil(Ff9Session game, Func<FieldState, bool> condition, int limit)

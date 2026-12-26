@@ -20,6 +20,114 @@ public sealed class GpuTriangleTextureCacheTests
 #endif
 
     [Fact]
+    public void AuthoredMipmapsValidateTheEntireChainBeforePublication()
+    {
+        PixelImage image = new(7, 2);
+        Assert.Throws<ArgumentException>(() => TextureMipmaps.Attach(image, [new(3, 1)]));
+        Assert.Throws<ArgumentException>(() => TextureMipmaps.Attach(image, [new(4, 1), new(1, 1)]));
+        Assert.Empty(TextureMipmaps.Get(image));
+        TextureMipmaps.Attach(image, [new(3, 1), new(1, 1)]);
+        Assert.Equal(72, TextureMipmaps.RgbaBytes(image));
+    }
+
+    [Theory]
+    [InlineData("draw")]
+    [InlineData("battle")]
+    [InlineData("field")]
+    [InlineData("publication")]
+    public void AuthoredMipmapsSurviveUploadAndUseTheSelectedFilter(string path)
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device, 2, 88);
+        PixelImage image = new(4, 4);
+        PixelImage green = new(2, 2);
+        Array.Fill(image.Pixels, new Rgba32(255, 0, 0, 255));
+        Array.Fill(green.Pixels, new Rgba32(0, 255, 0, 255));
+        TextureMipmaps.Attach(image, [green, Image(0, 0, 255)]);
+        switch (path)
+        {
+            case "battle":
+                renderer.BeginBattleTexturePreload([image]);
+                renderer.AdvanceBattleTexturePreload();
+                break;
+            case "field":
+                renderer.BeginFieldBackgroundPreload([image]);
+                Assert.Equal(84, renderer.AdvanceFieldBackgroundPreload());
+                break;
+            case "publication":
+                using (TexturePublication publication = renderer.PrepareTexturePublication([image]))
+                {
+                    publication.Commit();
+                }
+                break;
+        }
+
+        TriangleMaterial material = new(image, Sampler: TriangleSampler.BilinearWrap);
+        DrawScaled(renderer, material, 1);
+        Assert.Equal(path == "draw" ? 84 : 0, renderer.FrameTextureUploadBytes);
+        Assert.Equal(84, renderer.CachedTextureBytes);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(Color.Red, color));
+        DrawScaled(renderer, material, 2.5f);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(Color.Lime, color));
+        DrawScaled(renderer, material with { Sampler = TriangleSampler.LinearWrap }, 2.5f);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color =>
+        {
+            Assert.Equal(0, color.R);
+            Assert.InRange(color.B, 52, 110);
+            Assert.InRange(color.G + color.B, 254, 256);
+        });
+        DrawScaled(renderer, material with { Sampler = TriangleSampler.BilinearClamp }, 4);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(Color.Blue, color));
+        TriangleDetail detail = new(image, new Vector2(2.5f), Vector2.Zero, 1, 1, 1) { Sampler = TriangleSampler.BilinearWrap };
+        DrawScaled(renderer, new TriangleMaterial(Image(255, 255, 255)) { Detail = detail }, 1);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(Color.Lime, color));
+        Assert.Equal(88, renderer.CachedTextureBytes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FullSizeBaseLevelKeepsTheTexturePrivateUntilItsMipTailFits(bool field)
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage image = new(1024, 1024);
+        PixelImage[] levels = Enumerable.Range(1, 10).Select(i => new PixelImage(1024 >> i, 1024 >> i)).ToArray();
+        levels[^1].Pixels[0] = new Rgba32(0, 0, 255, 255);
+        TextureMipmaps.Attach(image, levels);
+        long bytes = TextureMipmaps.RgbaBytes(image);
+        if (field)
+        {
+            renderer.BeginFieldBackgroundPreload([image]);
+            Assert.Equal(4 * 1024 * 1024, renderer.AdvanceFieldBackgroundPreload());
+            Assert.False(renderer.ContainsTexture(image));
+            Assert.Equal(bytes - 4 * 1024 * 1024, renderer.AdvanceFieldBackgroundPreload());
+        }
+        else
+        {
+            renderer.BeginBattleTexturePreload([image]);
+            renderer.AdvanceBattleTexturePreload();
+            Assert.False(renderer.ContainsTexture(image));
+            renderer.AdvanceBattleTexturePreload();
+        }
+        Assert.True(renderer.ContainsTexture(image));
+        Assert.Equal(bytes, renderer.CachedTextureBytes);
+        DrawScaled(renderer, new TriangleMaterial(image, Sampler: TriangleSampler.BilinearWrap), 4);
+        Assert.Equal(0, renderer.FrameTextureUploads);
+        Assert.All(GpuTestDevice.Read(renderer.Target), color => Assert.Equal(Color.Blue, color));
+    }
+
+    private static void DrawScaled(GpuTriangleRenderer renderer, TriangleMaterial material, float texelsPerPixel)
+    {
+        renderer.Begin(16, 16, new Vector4(0, 0, 0, 1));
+        TriangleVertex a = new(Vector2.Zero, 0.5f, 1, Vector2.Zero, Vector4.One);
+        TriangleVertex b = new(new(32, 0), 0.5f, 1, new(8 * texelsPerPixel, 0), Vector4.One);
+        TriangleVertex c = new(new(0, 32), 0.5f, 1, new(0, 8 * texelsPerPixel), Vector4.One);
+        renderer.Draw(a, b, c, material);
+        renderer.End();
+    }
+
+    [Fact]
     public void BattleBlockTextureSurvivesItsCpuImageAndRespectsMipVersionAndWritableAccess()
     {
         using GpuTestDevice device = new();

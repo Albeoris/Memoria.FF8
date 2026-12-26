@@ -45,7 +45,11 @@ public sealed partial class Ff9BattleRenderer
             {
                 return Body;
             }
-            stone ??= new TriangleDetail(UnityTextureCache.Decode(resources.ReadBattleDetail()), Vector2.One, Vector2.Zero, 0, 0.5f, 1) { Luminance = true };
+            if (stone == null)
+            {
+                UnityTexture2D texture = resources.ReadBattleDetail();
+                stone = new TriangleDetail(UnityTextureCache.Decode(texture), Vector2.One, Vector2.Zero, 0, 0.5f, 1) { Luminance = true, Sampler = texture.Sampler() };
+            }
             return Body with { Material = Body.Material with { Detail = stone } };
         }
     }

@@ -642,11 +642,14 @@ public sealed class Ff9MenuRenderingTests
         Assert.True(battle.Choices.Count > 2);
         Assert.Equal(0, battle.SelectedMask);
         Assert.True(Changed(shortcut, menu, 0, 360, 470, 650) > 4000);
+        CheckBindingHint(menu, 453);
         Press(Ff9Session.ConfirmButton);
         Color[] aim = Draw();
         Assert.True(battle.ChoosingTarget);
         Assert.Equal(16, battle.SelectedMask);
+        Assert.Null(battle.MenuSwitchTarget);
         Assert.True(Changed(menu, aim, 0, 360, 470, 650) > 4000);
+        CheckBindingHint(aim, 453);
         Assert.True(aim.AsSpan().SequenceEqual(Draw()));
 
         Assert.Equal(6, resources.BattleCommands.Buttons.Length);
@@ -666,6 +669,7 @@ public sealed class Ff9MenuRenderingTests
         Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
         Color[] items = Draw();
         Assert.True(Changed(change, items, 0, 460, 470, 650) > 4000);
+        CheckBindingHint(items, 429);
         Press(Ff9Session.ConfirmButton);
         Assert.True(battle.ChoosingTarget);
         Assert.Equal(1, battle.SelectedMask);
@@ -681,6 +685,16 @@ public sealed class Ff9MenuRenderingTests
         Press(Ff9Session.CancelButton);
         Assert.False(battle.ChoosingTarget);
         Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
+
+        void CheckBindingHint(Color[] before, int centerY)
+        {
+            ControlsProfile profile = keyboard.Profile;
+            keyboard.Profile = profile.WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new([Microsoft.Xna.Framework.Input.Keys.F22], []));
+            Color[] remapped = Draw();
+            Assert.True(Changed(before, remapped, 65, centerY - 12, 410, centerY + 12) > 20);
+            Assert.Equal(0, Changed(before, remapped, 65, centerY + 14, 410, 615));
+            keyboard.Profile = profile;
+        }
 
         Color[] Draw(bool automatic = false)
         {

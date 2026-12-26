@@ -59,6 +59,11 @@ public sealed class Ff9FieldRendererTests
         }
         world.Draw(capture, session);
         var first = capture.Triangles.First(item => item.Material.Texture != null);
+        TriangleMaterial water = capture.Triangles.First(item => item.Material is { Texture.Width: 128, Texture.Height: 64, Detail: not null }).Material;
+        Assert.Equal(TriangleSampler.BilinearWrap, water.Sampler);
+        Assert.Equal(7, TextureMipmaps.Get(water.Texture!).Count);
+        Assert.Equal(TriangleSampler.BilinearWrap, water.Detail!.Sampler);
+        Assert.Equal(9, TextureMipmaps.Get(water.Detail.Texture).Count);
         int count = capture.Triangles.Count;
         Assert.NotNull(world.PlayerPosition);
         world.Unload();
@@ -469,7 +474,38 @@ public sealed class Ff9FieldRendererTests
         Assert.Equal(TriangleBlend.Alpha, shadow.Material.Blend);
         Assert.False(shadow.Material.DepthWrite);
         Assert.Equal(TriangleSampler.LinearClamp, world.Shadow.Sampler());
-        Assert.Equal(TriangleSampler.LinearWrap, world.Clouds.Sampler());
+        Assert.Equal(TriangleSampler.BilinearWrap, world.Clouds.Sampler());
+    }
+
+    [Fact]
+    public void WorldLandmarksUseTheFogRangeBoundByTheirOwnVertexShader()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX world effects.");
+        using Ff9Resources resources = new(path);
+        Ff9WorldRenderer renderer = new(resources);
+        WorldState state = new() { Scenario = 2540 };
+        WorldResources world = resources.LoadWorld(9002, 1, state.Scenario);
+        Assert.True(world.TwisterActive);
+        Capture capture = new();
+
+        Ff9WorldRenderer.View twister = View(world.Landmarks.Twister);
+        renderer.DrawLandmarks(capture, world, state, 16, twister, lateTwister: false);
+        var ranges = capture.Triangles.ToLookup(item => item.Material.Blend, item => item.Material.FogProfile);
+        Assert.Same(twister.TerrainFog, Assert.Single(ranges[TriangleBlend.Replace].Distinct()));
+        Assert.Same(twister.ActorFog, Assert.Single(ranges[TriangleBlend.OneSourceAlpha].Distinct()));
+
+        capture.Triangles.Clear();
+        Ff9WorldRenderer.View windmill = View(world.Landmarks.Windmill);
+        renderer.DrawLandmarks(capture, world, state, 16, windmill, lateTwister: true);
+        Assert.Same(windmill.TerrainFog, Assert.Single(capture.Triangles.Select(item => item.Material.FogProfile).Distinct()));
+
+        Ff9WorldRenderer.View View(Vector3 center)
+        {
+            Vector3 eye = center + new Vector3(0, 38, 60);
+            Memoria.FF9.Runtime.WorldCamera camera = new(eye, center + Vector3.UnitY * 15, 43.75f, 64, 102, world.Weather[0]) { HasMist = true, Projection = world.Projection };
+            return new Ff9WorldRenderer.View(camera, 640, 448);
+        }
     }
 
     [Fact]
@@ -481,12 +517,13 @@ public sealed class Ff9FieldRendererTests
         Ff9WorldRenderer renderer = new(resources);
         WorldResources world = resources.LoadWorld(9008, 4, 11100);
         Vector3 core = world.Landmarks.Core;
-        Memoria.FF9.Runtime.WorldCamera camera = new(core - 24 * Vector3.UnitZ, core, 45, 50, 140, world.Weather[3]) { Projection = world.Projection };
+        Memoria.FF9.Runtime.WorldCamera camera = new(core - 24 * Vector3.UnitZ, core, 45, 50, 140, world.Weather[3]) { HasMist = true, Projection = world.Projection };
         Ff9WorldRenderer.View view = new(camera, 640, 448);
         WorldStorm storm = new();
         storm.Arcs[8] = 1536;
         Capture capture = new();
         renderer.DrawStorm(capture, world, storm, 0, view);
+        Assert.Same(view.GlobalFog, Assert.Single(capture.Triangles.Select(item => item.Material.FogProfile).Distinct()));
         var texture = capture.Triangles[^1].Material.Texture;
         TriangleVertex[] arcs = capture.Triangles.Where(item => item.Material.Texture == texture).Select(item => item.Vertex).ToArray();
         Assert.Equal(WorldStorm.Count * world.EffectModel(WorldEffect.Arch).Mesh.Indices.Length / 3, arcs.Length);

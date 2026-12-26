@@ -632,11 +632,11 @@ public static class BattleRuntimeTests
         progress.Party.Members[0].Hp = 20;
         Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 0);
         ChooseFirstSpell();
-        Require(battle.SelectedAbility == 1 && battle.CanGroup && battle.SelectedMask == 1, "Cure starts on one friend");
+        Require(battle.SelectedAbility == 1 && battle.CanGroup && !battle.GroupSelected && battle.SelectedMask == 1, "Cure starts on one friend");
         Press(0x400);
-        Require(battle.SelectedMask == 3, "left shoulder selects the entire party");
+        Require(battle.GroupSelected && battle.MenuSwitchTarget == null && battle.SelectedMask == 3, "left shoulder selects the entire party during targeting");
         Press(0x800);
-        Require(battle.SelectedMask == 1, "right shoulder returns to the original target");
+        Require(!battle.GroupSelected && battle.SelectedMask == 1, "right shoulder returns to the original target");
         Press(Ff9Session.SpecialButton);
         Require(battle.SelectedMask == 3, "group selection matches the allied party");
         Press(Ff9Session.ConfirmButton);
@@ -714,15 +714,19 @@ public static class BattleRuntimeTests
             battle.Tick();
         }
         Require(battle.ReadySlot == 2, "the first charged actor keeps the cursor");
+        Require(battle.MenuSwitchTarget == null, "Menu first opens the command list");
         Press(Ff9Session.MenuButton);
+        Require(battle.MenuSwitchTarget?.Slot == 1, "the next charged actor is visible in the command list");
         progress.Ticks = battle.Frame;
         Ff9Battle.Snapshot saved = battle.Capture(false);
         Ff9Battle legacy = Ff9Battle.Restore(resources, progress, globals, saved with { Input = saved.Input with { ReadyOrder = null } }, retainEffectGraphics: false);
         Require(legacy.ReadySlot == 2 && legacy.Capture(false).Input.ReadyOrder is [2, 0, 1], "older snapshots keep the active cursor ahead of other full gauges");
 
         battle = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+        Require(battle.MenuSwitchTarget?.Slot == 1, "restoring the menu keeps the next charged actor");
         Press(Ff9Session.MenuButton);
         Require(battle.ReadySlot == 1 && battle.Choices.Count > 0 && battle.Actions.Count == 0, "Menu rotates charged actors in saved arrival order without spending a turn");
+        Require(battle.MenuSwitchTarget?.Slot == 0, "the hint follows the ready queue");
         Press(Ff9Session.MenuButton);
         Require(battle.ReadySlot == 0 && battle.Choices.Count > 0, "the last waiting actor gets the next turn");
         ((IBattleEventHost)battle).WriteMember(2, 36, 0);

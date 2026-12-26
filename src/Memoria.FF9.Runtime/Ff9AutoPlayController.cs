@@ -9,6 +9,8 @@ namespace Memoria.FF9.Runtime;
 /// <summary>Observes the same event objects, input edges and field geometry as an interactive player.</summary>
 public sealed class Ff9AutoPlayController
 {
+    private const float PromptDistance = 280;
+
     internal sealed class VisitTracker
     {
         private FieldState? previous;
@@ -173,7 +175,7 @@ public sealed class Ff9AutoPlayController
             return Ff9AutoPlayRoute.TrapCorridorInput(session, player.Position);
         }
         Vector3? promptTarget = Ff9AutoPlayRoute.PromptTarget(session, scenario);
-        if (promptTarget is Vector3 target && field.Bubble.HasValue && Vector3.Distance(target, player.Position) < 280)
+        if (promptTarget is Vector3 target && field.Bubble.HasValue && Vector3.Distance(target, player.Position) < PromptDistance)
         {
             path.Clear();
             return confirm;
@@ -243,7 +245,7 @@ public sealed class Ff9AutoPlayController
                 {
                     return default;
                 }
-                if (!FindRoute(player, destination, player.Size * 8, []))
+                if (!FindRoute(player, destination, player.Size * 8, [], approachPrompt: promptTarget.HasValue))
                 {
                     failedRoute = (field.Map, scenario, player.Position, destination, field.Frame);
                     return default;
@@ -463,7 +465,7 @@ public sealed class Ff9AutoPlayController
         }
     }
 
-    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region, FieldActor? contactTarget = null, int tag = 0)
+    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region, FieldActor? contactTarget = null, int tag = 0, bool approachPrompt = false)
     {
         if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
@@ -486,6 +488,8 @@ public sealed class Ff9AutoPlayController
         const float stride = 30;
         float cell = stride / MathF.Sqrt(2);
         queue.Enqueue(new Step(from, session.State.Contact, default, null, 0), 0);
+        Step? approach = null;
+        float nearest = PromptDistance * PromptDistance;
         while (queue.TryDequeue(out Step? node, out _) && seen.Count < 16384)
         {
             Vector2 point = new(node.Position.Position.X, node.Position.Position.Z);
@@ -494,25 +498,22 @@ public sealed class Ff9AutoPlayController
                 continue;
             }
 
+            // Some scripted prompts sit beyond the walkable edge. Keep the
+            // nearest reachable step in range, even for a small party leader.
+            // Only a live prompt can confirm the interaction.
+            float distanceSquared = Vector3.DistanceSquared(destination, node.Position.Position);
+            if (approachPrompt && distanceSquared < nearest)
+            {
+                nearest = distanceSquared;
+                approach = node;
+            }
             bool reached = contactTarget != null
                 ? session.FindContact(player, node.Position.Position, tag, out _) == contactTarget
-                : region.Length > 0 ? Ff9Session.InRegion(region, point) : Vector3.Distance(destination, node.Position.Position) < radius;
+                : region.Length > 0 ? Ff9Session.InRegion(region, point) : distanceSquared < radius * radius;
             if (reached)
             {
-                Stack<FieldInput> reversed = [];
-                while (node.Previous != null)
-                {
-                    for (int tick = node.Previous.Count; tick < node.Count; tick++)
-                    {
-                        reversed.Push(node.Input);
-                    }
-                    node = node.Previous;
-                }
-                foreach (FieldInput input in reversed)
-                {
-                    path.Enqueue(input);
-                }
-                return true;
+                approach = node;
+                break;
             }
 
             foreach (FieldInput input in Directions)
@@ -539,6 +540,23 @@ public sealed class Ff9AutoPlayController
                 }
             }
         }
-        return false;
+        if (approach == null || approachPrompt && approach.Previous == null)
+        {
+            return false;
+        }
+        Stack<FieldInput> reversed = [];
+        while (approach.Previous != null)
+        {
+            for (int tick = approach.Previous.Count; tick < approach.Count; tick++)
+            {
+                reversed.Push(approach.Input);
+            }
+            approach = approach.Previous;
+        }
+        foreach (FieldInput input in reversed)
+        {
+            path.Enqueue(input);
+        }
+        return true;
     }
 }

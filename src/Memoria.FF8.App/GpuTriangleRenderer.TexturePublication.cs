@@ -59,9 +59,10 @@ public sealed partial class GpuTriangleRenderer
                 }
                 else
                 {
-                    Texture2D texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
+                    Texture2D texture = CreateRgbaTexture(image);
                     prepared.Add((image, texture, RgbaTextureBytes(image), null));
                     texture.SetData(image.Pixels);
+                    UploadMipmaps(texture, image);
                 }
             }
         }

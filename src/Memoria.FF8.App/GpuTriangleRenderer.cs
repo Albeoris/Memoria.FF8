@@ -677,7 +677,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 }
                 if (batch.Material.Detail != null)
                 {
-                    device.SamplerStates[DetailSlot] = SamplerState.LinearWrap;
+                    device.SamplerStates[DetailSlot] = HardwareSampler(batch.Material.Detail.Sampler);
                 }
                 if (!fieldShadowPass && fieldShadowTarget is not null)
                 {
@@ -782,7 +782,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         effect.Parameters[TextureSizeNames[slot]].SetValue(new Vector2(image.Width, image.Height));
     }
 
-    private static SamplerState HardwareSampler(TriangleSampler sampler)
+    private SamplerState? bilinearClamp;
+    private SamplerState? bilinearWrap;
+
+    private SamplerState HardwareSampler(TriangleSampler sampler)
     {
         return sampler switch
         {
@@ -790,7 +793,20 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             TriangleSampler.PointWrap => SamplerState.PointWrap,
             TriangleSampler.LinearClamp or TriangleSampler.LinearLegacyClamp => SamplerState.LinearClamp,
             TriangleSampler.LinearWrap => SamplerState.LinearWrap,
+            TriangleSampler.BilinearClamp => bilinearClamp ??= BilinearSampler(TextureAddressMode.Clamp),
+            TriangleSampler.BilinearWrap => bilinearWrap ??= BilinearSampler(TextureAddressMode.Wrap),
             _ => throw new NotSupportedException("Unsupported triangle sampler.")
+        };
+    }
+
+    private static SamplerState BilinearSampler(TextureAddressMode mode)
+    {
+        return new SamplerState
+        {
+            AddressU = mode,
+            AddressV = mode,
+            AddressW = mode,
+            Filter = Microsoft.Xna.Framework.Graphics.TextureFilter.LinearMipPoint
         };
     }
 
@@ -1024,7 +1040,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         if (texture is null)
         {
-            texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
+            texture = CreateRgbaTexture(image);
             try
             {
                 UploadTexture(texture, image, decodedPixels);
@@ -1055,6 +1071,59 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
     }
 
+    private Texture2D CreateRgbaTexture(PixelImage image)
+    {
+        return new Texture2D(device, image.Width, image.Height, TextureMipmaps.Get(image).Count != 0, SurfaceFormat.Color);
+    }
+
+    private static void UploadMipmaps(Texture2D texture, PixelImage image)
+    {
+        if (texture.LevelCount == 1)
+        {
+            return;
+        }
+
+        IReadOnlyList<PixelImage> levels = TextureMipmaps.Get(image);
+        for (int i = 0; i < levels.Count; i++)
+        {
+            Rgba32[] pixels = levels[i].Pixels;
+            texture.SetData(i + 1, null, pixels, 0, pixels.Length);
+        }
+    }
+
+    private int PreloadTextureRows(Texture2D texture, PixelImage image, int budget, ref int level, ref int row, Rgba32[]? decodedPixels = null)
+    {
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
+        if (previousShadowTextures.ContainsKey(image))
+        {
+            InvalidateFieldShadow();
+        }
+
+        int uploaded = 0;
+        while (level < texture.LevelCount)
+        {
+            PixelImage source = level == 0 ? image : TextureMipmaps.Get(image)[level - 1];
+            int rowBytes = source.Width * 4;
+            int rows = Math.Min(source.Height - row, (budget - uploaded) / rowBytes);
+            if (rows == 0)
+            {
+                break;
+            }
+
+            Rgba32[] pixels = level == 0 && decodedPixels != null ? decodedPixels : source.Pixels;
+            texture.SetData(level, new Rectangle(0, row, source.Width, rows), pixels, row * source.Width, rows * source.Width);
+            RecordTextureUpload(rows * rowBytes);
+            uploaded += rows * rowBytes;
+            row += rows;
+            if (row == source.Height)
+            {
+                level++;
+                row = 0;
+            }
+        }
+        return uploaded;
+    }
+
     private void UploadTexture(Texture2D texture, PixelImage image, Rgba32[]? decodedPixels = null)
     {
         using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
@@ -1078,7 +1147,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         Rgba32[] pixels = decodedPixels ?? image.Pixels;
         texture.SetData(pixels);
-        RecordTextureUpload((long)pixels.Length * 4);
+        UploadMipmaps(texture, image);
+        RecordTextureUpload(RgbaTextureBytes(image));
     }
 
     private void UploadTextureRegions(Texture2D texture, PixelImage image, ReadOnlySpan<TexturePixelRegion> regions)
@@ -1260,6 +1330,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         centreCaptureTarget?.Dispose();
         centreCaptureEffect?.Dispose();
         centreCaptureBatch?.Dispose();
+        bilinearClamp?.Dispose();
+        bilinearWrap?.Dispose();
         streamBuffer?.Dispose();
         screenStreamBuffer?.Dispose();
         DisposeTerrainBuffers();

@@ -24,8 +24,23 @@ internal sealed class UnityTextureCache
 
     public static PixelImage Decode(UnityTexture2D texture)
     {
-        PixelImage image = new(texture.Width, texture.Height);
-        texture.DecodeRgba32(MemoryMarshal.AsBytes(image.Pixels.AsSpan()));
+        PixelImage image = DecodeLevel(texture, 0);
+        if (texture.MipCount > 1)
+        {
+            PixelImage[] levels = new PixelImage[texture.MipCount - 1];
+            for (int level = 1; level < texture.MipCount; level++)
+            {
+                levels[level - 1] = DecodeLevel(texture, level);
+            }
+            TextureMipmaps.Attach(image, levels);
+        }
+        return image;
+    }
+
+    private static PixelImage DecodeLevel(UnityTexture2D texture, int level)
+    {
+        PixelImage image = new(Math.Max(1, texture.Width >> level), Math.Max(1, texture.Height >> level));
+        texture.DecodeRgba32(MemoryMarshal.AsBytes(image.Pixels.AsSpan()), level);
         return image;
     }
 }

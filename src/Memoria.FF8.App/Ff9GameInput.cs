@@ -37,7 +37,6 @@ internal sealed class Ff9GameInput
         {
             down |= Ff9Session.SpecialButton;
         }
-        pending |= down & ~held.Buttons;
         if (input.Confirm)
         {
             pending |= Ff9Session.ConfirmButton;
@@ -47,10 +46,10 @@ internal sealed class Ff9GameInput
             pending |= Ff9Session.CancelButton;
         }
 
-        // FFIX direction bits are ordered up, right, down, left. On the field,
-        // positive world Z points away from the camera.
+        // Keep script and menu direction buttons in up, right, down, left order.
         down |= z > 0 ? 0x10 : z < 0 ? 0x40 : 0;
         down |= x > 0 ? 0x20 : x < 0 ? 0x80 : 0;
+        pending |= down & ~held.Buttons;
         pending |= input.MenuVertical < 0 ? 0x10 : input.MenuVertical > 0 ? 0x40 : 0;
         pending |= input.MenuHorizontal > 0 ? 0x20 : input.MenuHorizontal < 0 ? 0x80 : 0;
         if (x != 0 || z != 0)
@@ -60,9 +59,17 @@ internal sealed class Ff9GameInput
         held = new FieldInput(down, x, z);
     }
 
-    public FieldInput Take()
+    public FieldInput Take(FieldState? field = null)
     {
         (int x, int z) = motion ?? (held.X, held.Z);
+        if (field != null && (x != 0 || z != 0))
+        {
+            // Desktop keys and gamepads use the second TWIST byte. Only the
+            // walk vector rotates. Scripts still poll the original buttons.
+            float angle = (field.AnalogTwist + 1) * (MathF.Tau / 256);
+            (float sin, float cos) = MathF.SinCos(angle);
+            (x, z) = ((int)MathF.Round(x * cos + z * sin), (int)MathF.Round(z * cos - x * sin));
+        }
         FieldInput input = new(held.Buttons | pending, x, z);
         motion = null;
         pending = 0;

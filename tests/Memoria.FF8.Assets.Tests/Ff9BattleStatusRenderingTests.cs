@@ -5,6 +5,7 @@ using Memoria.FF8.Rendering;
 using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -146,18 +147,33 @@ public sealed class Ff9BattleStatusRenderingTests
         Sink sink = new();
         Check(938, ["image9", "image10"], TriangleSampler.LinearClamp);
         Check(300, ["image4"], TriangleSampler.LinearWrap);
+        Check(367, ["image5"], TriangleSampler.LinearWrap);
 
         void Check(int id, string[] names, TriangleSampler sampler)
         {
             Ff9Battle battle = new(resources.LoadBattle(id), Leader(resources), resources.Party, new byte[2048], seed: 26);
             renderer.Draw(sink, battle, 640, 440);
-            var pages = resources.ReadBattleBackground(id).Pose().Select(part => part.Texture).OfType<Memoria.Unity.Formats.UnityTexture2D>()
-                .Where(texture => names.Contains(texture.Name)).Select(texture => texture.DecodeRgba32()).ToArray();
+            var pages = resources.ReadBattleBackground(id).Pose().Select(part => part.Texture).OfType<UnityTexture2D>()
+                .Where(texture => names.Contains(texture.Name)).Select(texture => (Source: texture, Pixels: texture.DecodeRgba32())).ToArray();
             Assert.Equal(names.Length, pages.Length);
-            TriangleMaterial[] visible = sink.Layers.Select(layer => layer.Material)
-                .Where(material => material.Texture != null && pages.Any(bytes => MemoryMarshal.AsBytes(material.Texture.Pixels.AsSpan()).SequenceEqual(bytes))).ToArray();
-            Assert.NotEmpty(visible);
-            Assert.All(visible, material => Assert.Equal(sampler, material.Sampler));
+            foreach (var page in pages)
+            {
+                TriangleMaterial[] visible = sink.Layers.Select(layer => layer.Material)
+                    .Where(material => material.Texture != null && MemoryMarshal.AsBytes(material.Texture.Pixels.AsSpan()).SequenceEqual(page.Pixels)).ToArray();
+                Assert.NotEmpty(visible);
+                Assert.All(visible, material => Assert.Equal(sampler, material.Sampler));
+                CheckMipmaps(page.Source, visible[0].Texture!);
+            }
+        }
+    }
+
+    private static void CheckMipmaps(UnityTexture2D source, PixelImage image)
+    {
+        IReadOnlyList<PixelImage> levels = TextureMipmaps.Get(image);
+        Assert.Equal(source.MipCount - 1, levels.Count);
+        for (int i = 0; i < levels.Count; i++)
+        {
+            Assert.Equal(source.DecodeRgba32(i + 1), MemoryMarshal.AsBytes(levels[i].Pixels.AsSpan()).ToArray());
         }
     }
 
@@ -176,7 +192,10 @@ public sealed class Ff9BattleStatusRenderingTests
         TriangleDetail stone = Assert.Single(sink.Details);
         Assert.True(stone.Luminance);
         Assert.Equal(0.5f, stone.Strength);
-        Assert.Equal(resources.ReadBattleDetail().DecodeRgba32(), MemoryMarshal.AsBytes(stone.Texture.Pixels.AsSpan()).ToArray());
+        Assert.Equal(TriangleSampler.BilinearWrap, stone.Sampler);
+        UnityTexture2D source = resources.ReadBattleDetail();
+        Assert.Equal(source.DecodeRgba32(), MemoryMarshal.AsBytes(stone.Texture.Pixels.AsSpan()).ToArray());
+        CheckMipmaps(source, stone.Texture);
         Assert.True(sink.BodyArea > sink.StoneArea && sink.StoneArea > 0);
     }
 

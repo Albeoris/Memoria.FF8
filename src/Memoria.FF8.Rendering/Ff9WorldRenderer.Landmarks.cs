@@ -10,7 +10,7 @@ public sealed partial class Ff9WorldRenderer
 {
     private const float WorldAngle = MathF.Tau / 4096;
 
-    private void DrawLandmarks(ITriangleRenderer target, WorldResources world, WorldState state, int frame, View view, bool lateTwister)
+    internal void DrawLandmarks(ITriangleRenderer target, WorldResources world, WorldState state, int frame, View view, bool lateTwister)
     {
         if (view.Visible(world.Landmarks.Windmill))
         {
@@ -85,7 +85,6 @@ public sealed partial class Ff9WorldRenderer
         UnityRenderState pass = UnityRenderState.From(model.Pass, reciprocalDepth: false);
         Vector4 tint = effect == WorldEffect.Windmill ? new Vector4(view.Weather.SurfaceLight, 1) : Vector4.One;
         bool twister = surface.ShaderName == "WorldMap/Twister_Abr_1";
-        bool radial = twister || surface.ShaderName == "WorldMap/TwisterCore_Abr_0";
         if (surface.ShaderName == "Particles/Alpha Blended")
         {
             Vector4 color = surface.Properties!.Colors["_TintColor"];
@@ -100,7 +99,13 @@ public sealed partial class Ff9WorldRenderer
             FogColor = view.Weather.Fog * (twister ? 0.1f : 1),
             FogStart = view.FogStart,
             FogEnd = view.FogEnd,
-            FogProfile = radial ? view.ActorFog : view.GlobalFog
+            FogProfile = model.RadialFog switch
+            {
+                WorldFogRange.None => view.GlobalFog,
+                WorldFogRange.Scene => view.TerrainFog,
+                WorldFogRange.Actor => view.ActorFog,
+                _ => throw new NotSupportedException($"Unknown world fog range {model.RadialFog}.")
+            }
         };
         DrawMesh(target, view, transform * view.Transform, mesh.Vertices, mesh.Uvs, mesh.Indices, tint, false, Vector2.One, Vector2.Zero, material, view.Radius, pass.Cull, reflected: true);
     }

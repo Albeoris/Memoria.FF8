@@ -33,7 +33,7 @@ public sealed partial class Ff9WorldRenderer
         Vector2 scale = second.Scale / main.Scale;
         Vector2 offset = second.Offset - main.Offset * scale;
         offset.Y = 1 - scale.Y - offset.Y;
-        TriangleDetail layer = new(textures.Get(detail), scale, offset, 1 / (1 - distance), 1 - material.Floats["_AlphaDetail"], material.Floats["_Brightness"]) { ProjectedDepth = true };
+        TriangleDetail layer = new(textures.Get(detail), scale, offset, 1 / (1 - distance), 1 - material.Floats["_AlphaDetail"], material.Floats["_Brightness"]) { ProjectedDepth = true, Sampler = detail.Sampler() };
         details.Add(surface, layer);
         return layer;
     }

@@ -8,7 +8,7 @@ namespace Memoria.FF8;
 public sealed partial class GpuTriangleRenderer
 {
 
-    private static long RgbaTextureBytes(PixelImage image) => (long)image.Width * image.Height * 4;
+    private static long RgbaTextureBytes(PixelImage image) => TextureMipmaps.RgbaBytes(image);
 
     private static Bc7TextureLevel? ImageBlocks(PixelImage image) => TextureRegionUpdates.Find(image) is null ? Bc7TextureLevel.Find(image) : null;
 

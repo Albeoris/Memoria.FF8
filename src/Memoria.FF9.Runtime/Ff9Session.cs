@@ -54,11 +54,20 @@ public sealed partial class Ff9Session : IEventHost
         return CurrentView().Center;
     }
 
+    public bool CanSkipMovie => State.Movie is { Playing: true, Ended: false } ||
+        State.Map == OpeningField && !State.UserControl && State.Movie is not { Playing: true };
+
     public void SkipMovie()
     {
         if (State.Movie is { Playing: true } movie)
         {
             movie.Ticks = movie.TotalTicks;
+        }
+        else if (CanSkipMovie)
+        {
+            // The opening script prepares and starts playback on separate ticks.
+            // Retain a press before the first image, even across a quick save.
+            State.OpeningSkipRequested = true;
         }
     }
 
@@ -540,6 +549,11 @@ public sealed partial class Ff9Session : IEventHost
             case 2:
                 MovieState movie = State.Movie ?? throw new InvalidDataException("Movie playback requires a prepared movie.");
                 movie.Playing = true;
+                if (State.Map == OpeningField && State.OpeningSkipRequested)
+                {
+                    State.OpeningSkipRequested = false;
+                    SkipMovie();
+                }
                 break;
             case 5:
                 if (State.Movie != null)

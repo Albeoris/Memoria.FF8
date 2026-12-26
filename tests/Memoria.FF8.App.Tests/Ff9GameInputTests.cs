@@ -5,6 +5,35 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9GameInputTests
 {
     [Theory]
+    [InlineData(0, 25, 1024)]
+    [InlineData(63, 1024, 0)]
+    [InlineData(127, 0, -1024)]
+    [InlineData(168, -865, -548)]
+    [InlineData(191, -1024, 0)]
+    [InlineData(255, 0, 1024)]
+    public void Field_movement_uses_the_desktop_twist_but_button_polls_see_the_original_direction(int twist, int x, int z)
+    {
+        FieldState field = new() { Twist = 182, AnalogTwist = twist };
+        Ff9GameInput input = new();
+        input.Sample(new Runtime.InputFrame(0, -1, false, false, false, false), 0);
+        FieldInput expected = new(0x10, x, z);
+        Assert.Equal(expected, input.Take(field));
+        Assert.Equal(expected, input.Take(field));
+        Assert.Equal(new FieldInput(0x10, 0, 1024), input.Take());
+    }
+
+    [Fact]
+    public void Diagonal_tap_keeps_its_direction_bits_and_is_rotated_once_at_consumption()
+    {
+        FieldState field = new() { AnalogTwist = 63 };
+        Ff9GameInput input = new();
+        input.Sample(new Runtime.InputFrame(0.5f, -0.75f, false, false, false, false), 0);
+        input.Sample(default, 0);
+        Assert.Equal(new FieldInput(0x30, 768, -512), input.Take(field));
+        Assert.Equal(default, input.Take(field));
+    }
+
+    [Theory]
     [InlineData(0x01, 0x100)]
     [InlineData(0x02, 0x200)]
     [InlineData(0x04, 0x400)]

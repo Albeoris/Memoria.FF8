@@ -17,6 +17,8 @@ public sealed partial class Ff9Battle
     public int ChoiceIndex { get; private set; }
     public bool ChoosingTarget => _aiming;
     public bool SecondCast => _firstCast.HasValue;
+    public BattleUnit? MenuSwitchTarget => _choices.Count != 0 && !_aiming && !_firstCast.HasValue && _readyOrder.Count > 1 ? Unit(_readyOrder[1]) : null;
+    public bool GroupSelected => _group && CanGroup;
     public bool CanGroup => SelectedAction == BattleActionKind.Spell && SelectedAbility >= 0 && _catalog.Abilities[SelectedAbility].Cursor is >= 3 and <= 5;
     public int SelectedMask => SelectedTarget < 0 || _choices.Count != 0 && !_aiming ? 0 : TargetMask(SelectedAbility, _group);
 
@@ -72,12 +74,12 @@ public sealed partial class Ff9Battle
         MenuInput input = new(pressed);
         if (_choices.Count > 0)
         {
-            if (!_aiming && !_firstCast.HasValue && (pressed & Ff9Session.MenuButton) != 0 && _readyOrder.Count > 1)
+            if ((pressed & Ff9Session.MenuButton) != 0 && MenuSwitchTarget is { } next)
             {
                 _readyOrder.RemoveAt(0);
                 _readyOrder.Add(unit.Slot);
                 ResetSelection();
-                OpenChoices(Unit(_readyOrder[0]));
+                OpenChoices(next);
                 return;
             }
             UpdateChoices(unit, input);
