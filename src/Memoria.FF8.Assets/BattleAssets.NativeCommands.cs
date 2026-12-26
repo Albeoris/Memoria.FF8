@@ -12,9 +12,9 @@ public sealed partial class BattleAssets
 
     public BattleNativeCommandBinding ReadNativeCommand(byte command)
     {
-        if (command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand)
+        if (EngineGuardianAbilities.FindStandaloneCommand(command) is { } skill)
         {
-            return new(command, command == EngineGuardianAbilities.TauntCommand ? "Taunt" : "Sight Unseeing", 0x50, 0);
+            return new(command, skill.Name, 0x50, 0);
         }
         if (command >= battleKernel.BattleCommands.Count)
         {

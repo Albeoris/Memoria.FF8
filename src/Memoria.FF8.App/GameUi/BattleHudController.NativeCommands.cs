@@ -98,10 +98,6 @@ public sealed partial class BattleHudController
 
     private string CommandLabel(BattleCommandPresentation command)
     {
-        if (command.Ability == BattleAbility.Magic && SelectedActor is { } caster && session.UsesBloodMagic(caster.Id))
-        {
-            return FormatBattleText(command.Name);
-        }
         if (command.Ability == BattleAbility.LimitBreak && SelectedActor?.NativeLimitFamilies is { Count: > 1 } && (SelectingNativeLimitFamilies || !SelectingAction && !SelectingTarget))
         {
             return SystemText("battle.ui.limitfamilies.command", "Limit Break");

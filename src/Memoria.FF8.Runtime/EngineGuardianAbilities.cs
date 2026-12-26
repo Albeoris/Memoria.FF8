@@ -33,6 +33,11 @@ public static class EngineGuardianAbilities
 
     public static bool IsKnown(string? key) => Skills.Any(skill => skill.Key == key);
 
+    public static Skill? FindStandaloneCommand(int command)
+    {
+        return command is TauntCommand or SightUnseeingCommand ? Skills.Single(skill => skill.Command == command) : null;
+    }
+
     internal static ImmutableArray<NativeGuardianForceAbilityExtension> Bind(ImmutableArray<NativeGuardianForceAbilityExtension> current, IEnumerable<string> requested)
     {
         HashSet<string> keys = requested.ToHashSet(StringComparer.Ordinal);

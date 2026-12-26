@@ -4,6 +4,16 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed partial class GameplaySaveGuardianForceTests
 {
+    [Theory]
+    [InlineData(EngineGuardianAbilities.TauntCommand)]
+    [InlineData(EngineGuardianAbilities.SightUnseeingCommand)]
+    public void AForeignCommandCannotImpersonateAnEngineCommand(byte command)
+    {
+        NativeGuardianForceAbilityExtension other = new("independent/talent", 254, NativeGuardianForceAbilityKind.Command, 42, command, 0, 0, "Other", null);
+        Assert.Throws<InvalidDataException>(() => NativeGuardianForceAbilityExtension.Validate([other]));
+        NativeGuardianForceAbilityExtension.Validate([other with { Parameter = 2 }]);
+    }
+
     [Fact]
     public void NamedAbilitiesCanBeSharedAndFollowTheirKeysAcrossCatalogChanges()
     {
