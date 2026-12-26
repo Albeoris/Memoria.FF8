@@ -90,7 +90,7 @@ internal sealed partial class LauncherWindow
         updatingFf7Selection = true;
         try
         {
-            SetInstallationChoices(ff7Installations, previous, found);
+            SetInstallationChoices(ff7Installations, InstallationChoices(previous, found));
         }
         finally
         {

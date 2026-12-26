@@ -16,6 +16,9 @@ internal sealed partial class LauncherWindow
     private readonly Button startFf9 = new();
     private readonly CheckBox continueFf9 = new() { Content = Ui.Get("Ff9.Continue"), IsVisible = false };
     private bool updatingFf9Selection;
+    private bool selectFf9WhenDiscovered;
+    private int ff9SelectionVersion;
+    private int ff9BrowseVersion;
     private bool ff9InstallationPlayable;
     private string? SelectedFf9Directory => (ff9Installations.SelectedItem as GameInstallation)?.Directory;
     private string SelectedFf9Language => (ff9ResourceLanguage.SelectedItem as LanguageOption)?.Tag ?? Ff9Launch.DefaultLanguage(Ui.Culture);
@@ -38,11 +41,10 @@ internal sealed partial class LauncherWindow
         resources.Children.Add(LauncherDescription(Ui.Get("Ff9.SaveHelp")));
         panel.Children.Add(LauncherCard(Ui.Get("Core.GameInstallation"), Ui.Get("Ff9.Requirements"), resources));
 
-        ff9Installations.SelectionChanged += (_, _) =>
+        ff9Installations.SelectionChanged += async (_, _) =>
         {
-            if (!updatingFf9Selection)
+            if (!updatingFf9Selection && await ValidateFf9SelectionAsync())
             {
-                ValidateFf9Selection();
                 SaveFf9Selection();
                 QueueMaintenanceRefresh();
             }
@@ -57,11 +59,11 @@ internal sealed partial class LauncherWindow
         selectFf9.Click += async (_, _) => await BrowseFf9Async();
         continueFf9.IsCheckedChanged += (_, _) => UpdateFf9Controls();
         startFf9.Click += async (_, _) => await PlayAsync(game: LauncherGame.Ff9);
-        ValidateFf9Selection();
+        _ = ValidateFf9SelectionAsync();
         return panel;
     }
 
-    internal void PopulateFf9Installations(string? previous, IEnumerable<GameInstallation> found, string? preferredLanguage)
+    internal void SetFf9Languages(string? preferredLanguage)
     {
         LanguageOption[] languages =
         [
@@ -77,7 +79,6 @@ internal sealed partial class LauncherWindow
         updatingFf9Selection = true;
         try
         {
-            SetInstallationChoices(ff9Installations, previous, found);
             ff9ResourceLanguage.ItemsSource = languages;
             ff9ResourceLanguage.SelectedItem = languages.FirstOrDefault(language => string.Equals(language.Tag, preferredLanguage, StringComparison.OrdinalIgnoreCase))
                 ?? languages.First(language => language.Tag == defaultLanguage);
@@ -86,10 +87,66 @@ internal sealed partial class LauncherWindow
         {
             updatingFf9Selection = false;
         }
-        ValidateFf9Selection();
     }
 
-    private void ValidateFf9Selection()
+    private async Task DiscoverFf9InstallationsAsync(string? previous)
+    {
+        CancellationToken token = discoveryLifetime.Token;
+        List<string> warnings = [];
+        GameInstallation[] Find()
+        {
+            string? directory = GameInstallationSelection.Normalize(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR")) ?? previous;
+            return InstallationChoices(directory, GameInstallationDiscovery.Find(warnings.Add, token, LauncherGame.Ff9));
+        }
+
+        try
+        {
+            if (!await PopulateFf9InstallationsAsync(Find, token))
+            {
+                return;
+            }
+            if (selectFf9WhenDiscovered && runningGame is null && !selectedInstallationPlayable && effectiveFf7ResourceLanguage is null && ff9InstallationPlayable)
+            {
+                selectedGame.SelectedIndex = (int)LauncherGame.Ff9;
+            }
+            if (warnings.Count > 0)
+            {
+                ff9Status.Text += Environment.NewLine + string.Join(Environment.NewLine, warnings);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            ff9Status.Text = Ui.Get("Core.ScanCancelled");
+        }
+        catch (Exception exception)
+        {
+            ff9Status.Text = Ui.Get("Core.ScanFailed") + Environment.NewLine + exception.Message;
+        }
+    }
+
+    internal async Task<bool> PopulateFf9InstallationsAsync(Func<GameInstallation[]> find, CancellationToken cancellation = default)
+    {
+        int version = ++ff9SelectionVersion;
+        GameInstallation[] choices = await Task.Run(find, cancellation);
+        if (version != ff9SelectionVersion || cancellation.IsCancellationRequested || updateLifetime.IsCancellationRequested)
+        {
+            return false;
+        }
+        updatingFf9Selection = true;
+        try
+        {
+            SetInstallationChoices(ff9Installations, choices);
+        }
+        finally
+        {
+            updatingFf9Selection = false;
+        }
+        return await ValidateFf9SelectionAsync(version, cancellation);
+    }
+
+    private Task<bool> ValidateFf9SelectionAsync() => ValidateFf9SelectionAsync(++ff9SelectionVersion, updateLifetime.Token);
+
+    private async Task<bool> ValidateFf9SelectionAsync(int version, CancellationToken cancellation)
     {
         ff9InstallationPlayable = false;
         if (!OperatingSystem.IsWindows() || !HostPlatforms.IsSupportedArchitecture)
@@ -100,17 +157,21 @@ internal sealed partial class LauncherWindow
         {
             ff9Status.Text = Ui.Get("Core.SelectOrBrowse");
         }
-        else if (Ff9Launch.MissingResource(directory) is string missing)
-        {
-            ff9Status.Text = Ui.Get("Ff9.MissingResource", missing);
-        }
         else
         {
-            ff9InstallationPlayable = true;
-            ff9Status.Text = Ui.Get("Core.ReadyToPlay");
+            UpdateFf9Controls();
+            ff9Status.Text = "…";
+            string? missing = await Task.Run(() => Ff9Launch.MissingResource(directory));
+            if (version != ff9SelectionVersion || cancellation.IsCancellationRequested || updateLifetime.IsCancellationRequested)
+            {
+                return false;
+            }
+            ff9InstallationPlayable = missing is null;
+            ff9Status.Text = missing is null ? Ui.Get("Core.ReadyToPlay") : Ui.Get("Ff9.MissingResource", missing);
         }
         ff9Status.Foreground = ff9InstallationPlayable ? LauncherSuccess : LauncherMuted;
         UpdateFf9Controls();
+        return true;
     }
 
     private void RefreshFf9QuickSave()
@@ -134,7 +195,7 @@ internal sealed partial class LauncherWindow
         try
         {
             LauncherSettings settings = LauncherSettings.Load(LauncherSettings.DefaultPath);
-            (settings with { Ff9GameDirectory = SelectedFf9Directory, Ff9ResourceLanguage = SelectedFf9Language }).Save(LauncherSettings.DefaultPath);
+            (settings with { Ff9GameDirectory = SelectedFf9Directory ?? settings.Ff9GameDirectory, Ff9ResourceLanguage = SelectedFf9Language }).Save(LauncherSettings.DefaultPath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -151,12 +212,23 @@ internal sealed partial class LauncherWindow
             {
                 return;
             }
-            if (Ff9Launch.MissingResource(directory) is string missing)
+            int version = ff9SelectionVersion;
+            int request = ++ff9BrowseVersion;
+            string? missing = await Task.Run(() => Ff9Launch.MissingResource(directory));
+            if (request != ff9BrowseVersion || version != ff9SelectionVersion || updateLifetime.IsCancellationRequested)
+            {
+                return;
+            }
+            if (missing is not null)
             {
                 await LauncherDialogs.ShowAsync(this, Ui.Get("Core.PickFolderFailed"), Ui.Get("Ff9.MissingResource", missing));
                 return;
             }
-            PopulateFf9Installations(directory, ff9Installations.Items.Cast<GameInstallation>().ToArray(), SelectedFf9Language);
+            GameInstallation[] known = ff9Installations.Items.Cast<GameInstallation>().ToArray();
+            if (!await PopulateFf9InstallationsAsync(() => InstallationChoices(directory, known)))
+            {
+                return;
+            }
             SaveFf9Selection();
             QueueMaintenanceRefresh();
         }

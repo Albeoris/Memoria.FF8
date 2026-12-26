@@ -98,12 +98,17 @@ internal sealed partial class LauncherWindow : Window
         grid.Children.Add(control);
     }
 
-    private static void SetInstallationChoices(ComboBox selector, string? previous, IEnumerable<GameInstallation> found)
+    internal static GameInstallation[] InstallationChoices(string? previous, IEnumerable<GameInstallation> found)
     {
         GameInstallation[] discovered = found.ToArray();
         IReadOnlyList<GameInstallation> choices = GameInstallationSelection.Order(previous, discovered);
-        selector.ItemsSource = choices.Select(choice => discovered.FirstOrDefault(candidate => LauncherCapabilities.PathComparer.Equals(GameInstallationSelection.Normalize(candidate.Directory), choice.Directory)) ?? choice).ToArray();
-        selector.SelectedIndex = choices.Count > 0 ? 0 : -1;
+        return choices.Select(choice => discovered.FirstOrDefault(candidate => LauncherCapabilities.PathComparer.Equals(GameInstallationSelection.Normalize(candidate.Directory), choice.Directory)) ?? choice).ToArray();
+    }
+
+    private static void SetInstallationChoices(ComboBox selector, GameInstallation[] choices)
+    {
+        selector.ItemsSource = choices;
+        selector.SelectedIndex = choices.Length > 0 ? 0 : -1;
     }
 
     private async Task InitializeAsync()
@@ -125,8 +130,7 @@ internal sealed partial class LauncherWindow : Window
             string? previous = settings.LastGameDirectory;
             string? ff7Directory = updateResume is { Ff7Debug: true } ? updateResume.GameDirectory : settings.Ff7GameDirectory;
             PopulateFf7Installations(ff7Directory, []);
-            string? ff9Directory = GameInstallationSelection.Normalize(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR")) ?? settings.Ff9GameDirectory;
-            PopulateFf9Installations(ff9Directory, [], settings.Ff9ResourceLanguage);
+            SetFf9Languages(settings.Ff9ResourceLanguage);
             SetModelSourceDirectory(settings.ModelSourceDirectory);
             achievementsLocalOnly.IsChecked = settings.AchievementsLocalOnly;
             IReadOnlyList<GameInstallation> found = await Task.Run(() => GameInstallationDiscovery.Find(warnings.Add, discoveryLifetime.Token), discoveryLifetime.Token);
@@ -162,21 +166,12 @@ internal sealed partial class LauncherWindow : Window
             List<string> ff7Warnings = [];
             IReadOnlyList<GameInstallation> ff7Found = await Task.Run(() => GameInstallationDiscovery.Find(ff7Warnings.Add, discoveryLifetime.Token, LauncherGame.Ff7), discoveryLifetime.Token);
             PopulateFf7Installations(ff7Directory, ff7Found);
-            List<string> ff9Warnings = [];
-            IReadOnlyList<GameInstallation> ff9Found = await Task.Run(() => GameInstallationDiscovery.Find(ff9Warnings.Add, discoveryLifetime.Token, LauncherGame.Ff9), discoveryLifetime.Token);
-            PopulateFf9Installations(ff9Directory, ff9Found, settings.Ff9ResourceLanguage);
             if (updateResume?.Ff7Debug ?? (!selectedInstallationPlayable && effectiveFf7ResourceLanguage is not null))
             {
                 selectedGame.SelectedIndex = (int)LauncherGame.Ff7;
             }
-            else if (updateResume is null && !selectedInstallationPlayable && ff9InstallationPlayable)
-            {
-                selectedGame.SelectedIndex = (int)LauncherGame.Ff9;
-            }
-            if (ff9Warnings.Count > 0)
-            {
-                ff9Status.Text += Environment.NewLine + string.Join(Environment.NewLine, ff9Warnings);
-            }
+            selectFf9WhenDiscovered = updateResume is null && !selectedInstallationPlayable && effectiveFf7ResourceLanguage is null;
+            _ = DiscoverFf9InstallationsAsync(settings.Ff9GameDirectory);
             QueueMaintenanceRefresh();
             if (ff7Warnings.Count > 0)
             {
@@ -622,7 +617,10 @@ internal sealed partial class LauncherWindow : Window
         }
         if (game == LauncherGame.Ff9)
         {
-            ValidateFf9Selection();
+            if (!await ValidateFf9SelectionAsync() || busy || !IsVisible || SelectedGame != LauncherGame.Ff9)
+            {
+                return;
+            }
             if (!ff9InstallationPlayable)
             {
                 status.Text = ff9Status.Text;

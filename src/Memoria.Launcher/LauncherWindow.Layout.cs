@@ -153,6 +153,7 @@ internal sealed partial class LauncherWindow
 
         selectedGame.SelectionChanged += async (_, _) =>
         {
+            selectFf9WhenDiscovered = false;
             UpdateSelectedGamePresentation();
             ResetLauncherModGame();
             await RecheckOfficialModSelectionAsync();

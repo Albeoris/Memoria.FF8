@@ -87,14 +87,15 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
         string plugin = Path.Combine(data, "Plugins", "FF9SpecialEffectPlugin.dll");
         Assert.Equal(Path.GetRelativePath(root, plugin), Ff9Launch.MissingResource(root));
 
-        await fixture.Session.Dispatch(() =>
+        await fixture.Session.Dispatch(async () =>
         {
             LauncherWindow window = new();
             try
             {
                 ComboBox game = Get<ComboBox>(window, "selectedGame");
                 game.SelectedIndex = (int)LauncherGame.Ff9;
-                window.PopulateFf9Installations(root, [], "JP");
+                window.SetFf9Languages("JP");
+                Assert.True(await window.PopulateFf9InstallationsAsync(() => LauncherWindow.InstallationChoices(root, []), TestContext.Current.CancellationToken));
                 Button play = Get<Button>(window, "startFf9");
                 Assert.True(play.IsVisible);
                 Assert.False(play.IsEnabled);
@@ -126,6 +127,42 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
     }
 
     [Fact]
+    public async Task DelayedDiscoveryLeavesTheManualInstallationAndLanguageSelected()
+    {
+        string manual = Directory.CreateDirectory(Path.Combine(root, "manual")).FullName;
+        await fixture.Session.Dispatch(async () =>
+        {
+            LauncherWindow window = new();
+            using ManualResetEventSlim release = new(false);
+            try
+            {
+                int uiThread = Environment.CurrentManagedThreadId;
+                TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task<bool> delayed = window.PopulateFf9InstallationsAsync(() =>
+                {
+                    started.SetResult();
+                    Assert.NotEqual(uiThread, Environment.CurrentManagedThreadId);
+                    Assert.True(release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+                    return LauncherWindow.InstallationChoices(null, [new GameInstallation(root, "Steam")]);
+                }, TestContext.Current.CancellationToken);
+                await started.Task.WaitAsync(TestContext.Current.CancellationToken);
+                window.SetFf9Languages("JP");
+                Assert.True(await window.PopulateFf9InstallationsAsync(() => LauncherWindow.InstallationChoices(manual, []), TestContext.Current.CancellationToken));
+                release.Set();
+                Assert.False(await delayed);
+                ComboBox choices = Get<ComboBox>(window, "ff9Installations");
+                Assert.Equal(manual, Assert.IsType<GameInstallation>(choices.SelectedItem).Directory);
+                Assert.Equal(Ui.Get("Mods.LanguageNameJapanese"), Get<ComboBox>(window, "ff9ResourceLanguage").SelectedItem?.ToString());
+            }
+            finally
+            {
+                release.Set();
+                window.Close();
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task InstalledFf9CanStartAndResumeWithoutOtherGames()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -143,17 +180,19 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
         restored.Tick(default);
         Assert.True(restored.Progress.Ticks > session.Progress.Ticks);
 
-        await fixture.Session.Dispatch(() =>
+        await fixture.Session.Dispatch(async () =>
         {
             LauncherWindow window = new();
             try
             {
                 Get<ComboBox>(window, "selectedGame").SelectedIndex = (int)LauncherGame.Ff9;
                 string detected = Environment.GetEnvironmentVariable("MEMORIA_FF9_OTHER_GAME_DIR") ?? root;
-                window.PopulateFf9Installations(null, [new GameInstallation(detected, "Steam")], "FR");
+                window.SetFf9Languages("FR");
+                Assert.True(await window.PopulateFf9InstallationsAsync(() => LauncherWindow.InstallationChoices(null, [new GameInstallation(detected, "Steam")]), TestContext.Current.CancellationToken));
                 ComboBox choices = Get<ComboBox>(window, "ff9Installations");
                 Assert.Equal(detected, Assert.IsType<GameInstallation>(choices.SelectedItem).Directory);
-                window.PopulateFf9Installations(directory, choices.Items.Cast<GameInstallation>().ToArray(), "FR");
+                GameInstallation[] existing = choices.Items.Cast<GameInstallation>().ToArray();
+                Assert.True(await window.PopulateFf9InstallationsAsync(() => LauncherWindow.InstallationChoices(directory, existing), TestContext.Current.CancellationToken));
                 Assert.Equal(OperatingSystem.IsWindows() && HostPlatforms.IsSupportedArchitecture, Get<Button>(window, "startFf9").IsEnabled);
                 Assert.Equal(directory, Assert.IsType<GameInstallation>(choices.SelectedItem).Directory);
                 Assert.Equal(2, choices.ItemCount);
