@@ -232,6 +232,33 @@ internal static class BattleProgressTests
                 BattleScriptTests.TestEnemySkill(resources, id);
             }
         }
+        foreach (int id in new[] { 300, 326 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
+            {
+                TestTentRetry(resources, id);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_70") == "1")
+        {
+            TestPendingEat(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_107") == "1")
+        {
+            TestCasterSupport(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_116") == "1")
+        {
+            TestUndeadTarget(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_300") == "1")
+        {
+            TestPotionDiscipline(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_890") == "1")
+        {
+            TestConsecutiveRevival(resources);
+        }
         foreach (int id in new[] { 155, 160, 163 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
@@ -516,6 +543,186 @@ internal static class BattleProgressTests
         progress.Party.Members[0].Equipment[0] = 15;
         progress.Party.Members[3].Equipment[0] = 25;
         return progress;
+    }
+
+    internal static void TestTentRetry(Ff9Resources resources, int id)
+    {
+        GameProgress progress = new() { LastBattle = id };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        progress.Inventory.Clear();
+        progress.AddItem(253, 2);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, seed: id == 326 ? 6 : 2, retainEffectGraphics: false);
+        foreach (BattleUnit unit in battle.Units.Where(unit => unit.IsPlayer))
+        {
+            unit.Atb = unit.MaxAtb;
+        }
+
+        const BattleCondition ailments = BattleCondition.Blind | BattleCondition.Silence;
+        BattleUnit enemy = battle.Units.Single(unit => !unit.IsPlayer);
+        for (int tick = 0; tick < 600 && progress.ItemCount(253) == 2; tick++)
+        {
+            enemy.Atb = 0;
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(progress.ItemCount(253) == 1 && !enemy.Has(ailments), $"formation {id} needs a second attempt after a failed roll");
+        Require(battle.Capture(false).Queue.Length == 0, "other actors wait for the Tent outcome while another is available");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        for (int tick = 0; tick < 400 && resumed.ItemCount(253) > 0; tick++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick(copy.AutoPlayInput());
+        }
+        BattleUnit target = copy.Units[^1];
+        Require(resumed.ItemCount(253) == 0 && (target.Status & (uint)ailments) == (uint)ailments, $"formation {id} applies the second status roll after loading");
+        Require(target.Hp == target.MaxHp && copy.Actions.Where(action => action.Slot < 4).All(action => action is { Kind: BattleActionKind.Item, Ability: 253 }), "neither Tent undoes damage from party attacks");
+    }
+
+    internal static void TestPotionDiscipline(Ff9Resources resources)
+    {
+        foreach (int hp in new[] { 4, 154 })
+        {
+            GameProgress progress = PhysicalTeam(resources, 300);
+            progress.Party.Slots = [0, -1, -1, -1];
+            progress.Party.Members[0].MaxHp = 400;
+            progress.Party.Members[0].Hp = hp;
+            progress.Inventory.Clear();
+            progress.AddItem(236, 1);
+            byte[] globals = new byte[2048];
+            Ff9Battle initial = new(resources.LoadBattle(300), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+            BattleAction storm = new(0, BattleActionKind.EnemyCommand, 4, 1, 0, 93, 396, false, false);
+            Ff9Battle.Snapshot saved = initial.Capture(false) with { Actions = [storm] };
+            Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, false);
+            Ff9Battle.Command order = PlanTurn(battle, 0);
+            if (hp == 4)
+            {
+                Require(order is { Kind: BattleActionKind.Item, Ability: 236, TargetMask: 1 }, "single-digit HP needs immediate recovery");
+            }
+            else
+            {
+                Require(order is { Kind: BattleActionKind.Attack, TargetMask: 16 }, "one potion after the reduction is enough to resume attacking");
+            }
+        }
+    }
+
+    internal static void TestCasterSupport(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 107 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [2, 1, -1, -1];
+        progress.Inventory.Clear();
+        progress.AddItem(238, 2);
+        PartyMember caster = progress.Party.Members[1];
+        caster.Abilities = [34];
+        caster.Equipment[0] = 73;
+        caster.Magic = 30;
+        caster.Mp = 4;
+        caster.MaxMp = 88;
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(107), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        BattleAction spell = new(0, BattleActionKind.Spell, 1, 16, 34, 9, 570, false, false);
+        Ff9Battle.Snapshot saved = initial.Capture(false) with { Actions = [spell] };
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, false);
+        Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Item, Ability: 238, TargetMask: 2 }, "a weaker ally can supply Ether through the item menu");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        for (int tick = 0; tick < 240 && resumed.ItemCount(238) == 2; tick++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick();
+        }
+        Require(resumed.ItemCount(238) == 1 && copy.Units[1].Mp == caster.MaxMp, "the submitted Ether restores MP once after loading");
+        Require(PlanTurn(copy, 1) is { Kind: BattleActionKind.Spell, Ability: 34, TargetMask: 16 }, "the restored MP pays for the next offensive spell");
+    }
+
+    internal static void TestUndeadTarget(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 116 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        progress.Party.Members[0].Status |= (int)BattleCondition.Zombie;
+        progress.Party.Members[0].Hp = 1;
+        progress.Inventory.Clear();
+        progress.AddItem(236, 1);
+        progress.AddItem(240, 2);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(116), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Item, Ability: 240, TargetMask: 16 }, "Phoenix Down targets the undead monster, even with a wounded zombie on the party side");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        for (int tick = 0; tick < 240 && resumed.ItemCount(240) == 2; tick++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick();
+        }
+        Require(resumed.ItemCount(240) == 1 && copy.Units[^1].Hp is >= 0 and <= 9 && copy.Units[0].Hp == 1, "the menu item consumes one Phoenix Down and applies its undead rule");
+        if (copy.Units[^1].Alive)
+        {
+            Ff9Battle.Command order = PlanTurn(copy, 1);
+            Require(order.TargetMask == 16 && order.Kind != BattleActionKind.Item, "finish the weakened target without healing a zombie or wasting a second feather");
+        }
+    }
+
+    internal static void TestPendingEat(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 70 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Join(resources.Party, 5, false, 5, 0, 5);
+        progress.Party.Slots = [0, 5, -1, -1];
+        PartyMember striker = progress.Party.Members[0];
+        striker.Equipment[0] = 3;
+        striker.Strength = 16;
+        striker.Row = 1;
+        progress.Inventory.Clear();
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(70), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        BattleUnit enemy = battle.Units[^1];
+        enemy.Hp = enemy.MaxHp / 4 + 80;
+        Require(PlanTurn(battle, 0) is { Kind: BattleActionKind.Attack }, "the opening strike is still pending");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out _, out _);
+        Ff9Battle.Command order = PlanTurn(copy, 1);
+        Require(copy.Units[^1].Hp <= enemy.MaxHp / 4 && copy.Units[^1].Hp > 0, "Eat waits for the hit to land");
+        Require(order is { Kind: BattleActionKind.Spell, Ability: 183, TargetMask: 16 }, "the first valid turn selects Eat instead of another attack");
+    }
+
+    private static Ff9Battle.Command PlanTurn(Ff9Battle battle, int slot)
+    {
+        BattleUnit actor = battle.Units[slot];
+        actor.Atb = actor.MaxAtb;
+        for (int tick = 0; tick < 160 && !actor.Queued; tick++)
+        {
+            battle.Units[^1].Atb = 0;
+            battle.Tick(battle.AutoPlayInput());
+        }
+        return battle.Capture(false).Queue.Single(command => command.Slot == slot);
+    }
+
+    internal static void TestConsecutiveRevival(Ff9Resources resources)
+    {
+        GameProgress progress = PhysicalTeam(resources, 890);
+        progress.Party.Members[0].Hp = 0;
+        progress.Inventory.Clear();
+        progress.AddItem(240, 1);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(890), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        battle.Units[1].Atb = battle.Units[1].MaxAtb;
+        for (int tick = 0; tick < 100 && !battle.Units[1].Queued; tick++)
+        {
+            battle.Units[^1].Atb = 0;
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(battle.Capture(false).Queue is [{ Kind: BattleActionKind.Item, Ability: 240, TargetMask: 1 }], "a previous knockout remains eligible in a long follow-up encounter");
+        progress.Ticks = battle.Frame;
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        for (int tick = 0; tick < 240 && !copy.Units[0].Alive; tick++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick();
+        }
+        Require(copy.Units[0].Alive && resumed.ItemCount(240) == 0 && copy.Actions.Count(action => action.Kind == BattleActionKind.Item) == 1, "the submitted revival survives loading and spends one Phoenix Down");
     }
 
     internal static void TestReturningParty(Ff9Resources resources, int id)

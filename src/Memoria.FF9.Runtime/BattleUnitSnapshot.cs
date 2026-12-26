@@ -97,24 +97,29 @@ public sealed partial class BattleUnit
         MagicDefense = state.MagicDefense;
         MagicEvasion = state.MagicEvasion;
         Atb = state.Atb;
-        LastImpact = state.LastImpact;
         StartsPaused = state.StartsPaused;
-        TextureFrame = state.TextureFrame;
-        ShadowVisible = state.ShadowVisible;
-        SequenceFade = state.SequenceFade;
-        TextureAnimations.Clear();
-        foreach ((int id, TexturePlayback animation) in state.Textures)
-        {
-            TextureAnimations.Add(id, animation);
-        }
+        RestorePresentation(state.TextureFrame, state.Textures, state.ShadowVisible, state.LastImpact, state.SequenceFade, state.Knockout);
         BonusRegistered = state.BonusRegistered;
         EnteredAlive = state.EnteredAlive;
         Expelled = state.Expelled;
-        Knockout = state.Knockout;
         FellFromLowHp = state.FellFromLowHp;
         Queued = state.Queued;
         JumpTargets = state.JumpTargets;
         state.Steals.CopyTo(stealItems, 0);
+    }
+
+    internal void RestorePresentation(int textureFrame, Dictionary<int, TexturePlayback> textures, bool shadowVisible, BattleImpact? hit, int? fade, BattleKnockoutPose? knockout)
+    {
+        TextureFrame = textureFrame;
+        ShadowVisible = shadowVisible;
+        LastImpact = hit;
+        SequenceFade = fade;
+        Knockout = knockout;
+        TextureAnimations.Clear();
+        foreach ((int id, TexturePlayback animation) in textures)
+        {
+            TextureAnimations.Add(id, animation);
+        }
     }
 }
 

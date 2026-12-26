@@ -113,7 +113,7 @@ public sealed partial class Ff9BattleRenderer
         }
     }
 
-    private void DrawScene(ITriangleRenderer renderer, View view, Ff9Battle battle, int frame)
+    private void DrawScene(ITriangleRenderer renderer, View view, BattleSceneFrame scene, int frame)
     {
         float angle = ((long)environment.SkyRotation * frame >> 3) * MathF.Tau / 4096;
         Matrix4x4 sky = Matrix4x4.CreateScale(skyScale) * Matrix4x4.CreateRotationY(angle) * view.Camera;
@@ -126,11 +126,11 @@ public sealed partial class Ff9BattleRenderer
         foreach (int queue in passes.Queues)
         {
             DrawThrough(queue);
-            foreach (BattleUnit unit in battle.Units)
+            foreach (BattleUnit unit in scene.Units)
             {
-                if (unit.Active && (!resultFrame.HasValue || battle.Result != 1 || unit.IsPlayer))
+                if (unit.Active && (!resultFrame.HasValue || scene.Battle.Result != 1 || unit.IsPlayer))
                 {
-                    DrawActor(renderer, view, battle, unit, queue);
+                    DrawActor(renderer, view, scene, unit, queue);
                 }
             }
         }

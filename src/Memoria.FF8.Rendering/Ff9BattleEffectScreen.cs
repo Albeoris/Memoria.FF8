@@ -102,23 +102,49 @@ public sealed partial class Ff9BattleEffectRenderer
 
     private void KeepScreen(ITriangleRenderer renderer, Ff9Battle battle, BattlePerformance performance, int width, int height)
     {
+        Freeze(renderer, battle, performance, battle.Frame - 1, width, height);
+        if (pending?.Matches(battle, battle.Frame + 1, width, height) != true)
+        {
+            pending = SamplesScreen(performance, battle.Frame) ? CaptureScreen(renderer, battle, battle.Frame + 1, width, height) : null;
+        }
+    }
+
+    internal BattleStill? MissingScreen(Ff9Battle battle, int width, int height)
+    {
+        if (battle.Performance is not { Still: { } still } performance || still.Tick >= battle.Frame - 1)
+        {
+            return null;
+        }
         foreach (BattlePerformance.Playback effect in performance.Effects)
         {
             int index = battle.Frame - 1 - effect.Start;
+            if ((uint)index < effect.Frames.Count && effect.Frames[index].Snapshot == still.Tick - effect.Start &&
+                (!targets.TryGetValue(effect, out TargetState? state) || state.Snapshot?.Matches(battle, still.Tick, width, height) != true))
+            {
+                return still;
+            }
+        }
+        return null;
+    }
+
+    internal void Freeze(ITriangleRenderer renderer, Ff9Battle battle, BattlePerformance performance, int tick, int width, int height)
+    {
+        foreach (BattlePerformance.Playback effect in performance.Effects)
+        {
+            int index = tick - effect.Start;
             if ((uint)index >= effect.Frames.Count || performance.Miss && !effect.Overlay || effect.Frames[index].Snapshot != index)
             {
                 continue;
             }
-            TargetState state = targets[effect];
-            int tick = effect.Start + index;
+            if (!targets.TryGetValue(effect, out TargetState? state))
+            {
+                state = new TargetState();
+                targets.Add(effect, state);
+            }
             if (state.Snapshot?.Matches(battle, tick, width, height) != true)
             {
                 state.Snapshot = CaptureScreen(renderer, battle, tick, width, height);
             }
-        }
-        if (pending?.Matches(battle, battle.Frame + 1, width, height) != true)
-        {
-            pending = SamplesScreen(performance, battle.Frame) ? CaptureScreen(renderer, battle, battle.Frame + 1, width, height) : null;
         }
     }
 
@@ -144,8 +170,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 state = new TargetState();
                 targets.Add(effect, state);
             }
-            // A save or a skipped presentation can start inside a frozen shot.
-            // Recreate its visual source once without re-running earlier logic.
+            // Older saves lack the captured scene. Freeze the first restored presentation once.
             if (frame.Snapshot is int previous && previous < index && state.Snapshot?.Matches(battle, effect.Start + previous, width, height) != true)
             {
                 state.Snapshot = CaptureScreen(renderer, battle, effect.Start + previous, width, height);

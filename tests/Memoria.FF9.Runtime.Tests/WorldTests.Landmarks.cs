@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -6,6 +8,34 @@ namespace Memoria.FF9.Runtime.Tests;
 
 public static partial class WorldTests
 {
+    private static void TestStormRotation()
+    {
+        WorldStorm storm = new();
+        Require(storm.ArcHeadings.Distinct().Count() > 1, "independent initial bearings for storm arcs");
+        storm.ArcHeadings[8] = 1024;
+        Vector3 start = Vector3.TransformNormal(-Vector3.UnitZ, storm.ArcRotation(0, 8));
+        Vector3 moved = Vector3.TransformNormal(-Vector3.UnitZ, storm.ArcRotation(256, 8));
+        Require(Vector3.Distance(start, Vector3.UnitY) < 0.00001f && Vector3.Distance(moved, -Vector3.UnitZ) < 0.00001f, "a storm arc orbits the tilted local axis");
+        Require(WorldStorm.ArcOpacity(175, 0) == 11 && WorldStorm.ArcOpacity(192, 0) == 0, "arc intensity truncates the signed sine before the five-bit shift");
+    }
+
+    private static void CheckStormRestore(Ff9Resources resources, Ff9Session session)
+    {
+        JsonNode data = JsonNode.Parse(session.Capture())!;
+        JsonObject storm = data["Progress"]!["World"]!["Storm"]!.AsObject();
+        storm.Remove("ArcHeadings");
+        Ff9Session older = Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(data));
+        WorldState world = older.Progress.World!;
+        Require(world.Storm!.ArcHeadings.Distinct().Count() > 1 && world.AmbientRandom.State == session.Progress.World!.AmbientRandom.State && older.Progress.Random.State == session.Progress.Random.State, "older storms restore their orbits without drawing from either saved random stream");
+        Ff9Session restored = Ff9Session.Restore(resources, older.Capture());
+        int next = older.State.Frame + 1;
+        Advance(older, game => game.State.Frame >= next, 2);
+        Advance(restored, game => game.State.Frame >= next, 2);
+        Require(older.Capture().AsSpan().SequenceEqual(restored.Capture()), "restored orbits continue on the next tick");
+        world.Storm.ArcHeadings[4] = 4096;
+        RejectInvalid(() => Ff9Session.Restore(resources, older.Capture()));
+    }
+
     private static void TestLandmarks(Ff9Resources resources)
     {
         Ff9Session session = Vehicle(resources, 3);
@@ -60,6 +90,7 @@ public static partial class WorldTests
         late.State.Actors[late.Machine.ControlId].Position = new Vector3(197057, -2500, -88736);
         Advance(late, game => game.State.Frame >= 31, 2);
         Require(late.TryWorldCamera(out camera) && tree.Contains(camera.Eye, late.State.Frame), "airship camera enters the canopy while climbing");
+        CheckStormRestore(resources, late);
         Ff9Session saved = Ff9Session.Restore(resources, late.Capture());
         for (int i = 0; i < 9; i++)
         {

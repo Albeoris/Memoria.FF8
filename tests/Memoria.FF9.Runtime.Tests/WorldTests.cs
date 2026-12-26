@@ -17,6 +17,7 @@ public static partial class WorldTests
         TestPackedFormats();
         TestSpriteOrientation();
         TestTitleTiming();
+        TestStormRotation();
         if (gameRoot is not null)
         {
             using Ff9Resources resources = new(gameRoot);

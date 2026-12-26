@@ -342,6 +342,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
 
         Frame++;
+        Performance?.ObserveScreen(this);
     }
 
     private void TickSequence()

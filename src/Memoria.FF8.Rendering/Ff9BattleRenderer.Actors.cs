@@ -64,14 +64,14 @@ public sealed partial class Ff9BattleRenderer
         }
     }
 
-    private void DrawActor(ITriangleRenderer renderer, View view, Ff9Battle battle, BattleUnit unit, int queue)
+    private void DrawActor(ITriangleRenderer renderer, View view, BattleSceneFrame scene, BattleUnit unit, int queue)
     {
         if (unit.MasterSlot != unit.Slot)
         {
             if (queue == passes.Body.Queue)
             {
-                BattleUnit main = battle.Units.Single(candidate => candidate.Slot == unit.MasterSlot);
-                Pose shared = Resolve(battle, main);
+                BattleUnit main = scene.Units.Single(candidate => candidate.Slot == unit.MasterSlot);
+                Pose shared = Resolve(scene, main);
                 actors[unit.Slot] = shared;
                 Vector3 joint = shared.Bone(unit.TargetBone).Translation;
                 centers[unit.Slot] = view.Project(Vector3.Transform(joint, view.Camera));
@@ -83,7 +83,7 @@ public sealed partial class Ff9BattleRenderer
             }
             return;
         }
-        Pose pose = Resolve(battle, unit);
+        Pose pose = Resolve(scene, unit);
         bool dissolving = unit.Knockout?.FadeRate != null;
         if (!pose.Hidden && unit.ShadowVisible && queue == (dissolving ? passes.Fade.Queue : passes.Shadow.Queue))
         {
@@ -97,7 +97,7 @@ public sealed partial class Ff9BattleRenderer
         {
             return;
         }
-        Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + resultFrame.GetValueOrDefault());
+        Vector3 actorLight = ActorLight(unit, Math.Max(0, scene.Frame - 1) + resultFrame.GetValueOrDefault());
         BattleModelCatalog models = resources.Catalog.BattleModels;
         BattleWeaponMount? mount = unit.Monster is { } monster ? models.EnemyWeapon(monster.ModelId) : null;
         if (body.Queue == queue)
@@ -163,7 +163,7 @@ public sealed partial class Ff9BattleRenderer
         }
     }
 
-    private Pose Resolve(Ff9Battle battle, BattleUnit unit)
+    private Pose Resolve(BattleSceneFrame scene, BattleUnit unit)
     {
         if (actors.TryGetValue(unit.Slot, out Pose? cached))
         {
@@ -175,15 +175,15 @@ public sealed partial class Ff9BattleRenderer
         Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
         Matrix4x4 world;
         int anchor = -1;
-        if (battle.VisualAttachment(unit) is { } attachment)
+        if (scene.Battle.VisualAttachment(unit) is { } attachment)
         {
-            BattleUnit other = battle.Units.Single(candidate => candidate.Slot == attachment.Parent);
-            world = Resolve(battle, other).Bone(attachment.Bone);
+            BattleUnit other = scene.Units.Single(candidate => candidate.Slot == attachment.Parent);
+            world = Resolve(scene, other).Bone(attachment.Bone);
             anchor = model.FindNode("bone000");
         }
         else
         {
-            Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, battle.Resources.Scene.Patterns[battle.PatternIndex], Math.Max(0, battle.Frame - 1));
+            Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, scene.Battle.Resources.Scene.Patterns[scene.Battle.PatternIndex], Math.Max(0, scene.Frame - 1));
             world = Ff9BattleEffectRig.World(unit, position, effect);
         }
 
@@ -192,9 +192,9 @@ public sealed partial class Ff9BattleRenderer
         int tick = Ff9BattlePose.AnimationTick(unit, openingFrame, resultFrame.GetValueOrDefault());
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : Ff9BattleEffectRig.SampleTime(clip, tick);
         float intensity = 1;
-        if (resultFrame is int elapsedTicks && battle.Result == 1)
+        if (resultFrame is int elapsedTicks && scene.Battle.Result == 1)
         {
-            if (battle.VictoryPose && unit.Member is { VictoryPose: > 0 } && unit.CanFight && !unit.Expelled)
+            if (scene.Battle.VictoryPose && unit.Member is { VictoryPose: > 0 } && unit.CanFight && !unit.Expelled)
             {
                 clip = effects.Rig.Clip(unit, 18);
                 if (elapsedTicks >= clip.FrameCount)
@@ -212,10 +212,10 @@ public sealed partial class Ff9BattleRenderer
             sample = Ff9BattleEffectRig.SampleTime(clip, fall.Frame, loop: false);
             intensity = (fall.FadeRate ?? 32) / 32f;
         }
-        else if (effect == null && LastHit(battle, unit) is { } impact)
+        else if (effect == null && LastHit(scene, unit) is { } impact)
         {
             UnityAnimationClip hit = effects.Rig.Clip(unit, impact.Motion);
-            int elapsed = Math.Max(0, battle.Frame - impact.Frame - 1) + resultFrame.GetValueOrDefault();
+            int elapsed = Math.Max(0, scene.Frame - impact.Frame - 1) + resultFrame.GetValueOrDefault();
             if (elapsed < hit.FrameCount)
             {
                 clip = hit;
@@ -231,12 +231,12 @@ public sealed partial class Ff9BattleRenderer
         return pose;
     }
 
-    private static BattleImpact? LastHit(Ff9Battle battle, BattleUnit unit)
+    private static BattleImpact? LastHit(BattleSceneFrame scene, BattleUnit unit)
     {
         BattleImpact? result = null;
-        for (int i = 0; i < battle.Units.Count; i++)
+        for (int i = 0; i < scene.Units.Count; i++)
         {
-            BattleUnit target = battle.Units[i];
+            BattleUnit target = scene.Units[i];
             if (target.MasterSlot == unit.Slot && target.LastImpact is { HasHitMotion: true } hit && (!result.HasValue || result.Value.Frame < hit.Frame))
             {
                 result = target == unit ? hit : hit with { Motion = 2 + unit.StandAnimation };

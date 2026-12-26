@@ -185,6 +185,7 @@ public sealed partial class Ff9Session : IEventHost
             failed = false;
             return;
         }
+        Vector2 previousCamera = CurrentView().Center;
         bool blockedByDialog = DialogBlocksInput;
         UpdatePromptTimers();
         float distance = 0;
@@ -247,6 +248,10 @@ public sealed partial class Ff9Session : IEventHost
         }
         State.LastButtons = input.Buttons;
         State.Frame++;
+        if (State.OverlayMotions.Count != 0)
+        {
+            AdvanceOverlayPhases(previousCamera);
+        }
         Progress.Ticks++;
 
         if (nextMap is int map)
@@ -395,6 +400,7 @@ public sealed partial class Ff9Session : IEventHost
         if (session.Field.Background is { } background)
         {
             session.UpdateFieldVisibility(background, restoring: true);
+            session.AdvanceOverlayPhases(null);
         }
         foreach (DialogState dialog in session.State.Dialogs.Values)
         {

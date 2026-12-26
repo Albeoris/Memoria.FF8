@@ -1,6 +1,11 @@
 using Memoria.FF9.Runtime.Tests;
 
-string? root = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+string? root = args switch
+{
+    [] => Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"),
+    ["--synthetic"] => null,
+    _ => throw new ArgumentException("Expected no arguments or --synthetic.")
+};
 if (string.IsNullOrWhiteSpace(root))
 {
     root = null;

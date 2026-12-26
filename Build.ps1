@@ -77,8 +77,12 @@ function Invoke-PortableTests {
     $previousFixtureNotice = $env:MEMORIA_TEST_FIXTURE_NOTICE_REPORTED
     try {
         $env:MEMORIA_TEST_FIXTURE_NOTICE_REPORTED = '1'
-        foreach ($project in $testProjects) {
-            Invoke-DotNet (@('run', '--project', "tests/$project", '-c', $Configuration, '--no-build') + $graphArguments)
+        foreach ($project in $testProjects + 'Memoria.FF9.Runtime.Tests') {
+            $arguments = @('run', '--project', "tests/$project", '-c', $Configuration, '--no-build') + $graphArguments
+            if ($project -eq 'Memoria.FF9.Runtime.Tests') {
+                $arguments += @('--', '--synthetic')
+            }
+            Invoke-DotNet $arguments
         }
     }
     finally {

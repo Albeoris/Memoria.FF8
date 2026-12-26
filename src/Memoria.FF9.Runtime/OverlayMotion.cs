@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Runtime;
@@ -24,6 +25,9 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
     // The alternate axis supplies a displacement per full revolution, in pixels.
     public bool OffsetAlongX { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OverlayPhase? Phase { get; init; }
+
     // Once the scene loader has split a mesh, stopping its scroll leaves the individual tiles in place.
     public bool Separated { get; init; }
     private bool UsesSeparateSprites => Separated || (Flags & (4 | 128)) != 0;
@@ -48,6 +52,7 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
         return new OverlayMotion(flags, offsetAlongX ? displacement : speed, offsetAlongX ? speed : displacement, frame)
         {
             OffsetAlongX = offsetAlongX,
+            Phase = Phase is { } position ? new OverlayPhase(position.X & ~255, position.Y & ~255) : null,
             Separated = UsesSeparateSprites || enabled
         };
     }
@@ -88,15 +93,13 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
         }
         if ((Flags & 4) == 0)
         {
-            if ((Flags & 128) == 0)
+            if ((Flags & 128) == 0 && Phase == null)
             {
                 return default;
             }
-
-            int ticks = frame - StartFrame;
-            return OffsetAlongX
-                ? new Vector2(0, cameraDelta.Y + Loop(ticks, DeltaY, overlay.Height))
-                : new Vector2(cameraDelta.X + Loop(ticks, DeltaX, overlay.Width), 0);
+            OverlayPosition start = position ?? new OverlayPosition(overlay.X, overlay.Y, overlay.Depth);
+            OverlayPhase phase = Phase ?? OverlayPhase.At(start).Advance(this, overlay, viewport ?? OverlayWindow.Default, cameraDelta, frame - StartFrame);
+            return new Vector2((phase.X >> 8) - start.X, (phase.Y >> 8) - start.Y);
         }
         // Moving axes follow the camera when anchored to the screen. A window's
         // fixed-point alpha sets how much of the camera displacement to undo.

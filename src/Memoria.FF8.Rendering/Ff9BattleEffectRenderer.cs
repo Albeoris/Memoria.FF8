@@ -24,6 +24,12 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
     /// <summary>Returns the active overlay's 3x3 fixed-point orientation, translation and projection distance.</summary>
     public ReadOnlyMemory<float> Prepare(Ff9Battle battle)
     {
+        return Prepare(new BattleSceneFrame(battle));
+    }
+
+    internal ReadOnlyMemory<float> Prepare(BattleSceneFrame sample)
+    {
+        Ff9Battle battle = sample.Battle;
         ObjectDisposedException.ThrowIf(disposed, this);
         if (!battle.RetainEffectGraphics)
         {
@@ -56,7 +62,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         {
             return camera;
         }
-        int now = battle.Frame - 1;
+        int now = sample.Frame - 1;
         int sequenceFrame = now - performance.Timing.Start;
         if (performance.RowChange is BattleChange change && (uint)sequenceFrame < change.Duration)
         {

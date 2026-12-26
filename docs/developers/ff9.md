@@ -1,0 +1,51 @@
+# FINAL FANTASY IX
+
+The experimental FFIX runtime reads a Windows x64 Steam installation in place. Select the directory containing `StreamingAssets` and `x64/FF9_Data`. Keep the original data, managed metadata and effect plugin together. The distribution contains no FFIX data or effect library.
+
+## Play and save
+
+Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New game language** and start the game. The launcher can detect installed copies. The media tools used for movie playback can be set up from the launcher.
+
+Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes a standalone engine save. The default destination is `ff9/quick.ffsave` under the application's saves directory. Select **Continue from the FFIX quick save** on the next launch to use its game language. Keep backups before trying different routes. FFIX has a separate save format and no world travel to other titles.
+
+## Command line
+
+These PowerShell commands run from the distribution root. Set `MEMORIA_FF9_GAME_DIR` to the installation directory or pass `--game-dir` to each command. For a build from source, replace `.\Data\Memoria.FF8.exe` with `dotnet run --project src/Memoria.FF8.App -c Release --`.
+
+```powershell
+.\Data\Memoria.FF8.exe --ff9 --language US
+.\Data\Memoria.FF8.exe --ff9 --resume .\field.ffsave --output .\next.ffsave
+```
+
+With a new game, `--language` selects US English (`US`, the default), British English (`UK`), French (`FR`), German (`GR`), Italian (`IT`), Spanish (`ES`) or Japanese (`JP`). On resume the engine reads this value from the save. An explicitly specified language must match.
+
+## Automatic play
+
+For an unattended run, place `--auto-play` before `--ff9`. This runs without a window, using the installed event scripts, combat data and command timing. The controller sends gameplay input. It can stop at an unsupported operation or on defeat. A step budget limits the number of game ticks. Without a budget the controller runs until the session ends or the process stops.
+
+```powershell
+.\Data\Memoria.FF8.exe --auto-play --ff9 --language US --output .\route.ffsave
+.\Data\Memoria.FF8.exe --auto-play --ff9 --resume .\route.ffsave --output .\next.ffsave --max-steps 10000
+```
+
+Use a separate output file. The engine updates that file at field transitions and when the requested budget ends, including during battle. It retains the preceding save on defeat. The console reports the tick, field, battle and ending phase. Exit code 0 also covers reaching a step limit. Check the ending phase to distinguish completion. Exit code 2 reports a data or execution error during play and 3 reports game over.
+
+To watch a run, place `--auto-play` **after** `--ff9`. This opens the graphical host, where pause, focus and speed settings apply.
+
+```powershell
+.\Data\Memoria.FF8.exe --ff9 --auto-play --resume .\route.ffsave
+```
+
+## Compatibility
+
+The automated story route targets the US resource set. Other languages have their own message banks and script offsets. Optional events and alternative party builds can lead to different encounters. The runtime can load its own field and battle saves. Importing the original game's saves is outside the current FFIX interface.
+
+The engine reads Unity assets in `Memoria.Unity.Formats`, game-specific records in `Memoria.FF9.Formats` and installation catalogs in `Memoria.FF9.Resources`. `Memoria.FF9.Events` and `Memoria.FF9.Runtime` run the scripts and game state. Presentation uses the shared host and renderer. The original effect plugin is loaded from the selected installation for battle effects and camera commands.
+
+## Developer checks
+
+The [portable test selection](building-and-testing.md) runs the synthetic FFIX checks on all platforms. Run the same checks from the source root with the following command. The switch keeps the run independent of any installed game, even when the environment variable is set.
+
+```powershell
+dotnet run --project tests/Memoria.FF9.Runtime.Tests -c Release -- --synthetic
+```

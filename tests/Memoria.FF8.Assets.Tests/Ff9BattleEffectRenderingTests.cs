@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
 using Memoria.FF9.Formats;
@@ -487,7 +488,8 @@ public sealed class Ff9BattleEffectRenderingTests
             }
         }
 
-        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, new byte[2048], 1);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, 1);
         Sink sink = new();
         HashSet<float> lighting = [];
         bool integrated = false;
@@ -520,6 +522,7 @@ public sealed class Ff9BattleEffectRenderingTests
                 {
                     Assert.Equal(185f / 360, sink.Top, 5);
                     Assert.Equal(359f / 360, sink.Bottom, 5);
+                    CheckFrozenScene(resources, battle, progress, globals);
                 }
                 Assert.Equal(previous, sink.FeedbackNumber);
                 int after = sink.Captures;
@@ -778,6 +781,38 @@ public sealed class Ff9BattleEffectRenderingTests
         }
     }
 
+    private static void CheckFrozenScene(Ff9Resources resources, Ff9Battle battle, GameProgress progress, byte[] globals)
+    {
+        JsonSerializerOptions options = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(battle.Capture(false), options);
+        Ff9Battle.Snapshot saved = JsonSerializer.Deserialize<Ff9Battle.Snapshot>(bytes, options)!;
+        BattlePerformance.Snapshot performance = Assert.IsType<BattlePerformance.Snapshot>(saved.Performance);
+        BattleStill still = Assert.IsType<BattleStill>(performance.Still);
+        Assert.Equal(battle.Frame - 3, still.Tick);
+        Assert.True(still.Actors[0].TextureFrame < battle.Units[0].TextureFrame);
+        foreach (bool legacy in new[] { false, true })
+        {
+            Ff9Battle.Snapshot state = legacy ? saved with { Performance = performance with { Still = null } } : saved;
+            GameProgress copy = JsonSerializer.Deserialize<GameProgress>(JsonSerializer.SerializeToUtf8Bytes(progress, options), options)!;
+            copy.LastBattle = battle.Resources.Id;
+            copy.Ticks = battle.Frame;
+            Ff9Battle restored = Ff9Battle.Restore(resources, copy, [.. globals], state, retainEffectGraphics: true);
+            byte[] before = JsonSerializer.SerializeToUtf8Bytes(restored.Capture(false), options);
+            using Ff9BattleRenderer renderer = new(resources);
+            Sink image = new();
+            renderer.Draw(image, restored, 320, 220);
+            Assert.True(image.Feedback > 0);
+            Assert.Equal(1, image.Captures);
+            renderer.Draw(image, restored, 320, 220);
+            Assert.Equal(1, image.Captures);
+            renderer.Draw(image, restored, 640, 440);
+            Assert.Equal(2, image.Captures);
+            Assert.Equal(before, JsonSerializer.SerializeToUtf8Bytes(restored.Capture(false), options));
+            restored.Tick();
+            Assert.Equal(battle.Frame + 1, restored.Frame);
+        }
+    }
+
     private static Vector2 Center(int slot)
     {
         return new Vector2(160, 110);
@@ -785,6 +820,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
     private sealed class Sink : ITriangleRenderer, IFramebufferCaptureRenderer
     {
+        private int pixelCount = 320 * 220;
         public int Feedback { get; private set; }
         public int FeedbackNumber { get; private set; }
         public float Top { get; private set; }
@@ -794,7 +830,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
         public bool TryCaptureArgb(out uint[] pixels)
         {
-            pixels = new uint[320 * 220];
+            pixels = new uint[pixelCount];
             Array.Fill(pixels, 0xFF40AA00u | (uint)++Captures);
             return true;
         }
@@ -819,6 +855,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
+            pixelCount = checked(width * height);
         }
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)

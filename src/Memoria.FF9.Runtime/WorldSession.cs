@@ -178,7 +178,7 @@ public sealed partial class Ff9Session
         UpdateWorldSprites(world, state);
         if (world.Disc == 4)
         {
-            state.Storm ??= new WorldStorm();
+            state.Storm ??= new WorldStorm(state.AmbientRandom);
             state.Storm.Advance(state.AmbientRandom, State.Frame + 1);
         }
         state.AdvanceWeather(world, WorldPlayer);

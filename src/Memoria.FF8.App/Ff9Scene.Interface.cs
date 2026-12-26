@@ -76,6 +76,7 @@ internal sealed partial class Ff9Scene
                 bottom = DrawPanel($"Keep the default name    {confirm}", bounds, bottom, margin, size, Color.White);
             }
 
+            dialoguePanels.Clear();
             foreach (DialogState dialog in session.State.DialogsInDrawOrder())
             {
                 DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);

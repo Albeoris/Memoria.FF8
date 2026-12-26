@@ -765,7 +765,7 @@ public sealed partial class Ff9Session
                 int x = Math.Clamp((int)(short)(origin.X + args.Int16()), overlay.MinX, overlay.MaxX);
                 int y = Math.Clamp((int)(short)(origin.Y + args.Int16()), overlay.MinY, overlay.MaxY);
                 int depth = Field.MoveDepth(index, origin.Depth, args.Int16());
-                State.OverlayPositions[index] = new OverlayPosition(x, y, depth);
+                SetOverlayPosition(index, new OverlayPosition(x, y, depth));
                 break;
             }
             case 0x4c:
@@ -822,8 +822,11 @@ public sealed partial class Ff9Session
                 int speed = args.Int16();
                 int displacement = args.Int16();
                 bool offsetAlongX = args.Byte() != 0;
-                OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(GetOverlay(index)));
-                State.OverlayMotions[index] = motion.WithOffsetScroll(enabled, speed, displacement, offsetAlongX, State.Frame);
+                FieldOverlay layer = GetOverlay(index);
+                OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(layer));
+                OverlayPosition start = State.OverlayPositions.GetValueOrDefault(index, new OverlayPosition(layer.X, layer.Y, layer.Depth));
+                motion = motion with { Phase = motion.Phase ?? OverlayPhase.At(start) };
+                State.OverlayMotions[index] = motion.WithOffsetScroll(enabled, (short)speed, (short)displacement, offsetAlongX, State.Frame);
                 break;
             }
             case 0xe6:
@@ -871,7 +874,7 @@ public sealed partial class Ff9Session
             {
                 int index = args.Byte();
                 OverlayPosition origin = State.OverlayPositions.GetValueOrDefault(index, GetOverlay(index).Origin);
-                State.OverlayPositions[index] = new OverlayPosition(args.Int16(), args.Int16(), origin.Depth);
+                SetOverlayPosition(index, new OverlayPosition((short)args.Int16(), (short)args.Int16(), origin.Depth));
                 break;
             }
             case 0x48:

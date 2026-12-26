@@ -80,6 +80,28 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void FinalWorldArcsRiseAboveTheSphereOnTheirTiltedOrbits()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX world effects.");
+        using Ff9Resources resources = new(path);
+        Ff9WorldRenderer renderer = new(resources);
+        WorldResources world = resources.LoadWorld(9008, 4, 11100);
+        Vector3 core = world.Landmarks.Core;
+        Memoria.FF9.Runtime.WorldCamera camera = new(core - 24 * Vector3.UnitZ, core, 45, 50, 140, world.Weather[3]) { Projection = world.Projection };
+        Ff9WorldRenderer.View view = new(camera, 640, 448);
+        WorldStorm storm = new();
+        storm.Arcs[8] = 1536;
+        Capture capture = new();
+        renderer.DrawStorm(capture, world, storm, 0, view);
+        var texture = capture.Triangles[^1].Material.Texture;
+        TriangleVertex[] arcs = capture.Triangles.Where(item => item.Material.Texture == texture).Select(item => item.Vertex).ToArray();
+        Assert.Equal(WorldStorm.Count * world.EffectModel(WorldEffect.Arch).Mesh.Indices.Length / 3, arcs.Length);
+        Assert.Contains(arcs, vertex => vertex.Position.Y < 90);
+        Assert.Contains(arcs, vertex => vertex.Position.Y > 210);
+    }
+
+    [Fact]
     public void WorldTreeHidesOnlyObjectLayersAroundAVehicleCamera()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -822,6 +844,54 @@ public sealed class Ff9FieldRendererTests
         Assert.True(capture.Triangles.Min(t => t.Vertex.Position.X) <= 0);
         Assert.True(capture.Triangles.Max(t => t.Vertex.Position.Y) + 32 >= 448);
         Assert.Contains(capture.Triangles, t => t.Vertex.Position == new Vector2(-6, -28));
+    }
+
+    [Fact]
+    public void DiagonalFieldStripsUseTheWindowSeamWithoutClippingTheCrossAxis()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX field backgrounds.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        Ff9Session tree = Scene(1655, 6970);
+        Assert.Equal(608, tree.State.ScrollWindows[0].Y);
+        Assert.Equal(212, Strip(tree, 6).Length);
+        Assert.Equal(68, Strip(tree, 7).Length);
+        Assert.Equal(72, Strip(tree, 8).Length);
+
+        Ff9Session ship = Scene(1150, 4800);
+        TriangleVertex[] clouds = Strip(ship, 15);
+        Assert.Equal(492, clouds.Length);
+        Assert.Contains(clouds, vertex => vertex.Position.Y < 46);
+        Assert.Equal(540, Strip(Scene(1151, 4800), 12).Length);
+        Assert.Equal(404, Strip(Scene(814, 3900), 0).Length);
+        Assert.Equal(210, Strip(Scene(816, 3900), 1).Length);
+        Assert.Equal(558, Strip(Scene(2904, 11090), 34).Length);
+
+        Ff9Session Scene(int map, ushort scenario)
+        {
+            Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+            BinaryPrimitives.WriteUInt16LittleEndian(session.Machine.Globals, scenario);
+            session.ChangeField(map);
+            for (int tick = 0; tick < 10; tick++)
+            {
+                session.Tick();
+            }
+            session.State.Fade = default;
+            return session;
+        }
+
+        TriangleVertex[] Strip(Ff9Session session, int layer)
+        {
+            FieldState state = session.State;
+            for (int i = 0; i < session.Field.Background!.Overlays.Count; i++)
+            {
+                state.OverlayVisibility[i] = i == layer;
+            }
+            Capture capture = new();
+            renderer.DrawScene(capture, session);
+            return capture.Triangles.Where(item => item.Material.Texture?.Width == 2048).Select(item => item.Vertex).ToArray();
+        }
     }
 
     [Fact]

@@ -10,7 +10,7 @@ internal static class Ff9Command
     internal static int Play(string[] args, bool headless)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
-        string language = "US";
+        string? language = null;
         string? resume = null;
         string? output = null;
         bool autoPlay = headless;
@@ -71,10 +71,16 @@ internal static class Ff9Command
         }
 
         GraphicsHostReadiness.RequireBackend(options.RequestedGraphicsBackend);
-        using Ff9Resources resources = new(root, language);
-        Ff9Session session = resume == null
+        byte[]? saved = resume == null ? null : File.ReadAllBytes(resume);
+        if (saved != null && language == null)
+        {
+            using MemoryStream stream = new(saved, writable: false);
+            language = Ff9Session.ReadSaveLanguage(stream);
+        }
+        using Ff9Resources resources = new(root, language ?? "US");
+        Ff9Session session = saved == null
             ? Ff9Session.NewGame(resources, retainEffectGraphics: !headless)
-            : Ff9Session.Restore(resources, File.ReadAllBytes(resume), retainEffectGraphics: !headless);
+            : Ff9Session.Restore(resources, saved, retainEffectGraphics: !headless);
         if (!headless)
         {
             using Ff9Game game = new(resources, session, MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory), output, autoPlay, options);

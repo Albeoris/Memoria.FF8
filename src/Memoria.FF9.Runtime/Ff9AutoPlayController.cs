@@ -44,7 +44,7 @@ public sealed class Ff9AutoPlayController
         }
         if (session.Battle != null)
         {
-            return session.Battle.AutoPlayInput();
+            return Ff9AutoPlayRoute.BattleInput(session, session.Battle);
         }
         FieldState field = session.State;
         if (field.QuadMist is { } cards)
@@ -54,7 +54,7 @@ public sealed class Ff9AutoPlayController
         }
         if (field.Selection is { } selection)
         {
-            int button = selection.NextButton(session.Progress.Party);
+            int button = Ff9AutoPlayRoute.SelectParty(session, selection);
             return (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
         }
         if (field.SavePrompt)
@@ -275,6 +275,12 @@ public sealed class Ff9AutoPlayController
                 }
 
                 string id = $"{item.Id}/{tag}";
+                // Region scripts may install the polygon on the first tick
+                // after movement is enabled. Do not mark an absent path blocked.
+                if (id == objective && item.Kind == EventObjectKind.Region && item.Tag == 0 && target.Region.Length == 0)
+                {
+                    return false;
+                }
                 Vector2 center = Center(target);
                 int distance = (int)Vector2.Distance(center, new Vector2(player.Position.X, player.Position.Z));
                 candidates.Add(new AutoPlayEvent(id, AutoPlayEventKind.Interaction, Order: distance));

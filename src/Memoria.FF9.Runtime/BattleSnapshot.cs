@@ -151,6 +151,7 @@ public sealed partial class Ff9Battle
         {
             throw new InvalidDataException("The installed battle sequence no longer matches the saved command.");
         }
+        Performance.RestoreScreen(saved.Still, frame);
     }
 
     private void RestoreControls(Controls input)

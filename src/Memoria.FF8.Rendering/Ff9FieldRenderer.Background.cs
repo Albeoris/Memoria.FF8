@@ -48,6 +48,10 @@ public sealed partial class Ff9FieldRenderer
         }
 
         Vector2 cameraOrigin = new((view.Camera.MinX + view.Camera.MaxX) / 2, (view.Camera.MinY + view.Camera.MaxY) / 2);
+        Vector2 screenStart = view.OutputCenter - view.HalfSize;
+        Vector2 relative = new Vector2(scene.X + ViewWidth / 2, scene.Y + ViewHeight / 2) - view.Center;
+        Vector2 fraction = relative - new Vector2((short)relative.X, (short)relative.Y);
+        Vector2 stripOffset = new Vector2(ViewWidth / 2, ViewHeight / 2) - view.Center - fraction;
         for (int i = 0; i < scene.Overlays.Count; i++)
         {
             FieldOverlay overlay = scene.Overlays[i];
@@ -81,10 +85,14 @@ public sealed partial class Ff9FieldRenderer
             {
                 origin.X += loaded?.LoopOffsetX ?? 0;
             }
-            Vector2 anchor = (motion.Flags & 1) != 0 ? view.OutputCenter - view.HalfSize : view.Screen(Vector2.Zero);
+            Vector2 anchor = (motion.Flags & 1) != 0 ? screenStart : view.Screen(Vector2.Zero);
             bool diagonal = !loop && (motion.Flags & 128) != 0;
             // An offset strip uses one window dimension and origin to place its seam.
             // Its cross axis can cover the entire scene, including outside that window.
+            if (diagonal && window.Width == 0 && window.Height == 0)
+            {
+                window = window with { Width = view.Camera.Width, Height = view.Camera.Height };
+            }
             Vector4 clip = loop ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
             if (clip.Z <= clip.X || clip.W <= clip.Y)
             {
@@ -93,12 +101,13 @@ public sealed partial class Ff9FieldRenderer
             float repeatX = loop && motion.DeltaX != 0 ? overlay.Width * view.Scale : 0;
             float repeatY = loop && motion.DeltaY != 0 ? overlay.Height * view.Scale : 0;
             float size = view.Scale * 16;
-            Vector2 screenStart = view.OutputCenter - view.HalfSize;
+            Vector2 stripOrigin = origin + stripOffset;
+            Vector2 stripAnchor = diagonal ? (anchor - screenStart) / view.Scale : default;
             foreach (FieldSprite sprite in motion.Sprites(overlay))
             {
                 Vector2 tile = new(sprite.X, sprite.Y);
                 Vector2 start = diagonal
-                    ? screenStart + view.Scale * motion.WrapTile(overlay, (view.Screen(origin) - screenStart) / view.Scale, tile, (anchor - screenStart) / view.Scale, window)
+                    ? screenStart + view.Scale * (motion.WrapTile(overlay, stripOrigin, tile, stripAnchor, window) + fraction)
                     : view.Screen(origin + tile);
                 if (repeatX > 0)
                 {

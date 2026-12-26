@@ -98,6 +98,39 @@ public static partial class WorldTests
         }
     }
 
+    private static void TestOffsetScroll(Ff9Resources resources)
+    {
+        Ff9Session deck = StartField(resources, 1150, 4800);
+        Advance(deck, scene => scene.State.Frame >= 10, 10);
+        OverlayMotion sky = deck.State.OverlayMotions[15];
+        Require(sky is { StartFrame: 2, DeltaX: -96, DeltaY: 704, Phase: { X: -768, Y: 0 } }, "the sky starts scrolling after the deck's camera pan");
+        deck.Tick();
+        Ff9Session restored = Ff9Session.Restore(resources, deck.Capture());
+        Require(restored.State.OverlayMotions[15].Phase == new OverlayPhase(-864, 0), "negative fractional motion survives restoration");
+        deck.Tick();
+        restored.Tick();
+        Require(restored.State.OverlayMotions[15] == deck.State.OverlayMotions[15], "the restored strip keeps its next fractional step");
+
+        JsonNode snapshot = JsonNode.Parse(deck.Capture())!;
+        snapshot["Field"]!["OverlayMotions"]!["15"]!.AsObject().Remove("Phase");
+        Ff9Session older = Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(snapshot));
+        Require(older.State.OverlayMotions[15].Phase is { } && older.Machine.Find(0)!.ProgramCounter == deck.Machine.Find(0)!.ProgramCounter, "an older save reconstructs the strip without replaying its setup");
+        older.Tick();
+
+        Ff9Session tree = StartField(resources, 1655, 6970);
+        Advance(tree, scene => scene.State.Frame >= 10, 10);
+        Require(tree.State.OverlayMotions[6] is { DeltaX: 0, Phase: { X: -5888, Y: 4096 } }, "a speed change clears fractional carry and retains the camera displacement");
+        MovementTests.Commands(tree, [0x5e, 0, 6, 32, 0, 8, 0, 4]).Tick();
+        Require(tree.State.OverlayMotions[6].Phase == new OverlayPhase(8192, 2048), "the installed strip can be repositioned while stopped");
+
+        FieldOverlay sample = new(0, 2, 64, 128, 0, 0, 0, 0, 0, 0, []);
+        OverlayWindow window = new(0, 0, 64, 128, 256, 256);
+        OverlayMotion motion = OverlayMotion.Initial(sample).WithOffsetScroll(true, 64, 3, false, 0);
+        Require(motion.WrapTile(sample, new Vector2(-16, 0), Vector2.Zero, Vector2.Zero, window) == new Vector2(48, 3), "the exact negative tile boundary wraps and horizontal drift truncates toward zero");
+        motion = motion.WithOffsetScroll(true, -64, 3, true, 0);
+        Require(motion.WrapTile(sample, new Vector2(0, -16), Vector2.Zero, Vector2.Zero, window) == new Vector2(3, 112), "the vertical seam includes the same negative boundary");
+    }
+
     private static void TestFieldCameraTargets(Ff9Resources resources)
     {
         Ff9Session tower = StartField(resources, 2512, 10400);
@@ -134,6 +167,9 @@ public static partial class WorldTests
         Advance(descent, game => game.State.Frame >= 15, 15);
         Require(descent.State.Scroll is { Origin.Y: > 353 and < 354, Duration: 224 } && descent.CurrentView().Center == new Vector2(160, 352), "a negative pan uses signed division from a fractional origin");
 
+        MovementTests.Commands(descent, [0x70, 3, 0x7d, 0xff, 0xff, 0x7f, 0x7d, 0xff, 0xff, 0x7f, 4]).Tick();
+        Require(descent.State.Scroll is { Duration: 30, Interpolation: 8, ReleasePoint.Y: 353 }, "release defaults retain the current interpolation and quantize the projected endpoint");
+
         Ff9Session station = StartField(resources, 813, 3900);
         for (int i = 0; i < 5; i++)
         {
@@ -167,6 +203,7 @@ public static partial class WorldTests
     {
         TestFieldCameraTargets(resources);
         TestOverlaySeparation(resources);
+        TestOffsetScroll(resources);
         foreach ((int map, int eye, int aim, int oval) in new (int, int, int, int)[] { (9001, 1, 2, 3), (9004, 1, 3, 0), (9006, 3, 4, 6) })
         {
             Ff9Session game = Initialize(map);

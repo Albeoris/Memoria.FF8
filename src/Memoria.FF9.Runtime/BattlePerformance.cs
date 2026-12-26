@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -33,12 +34,44 @@ internal sealed class BattlePerformance
     internal sealed record Playback(int EffectId, int Start, bool Overlay, int TargetSlot, Vector3 Target, IReadOnlyList<Ff9BattleEffectFrame> Frames);
 
     internal sealed record Launch(BattleAction Action, Ff9Battle.Command Command, BattleUnit.Appearance[] Actors);
-    internal sealed record Snapshot(Launch Opening, BattleCommandTiming Timing, BattleReflection? Reflection, bool ItemSpent, bool Miss, int? Sacrifice);
+    internal sealed record Snapshot(Launch Opening, BattleCommandTiming Timing, BattleReflection? Reflection, bool ItemSpent, bool Miss, int? Sacrifice,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BattleStill? Still = null);
 
     private readonly Dictionary<int, int> impacts = [];
     private readonly List<(int Frame, int Mask)> figures = [];
     private readonly Launch opening;
-    public Snapshot Capture() => new(opening, Timing, Reflection, ItemSpent, Miss, Sacrifice);
+    public Snapshot Capture() => new(opening, Timing, Reflection, ItemSpent, Miss, Sacrifice, Still);
+    public BattleStill? Still { get; private set; }
+
+    public void ObserveScreen(Ff9Battle battle)
+    {
+        if (RequestsScreen(battle.Frame - 1))
+        {
+            Still = BattleStill.Capture(battle);
+        }
+    }
+
+    public void RestoreScreen(BattleStill? still, int frame)
+    {
+        if (still != null && (still.Tick < 0 || still.Tick >= frame || !RequestsScreen(still.Tick) || still.Actors?.Length != opening.Actors.Length))
+        {
+            throw new InvalidDataException("Invalid screen capture in battle command.");
+        }
+        Still = still;
+    }
+
+    private bool RequestsScreen(int tick)
+    {
+        foreach (Playback effect in Effects)
+        {
+            int index = tick - effect.Start;
+            if ((uint)index < effect.Frames.Count && effect.Frames[index].Snapshot == index)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
     public BattleCommandTiming Timing { get; }
     public BattleChange? RowChange { get; }
     public bool ItemSpent { get; set; }

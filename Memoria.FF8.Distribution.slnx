@@ -8,6 +8,7 @@
   <Project Path="tests/Memoria.FF8.Bootstrap.Tests/Memoria.FF8.Bootstrap.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.Audio.Tests/Memoria.FF8.Audio.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.Presentation.Tests/Memoria.FF8.Presentation.Tests.csproj" />
+  <Project Path="tests/Memoria.FF9.Runtime.Tests/Memoria.FF9.Runtime.Tests.csproj" />
   <!-- Launcher is built through this reference so there is one Avalonia compiler writing its output. -->
   <Project Path="tests/Memoria.Launcher.Tests/Memoria.Launcher.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.LinuxTesting.Tests/Memoria.FF8.LinuxTesting.Tests.csproj" />

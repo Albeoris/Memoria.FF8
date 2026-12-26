@@ -41,7 +41,7 @@ public sealed partial class Ff9WorldRenderer
         Matrix4x4 Rotate(int rate) => Matrix4x4.CreateRotationY((frame * rate & 4095) * WorldAngle) * position;
     }
 
-    private void DrawStorm(ITriangleRenderer target, WorldResources world, WorldStorm storm, int frame, View view)
+    internal void DrawStorm(ITriangleRenderer target, WorldResources world, WorldStorm storm, int frame, View view)
     {
         if (!view.Visible(world.Landmarks.Core))
         {
@@ -69,9 +69,8 @@ public sealed partial class Ff9WorldRenderer
         }
         for (int i = 0; i < WorldStorm.Count; i++)
         {
-            float angle = (frame * (10 + i / 4) & 4095) * WorldAngle;
             float offset = (300 - storm.Arcs[i]) / (float)WorldGrid.FixedPointScale;
-            Matrix4x4 transform = Matrix4x4.CreateTranslation(0, 0, offset) * Matrix4x4.CreateScale(6192f / 4096) * Matrix4x4.CreateRotationY(angle) * center;
+            Matrix4x4 transform = Matrix4x4.CreateTranslation(0, 0, offset) * Matrix4x4.CreateScale(6192f / 4096) * storm.ArcRotation(frame, i) * center;
             DrawEffect(target, world, view, WorldEffect.Arch, transform, WorldStorm.ArcOpacity(frame, i) / 255f);
         }
 

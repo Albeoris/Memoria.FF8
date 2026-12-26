@@ -477,6 +477,20 @@ public sealed class Ff9BattleTargetTests
                 continue;
             }
             var expected = GpuTestDevice.Read(gpu.Target);
+            if (effect == 274 && samples == 4)
+            {
+                // Start presentation after the one-time capture, when the camera has already moved.
+                for (int skipped = 0; skipped < 23; skipped++)
+                {
+                    battle.Tick();
+                }
+                reference.Draw(display, battle, 640, 440);
+                expected = GpuTestDevice.Read(gpu.Target);
+                using Ff9BattleRenderer late = new(resources);
+                late.Draw(gpu, battle, 640, 440);
+                Assert.True(expected.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+                Assert.Equal(0, gpu.FrameReadbacks);
+            }
             for (int repeat = 0; repeat < 2; repeat++)
             {
                 direct.Draw(gpu, battle, 640, 440);

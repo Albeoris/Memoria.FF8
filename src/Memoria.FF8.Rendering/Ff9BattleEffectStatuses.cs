@@ -17,6 +17,11 @@ public sealed partial class Ff9BattleEffectRenderer
 
     internal void DrawStatuses(ITriangleRenderer renderer, Ff9Battle battle, Ff9BattleRenderer.View view, Func<int, int, Vector3> jointPosition)
     {
+        DrawStatuses(renderer, new BattleSceneFrame(battle), view, jointPosition);
+    }
+
+    internal void DrawStatuses(ITriangleRenderer renderer, BattleSceneFrame battle, Ff9BattleRenderer.View view, Func<int, int, Vector3> jointPosition)
+    {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (statusTextureInUse)
         {

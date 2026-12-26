@@ -45,13 +45,25 @@ public sealed partial class Ff9Battle
 
     private FieldInput PlanCommand(BattleUnit actor)
     {
+        // A command dispatched under Heat kills its user. Use the same
+        // next-character key as the manual menu while the timer runs down.
+        if (actor.Has(BattleCondition.Heat))
+        {
+            if (_aiming || _firstCast.HasValue)
+            {
+                return PressMenu(Ff9Session.CancelButton);
+            }
+            return _readyOrder.Count > 1 ? PressMenu(Ff9Session.MenuButton) : default;
+        }
+
         // A hit in progress can unlock a stronger command or change the only
         // surviving party member's need for a potion before the next turn.
         if (CurrentTiming is { Kind: BattleActionKind.EnemyCommand or BattleActionKind.Counter } incoming && incoming.Impact >= Frame && (incoming.TargetMask & actor.Mask) != 0)
         {
             bool nearTrance = actor.GaugeEnabled && !actor.Has(BattleCondition.Trance) && actor.Trance + actor.Spirit > byte.MaxValue;
             bool canHeal = actor.Hp * 2 > actor.MaxHp && FindItem(69) >= 0 && !Units.Any(unit => unit.IsPlayer && unit != actor && unit.CanAct);
-            if (nearTrance || canHeal || Resources.Scene.Attacks[incoming.Ability].Program == 93)
+            BattleAttack threat = Resources.Scene.Attacks[incoming.Ability];
+            if (nearTrance || canHeal || threat.Program == 93 || (_catalog.AddedStatuses[threat.AddedStatus] & (uint)BattleCondition.Heat) != 0)
             {
                 return default;
             }
@@ -79,9 +91,19 @@ public sealed partial class Ff9Battle
             foreach (BattleChoice skill in LearnedSpells(actor))
             {
                 BattleAttack attack = _catalog.Abilities[skill.Ability];
-                if (attack.Program == 65 && CanSwallow(enemy, attack))
+                if (attack.Program != 65)
+                {
+                    continue;
+                }
+                if (CanSwallow(enemy, attack))
                 {
                     return ChooseFromMenu(skill.Kind, skill.Ability, enemy);
+                }
+                // A party attack in progress may bring a monster within
+                // reach of Eat. Recheck its actual HP after the impact.
+                if (enemy.Hp - PendingHits(enemy) <= enemy.MaxHp / attack.Power)
+                {
+                    return default;
                 }
             }
         }
@@ -95,9 +117,20 @@ public sealed partial class Ff9Battle
                 return Aim(stone.Slot, -1);
             }
         }
+        if (enemy != null && IsUndead(enemy) && enemy.Hp > 9 && !RestorativePending(enemy) &&
+            enemy.Hp > PendingHits(enemy) + ExpectedDamage(actor, enemy, null) && FindItem(72) is >= 0 and var feather)
+        {
+            // Phoenix Down reduces an undead target to single-digit HP.
+            // Keep the remaining party available for a finishing blow.
+            return ChooseItem(feather, enemy);
+        }
         if (enemy != null && OpeningTent(enemy) is FieldInput opening)
         {
             return opening;
+        }
+        if (enemy != null && PlanEther(actor, enemy) is FieldInput ether)
+        {
+            return ether;
         }
         // In solo combat the final actor cannot rely on another healer or a revival.
         // Keep the full restore for the last third of HP after potions run out.
@@ -133,11 +166,16 @@ public sealed partial class Ff9Battle
 
         if (!canDelegate && FindItem(72) >= 0)
         {
-            BattleUnit? fallen = Units.Where(unit => unit.EnteredAlive && unit.Active && unit.Targetable && !unit.Alive && !unit.Has(BattleCondition.Zombie | BattleCondition.Petrify) && !RestorativePending(unit))
+            // An ally knocked out in the preceding encounter can still be
+            // the party's best attacker in a drawn-out consecutive battle.
+            bool prolonged = enemy != null && enemy.Monster!.MaxHp > Units.Where(unit => unit.IsPlayer && unit.Active).Sum(unit => unit.MaxHp);
+            BattleUnit? fallen = Units.Where(unit => unit.IsPlayer && (unit.EnteredAlive || prolonged) && unit.Active && unit.Targetable && !unit.Alive &&
+                !unit.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.AutoLife) && !RestorativePending(unit))
                 .OrderByDescending(unit => enemy != null && ExploitsWeakness(unit, enemy)).ThenByDescending(unit => unit.Strength).FirstOrDefault();
-            // Once a caster can exploit a weakness again, focus the remaining turns on damage.
+            // A caster can finish a short encounter. In a long fight let
+            // another party member restore the team while the caster attacks.
             bool casterReady = enemy != null && Units.Any(unit => unit.IsPlayer && unit.CanAct && ExploitsWeakness(unit, enemy));
-            if (fallen != null && !casterReady)
+            if (fallen != null && (prolonged || !casterReady))
             {
                 return Aim(fallen.Slot, -1);
             }
@@ -165,7 +203,12 @@ public sealed partial class Ff9Battle
                 return Aim(captive.Slot, -1);
             }
 
-            BattleUnit? injured = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable && unit.Hp * 2 <= unit.MaxHp && !RestorativePending(unit))
+            // After a party-wide HP reduction, a second potion on the same
+            // ally costs a turn and its healing is lost to the next reduction.
+            // Recover from critical HP before resuming the attack.
+            bool reduced = enemy != null && _actions.Any(action => action.Slot == enemy.Slot && action.Program == 93 && !action.Miss);
+            BattleUnit? injured = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable && !IsUndead(unit) &&
+                (reduced ? unit.Has(BattleCondition.LowHp) : unit.Hp * 2 <= unit.MaxHp) && !RestorativePending(unit))
                 .OrderBy(unit => (double)unit.Hp / unit.MaxHp).FirstOrDefault();
             if (injured != null && (!canDelegate || actor == injured))
             {
@@ -209,6 +252,69 @@ public sealed partial class Ff9Battle
         }
 
         return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
+    }
+
+    private FieldInput? PlanEther(BattleUnit actor, BattleUnit enemy)
+    {
+        if (_firstCast.HasValue || FindItem(70) is not (>= 0 and var ether))
+        {
+            return null;
+        }
+        // If a mage has run out of MP, a weaker attacker can spend its turn
+        // on the item. Save the Ether if attacking twice is just as effective
+        // or if the attacks already in flight can finish the job.
+        foreach (BattleUnit mage in Units)
+        {
+            if (!mage.IsPlayer || !mage.CanAct || !mage.Targetable || mage.Mp >= mage.MaxMp ||
+                mage.Has(BattleCondition.Silence | BattleCondition.Zombie) || RestorativePending(mage, magic: true))
+            {
+                continue;
+            }
+            BattleAction? last = _actions.LastOrDefault(action => action.Slot == mage.Slot && action.Kind == BattleActionKind.Spell &&
+                action.Program == 9 && action.TargetMask == enemy.Mask && action.Damage > 0);
+            if (last == null)
+            {
+                continue;
+            }
+            BattleAttack spell = _catalog.Abilities[last.Ability];
+            int cost = SpellCost(mage, spell);
+            if (cost <= mage.Mp || mage.Mp + BattleItem(ether)!.Power * 15 < cost)
+            {
+                continue;
+            }
+            int attack = ExpectedDamage(actor, enemy, null);
+            int damage = ExpectedDamage(mage, enemy, spell, last.Ability);
+            if (damage > 2 * attack && enemy.Hp > PendingHits(enemy) + attack)
+            {
+                return ChooseItem(ether, mage);
+            }
+        }
+        return null;
+    }
+
+    private int PendingHits(BattleUnit enemy)
+    {
+        int damage = _commands.Sum(Estimate);
+        if (CurrentTiming is { } timing && timing.Impact >= Frame && _currentCommand is Command command)
+        {
+            damage += Estimate(command);
+        }
+        return damage;
+
+        int Estimate(Command order)
+        {
+            if (order.TargetMask != enemy.Mask || !Unit(order.Slot).IsPlayer)
+            {
+                return 0;
+            }
+            BattleUnit actor = Unit(order.Slot);
+            if (order.Kind == BattleActionKind.Attack)
+            {
+                return ExpectedDamage(actor, enemy, null);
+            }
+            return order.Kind == BattleActionKind.Spell && _catalog.Abilities[order.Ability] is { Program: 9 or 19 or 63 or 85 } spell
+                ? ExpectedDamage(actor, enemy, spell, order.Ability) : 0;
+        }
     }
 
     private bool ExploitsWeakness(BattleUnit actor, BattleUnit enemy)
@@ -383,7 +489,7 @@ public sealed partial class Ff9Battle
             : new FieldInput(0, _previousX == 0 ? 1 : 0, vertical);
     }
 
-    private bool RestorativePending(BattleUnit unit)
+    private bool RestorativePending(BattleUnit unit, bool magic = false)
     {
         if (CurrentTiming is { } item && IsRestorative(item.Kind, item.Ability, item.Slot) && item.Impact >= Frame && (item.TargetMask & unit.Mask) != 0)
         {
@@ -394,8 +500,13 @@ public sealed partial class Ff9Battle
 
         bool IsRestorative(BattleActionKind kind, int ability, int slot)
         {
-            return kind == BattleActionKind.Item || kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 10 or 12 or 13 or 49 ||
-                kind == BattleActionKind.Attack && Unit(slot).HealsWithWeapon && unit.IsPlayer && !IsUndead(unit);
+            if (kind == BattleActionKind.Item)
+            {
+                int? program = BattleItem(ability)?.Program;
+                return magic ? program is 70 or 71 : program != 70;
+            }
+            return !magic && (kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 10 or 12 or 13 or 49 ||
+                kind == BattleActionKind.Attack && Unit(slot).HealsWithWeapon && unit.IsPlayer && !IsUndead(unit));
         }
     }
 

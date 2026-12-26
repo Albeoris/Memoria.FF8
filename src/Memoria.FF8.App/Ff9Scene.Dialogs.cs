@@ -7,8 +7,15 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
-    private sealed record FixedAnchor(float X, float Y);
-    private readonly ConditionalWeakTable<DialogState, FixedAnchor> fixedAnchors = new();
+    private sealed class DialogAnchor
+    {
+        public Vector2? FixedPosition;
+        public DialogSide? Side;
+        public int Page;
+    }
+
+    private readonly ConditionalWeakTable<DialogState, DialogAnchor> dialogAnchors = new();
+    private readonly List<Rectangle> dialoguePanels = [];
 
     private int DrawDialog(Ff9Session session, DialogState dialog, DialogPage page, IReadOnlyList<MessagePart> message, Rectangle bounds, int edge, int margin, float size)
     {
@@ -25,29 +32,49 @@ internal sealed partial class Ff9Scene
         }
 
         Point? speaker = null;
+        Point? listener = null;
+        DialogAnchor? anchor = null;
         if (chat && !page.Position.HasValue && session.World == null)
         {
-            if (fixedAnchors.TryGetValue(dialog, out FixedAnchor? anchor))
+            anchor = dialogAnchors.GetOrCreateValue(dialog);
+            if (anchor.Page != dialog.Page)
             {
-                speaker = new Point(bounds.Left + (int)(anchor.X * bounds.Width), bounds.Top + (int)(anchor.Y * bounds.Height));
+                anchor.Page = dialog.Page;
+                anchor.Side = null;
+                anchor.FixedPosition = null;
+            }
+            if (anchor.FixedPosition is { } position)
+            {
+                speaker = new Point(bounds.Left + (int)(position.X * bounds.Width), bounds.Top + (int)(position.Y * bounds.Height));
             }
             else if (field.ActorAnchor(session, dialog.Owner, bounds.Width, bounds.Height, page.Offset) is { } point)
             {
                 speaker = new Point(bounds.Left + (int)point.X, bounds.Top + (int)point.Y);
                 if ((dialog.Flags & 32) != 0)
                 {
-                    fixedAnchors.Add(dialog, new FixedAnchor(point.X / bounds.Width, point.Y / bounds.Height));
+                    anchor.FixedPosition = new Vector2(point.X / bounds.Width, point.Y / bounds.Height);
                 }
+            }
+            int control = session.Machine.ControlId;
+            if (!anchor.Side.HasValue && dialog.Owner != control && field.ActorAnchor(session, control, bounds.Width, bounds.Height, System.Numerics.Vector3.Zero) is { } other)
+            {
+                listener = new Point(bounds.Left + (int)other.X, bounds.Top + (int)other.Y);
             }
         }
 
-        Rectangle panel = PlaceDialog(bounds, width, height, margin, page, speaker, edge);
+        DialogPlacement placement = PlaceDialog(bounds, width, height, margin, page, speaker, edge, listener, anchor?.Side, dialoguePanels);
+        Rectangle panel = placement.Panel;
+        dialoguePanels.Add(panel);
+        if (anchor != null)
+        {
+            anchor.Side = placement.Side;
+        }
         if (!transparent)
         {
             DrawDialogFrame(panel, margin, chat || hideTail);
-            if (speaker is { } actor && !hideTail && bounds.Contains(actor) && !panel.Contains(actor))
+            if (speaker is { } actor && !hideTail && bounds.Contains(actor) && !panel.Contains(actor) && placement.Side is { } side)
             {
-                DrawPointer(panel, actor, margin);
+                DrawPointer(panel, actor, side, margin);
             }
         }
 
@@ -57,10 +84,10 @@ internal sealed partial class Ff9Scene
         return speaker == null && !page.Position.HasValue && page.Tail == DialogTail.Auto ? panel.Top - margin : edge;
     }
 
-    private void DrawPointer(Rectangle panel, Point actor, int margin)
+    private void DrawPointer(Rectangle panel, Point actor, DialogSide side, int margin)
     {
-        bool upper = actor.Y < panel.Top;
-        bool left = actor.X <= panel.Center.X;
+        bool upper = !side.Above;
+        bool left = side.Left;
         string pointer = (upper, left) switch
         {
             (true, true) => "dialog_pointer_topleft",
@@ -75,8 +102,13 @@ internal sealed partial class Ff9Scene
         windows.Draw(batch, pointer, new Rectangle(x, y, width, height));
     }
 
-    internal static Rectangle PlaceDialog(Rectangle bounds, int width, int height, int margin, DialogPage page, Point? speaker, int edge)
+    internal readonly record struct DialogSide(bool Above, bool Left);
+    internal readonly record struct DialogPlacement(Rectangle Panel, DialogSide? Side);
+
+    internal static DialogPlacement PlaceDialog(Rectangle bounds, int width, int height, int margin, DialogPage page, Point? speaker, int edge, Point? listener = null, DialogSide? previous = null, IReadOnlyList<Rectangle>? occupied = null)
     {
+        float scale = Math.Min(bounds.Width / 320f, bounds.Height / 224f);
+        int Units(float value) => (int)MathF.Round(value * scale);
         int left = bounds.Left + margin;
         int top = bounds.Top + margin;
         int right = bounds.Right - margin - width;
@@ -95,25 +127,58 @@ internal sealed partial class Ff9Scene
         };
         int x;
         int y;
+        DialogSide? side = null;
         if (page.Position is { } position)
         {
-            float scale = Math.Min(bounds.Width / 320f, bounds.Height / 224f);
-            x = bounds.Center.X + (int)((position.X - 160) * scale);
-            y = bounds.Center.Y + (int)((position.Y - 112) * scale);
+            x = bounds.Center.X + Units(position.X - 160);
+            y = bounds.Center.Y + Units(position.Y - 112);
         }
         else if (speaker is { } actor)
         {
-            bool below = upper ?? actor.Y < bounds.Center.Y;
-            bool onLeft = alignLeft ?? actor.X < bounds.Center.X;
-            int inset = Math.Min(width / 2, margin * 3);
-            int aboveY = actor.Y - height - 2 * margin;
-            int belowY = actor.Y + 2 * margin;
-            if (!page.ForceTail && (below ? belowY > bottom : aboveY < top))
+            // The box opens away from the listener. A moving actor keeps the side
+            // chosen when the page first appeared, even after crossing the listener.
+            bool above = previous?.Above ?? upper ?? (!listener.HasValue || actor.Y < listener.Value.Y);
+            bool onLeft = previous?.Left ?? alignLeft ?? (listener.HasValue && actor.X < listener.Value.X);
+            bool flexible = previous == null && !page.ForceTail;
+            if (flexible && (onLeft ? actor.X < bounds.Left + Units(40) : actor.X > bounds.Right - Units(40)))
             {
-                below = !below;
+                onLeft = !onLeft;
             }
-            x = actor.X - (onLeft ? inset : width - inset);
-            y = below ? belowY : aboveY;
+
+            // The border leaves a wider fold on the outside of the tail.
+            // Center the panel over the interval of valid attachment points.
+            int inset = Units(onLeft ? 24 : 8);
+            int opposite = Units(onLeft ? 8 : 24);
+            int tail = actor.X + Units(onLeft ? -6 : 6);
+            int minimum = Math.Clamp(tail + opposite - width, left, right);
+            int maximum = Math.Clamp(tail - inset, left, right);
+            x = (minimum + maximum) / 2;
+
+            int aboveY = actor.Y - height - Units(19);
+            int belowY = actor.Y + Units(21);
+            if (flexible)
+            {
+                bool fitsAbove = aboveY >= top;
+                bool fitsBelow = belowY <= bottom;
+                if (fitsAbove != fitsBelow)
+                {
+                    above = fitsAbove;
+                }
+                else if (fitsAbove && occupied != null)
+                {
+                    Rectangle candidate = new(x, above ? aboveY : belowY, width, height);
+                    for (int i = 0; i < occupied.Count; i++)
+                    {
+                        if (occupied[i].Intersects(candidate))
+                        {
+                            above = !above;
+                            break;
+                        }
+                    }
+                }
+            }
+            y = above ? aboveY : belowY;
+            side = new DialogSide(above, onLeft);
         }
         else
         {
@@ -125,12 +190,13 @@ internal sealed partial class Ff9Scene
             };
             y = upper switch
             {
-                true => bottom,
-                false => top,
+                true => top,
+                false => bottom,
+                _ when page.Tail == DialogTail.Center => bounds.Center.Y - height / 2,
                 _ => edge - height
             };
         }
-        return new Rectangle(Math.Clamp(x, left, right), Math.Clamp(y, top, bottom), width, height);
+        return new DialogPlacement(new Rectangle(Math.Clamp(x, left, right), Math.Clamp(y, top, bottom), width, height), side);
     }
 
     private void DrawDialogFrame(Rectangle panel, int margin, bool chat)
