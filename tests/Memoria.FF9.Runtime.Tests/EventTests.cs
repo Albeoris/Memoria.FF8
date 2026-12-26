@@ -264,9 +264,10 @@ public static class EventTests
         Require(probe.Stats[4, 39] == 66 && probe.Stats[5, 39] == 0 && probe.Stats[6, 39] == 66 && probe.Stats[7, 39] == 66, "member writes preserve physical indices");
         machine.Tick();
         Require(machine.RequestBattleAction(4, BattleEvent.Reaction) && machine.RequestBattleAction(4, BattleEvent.Counter, 2), "counter interrupts reaction");
-        Require(!machine.RequestBattleAction(4, BattleEvent.Counter, 1), "blocked request leaves the active target unchanged");
+        Require(machine.TargetMask == 2, "counter publishes the triggering caster");
+        Require(!machine.RequestBattleAction(4, BattleEvent.Counter, 1) && machine.TargetMask == 1, "an equal priority request cannot enter but still publishes the most recent source");
         machine.Tick();
-        Require(probe.Actions.Single() == (0x38, 16, 2, 3), "counter selects the triggering caster");
+        Require(probe.Actions.Single() == (0x38, 16, 1, 3), "the interrupted actor reads the common source selector at execution");
         Require(machine.RequestBattleAction(4, BattleEvent.Death, 1), "death event has the highest priority");
         machine.Tick();
         Require(probe.Actions[^1] == (0x38, 16, 1, 5), "death request selects the triggering caster");

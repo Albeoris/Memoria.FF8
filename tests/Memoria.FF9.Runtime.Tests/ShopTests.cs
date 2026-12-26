@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -16,6 +17,21 @@ internal static class ShopTests
         Require(recipe.Limit(progress) == 2, "limited by balance");
         progress.AddItem(8, 98);
         Require(recipe.Limit(progress) == 1, "limited by output stack");
+        GameProgress slots = new();
+        foreach (int id in new[] { 5, 6, 8, 2 })
+        {
+            slots.AddItem(id, 1);
+        }
+        slots.RemoveItem(5, 1);
+        slots.RemoveItem(8, 1);
+        GameProgress restored = JsonSerializer.Deserialize<GameProgress>(JsonSerializer.Serialize(slots))!;
+        foreach (GameProgress bag in new[] { slots, restored })
+        {
+            bag.AddItem(2, 1);
+            bag.AddItem(8, 1);
+            bag.AddItem(7, 1);
+            Require(bag.Inventory.Keys.SequenceEqual([8, 6, 7, 2]) && bag.ItemCount(2) == 2, "restore first free slot and refill an existing stack in place");
+        }
         if (root == null)
         {
             return;
@@ -23,6 +39,9 @@ internal static class ShopTests
 
         using Ff9Resources resources = new(root);
         PartyCatalog catalog = resources.Party;
+        restored.RemoveItem(6, 1);
+        ShopMenu selling = new() { Selling = true };
+        Require(selling.Offers(catalog, restored).Select(offer => offer.Item).SequenceEqual([8, 7, 2]), "sales follow occupied inventory slots after loading");
         Require(catalog.Shops.Length == 32 && catalog.Recipes.Length == 64, "installed shop tables");
         Require(resources.ItemNames.Count >= 255 && resources.ItemHelp.Count >= 255, "localized item banks");
         for (int id = 0; id < 40; id++)

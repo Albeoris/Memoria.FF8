@@ -5,7 +5,7 @@ public readonly record struct BattleKnockoutPose(int Motion, int Frame, int? Fad
 
 public sealed partial class Ff9Battle
 {
-    internal readonly record struct Segment(int Start, int End, int Motion);
+    internal readonly record struct Segment(int Start, int End, int Motion, int FirstFrame = 0);
     internal sealed record FallState(bool Down, int End, int Sound, int Fade, int StoppedMotion, Segment[] Clips);
 
     private sealed class KnockoutTrack(int start, bool down)
@@ -20,22 +20,35 @@ public sealed partial class Ff9Battle
 
         public FallState Capture() => new(Down, End, Sound, Fade, stoppedMotion, [.. clips]);
 
-        public static KnockoutTrack Restore(FallState saved)
+        public static KnockoutTrack Restore(Ff9Battle battle, BattleUnit unit, FallState saved)
         {
-            if (saved.End < 0 || saved.Clips == null || saved.Clips.Any(clip => clip.Start < 0 || clip.Start > clip.End || clip.End > saved.End) ||
+            if (saved.End < 0 || saved.Clips == null || saved.Clips.Any(clip => clip.Start < 0 || clip.Start > clip.End || clip.End > saved.End || clip.FirstFrame < 0 || clip.FirstFrame > int.MaxValue - (clip.End - clip.Start)) ||
                 saved.Fade >= 0 && (saved.Clips.Length == 0 || saved.Fade != saved.End - 16))
             {
                 throw new InvalidDataException("Invalid saved knockout track.");
             }
             KnockoutTrack track = new(saved.End, saved.Down) { Sound = saved.Sound, Fade = saved.Fade, stoppedMotion = saved.StoppedMotion };
             track.clips.AddRange(saved.Clips);
+            if (saved.Fade >= 0 && unit.Monster is { } monster)
+            {
+                if ((uint)saved.StoppedMotion >= monster.MotionIds.Count || (uint)saved.Clips[^1].Motion >= monster.MotionIds.Count)
+                {
+                    throw new InvalidDataException("Invalid saved collapse motion.");
+                }
+                if (!battle.Resources.Assets.HasAnimation(monster.MotionIds[saved.StoppedMotion]))
+                {
+                    // Early snapshots kept the requested motion even when the clip was absent.
+                    track.stoppedMotion = saved.Clips[^1].Motion;
+                    unit.Knockout = track.At(battle.Frame - 1);
+                }
+            }
             return track;
         }
 
-        public void Add(int motion, int length)
+        public void Add(int motion, int length, int firstFrame = 0)
         {
             int end = checked(End + length);
-            clips.Add(new Segment(End, end, motion));
+            clips.Add(new Segment(End, end, motion, firstFrame));
             End = end;
         }
 
@@ -52,13 +65,13 @@ public sealed partial class Ff9Battle
             {
                 if (frame < segment.End)
                 {
-                    return new BattleKnockoutPose(segment.Motion, frame - segment.Start);
+                    return new BattleKnockoutPose(segment.Motion, segment.FirstFrame + (frame - segment.Start));
                 }
             }
             if (Fade >= 0)
             {
                 Segment last = clips[^1];
-                return new BattleKnockoutPose(stoppedMotion, last.End - last.Start - 1, Math.Max(0, End - frame) * 2);
+                return new BattleKnockoutPose(stoppedMotion, last.FirstFrame + (last.End - last.Start) - 1, Math.Max(0, End - frame) * 2);
             }
             return Down ? new BattleKnockoutPose(4, 0) : null;
         }
@@ -106,7 +119,7 @@ public sealed partial class Ff9Battle
                 track = null;
             }
             _knockouts[unit.Slot] = track;
-            unit.Knockout = track?.At(Frame);
+            unit.Knockout = unit.MasterSlot == unit.Slot ? track?.At(Frame) : null;
             if (track == null || unit.Monster == null)
             {
                 continue;
@@ -131,6 +144,13 @@ public sealed partial class Ff9Battle
     private KnockoutTrack Fall(BattleUnit unit)
     {
         KnockoutTrack track = new(Frame, down: true);
+        if (unit.MasterSlot != unit.Slot)
+        {
+            // A separately targetable part shares the surviving model. Its death
+            // signals the battle script without a second fall or dissolve.
+            track.Sound = Frame;
+            return track;
+        }
         if (unit.IsPlayer && !unit.EnteredAlive && Frame == 0)
         {
             return track;
@@ -155,12 +175,24 @@ public sealed partial class Ff9Battle
         {
             bool diesOnHit = hit == 3 && (unit.Monster!.Flags & 2) != 0;
             track.Sound = diesOnHit ? Frame : track.End;
-            if (!diesOnHit)
+            int collapse = diesOnHit ? 4 : 4 + unit.StandAnimation;
+            if (!Resources.Assets.HasAnimation(unit.Monster!.MotionIds[collapse]))
             {
-                int collapse = 4 + unit.StandAnimation;
+                // A missing collapse clip lasts one tick and does not sample the skeleton.
+                // When the killing hit already supplied the fall, it freezes immediately.
+                collapse = hit >= 0 ? hit : Ff9BattlePose.DefaultIdle(unit);
+                if (!diesOnHit)
+                {
+                    int count = Rig.Clip(unit, collapse).FrameCount;
+                    int held = hit >= 0 ? count - 1 : Math.Max(0, unit.AnimationFrame - 1) % count;
+                    track.Add(collapse, 1, held);
+                }
+            }
+            else if (!diesOnHit)
+            {
                 track.Add(collapse, Rig.Clip(unit, collapse).FrameCount);
             }
-            track.Dissolve(diesOnHit ? 4 : 4 + unit.StandAnimation);
+            track.Dissolve(collapse);
         }
         return track;
     }

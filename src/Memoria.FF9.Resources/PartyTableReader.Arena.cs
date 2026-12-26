@@ -38,6 +38,16 @@ internal sealed partial class PartyTableReader
         Field(operation, name);
     }
 
+    private void LocateCall(string type, string name)
+    {
+        MethodDefinitionHandle method = FindType(type).GetMethods().Single(handle => metadata.StringComparer.Equals(metadata.GetMethodDefinition(handle).Name, name));
+        Span<byte> match = stackalloc byte[5];
+        match[0] = (byte)Call;
+        BinaryPrimitives.WriteInt32LittleEndian(match[1..], MetadataTokens.GetToken(method));
+        Locate(match);
+        Method(Call, name, type);
+    }
+
     private void Branch(ILOpCode operation)
     {
         Expect(operation);

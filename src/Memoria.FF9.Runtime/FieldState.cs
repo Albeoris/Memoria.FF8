@@ -251,5 +251,5 @@ public sealed partial class GameProgress
     public short FrogCount { get; set; }
     public int ExitX { get; set; }
     public int ExitZ { get; set; }
-    public Dictionary<int, int> Inventory { get; set; } = [];
+    public OrderedDictionary<int, int> Inventory { get; set; } = [];
 }

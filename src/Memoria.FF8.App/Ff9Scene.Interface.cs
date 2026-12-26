@@ -177,7 +177,7 @@ internal sealed partial class Ff9Scene
         foreach (BattleFigure figure in battle.Figures)
         {
             int age = battle.Frame - figure.Frame - 1;
-            if (age < 0 || combat.FigureAnchor(figure.Slot) is not { } anchor)
+            if (age < 0)
             {
                 continue;
             }
@@ -185,7 +185,7 @@ internal sealed partial class Ff9Scene
             BattleFigureHud hud = resources.BattleFigures;
             float seconds = age / (float)Ff9Session.FieldTicksPerSecond;
             float opacity = hud.Opacity(seconds);
-            if (opacity <= 0)
+            if (opacity <= 0 || combat.FigureAnchor(figure.Slot, figure.Periodic) is not { } anchor)
             {
                 continue;
             }

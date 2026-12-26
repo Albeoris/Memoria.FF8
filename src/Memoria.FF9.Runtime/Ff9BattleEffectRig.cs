@@ -50,7 +50,7 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
         return Matrix4x4.CreateScale(scale / 4096f) * rotation * Matrix4x4.CreateTranslation(position);
     }
 
-    public Matrix4x4 JointMatrix(BattleUnit unit, Ff9BattleEffectPose pose, int bone, bool? tranceModel = null)
+    public Matrix4x4 JointMatrix(BattleUnit unit, Ff9BattleEffectPose pose, int bone, bool? tranceModel = null, Matrix4x4? parent = null)
     {
         UnityModel model = Model(unit, tranceModel);
         int node = model.FindNode("bone" + bone.ToString("D3", CultureInfo.InvariantCulture));
@@ -61,7 +61,8 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
 
         UnityAnimationClip clip = pose.AnimationId is int animation ? Clip(animation) : Clip(unit, pose.Motion);
         float time = SampleTime(clip, pose);
-        return model.Transforms(clip, time)[node] * World(unit, pose.Position, pose);
+        int anchor = parent.HasValue ? model.FindNode("bone000") : -1;
+        return model.TransformNode(node, clip, time, anchor) * (parent ?? World(unit, pose.Position, pose));
     }
 
     public static float SampleTime(UnityAnimationClip clip, Ff9BattleEffectPose pose)

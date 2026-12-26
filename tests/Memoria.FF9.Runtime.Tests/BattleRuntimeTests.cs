@@ -10,6 +10,7 @@ public static class BattleRuntimeTests
     public static void Run(string? gameRoot)
     {
         TestSavedRandom();
+        TestImpactCompatibility();
         TestVisualDirectory();
         BattleProgressTests.TestSelectors();
         if (gameRoot == null)
@@ -42,7 +43,11 @@ public static class BattleRuntimeTests
             BattleScriptTests.TestSoloRecovery(resources);
         }
         BattleSkillTests.Selected(resources);
-        foreach (int id in new[] { 236, 238, 239, 240, 242, 244, 253 })
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_FRIENDLY") == "1")
+        {
+            BattleGiftTests.Run(resources);
+        }
+        foreach (int id in new[] { 224, 236, 238, 239, 240, 242, 244, 250, 252, 253, 254 })
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_ITEM_{id}") == "1")
             {
@@ -56,6 +61,7 @@ public static class BattleRuntimeTests
         TestSpellChoice(resources);
         TestGuestCommands(resources);
         BattleScriptTests.TestConditions(resources);
+        BattleScriptTests.TestPeriodicFigures(resources);
         BattleScriptTests.TestIncapacitatedVictory(resources);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SYMBOLS") == "1")
         {
@@ -256,6 +262,14 @@ public static class BattleRuntimeTests
         {
             Require(hits.Length == 2 && hits[0].TargetMask == 6 && hits[0].Damage == 170 && hits[1].Damage == 99 && hits[1].Frame > hits[0].Frame, "partial reflection uses a second effect pass after the direct targets");
         }
+    }
+
+    private static void TestImpactCompatibility()
+    {
+        BattleImpact legacy = JsonSerializer.Deserialize<BattleImpact>("""{"Frame":12,"Damage":null,"Critical":false,"Motion":2}""");
+        Require(legacy.Symbols == BattleImpactSymbol.Miss && legacy.Frame == 12, "an older impact with no amount still shows a miss");
+        BattleImpact guarded = legacy with { Symbols = BattleImpactSymbol.Guard };
+        Require(JsonSerializer.Deserialize<BattleImpact>(JsonSerializer.Serialize(guarded)) == guarded, "an immune target keeps the distinct guard marker");
     }
 
     private static void TestSavedRandom()

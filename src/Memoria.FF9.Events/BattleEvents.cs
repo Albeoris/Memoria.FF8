@@ -73,17 +73,13 @@ public sealed partial class EventMachine
             BattleEvent.Death => (9, 0),
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
-        if (!Call(actor, tag, level, null, false))
-        {
-            return false;
-        }
-
+        // The global source selector is written before the scheduler decides
+        // whether this interruption can enter the target's script.
         if (action != BattleEvent.Reaction)
         {
             _systemList[0] = (ushort)sourceMask;
         }
-
-        return true;
+        return Call(actor, tag, level, null, false);
     }
 
     private int ReadList(int index)

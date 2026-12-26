@@ -8,6 +8,61 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff9BattleRenderingTests
 {
+    [Theory]
+    [InlineData(316)]
+    [InlineData(317)]
+    [InlineData(318)]
+    [InlineData(865)]
+    [InlineData(866)]
+    [InlineData(867)]
+    [InlineData(892)]
+    [InlineData(893)]
+    [InlineData(934)]
+    public void SeveralTargetsShareOneDrawnModelAndDistinctBones(int id)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleRenderer renderer = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, new byte[2048], 1);
+        for (int tick = 0; tick < 600 && renderer.AdvanceOpening(battle); tick++)
+        {
+        }
+        Assert.False(renderer.Opening);
+        BattleUnit owner = battle.Units.Single(unit => unit.Slot == 4);
+        BattleUnit[] parts = battle.Units.Where(unit => unit.MasterSlot != unit.Slot).ToArray();
+        Assert.NotEmpty(parts);
+        var rig = battle.Rig;
+        var model = rig.Model(owner);
+        var idle = rig.Clip(owner, 0);
+        var all = model.Transforms(idle, 0.125f);
+        Sink together = new();
+        renderer.Draw(together, battle, 640, 440);
+        HashSet<Vector2> anchors = [];
+        foreach (BattleUnit part in parts)
+        {
+            Assert.Equal(owner.Slot, part.MasterSlot);
+            Assert.True(anchors.Add(renderer.ActorCenter(part.Slot)));
+            Assert.NotEqual(renderer.ActorCenter(owner.Slot), renderer.ActorCenter(part.Slot));
+            int bone = model.FindNode($"bone{part.TargetBone:D3}");
+            Assert.True(bone >= 0);
+            Assert.Equal(all[bone], model.TransformNode(bone, idle, 0.125f));
+            BattleAction action = new(0, BattleActionKind.Attack, 0, part.Mask, 0, 0, 0, false, false);
+            Ff9BattleEffectNative native = new(resources, rig, battle, action, default);
+            Ff9BattleEffectNative.Actor root = new(rig, owner, 4, battle.Resources.Scene.Patterns[battle.PatternIndex], 0, battle.OpeningFrame);
+            Assert.Equal(root.Joint(part.TargetBone), native.Target);
+            part.Active = false;
+        }
+        Sink alone = new();
+        renderer.Draw(alone, battle, 640, 440);
+        Assert.True(alone.Count > 0);
+        Assert.Equal(together.Count, alone.Count);
+        Assert.Equal(together.Checksum, alone.Checksum);
+    }
+
     [Fact]
     public void BattleIdleSamplesTheEndpointBeforeTheCounterRestarts()
     {

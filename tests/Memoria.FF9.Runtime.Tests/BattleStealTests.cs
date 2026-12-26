@@ -28,11 +28,12 @@ internal static class BattleStealTests
         int stock = progress.ItemCount(236);
         BattleCommandTiming timing = Choose(battle, 177);
         Require(timing is { Kind: BattleActionKind.Steal, TargetMask: 16 } && timing.Impact == timing.Start + impact && timing.End == timing.Start + end, "the thief's equipped weapon and model select the original timing");
-        Require(((IEventHost)battle).ReadSystem(28) == 2 && ((IEventHost)battle).ReadSystem(29) == 177, "the active command and ability are visible to enemy AI");
+        Require(((IEventHost)battle).ReadSystem(28) == 0 && ((IEventHost)battle).ReadSystem(29) == 0, "selection alone does not publish an enemy reaction");
         AdvanceTo(battle, timing.Impact);
         Require(progress.StealCount == 0 && progress.ItemCount(236) == stock, "no transfer before impact");
         progress.Random.State = 1;
         battle.Tick();
+        Require(((IEventHost)battle).ReadSystem(28) == 2 && ((IEventHost)battle).ReadSystem(29) == 177, "enemy AI sees the theft command at contact");
         Require(battle.Actions.Single() is { Program: 58, Miss: false, Damage: 0 } && battle.Units[1].LastImpact == null, "steal without Mug does not produce damage figures");
         Require(progress.StealCount == 1 && progress.ItemCount(236) == stock + 1 && battle.BattleMessage == resources.BattleFollowText(12, resources.ItemNames[236]), "success grants one item and shows the localized message");
         Require(battle.Units[1].StealItems[0] == 255 && battle.Units[2].StealItems[0] == 236 && battle.Units[1].Monster!.StealItems[0] == 236, "only this instance of the monster loses its item");

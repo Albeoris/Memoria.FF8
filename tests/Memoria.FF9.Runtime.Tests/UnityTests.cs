@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
+using Memoria.FF9.Formats;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -14,6 +15,7 @@ public static partial class UnityTests
         TestBundle();
         TestPixels();
         TestTypeTrees();
+        TestSceneRecords();
         TestRotationTiming();
         TestSpriteClock();
         TestShaderLayouts();
@@ -121,6 +123,12 @@ public static partial class UnityTests
         using UnityArchive events = UnityArchive.Open(Path.Combine(streaming, "p0data7.bin"));
         UnityObject opening = events.Assets["assets/resources/commonasset/eventengine/eventbinary/field/us/evt_alex1_ts_opening.eb.bytes"];
         Require(events.ReadTextAsset(opening).AsSpan().StartsWith("EV"u8), "installed event payload");
+        FieldLighting[] lighting = events.Entries
+            .Where(item => item.Key.StartsWith("assets/resources/commonasset/mapconfigdata/", StringComparison.OrdinalIgnoreCase))
+            .Select(item => FieldLighting.Parse(events.ReadTextAsset(item.Value)))
+            .ToArray();
+        Require(lighting.Length == 818 && lighting.Sum(entry => entry.ActiveZoneCount) == 3101 && lighting.Sum(entry => entry.ActiveModelCount) == 5492, "installed map lighting profiles");
+        Require(lighting.All(entry => entry.Models.Any(model => model.Model == ushort.MaxValue)), "default field actor profile");
 
         using UnityArchive fields = UnityArchive.Open(Path.Combine(streaming, "p0data11.bin"));
         UnityObject atlas = fields.Assets["assets/resources/fieldmaps/fbg_n00_tshp_map001_th_cgr_0/atlas.png"];
@@ -133,7 +141,7 @@ public static partial class UnityTests
         Require(resources.ReadTextAsset(entry.Value).Length > 0 && resources.Entries.Count > resources.Assets.Count, "player mainData resource references");
     }
 
-    private static byte[] BuildBundle(bool withTrees = false)
+    private static byte[] BuildBundle(bool withTrees = false, int lastClass = 28, byte[]? lastObject = null)
     {
         using MemoryStream data = new();
         using BinaryWriter writer = new(data);
@@ -162,7 +170,7 @@ public static partial class UnityTests
         writer.Write("5.2.3p2\0"u8);
         writer.Write(5);
         writer.Write(withTrees);
-        int[] classes = [142, 49, 28];
+        int[] classes = [142, 49, lastClass];
         long[] ids = [1, TextId, 2];
         writer.Write(classes.Length);
         foreach (int id in classes)
@@ -224,12 +232,19 @@ public static partial class UnityTests
         writer.Write(new byte[] { 0xFE, 0, 0xAB, 0 });
         WriteString("");
         int image = (int)data.Position;
-        WriteString("image");
-        foreach (int field in new[] { 1, 2, 12, 5, 2, 0, 1, 2, 1, 1, 0, 0, 0, 1, 12 })
+        if (lastObject != null)
         {
-            writer.Write(field);
+            writer.Write(lastObject);
         }
-        writer.Write(new byte[] { 8, 5, 6, 7, 4, 1, 2, 3, 0, 0, 0, 0 });
+        else
+        {
+            WriteString("image");
+            foreach (int field in new[] { 1, 2, 12, 5, 2, 0, 1, 2, 1, 1, 0, 0, 0, 1, 12 })
+            {
+                writer.Write(field);
+            }
+            writer.Write(new byte[] { 8, 5, 6, 7, 4, 1, 2, 3, 0, 0, 0, 0 });
+        }
 
         int total = (int)data.Length;
         int[] positions = [objects, text, image, total];

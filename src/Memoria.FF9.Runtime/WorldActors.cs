@@ -84,6 +84,8 @@ public sealed partial class Ff9Session
         return Vector2.Dot(movement, toward) >= 0;
     }
 
+    internal bool TouchingWorldActor(FieldActor target) => World != null && FindWorldContact(Actor(Machine.ControlId), 2, out _) == target;
+
     private FieldActor? FindWorldContact(FieldActor mover, int tag, out int targetId)
     {
         FieldActor? closest = null;

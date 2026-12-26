@@ -92,6 +92,6 @@ public sealed partial class Ff9WorldRenderer
         {
             throw new NotSupportedException("World sprites require a double-sided pass.");
         }
-        return state.Material with { MinimumAlpha = 0, PremultiplyAlpha = true };
+        return state.Material with { Sampler = TriangleSampler.LinearClamp, MinimumAlpha = 0, PremultiplyAlpha = true };
     }
 }

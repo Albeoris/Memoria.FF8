@@ -14,23 +14,21 @@ public sealed partial class Ff9Resources
         // The first scene is in mainData. The numbered files begin with the next scene.
         int index = files.ReadTree(main, settings)["scenes"].Elements().Select((scene, i) => (Name: Path.GetFileName(scene.String()), Level: i - 1)).Single(entry => entry.Name == "WorldMap.unity").Level;
         UnityArchive level = files.Open(Path.Combine(data, $"level{index}"));
-        // The selected player strips the Camera tree. The asset set links the matching bundle schema by hash.
-        files.Open(Path.Combine(streaming, "p0data7.bin"));
         foreach (UnityObject camera in level.Objects.Values)
         {
             if (camera.ClassId != 20)
             {
                 continue;
             }
-            UnityField descriptor = files.ReadTree(level, camera);
-            (UnityArchive source, UnityObject owner) = files.Resolve(level, descriptor["m_GameObject"].Reference());
+            UnityCamera descriptor = level.ReadCamera(camera);
+            (UnityArchive source, UnityObject owner) = files.Resolve(level, descriptor.Owner);
             if (source.ReadGameObject(owner).Name != "WorldCamera")
             {
                 continue;
             }
-            float near = descriptor["near clip plane"].Single();
-            float far = descriptor["far clip plane"].Single();
-            if (!(near > 0 && far > near && float.IsFinite(far)) || descriptor["orthographic"].Byte() != 0)
+            float near = descriptor.Near;
+            float far = descriptor.Far;
+            if (!(near > 0 && far > near) || descriptor.Orthographic)
             {
                 throw new InvalidDataException("Invalid world perspective camera.");
             }

@@ -42,13 +42,13 @@ internal sealed class Ff9BattleEffectSequence
         unit = battle.Units.First(actor => actor.Slot == action.Slot);
         int players = battle.Units.Count(actor => actor.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
-        origin = Ff9BattlePose.Origin(unit, players, formation, battle.Frame);
+        origin = Placement(unit);
         int count = 0;
         foreach (BattleUnit actor in battle.Units)
         {
             if ((action.TargetMask & actor.Mask) != 0)
             {
-                target += Ff9BattlePose.Origin(actor, players, formation, battle.Frame);
+                target += Placement(actor);
                 count++;
             }
         }
@@ -57,6 +57,19 @@ internal sealed class Ff9BattleEffectSequence
             target /= count;
         }
         Sample();
+
+        Vector3 Placement(BattleUnit actor)
+        {
+            if (actor.MasterSlot == actor.Slot)
+            {
+                return Ff9BattlePose.Origin(actor, players, formation, battle.Frame);
+            }
+            BattleUnit main = battle.Units.Single(candidate => candidate.Slot == actor.MasterSlot);
+            Vector3 position = Ff9BattlePose.Origin(main, players, formation, battle.Frame);
+            int tick = Ff9BattlePose.AnimationTick(main, battle.OpeningFrame);
+            Ff9BattleEffectPose owner = new(position, main.Heading, Ff9BattlePose.StandMotion(main), tick, main.Hidden, main.HiddenMeshes);
+            return rig.JointMatrix(main, owner, actor.TargetBone).Translation with { Y = 0 };
+        }
     }
 
     public int CameraAt(int tick)

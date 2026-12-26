@@ -94,6 +94,7 @@ public sealed partial class Ff9Session
                 break;
             case 0x2f:
                 owner.Model = args.UInt16();
+                owner.ShortHair = SelectHair(owner.Model);
                 owner.Flags |= 1;
                 owner.EyeHeight = args.Byte() * 4;
                 if (Field.Background != null)

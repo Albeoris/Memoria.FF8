@@ -9,6 +9,11 @@ internal static class Ff9AutoPlayRoute
 {
     internal static FieldInput? ScriptInput(Ff9Session session, int scenario)
     {
+        if (session.Progress.World is { Control: 7 } && session.State.Dialogs.ContainsKey(3))
+        {
+            // The navigation tutorial polls Confirm directly while piloting is suspended.
+            return (session.State.LastButtons & Ff9Session.ConfirmButton) == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default(FieldInput);
+        }
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
         if (session.State.Map == 1655 && scenario == 6960 && session.Machine.MapVariables[0x23] != 0)
@@ -140,6 +145,7 @@ internal static class Ff9AutoPlayRoute
     private const int OccupiedLindblumShop = 6;
     private const int VillageWeaponShop = 9;
     private const int MadainShop = 10;
+    private const int OeilvertShop = 14;
     private const int ItemShop = 25;
     private const int DragonGateShop = 26;
     private const int CleyraItemShop = 27;
@@ -153,6 +159,10 @@ internal static class Ff9AutoPlayRoute
             (VillageItemShop, Potion) => 40,
             (MadainShop, Potion) => 70,
             (MadainShop, 157) => 4,
+            (OeilvertShop, HiPotion) => 50,
+            (OeilvertShop, PhoenixDown) => 20,
+            (OeilvertShop, 242) => 10,
+            (OeilvertShop, Tent) => 3,
             (VillageItemShop, HiPotion or PhoenixDown) => 20,
             (LindblumShop, 90 or 116) => 3,
             (OccupiedLindblumShop, 118 or 154) => 3,
@@ -160,7 +170,7 @@ internal static class Ff9AutoPlayRoute
             (DragonGateShop, Potion) => 45,
             (CleyraItemShop, Potion) => field == 1104 ? 60 : 40,
             (CleyraItemShop, PhoenixDown) => 15,
-            (CleyraItemShop, Tent) => 3,
+            (CleyraItemShop, Tent) => field == 1054 ? 6 : 3,
             (DragonGateShop, PhoenixDown) => 18,
             (DragonGateShop, Tent) => 2,
             _ => 1
@@ -177,6 +187,8 @@ internal static class Ff9AutoPlayRoute
             OccupiedLindblumShop => [73, 117, 154, 118, 92],
             VillageWeaponShop => [4],
             MadainShop => [157, Potion],
+            // Magic is sealed inside the ruins. Reserve field cures and better physical attacks.
+            OeilvertShop => [242, HiPotion, PhoenixDown, 22, 75, 66, 182, 159, 106, 142, 125, Tent],
             _ => []
         };
         foreach (int id in priorities)
@@ -191,7 +203,7 @@ internal static class Ff9AutoPlayRoute
 
     private static int MissingStock(GameProgress progress, int shop, int item, int field = 0)
     {
-        int equipped = shop is LindblumShop or CleyraWeaponShop or OccupiedLindblumShop or VillageWeaponShop or MadainShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
+        int equipped = shop is LindblumShop or CleyraWeaponShop or OccupiedLindblumShop or VillageWeaponShop or MadainShop or OeilvertShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
         return StockTarget(shop, item, field) - progress.ItemCount(item) - equipped;
     }
 
@@ -252,6 +264,7 @@ internal static class Ff9AutoPlayRoute
         FieldInput Press(int button) => (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
         int item = (field.Map, scenario, menu.Shop) switch
         {
+            (2250, 9700, OeilvertShop) => GearPurchase(session, menu.Shop),
             (354, 2610, WeaponShop) => WeaponPurchase(session),
             (562, 3700, LindblumShop) => GearPurchase(session, LindblumShop),
             (1106, 4860, CleyraWeaponShop) => GearPurchase(session, CleyraWeaponShop),
@@ -296,15 +309,20 @@ internal static class Ff9AutoPlayRoute
             gear.Slot = 3;
             return member.Equipment[gear.Slot] == 255 && gear.Choices(session.Catalog, session.Progress).Contains(149) ? (gear.Slot, 149) : null;
         }
-        if (scenario is >= 5670 and <= 5690)
+        if (scenario is >= 5670 and <= 5690 or 9700)
         {
-            // Vivi keeps Blizzara from the hat while learning Thundara.
-            // Keep the robe which teaches Garnet Cure.
-            ReadOnlySpan<int> outfit = member.CharacterId switch
+            ReadOnlySpan<int> outfit = (scenario, member.CharacterId) switch
             {
-                1 => [73, 117, 92, 154],
-                2 => [255, 118, 92],
-                0 or 5 => [255, 118, 92, 154],
+                (9700, 0) => [255, 125, 255, 159],
+                (9700, 1) => [75],
+                (9700, 3) => [22, 142, 106, 182],
+                (9700, 6) => [66],
+                (9700, _) => [],
+                // Vivi keeps Blizzara from the hat while learning Thundara.
+                // Keep the robe which teaches Garnet Cure.
+                (_, 1) => [73, 117, 92, 154],
+                (_, 2) => [255, 118, 92],
+                (_, 0 or 5) => [255, 118, 92, 154],
                 _ => []
             };
             for (int slot = 0; slot < outfit.Length; slot++)
@@ -369,11 +387,21 @@ internal static class Ff9AutoPlayRoute
         return null;
     }
 
-    private static SupportAbility? SupportUpgrade(PartyCatalog catalog, PartyMember member)
+    private static SupportAbility? SupportUpgrade(PartyCatalog catalog, PartyMember member, int scenario)
     {
-        ReadOnlySpan<SupportAbility> priorities = member.CharacterId == 3
-            ? [SupportAbility.AutoLife]
-            : [SupportAbility.ManEater, SupportAbility.AutoPotion, SupportAbility.Hp10];
+        if (scenario == 9750 && member.HasSupport(SupportAbility.ManEater))
+        {
+            return SupportAbility.ManEater;
+        }
+        ReadOnlySpan<SupportAbility> priorities = (scenario, member.CharacterId) switch
+        {
+            (9750, 0) => [SupportAbility.ClearHeaded, SupportAbility.AutoPotion],
+            (9750, 3) => [SupportAbility.ClearHeaded, SupportAbility.BirdKiller, SupportAbility.AutoLife],
+            (9750, 6) => [SupportAbility.ClearHeaded, SupportAbility.AutoRegen],
+            (9750, _) => [SupportAbility.ClearHeaded],
+            (_, 3) => [SupportAbility.AutoLife],
+            _ => [SupportAbility.ManEater, SupportAbility.AutoPotion, SupportAbility.Hp10]
+        };
         foreach (SupportAbility ability in priorities)
         {
             int id = (int)ability;
@@ -435,7 +463,7 @@ internal static class Ff9AutoPlayRoute
             for (int i = 0; i < members.Length; i++)
             {
                 PartyMember member = members[i];
-                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1) or (1414 or 1425, 5900, 1) or (1554, 6300 or 6305, 1) or (2050, 8000, 11);
+                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1) or (1414 or 1425, 5900, 1) or (1554, 6300 or 6305, 1) or (2050, 8000, 11) or (9005, 9605 or 9615, 1);
                 bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
                 int item = RecoveryItem(session, member, restoreMagic);
                 if (item < 0 || progress.ItemCount(item) == 0)
@@ -466,7 +494,7 @@ internal static class Ff9AutoPlayRoute
                 break;
             }
         }
-        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and <= 5690 or 6208 or 6810 or 6890 or 8000 || field.Map == 1017 && scenario == 4660)
+        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730 or 4888 or 5075 or >= 5670 and <= 5690 or 6208 or 6810 or 6890 or 8000 or 9700 || field.Map == 1017 && scenario == 4660)
         {
             GameProgress progress = session.Progress;
             PartyMember[] members = PartyMenu.Members(progress);
@@ -504,23 +532,29 @@ internal static class Ff9AutoPlayRoute
                 break;
             }
         }
-        if (scenario is 6810 or 8000)
+        if (scenario is 6810 or 8000 or 9605 or 9615 or 9750)
         {
             PartyMember[] members = PartyMenu.Members(session.Progress);
-            int target = scenario == 6810 ? 0 : 3;
-            int index = Array.FindIndex(members, member => member.CharacterId == target);
+            // Put physical attackers up front before Oeilvert seals magic.
+            int index = scenario switch
+            {
+                6810 => Array.FindIndex(members, member => member.CharacterId == 0),
+                8000 => Array.FindIndex(members, member => member.CharacterId == 3),
+                9750 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                _ => Array.FindIndex(members, member => member.CharacterId is 0 or 3 && member.Row == 0)
+            };
             if (index >= 0)
             {
                 PartyMember member = members[index];
-                SupportAbility? support = SupportUpgrade(session.Catalog, member);
-                bool moveBack = member.Row != 0;
-                if (moveBack || support.HasValue)
+                SupportAbility? support = scenario is 9605 or 9615 ? null : SupportUpgrade(session.Catalog, member, scenario);
+                bool changeRow = scenario != 9750 && member.Row != (scenario is 9605 or 9615 ? 1 : 0);
+                if (changeRow || support.HasValue)
                 {
                     if (menu == null)
                     {
                         return Press(Ff9Session.MenuButton);
                     }
-                    PartyAction action = moveBack ? PartyAction.Row : PartyAction.Support;
+                    PartyAction action = changeRow ? PartyAction.Row : PartyAction.Support;
                     if (menu.Page == PartyPage.Main)
                     {
                         return Press(menu.Action == action ? Ff9Session.ConfirmButton : 0x40);
@@ -602,6 +636,7 @@ internal static class Ff9AutoPlayRoute
             (1254, 5510, 8, 101 or 105 or 224 or 230) => 0,
             (1600, 6890, 133, _) => 0,
             (2110, 9330, 8, 109) => 1,
+            (2250, 9700, 4, 3) => GearPurchase(session, OeilvertShop) >= 0 ? 3 : 6,
             (2151, 9370, 2, 102 or 103) => 2,
             (1553, 6300, 7, 3) => NeedsTent(session) ? 1 : 6,
             _ => null
@@ -618,7 +653,7 @@ internal static class Ff9AutoPlayRoute
         private sealed record Step(WorldLocation Location, float Cost, Step? Previous);
 
         private readonly Stack<Vector2> route = [];
-        private int destination;
+        private (int X, int Z, int Tag)? destination;
         private Vector2 last;
         private int stalled;
 
@@ -634,12 +669,12 @@ internal static class Ff9AutoPlayRoute
             Vector2 start = new(here.Position.X, here.Position.Z);
             Vector2 goal = new Vector2(x, z) / WorldGrid.FixedPointScale;
             stalled = start == last ? stalled + 1 : 0;
-            if (destination != tag || stalled == 3 || route.TryPeek(out var next) && Vector2.DistanceSquared(start, next) > 4)
+            if (destination != (x, z, tag) || stalled == 3 || route.TryPeek(out var next) && Vector2.DistanceSquared(start, next) > 4)
             {
                 stalled = 0;
                 route.Clear();
                 Search(session.World, state, here, goal, tag);
-                destination = tag;
+                destination = (x, z, tag);
             }
             last = start;
             while (route.TryPeek(out next) && Vector2.DistanceSquared(start, next) < 0.16f)
@@ -650,7 +685,7 @@ internal static class Ff9AutoPlayRoute
             {
                 return state.Steer(next.X - start.X, next.Y - start.Y);
             }
-            return here.EventTag == tag ? default : state.Steer(goal.X - start.X, goal.Y - start.Y);
+            return tag != 0 && here.EventTag == tag ? default : state.Steer(goal.X - start.X, goal.Y - start.Y);
         }
 
         // Include surface height when walking below bridges, and keep the
@@ -668,7 +703,7 @@ internal static class Ff9AutoPlayRoute
                 {
                     continue;
                 }
-                if (location.EventTag == tag)
+                if (tag != 0 ? location.EventTag == tag : Vector2.DistanceSquared(new Vector2(location.Position.X, location.Position.Z), goal) < 4)
                 {
                     for (Step? point = current; point?.Previous != null; point = point.Previous)
                     {
@@ -700,10 +735,75 @@ internal static class Ff9AutoPlayRoute
         }
     }
 
+    // From Lindblum, clear the western headlands of the Mist Continent, then
+    // approach the eastern beach of the Outer Continent from open water.
+    private static readonly Vector2[] OuterContinentCourse =
+    [
+        new(862, -1107), new(849, -1112), new(821, -1112), new(777, -1064),
+        new(733, -768), new(793, -700), new(1105, -448), new(1109, -416), new(1062, -357)
+    ];
+
+    private static readonly Vector2[] KieraCourse =
+    [
+        new(1064, -360), new(1109, -416), new(1190, -464),
+        new(1247, -467), new(1274, -437), new(1273, -352)
+    ];
+
+    private static FieldInput Sail(Ff9Session session, WorldState world, ReadOnlySpan<Vector2> course)
+    {
+        FieldActor ship = session.State.Actors[session.Machine.ControlId];
+        Vector2 position = new Vector2(ship.Position.X, ship.Position.Z) / WorldGrid.FixedPointScale;
+        if (Vector2.DistanceSquared(position, course[^1]) < 144 && session.TryWorldDismount(out _))
+        {
+            return (session.State.LastButtons & Ff9Session.CancelButton) == 0 ? new FieldInput(Ff9Session.CancelButton) : default;
+        }
+
+        // Reacquire the nearest leg after a restore or a return from the deck.
+        int target = 1;
+        float nearest = float.PositiveInfinity;
+        for (int i = 1; i < course.Length; i++)
+        {
+            Vector2 start = course[i - 1];
+            Vector2 leg = course[i] - start;
+            float fraction = Math.Clamp(Vector2.Dot(position - start, leg) / leg.LengthSquared(), 0, 1);
+            float distance = Vector2.DistanceSquared(position, start + leg * fraction);
+            if (distance < nearest)
+            {
+                nearest = distance;
+                target = i;
+            }
+        }
+        if (target + 1 < course.Length && Vector2.DistanceSquared(position, course[target]) < 2)
+        {
+            target++;
+        }
+        Vector2 delta = (course[target] - position) * WorldGrid.FixedPointScale;
+        return world.SteerVehicle(session.World!.Controllers[world.Control], ship, delta.X, delta.Y);
+    }
+
     internal static FieldInput WorldInput(Ff9Session session, WorldState world, int scenario, FieldInput confirm, Footpath path)
     {
         FieldState field = session.State;
+        if (field.Map == 9003 && scenario == 9400 && world.Control == 7)
+        {
+            return field.Dialogs.ContainsKey(3) ? default : Sail(session, world, OuterContinentCourse);
+        }
         Vector3 position = field.Actors[session.Machine.ControlId].Position;
+        if (field.Map == 9003 && scenario == 9450)
+        {
+            if (world.Control == 7)
+            {
+                return Sail(session, world, KieraCourse);
+            }
+            if (position.X < 280000 && field.Actors.GetValueOrDefault(6) is { } ship)
+            {
+                if (session.TouchingWorldActor(ship))
+                {
+                    return confirm;
+                }
+                return path.Approach(session, world, (int)ship.Position.X, (int)ship.Position.Z, 0);
+            }
+        }
         if (field.Map == 9000 && scenario == 3700 && session.Progress.Party.Contains(5) && position is { X: < 241664, Z: < -238000 })
         {
             // Walk around the southern edge of the marsh before heading north.
@@ -724,8 +824,10 @@ internal static class Ff9AutoPlayRoute
             (9000, 3760) => (247064, -183102, 0x9679),
             (9002, 4390) => (326089, -243870, 0x9d9d),
             (9000, 4600) => (231307, -199773, 0x9871),
-            (9003, 5990 or 6212) => (231339, -90610, 0x8b71),
-            (9003, 6130) => (244139, -99541, 0x8c75),
+            (9003, 5990 or 6000 or 6212) => (231339, -90610, 0x8b71),
+            (9003, 6130 or 9400) => (244139, -99541, 0x8c75),
+            (9003, 9450) => (313344, -64188, 0x8799),
+            (9005, 9605 or 9615) => (102046, -204249, 0x9831),
             (9003, 6310 or 6795) when position.X >= 220000 => (232350, -50081, 0x8671),
             (9003, 6795) => (217906, -70356, 0x8869),
             (9003, 6890) when position.X >= 220000 && session.Progress.ItemCount(Potion) < 30 && GearPurchase(session, MadainShop) >= 0 => (232350, -50081, 0x8671),
@@ -741,7 +843,7 @@ internal static class Ff9AutoPlayRoute
         {
             return confirm;
         }
-        if (field.Map == 9003)
+        if (field.Map is 9003 or 9005)
         {
             return path.Approach(session, world, goal.X, goal.Z, goal.Tag);
         }
@@ -830,6 +932,8 @@ internal static class Ff9AutoPlayRoute
             (2164 or 2165, 9330) when field.Actors[session.Machine.ControlId].Position.Y > -1000 => new Vector3(3470, -1128, -200),
             (2172, 9050) when !VisitedObservatory(session) => new Vector3(1433, -1349, 1297),
             (2172, 9050) when field.Actors[session.Machine.ControlId].Position.Y < 370 => new Vector3(1495, 374, -1468),
+            (2211, 9550) when field.Actors[session.Machine.ControlId].Position.Z > 0 => new Vector3(270, -1942, 3435),
+            (2250, 9700) when field.Actors[session.Machine.ControlId].Position.Z < -500 && GearPurchase(session, OeilvertShop) < 0 => new Vector3(-809, -420, -108),
             _ => null
         };
     }
@@ -1186,6 +1290,13 @@ internal static class Ff9AutoPlayRoute
             (1460, 6208) => "7/2",
             (1454, 6208) => "3/3",
             (1450, 6212) => "6/2",
+            (1450, 9410) => "7/2",
+            (1451, 9410) => "7/2",
+            (1452, 9420) => "10/2",
+            (1451, 9420) => "6/2",
+            (1450, 9420 or 9430) => "9/2",
+            (1458, 9430) => "10/2",
+            (1450, 9450) => "6/2",
             (1500, 6240) => "4/2",
             (1501, 6240 or 6260) => "10/2",
             (1502, 6240 or 6260) => "13/2",
@@ -1300,6 +1411,32 @@ internal static class Ff9AutoPlayRoute
             (2170, 9300 or 9320 or 9370) => "8/2",
             (2172, 9050) => "3/2",
             (2173, 9370) => "8/3",
+            (2201, 9515) => "8/2",
+            (2211, 9550) => "13/2",
+            (2250, 9700) => GearPurchase(session, OeilvertShop) >= 0 ? "4/3" : "1/2",
+            (2251, 9700) => "4/2",
+            (2251, 9705) => "2/2",
+            (2252, 9705) => "4/2",
+            (2253, 9705) => "6/3",
+            (2253, 9710) => position.Y < -500 ? "1/2" : "7/2",
+            (2253, 9715) => "3/2",
+            (2254, 9715) => "6/3",
+            (2254, 9720) => "3/3",
+            (2254, 9725) => "9/3",
+            (2254, 9730) => "12/3",
+            (2254, 9735) => "1/2",
+            (2256, 9735) => "6/2",
+            (2257, 9735) => "5/3",
+            (2257, 9740) => "4/2",
+            (2256, 9740) => "8/2",
+            (2253, 9740) => "4/3",
+            (2258, 9745) => "2/2",
+            (2253, 9745) => "2/2",
+            (2252, 9745) => "5/2",
+            (2259, 9745) => "6/2",
+            (2259, 9750) => "5/2",
+            (2255, 9750) => "2/3",
+            (2252, 9710) => "3/2",
             (1755, 6730) => session.Machine.MapVariables[0x25] == 0 ? "13/3" : "11/2",
             (1450, 6208) => GearPurchase(session, VillageWeaponShop) >= 0 ? "8/2" : "10/2",
             (1456, 6208) => GearPurchase(session, VillageWeaponShop) >= 0 ? "2/3" : "8/2",

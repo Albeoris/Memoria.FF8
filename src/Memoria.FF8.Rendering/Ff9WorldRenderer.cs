@@ -1,5 +1,4 @@
 using System.Numerics;
-using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -11,6 +10,7 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 {
     private readonly UnityTextureCache textures = new();
+    private readonly Dictionary<string, UnityRenderState> passes = new(StringComparer.Ordinal);
     private readonly UnitySkinCache skins = new();
     private readonly Dictionary<int, UnityModel> models = [];
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
@@ -123,13 +123,13 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                         DrawStream(target, view, matrix, layer, material, frame);
                         continue;
                     }
-                    PixelImage texture = textures.Get(material.TextureAt(frame));
+                    UnityTexture2D texture = material.TextureAt(frame);
                     Vector2 scale = material.Properties.Textures["_MainTex"].Scale;
                     Vector2 offset = material.OffsetAt(frame);
                     TriangleDetail? detail = Detail(material);
                     float brightness = detail == null ? material.Properties.Floats.GetValueOrDefault("_Brightness", 1) : 1;
                     Vector4 color = new(view.Weather.SurfaceLight * brightness, 1);
-                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, texture, true, color, 0, scale, offset, detail: detail, terrain: true, blend: TriangleBlend.Replace);
+                    Submit(target, view, matrix, layer.Vertices, layer.Uvs, layer.Indices, material.Shader, texture, true, color, 0, scale, offset, view.TerrainFog, detail);
                 }
             }
         }
@@ -205,8 +205,8 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
                 }
                 float cutoff = shadowActor ? 0 : part.Material?.Properties?.Floats.GetValueOrDefault("_Cutoff", 0.5f) ?? 0.5f;
                 bool radial = !shadowActor && id != session.Machine.ControlId && !(actor.Index is 9 or 10 && position.Y >= 22.5f);
-                TriangleBlend blend = shadowActor ? TriangleBlend.Subtract : TriangleBlend.Replace;
-                Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, texture == null ? null : textures.Get(texture), false, color, cutoff, Vector2.One, Vector2.Zero, radial: radial, blend: blend);
+                string shader = shadowActor ? "WorldMap/ShadowActor" : "WorldMap/Actor";
+                Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, shader, texture, false, color, cutoff, Vector2.One, Vector2.Zero, radial ? view.ActorFog : view.GlobalFog);
             }
         }
     }
@@ -257,21 +257,41 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         return position;
     }
 
-    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, PixelImage? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, bool depthWrite = true, TriangleDetail? detail = null, bool radial = false, bool terrain = false, TriangleBlend blend = TriangleBlend.Alpha)
+    internal UnityRenderState Pass(string shader)
     {
-        TriangleMaterial material = new(texture, blend, TriangleDepthComparison.LessEqual, depthWrite, cutoff, TriangleSampler.LinearWrap)
+        if (!passes.TryGetValue(shader, out UnityRenderState pass))
         {
+            pass = UnityRenderState.From(resources.ReadShaderPass(shader), reciprocalDepth: false);
+            passes.Add(shader, pass);
+        }
+        return pass;
+    }
+
+    private void Submit(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, string shader, UnityTexture2D? texture, bool flipV, Vector4 color, float cutoff, Vector2 scale, Vector2 offset, TriangleFogProfile? fog, TriangleDetail? detail = null)
+    {
+        UnityRenderState pass = Pass(shader);
+        TriangleMaterial material = pass.Material with
+        {
+            Texture = texture == null ? null : textures.Get(texture),
+            Sampler = texture?.Sampler() ?? pass.Material.Sampler,
+            MinimumAlpha = cutoff,
             TextureSelectsAlpha = false,
             Detail = detail,
             FogColor = view.Weather.Fog,
             FogStart = view.FogStart,
             FogEnd = view.FogEnd,
-            FogProfile = terrain ? view.TerrainFog : radial ? view.ActorFog : view.GlobalFog
+            FogProfile = fog
         };
-        DrawMesh(target, view, transform, source, uvs, indices, color, flipV, scale, offset, material, view.Radius);
+        DrawMesh(target, view, transform, source, uvs, indices, color, flipV, scale, offset, material, view.Radius, pass.Cull);
     }
 
-    private void DrawMesh(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, Vector4 color, bool flipV, Vector2 scale, Vector2 offset, TriangleMaterial material, float far, bool cullReflected = false)
+    internal static bool FacesCamera(Vector3 a, Vector3 b, Vector3 c, bool reflected)
+    {
+        float facing = Vector3.Dot(a, Vector3.Cross(b - a, c - a));
+        return reflected ? facing > 0 : facing < 0;
+    }
+
+    private void DrawMesh(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, Vector4 color, bool flipV, Vector2 scale, Vector2 offset, TriangleMaterial material, float far, bool cull, bool reflected = false)
     {
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(source, uvs, transform, color, scale, offset, flipV);
 
@@ -280,7 +300,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             CameraSpaceVertex a = vertices[indices[i]];
             CameraSpaceVertex b = vertices[indices[i + 1]];
             CameraSpaceVertex c = vertices[indices[i + 2]];
-            if (cullReflected && Vector3.Dot(a.Position, Vector3.Cross(b.Position - a.Position, c.Position - a.Position)) <= 0)
+            if (cull && !FacesCamera(a.Position, b.Position, c.Position, reflected))
             {
                 continue;
             }

@@ -43,6 +43,70 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void WorldBackFaceTestUsesTheEyeAndTheMeshHandedness()
+    {
+        Vector3 a = new(-1, -1, 4);
+        Vector3 b = new(0, 1, 5);
+        Vector3 c = new(1, -1, 4);
+        Assert.True(Ff9WorldRenderer.FacesCamera(a, b, c, false));
+        Assert.False(Ff9WorldRenderer.FacesCamera(a, c, b, false));
+        Assert.True(Ff9WorldRenderer.FacesCamera(a, c, b, true));
+        Assert.False(Ff9WorldRenderer.FacesCamera(a, a, c, true));
+        Vector3 behind = new(0, 0, 8);
+        Assert.False(Ff9WorldRenderer.FacesCamera(a - behind, b - behind, c - behind, false));
+    }
+
+    [Fact]
+    public void WorldModelsUseInstalledCullingDepthAndSamplerState()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        Ff9WorldRenderer renderer = new(resources);
+        WorldResources world = resources.LoadWorld();
+        Assert.True(renderer.Pass("WorldMap/Actor").Cull);
+        Assert.True(renderer.Pass("WorldMap/Terrain").Cull);
+        Assert.True(renderer.Pass("WorldMap/ScrollTexture").Cull);
+        UnityRenderState actor = renderer.Pass("WorldMap/ShadowActor");
+        Assert.False(actor.Cull);
+        Assert.Equal(TriangleBlend.Subtract, actor.Material.Blend);
+        Assert.True(actor.Material.DepthWrite);
+        UnityRenderState shadow = renderer.Pass("WorldMap/Shadow");
+        Assert.True(shadow.Cull);
+        Assert.Equal(TriangleBlend.Alpha, shadow.Material.Blend);
+        Assert.False(shadow.Material.DepthWrite);
+        Assert.Equal(TriangleSampler.LinearClamp, world.Shadow.Sampler());
+        Assert.Equal(TriangleSampler.LinearWrap, world.Clouds.Sampler());
+    }
+
+    [Fact]
+    public void WorldHorizonFogsTheOpaqueSkyAndCloudsWithoutASecondRadialFade()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        WorldResources world = resources.LoadWorld();
+        Ff9WorldRenderer renderer = new(resources);
+        foreach (bool mist in new[] { false, true })
+        {
+            Memoria.FF9.Runtime.WorldCamera camera = new(new Vector3(0, 12, 26), new Vector3(0, 7, 0), 40, 90, 160, world.Weather[0]) { HasMist = mist, Projection = world.Projection };
+            Ff9WorldRenderer.View view = new(camera, 640, 448);
+            Capture capture = new();
+            renderer.DrawSky(capture, world, new Vector3(0, 20, 0), Vector2.Zero, view);
+            Assert.Null(capture.Triangles[0].Material.Texture);
+            Assert.Contains(capture.Triangles, t => t.Material.Texture != null && t.Material.DepthWrite && t.Material.Blend == TriangleBlend.Replace);
+            Assert.Contains(capture.Triangles, t => t.Material.Texture != null && !t.Material.DepthWrite && t.Material.Blend == TriangleBlend.Alpha);
+            Assert.All(capture.Triangles.Skip(1), t =>
+            {
+                Assert.Equal(view.FogStart, t.Material.FogStart);
+                Assert.Equal(view.FogEnd, t.Material.FogEnd);
+                Assert.Equal(view.Weather.Fog, t.Material.FogColor);
+                Assert.Same(view.GlobalFog, t.Material.FogProfile);
+            });
+        }
+    }
+
+    [Fact]
     public void WorldRainKeepsTheCameraAndFrameStableAndPremultipliesAfterInterpolation()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -84,6 +148,7 @@ public sealed class Ff9FieldRendererTests
         Assert.All(modes, mode =>
         {
             Assert.True(mode.PremultiplyAlpha);
+            Assert.Equal(TriangleSampler.LinearClamp, mode.Sampler);
             Assert.False(mode.DepthWrite);
             Assert.Equal(0, mode.MinimumAlpha);
         });
@@ -141,6 +206,62 @@ public sealed class Ff9FieldRendererTests
         float highlight = capture.Triangles.Where(t => t.Material.Blend == TriangleBlend.Add).Min(t => t.Vertex.Depth);
         float shadow = capture.Triangles.Where(t => t.Material.Blend == TriangleBlend.Subtract).Min(t => t.Vertex.Depth);
         Assert.True(highlight < shadow, $"Title {highlight} must precede shadow {shadow} in depth.");
+    }
+
+    [Fact]
+    public void LightingUsesActiveRecordsAndWrapsTheSignedColorSumToBytes()
+    {
+        byte[] configuration =
+        [
+            0, 0, 3, 0, 22, 1, 5, 4, 3, 2, 1, 1,
+            1, 0, 0, 1, 2, 1, 0, 0, 255, 255, 255, 255,
+            1, 1, 0, 1, 7, 7, 7, 0, 255, 255, 255, 255,
+            0, 2, 0, 2, 2, 2, 2, 0, 4, 255, 255, 255,
+            0, 3, 0, 2, 253, 0, 4, 0, 4, 255, 255, 255,
+            0, 4, 0, 2, 3, 3, 3, 0, 4, 255, 255, 255,
+            45, 0, 4, 8, 15, 14, 13, 0,
+            45, 0, 4, 8, 2, 14, 31, 255,
+            45, 0, 4, 8, 2, 14, 4, 0,
+            45, 0
+        ];
+        FieldLighting lights = FieldLighting.Parse(configuration);
+        Assert.Equal(278, lights.Background);
+        Assert.Equal(-1, lights.Models[1].ShadowZ);
+        Assert.Equal(45, lights.Events[0]);
+        Assert.Equal(new FieldActorLight(new Vector3(248, 112, 24), 32, 10), lights.Sample(45, 4, false));
+        Assert.Equal(new FieldActorLight(new Vector3(32, 120, 248), 32, 9), lights.Sample(45 + 65536, 255, false));
+        foreach (int count in new[] { 7, 9, 11 })
+        {
+            byte[] invalid = (byte[])configuration.Clone();
+            invalid[count] = 255;
+            Assert.Throws<InvalidDataException>(() => FieldLighting.Parse(invalid));
+        }
+    }
+
+    [Fact]
+    public void InstalledFloorAndLadderColorsReachTheVertexShaderAsNormalizedBytes()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX field resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        Check(202, 98, 4, false, new Vector3(72, 72, 80));
+        Check(767, 204, 1, false, new Vector3(104, 168, 24));
+        Check(2606, 91, 0, true, new Vector3(24));
+
+        void Check(int id, int model, int floor, bool ladder, Vector3 color)
+        {
+            FieldResources field = resources.LoadField(id);
+            FieldState state = new() { Map = id };
+            Memoria.FF9.Formats.FieldCamera camera = field.Background!.Cameras[0];
+            Assert.True(Matrix4x4.Invert(camera.WorldToCamera, out Matrix4x4 inverse));
+            FieldActor actor = new() { Flags = 1, Model = model, Floor = floor, Attributes = ladder ? 4 : 0, Position = Vector3.Transform(new Vector3(0, 0, 4000), inverse) };
+            state.Actors[1] = actor;
+            Capture capture = new();
+            renderer.DrawScene(capture, field, state, FieldCameraView.Resolve(camera, state, actor));
+            Assert.Equal(color, resources.ReadLighting(field).Sample(model, floor, ladder).Color);
+            Assert.Equal(new Vector4(color * 2 / 255, 1), capture.Triangles.First(t => t.Material.Sampler == TriangleSampler.LinearWrap).Vertex.Color);
+        }
     }
 
     [Fact]
@@ -345,7 +466,7 @@ public sealed class Ff9FieldRendererTests
         Capture first = new();
         renderer.DrawScene(first, field, state, view);
         Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.LinearClamp && t.Material.DepthWrite && t.Material.Texture?.Width == 2048);
-        Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(13, 12, 12, 16) / 16);
+        Assert.Contains(first.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(208, 192, 192, 255) / 255);
         Assert.All(first.Triangles.Where(t => t.Material.Sampler == TriangleSampler.LinearWrap), t => Assert.Equal(1, t.Vertex.ReciprocalW));
         Assert.Contains(first.Triangles, t => t.Material.Blend == TriangleBlend.Subtract && t.Material.Texture?.Width == 64 && !t.Material.DepthWrite);
         Assert.Contains(first.Triangles, t => t.Material.Blend == TriangleBlend.Add && t.Material.Texture?.Width == 256 && !t.Material.DepthWrite);
@@ -359,7 +480,7 @@ public sealed class Ff9FieldRendererTests
         Capture second = new();
         renderer.DrawScene(second, field, state, view with { Center = view.Center + Vector2.UnitX });
         Assert.DoesNotContain(second.Triangles, t => t.Material.Texture?.Width is 64 or 256);
-        Assert.Contains(second.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(0.5f, 1, 0.5f, 1));
+        Assert.Contains(second.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(128, 256, 128, 255) / 255);
         Assert.Contains(second.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && first.Triangles.All(other => other.Material.Texture != t.Material.Texture));
         Assert.Equal(new Vector4(64 / 255f, 32 / 255f, 0, 1), second.Triangles[^1].Vertex.Color);
         Assert.Equal(TriangleBlend.Subtract, second.Triangles[^1].Material.Blend);
@@ -376,14 +497,14 @@ public sealed class Ff9FieldRendererTests
         actor.Effects[11] = new ModelEffect(11, 64, 64, 64);
         Capture mirror = new();
         renderer.DrawScene(mirror, field, state, view);
-        Assert.Contains(mirror.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(0.5f, 0.5f, 0.5f, 1));
+        Assert.Contains(mirror.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap && t.Vertex.Color == new Vector4(128, 128, 128, 255) / 255);
         Assert.Equal(2000, resources.MirrorQueue.Queue);
         Assert.True(resources.MirrorQueue.Fields.SetEquals([2653, 2654]));
         state.Map = 2653;
         Capture beforeWater = new();
         renderer.DrawScene(beforeWater, field, state, view);
         Assert.Equal(TriangleSampler.LinearWrap, beforeWater.Triangles[0].Material.Sampler);
-        Assert.Equal(new Vector4(0.5f, 0.5f, 0.5f, 1), beforeWater.Triangles[0].Vertex.Color);
+        Assert.Equal(new Vector4(128, 128, 128, 255) / 255, beforeWater.Triangles[0].Vertex.Color);
     }
 
     [Fact]

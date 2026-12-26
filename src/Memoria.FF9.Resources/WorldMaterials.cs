@@ -203,7 +203,7 @@ public sealed partial class WorldResources
                 }
                 palette.Data.AsSpan(index * 3, 3).CopyTo(pixels.AsSpan(i));
             }
-            return new UnityTexture2D(target.Name, indices.Width, indices.Height, 3, 1, pixels);
+            return new UnityTexture2D(target.Name, indices.Width, indices.Height, 3, 1, pixels) { Settings = target.Settings };
         }
     }
 }

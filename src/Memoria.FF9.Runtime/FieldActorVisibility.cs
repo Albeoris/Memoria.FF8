@@ -10,11 +10,18 @@ public sealed partial class FieldActor
     public bool? FrontCamera { get; set; }
     public bool CameraVisible { get; set; } = true;
     public int? RenderQueue { get; set; }
+    public bool? ShortHair { get; set; }
 }
 
 public sealed partial class Ff9Session
 {
     private readonly FieldActorPoses carrierPoses = new();
+
+    private bool? SelectHair(int model)
+    {
+        int scenario = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals);
+        return resources.Party.Appearance.ShortHair(resources.Catalog.Geometry, model, scenario);
+    }
 
     private void UpdateFieldVisibility(FieldBackground background, bool restoring = false)
     {

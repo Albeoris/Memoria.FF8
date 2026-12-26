@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
 using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
+
+[assembly: InternalsVisibleTo("Memoria.FF9.Runtime.Tests")]
 
 namespace Memoria.FF9.Runtime;
 
@@ -11,7 +14,7 @@ public sealed partial class Ff9Battle
         bool Initialized, int Result, bool InResult, int? PendingResult, bool VictoryPose, int? NextMap,
         EventSnapshot Machine, BattleUnit.Snapshot[] Units, BattleRewards.Snapshot Rewards,
         Command[] Queue, Command? Current, BattleAction[] Actions, BattlePerformance.Snapshot? Performance,
-        Controls Input, Messages Text, Presentation Visuals, EscapeState Escape, int EidolonOwner, int EidolonAbility, int EidolonTime, bool AwaitingSummon = false);
+        Controls Input, Messages Text, Presentation Visuals, EscapeState Escape, int EidolonOwner, int EidolonAbility, int EidolonTime, bool AwaitingSummon = false, ushort? ReactionCommand = null, int? RequestedGem = null);
 
     internal sealed record Controls(int Buttons, int X, int? Ready, BattleActionKind Action, int Target, BattleChoice[] Choices,
         int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming);
@@ -42,7 +45,7 @@ public sealed partial class Ff9Battle
             _initialized, Result, _inResult, _pendingResult, VictoryPose, NextMap, machine,
             Units.Select(unit => unit.Capture()).ToArray(), Rewards.Capture(Resources.Scene),
             [.. _commands], _currentCommand, [.. _actions], Performance?.Capture(), input, text, visuals, escape,
-            _eidolonOwner, _eidolonAbility, _eidolonTime, _awaitingSummon);
+            _eidolonOwner, _eidolonAbility, _eidolonTime, _awaitingSummon, _reactionCommand, _requestedGem);
     }
 
     internal static Ff9Battle Restore(Ff9Resources resources, GameProgress progress, byte[] globals, Snapshot saved, bool retainEffectGraphics)
@@ -73,10 +76,11 @@ public sealed partial class Ff9Battle
         VictoryPose = saved.VictoryPose;
         NextMap = saved.NextMap;
         Rewards = BattleRewards.Restore(Resources.Scene, saved.Rewards);
+        OpeningFrame = saved.Visuals.OpeningFrame;
 
         if (saved.Performance != null)
         {
-            RestorePerformance(saved.Performance, saved.Current!.Value, saved.Frame);
+            RestorePerformance(saved.Performance, saved.Current!.Value, saved.Frame, saved.Units);
         }
         Frame = saved.Frame;
         for (int i = 0; i < Units.Count; i++)
@@ -99,6 +103,8 @@ public sealed partial class Ff9Battle
         _eidolonAbility = saved.EidolonAbility;
         _eidolonTime = saved.EidolonTime;
         _awaitingSummon = saved.AwaitingSummon;
+        _reactionCommand = saved.ReactionCommand ?? (saved.Current is { } current ? PackCommand(current) : (ushort)0);
+        _requestedGem = saved.RequestedGem;
     }
 
     private void ValidateCommand(Command command)
@@ -110,7 +116,7 @@ public sealed partial class Ff9Battle
         }
     }
 
-    private void RestorePerformance(BattlePerformance.Snapshot saved, Command active, int frame)
+    private void RestorePerformance(BattlePerformance.Snapshot saved, Command active, int frame, BattleUnit.Snapshot[] current)
     {
         BattlePerformance.Launch launch = saved.Opening;
         if (launch?.Actors?.Length != Units.Count || launch.Action == null || launch.Action.Slot != active.Slot ||
@@ -129,7 +135,7 @@ public sealed partial class Ff9Battle
         Frame = launch.Action.Frame;
         for (int i = 0; i < Units.Count; i++)
         {
-            Units[i].RestorePose(launch.Actors[i], _slots);
+            Units[i].RestorePose(launch.Actors[i], _slots, current[i].AttachmentBone);
         }
         Performance = new BattlePerformance(this, launch.Action, saved.Reflection, launch.Command)
         {
@@ -206,11 +212,10 @@ public sealed partial class Ff9Battle
         {
             if (visuals.Falls[i] is { } fall)
             {
-                _knockouts[i] = KnockoutTrack.Restore(fall);
+                _knockouts[i] = KnockoutTrack.Restore(this, Unit(i), fall);
             }
         }
         _nextDeathSound = visuals.NextDeathSound;
-        OpeningFrame = visuals.OpeningFrame;
         MusicFaded = visuals.MusicFaded;
         RestoreFigures(visuals.Figures);
     }

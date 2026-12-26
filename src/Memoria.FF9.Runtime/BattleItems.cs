@@ -1,5 +1,4 @@
 using System.Numerics;
-using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
@@ -48,7 +47,7 @@ public sealed partial class Ff9Battle
             return null;
         }
         ItemEffect item = _catalog.ItemEffects[index];
-        return item.Program is 62 or 69 or 70 or 71 or 72 or 73 or 76 ? item : null;
+        return item.Program is 62 or >= 69 and <= 77 ? item : null;
     }
 
     private static bool TargetsDead(ItemEffect item) => (item.Command & (1u << 29)) != 0;
@@ -130,9 +129,27 @@ public sealed partial class Ff9Battle
                     miss = true;
                 }
                 break;
+            case 74:
+            case 75:
+            case 77:
+                miss = !target.Alive || item.Program == 77 && target.Has(BattleCondition.Petrify);
+                if (!miss)
+                {
+                    // Consumption precedes calculation. Gem recovery and pepper damage
+                    // use the stock at the moment this particular item was spent.
+                    int amount = item.Program == 77 ? 9999 : item.Power * (_progress.ItemCount(command.Ability) + 1);
+                    if (target.Has(BattleCondition.Petrify))
+                    {
+                        amount = 0;
+                    }
+                    displayHp = item.Program == 74 ? -amount : amount;
+                    target.Hp = Math.Clamp(target.Hp - displayHp.Value, 0, target.MaxHp);
+                }
+                break;
             case 76:
                 if (_random.Word() % 100 > item.Rate)
                 {
+                    FollowMessage(13);
                     AlterStatus(target, item.Status);
                 }
                 if (!target.Alive)
@@ -163,14 +180,7 @@ public sealed partial class Ff9Battle
         target.UpdateHealth();
         int hp = displayHp ?? previousHp - target.Hp;
         target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp);
-        if (!target.IsPlayer)
-        {
-            if (!target.Alive && (target.Monster!.Flags & 1) != 0)
-            {
-                _machine.RequestBattleAction(target.Slot, BattleEvent.Death, Unit(command.Slot).Mask);
-            }
-            _machine.RequestBattleAction(target.Slot, BattleEvent.Reaction);
-        }
+        NotifyEnemy(Unit(command.Slot), target, command);
 
         Record(command, item.Program, hp, miss);
     }

@@ -95,6 +95,7 @@ public sealed partial class Ff9WorldRenderer
         TriangleMaterial material = pass.Material with
         {
             Texture = textures.Get(mesh.Texture!),
+            Sampler = mesh.Texture!.Sampler(),
             MinimumAlpha = 0,
             TextureSelectsAlpha = false,
             FogColor = view.Weather.Fog * (twister ? 0.1f : 1),
@@ -102,6 +103,6 @@ public sealed partial class Ff9WorldRenderer
             FogEnd = view.FogEnd,
             FogProfile = radial ? view.ActorFog : view.GlobalFog
         };
-        DrawMesh(target, view, transform * view.Transform, mesh.Vertices, mesh.Uvs, mesh.Indices, tint, false, Vector2.One, Vector2.Zero, material, view.Radius, pass.Cull);
+        DrawMesh(target, view, transform * view.Transform, mesh.Vertices, mesh.Uvs, mesh.Indices, tint, false, Vector2.One, Vector2.Zero, material, view.Radius, pass.Cull, reflected: true);
     }
 }

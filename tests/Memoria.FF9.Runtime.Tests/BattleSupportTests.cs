@@ -173,7 +173,7 @@ internal static class BattleSupportTests
             Press(Ff9Session.ConfirmButton);
             BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The selected throw did not start.");
             Require(timing.Impact - timing.Start == 56 && timing.End - timing.Start == duration, "the selected weapon shape controls projectile timing");
-            Require(((IEventHost)battle).ReadSystem(28) == 15 && ((IEventHost)battle).ReadSystem(29) == id, "the enemy script sees Throw and the selected item ID");
+            Require(((IEventHost)battle).ReadSystem(28) == 0 && ((IEventHost)battle).ReadSystem(29) == 0, "the projectile has not reached the enemy script yet");
             while (battle.Frame < timing.Impact && !battle.Finished)
             {
                 battle.Tick();
@@ -181,6 +181,7 @@ internal static class BattleSupportTests
             Require(progress.ItemCount(id) == stock && battle.AvailableItemCount(id) == stock - 1, "the queued throw reserves one weapon before impact");
             progress.Random.State = 49;
             battle.Tick();
+            Require(((IEventHost)battle).ReadSystem(28) == 15 && ((IEventHost)battle).ReadSystem(29) == id, "the enemy script sees Throw and the selected item ID at contact");
             int expected = (power ? 36 : 24) * (2 * resources.Party.Weapons[id].Power - battle.Units[1].Defense);
             Require(battle.Actions.Single() is { Kind: BattleActionKind.Throw, Program: 42 } action && action.Damage == expected, "damage uses the projectile and Power Throw");
             Require(progress.ItemCount(id) == stock - 1 && battle.AvailableItemCount(id) == stock - 1, "impact spends the weapon and releases its reservation");

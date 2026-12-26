@@ -8,9 +8,37 @@ internal static class BattleItemTests
     internal static void Run(Ff9Resources resources, int id)
     {
         TestUse(resources, id, seed: 1);
+        if (id == 242)
+        {
+            TestPetrifiedAlly(resources);
+        }
         if (id == 253)
         {
             TestUse(resources, id, seed: 0);
+        }
+    }
+
+    private static void TestPetrifiedAlly(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 3, 6];
+        progress.Inventory.Clear();
+        progress.AddItem(236, 1);
+        progress.AddItem(242, 1);
+        progress.Party.Members[3].Status = (int)BattleCondition.Petrify;
+        Ff9Battle battle = new(resources.LoadBattle(575), progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+        BattleUnit knight = battle.Units[2];
+        int hp = knight.Hp;
+        while (battle.Frame < 600 && knight.Has(BattleCondition.Petrify))
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+
+        if (battle.Actions.LastOrDefault() is not { Kind: BattleActionKind.Item, Ability: 242, TargetMask: 4 } ||
+            knight.Hp != hp || !knight.CanAct || progress.ItemCount(242) != 0 || progress.ItemCount(236) != 1)
+        {
+            throw new InvalidOperationException("The petrified ally did not regain a turn after using one Soft.");
         }
     }
 
@@ -34,7 +62,8 @@ internal static class BattleItemTests
         };
 
         Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], seed);
-        BattleUnit target = battle.Units[0];
+        BattleUnit target = id is 250 or 252 ? battle.Units[4] : battle.Units[0];
+        int initialHp = target.Hp;
         Require(battle.CanUseBattleItem(id, target) && !battle.CanUseBattleItem(-1, target), "item eligibility");
         Submit();
         BattleCommandTiming first = battle.CurrentTiming ?? throw new InvalidOperationException("The selected item was not started.");
@@ -59,6 +88,16 @@ internal static class BattleItemTests
         Require(impact.Frame == first.Impact && progress.ItemCount(id) == 1, "one item consumed at impact");
         switch (id)
         {
+            case 224:
+            case 254:
+                int recovery = id == 224 ? 24 : 8;
+                Require(target.Hp == initialHp + recovery && impact.Damage == -recovery, "gem restores HP based on inventory before consumption");
+                break;
+            case 250:
+            case 252:
+                int damage = id == 250 ? 9999 : 60;
+                Require(impact.Damage == damage && target.Hp == Math.Max(0, initialHp - damage), "offensive item applies damage to the selected enemy");
+                break;
             case 236:
                 Require(target.Hp == 201 && target.Mp == 3 && impact is { Damage: -150, MpDamage: null }, "potion heals HP");
                 break;
@@ -105,7 +144,7 @@ internal static class BattleItemTests
             }
             Require(battle.SelectedAbility == id, "menu includes available item");
             Press(Ff9Session.ConfirmButton);
-            Require(battle.ChoosingTarget && battle.SelectedTarget == 0, "menu defaults to the intended party member");
+            Require(battle.ChoosingTarget && battle.SelectedTarget == target.Slot, "menu defaults to the intended side");
             Press(Ff9Session.ConfirmButton);
             return owner;
         }

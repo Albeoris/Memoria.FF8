@@ -8,7 +8,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9WorldRenderer
 {
-    private void DrawSky(ITriangleRenderer target, WorldResources world, Vector3 center, Vector2 cloudOffset, View view)
+    internal void DrawSky(ITriangleRenderer target, WorldResources world, Vector3 center, Vector2 cloudOffset, View view)
     {
         // The camera clears to the lower fog color below the open end of the dome.
         Vector4 fog = new(view.Weather.Fog, 1);
@@ -19,14 +19,27 @@ public sealed partial class Ff9WorldRenderer
         target.Draw(a, b, c, clear);
 
         Matrix4x4 transform = Matrix4x4.CreateTranslation(center) * view.Transform;
-        DrawDome(world.SkyDome, TriangleBlend.Replace, new Vector4(view.Weather.Sky, 1), Vector2.Zero);
-        DrawDome(world.CloudDome, TriangleBlend.Alpha, Vector4.One, new Vector2(cloudOffset.X, -cloudOffset.Y));
+        DrawDome(world.SkyDome, new Vector4(view.Weather.Sky, 1), Vector2.Zero);
+        DrawDome(world.CloudDome, Vector4.One, new Vector2(cloudOffset.X, -cloudOffset.Y));
 
-        void DrawDome(UnityModelPart dome, TriangleBlend blend, Vector4 color, Vector2 offset)
+        void DrawDome(UnityModelPart dome, Vector4 color, Vector2 offset)
         {
-            float alpha = blend == TriangleBlend.Alpha ? dome.Material!.Properties!.Floats["_Alpha"] : 1;
-            TriangleMaterial material = new(textures.Get(dome.Texture!), blend, TriangleDepthComparison.LessEqual, blend == TriangleBlend.Replace, 0, TriangleSampler.LinearWrap) { AlphaMultiplier = alpha };
-            DrawMesh(target, view, transform, dome.Vertices, dome.Uvs, dome.Indices, color, false, Vector2.One, offset, material, float.PositiveInfinity);
+            UnityRenderState pass = Pass(dome.Material!.ShaderName!);
+            float alpha = pass.Material.Blend == TriangleBlend.Alpha ? dome.Material.Properties!.Floats["_Alpha"] : 1;
+            // The opaque dome writes scene depth. The camera's global fog pass
+            // therefore covers the sky and its clouds, even without local fog.
+            TriangleMaterial material = pass.Material with
+            {
+                Texture = textures.Get(dome.Texture!),
+                Sampler = dome.Texture!.Sampler(),
+                MinimumAlpha = 0,
+                AlphaMultiplier = alpha,
+                FogStart = view.FogStart,
+                FogEnd = view.FogEnd,
+                FogColor = view.Weather.Fog,
+                FogProfile = view.GlobalFog
+            };
+            DrawMesh(target, view, transform, dome.Vertices, dome.Uvs, dome.Indices, color, false, Vector2.One, offset, material, float.PositiveInfinity, pass.Cull);
         }
     }
 
@@ -52,7 +65,7 @@ public sealed partial class Ff9WorldRenderer
         Vector4 tint = new(attenuation, attenuation, attenuation, alpha);
         anchor.Y = ground.Position.Y + (actor.Index == 9 ? 0.6f : 0.1f);
         Matrix4x4 transform = Matrix4x4.CreateScale(size * (300f / 4096)) * Matrix4x4.CreateTranslation(anchor) * view.Transform;
-        Submit(target, view, transform, plane.Vertices, plane.Uvs, plane.Indices, textures.Get(world.Shadow), false, tint, 0, Vector2.One, Vector2.Zero, depthWrite: false, radial: true);
+        Submit(target, view, transform, plane.Vertices, plane.Uvs, plane.Indices, plane.Material.ShaderName!, world.Shadow, false, tint, 0, Vector2.One, Vector2.Zero, view.ActorFog);
     }
 
     internal readonly struct View

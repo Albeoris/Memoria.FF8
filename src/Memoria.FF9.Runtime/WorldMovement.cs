@@ -116,6 +116,50 @@ public sealed partial class WorldState
     }
 
     /// <summary>Convert a walking direction in world coordinates to the current camera's input axes.</summary>
+    /// <summary>Turn toward a destination delta in event units and coast to a stop beside it.
+    /// Aircraft keep their current altitude. Like manual input, steering cannot avoid obstacles.</summary>
+    public FieldInput SteerVehicle(WorldMotionProfile profile, FieldActor actor, float dx, float dz)
+    {
+        if (profile.Index != Control || profile.Kind is not (WorldMotionKind.Ship or WorldMotionKind.Air))
+        {
+            throw new ArgumentException("Expected the active ship or aircraft controller.", nameof(profile));
+        }
+        dx = MathF.IEEERemainder(dx, WorldGrid.Width * WorldGrid.FixedPointScale);
+        dz = MathF.IEEERemainder(dz, WorldGrid.Depth * WorldGrid.FixedPointScale);
+        float distance = new Vector2(dx, dz).Length();
+        if (distance <= profile.Speed * 0.5f)
+        {
+            return default;
+        }
+
+        int target = (int)MathF.Round(MathF.Atan2(-dx, -dz) * (2048 / MathF.PI));
+        int facing = actor.Direction * 16 + actor.WalkRemainder;
+        int delta = ((target - facing + 2048) & 4095) - 2048;
+        float turn = VehicleTurn(profile, 128, ForwardSpeed);
+        if (Math.Abs(delta) > turn * 0.5f)
+        {
+            return new FieldInput(0, Math.Sign(delta));
+        }
+
+        // With the input released, each update retains 7/8 of the forward velocity.
+        // Another throttle step adds one full-speed step to the eventual stopping distance.
+        if (distance < Math.Max(0, ForwardSpeed) * 7 + profile.Speed * 0.5f)
+        {
+            return default;
+        }
+        return profile.Flying ? new FieldInput(Ff9Session.ConfirmButton) : new FieldInput(0, 0, 1);
+    }
+
+    internal static float VehicleTurn(WorldMotionProfile profile, int steering, float speed)
+    {
+        float turn = steering * profile.TurnSpeed >> 7;
+        if (profile.Index is 8 or 9)
+        {
+            turn *= ((profile.Index == 8 ? 580 : 600) - speed / 2) / 256;
+        }
+        return turn;
+    }
+
     public FieldInput Steer(float dx, float dz)
     {
         if (dx == 0 && dz == 0)
@@ -193,11 +237,7 @@ public sealed partial class Ff9Session
             }
             state.ForwardSpeed = Approach(state.ForwardSpeed, throttle * profile.Speed);
             state.VerticalSpeed = Approach(state.VerticalSpeed, -Math.Sign(input.Z) * profile.ClimbSpeed);
-            float turn = steering * profile.TurnSpeed >> 7;
-            if (profile.Index is 8 or 9)
-            {
-                turn *= ((profile.Index == 8 ? 580 : 600) - state.ForwardSpeed / 2) / 256;
-            }
+            float turn = WorldState.VehicleTurn(profile, steering, state.ForwardSpeed);
             speed = state.ForwardSpeed < 0 ? state.ForwardSpeed / 2 : state.ForwardSpeed;
             if (state.PilotDestination >= 0)
             {

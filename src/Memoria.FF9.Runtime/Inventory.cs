@@ -35,8 +35,43 @@ public sealed partial class GameProgress
         }
         else if (id is >= 0 and < byte.MaxValue && quantity > 0)
         {
-            Inventory[id] = Math.Min(99, ItemCount(id) + quantity);
+            int stock = ItemCount(id);
+            if (stock > 0)
+            {
+                Inventory[id] = Math.Min(99, stock + quantity);
+                return;
+            }
+            PlaceItem(id, Math.Min(99, quantity));
         }
+    }
+
+    // A sold or spent stack leaves a vacant slot. The next new stack
+    // fills the first such slot, including after a save and reload.
+    private void PlaceItem(int id, int quantity)
+    {
+        for (int slot = 0; slot < Inventory.Count; slot++)
+        {
+            (int oldId, int count) = Inventory.GetAt(slot);
+            if (count != 0)
+            {
+                continue;
+            }
+
+            // The requested id may still label a later vacant slot.
+            int previous = Inventory.IndexOf(id);
+            if (previous > slot)
+            {
+                Inventory.RemoveAt(previous);
+                Inventory.SetAt(slot, id, quantity);
+                Inventory.Insert(previous, oldId, 0);
+            }
+            else
+            {
+                Inventory.SetAt(slot, id, quantity);
+            }
+            return;
+        }
+        Inventory.Add(id, quantity);
     }
 
     public void RemoveItem(int id, int quantity)
@@ -50,14 +85,9 @@ public sealed partial class GameProgress
             return;
         }
 
-        int remaining = ItemCount(id) - Math.Max(quantity, 0);
-        if (remaining > 0)
+        if (quantity > 0 && Inventory.TryGetValue(id, out int stock))
         {
-            Inventory[id] = remaining;
-        }
-        else
-        {
-            Inventory.Remove(id);
+            Inventory[id] = Math.Max(0, stock - quantity);
         }
     }
 

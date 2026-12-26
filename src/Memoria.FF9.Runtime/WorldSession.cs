@@ -35,6 +35,16 @@ public sealed partial class WorldState
 
     private int TitleStart => Parameters.TryGetValue(11, out int time) ? time + 5 : 20;
 
+    internal void AdvanceTitle(int frame, Span<byte> globals)
+    {
+        // The introduction belongs to the entry scenario. Do not rewind a script
+        // that has already progressed while the title was waiting to appear.
+        if (Title >= 0 && frame == TitleStart + 1 && BinaryPrimitives.ReadUInt16LittleEndian(globals) == Scenario)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(globals, (ushort)(Scenario + 10));
+        }
+    }
+
     public float TitleAlpha(int frame)
     {
         int age = frame - TitleStart;

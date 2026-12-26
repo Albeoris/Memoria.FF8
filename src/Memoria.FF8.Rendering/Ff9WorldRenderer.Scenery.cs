@@ -23,7 +23,7 @@ public sealed partial class Ff9WorldRenderer
 
         float brightness = detail == null ? material.Properties.Floats.GetValueOrDefault("_Brightness", 1) : 1;
         Vector4 tint = new(view.Weather.SurfaceLight * brightness, 1);
-        Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, textures.Get(material.TextureAt(frame)), false, tint, 0, Vector2.One, delta, detail: detail, terrain: true, blend: TriangleBlend.Replace);
+        Submit(target, view, transform, part.Vertices, part.Uvs, part.Indices, material.Shader, material.TextureAt(frame), false, tint, 0, Vector2.One, delta, view.TerrainFog, detail);
     }
 
     private void DrawStream(ITriangleRenderer target, View view, Matrix4x4 transform, WorldMesh layer, WorldMaterial surface, int frame)
@@ -33,8 +33,13 @@ public sealed partial class Ff9WorldRenderer
         Vector3 top = Vector3.TransformNormal(Vector3.UnitY, directions);
         Vector3 west = Vector3.TransformNormal(-Vector3.UnitX, directions);
         Vector3 south = Vector3.TransformNormal(Vector3.Normalize(new Vector3(0, 1, 4)), directions);
-        TriangleMaterial material = new(textures.Get(surface.TextureAt(frame)), TriangleBlend.Replace, TriangleDepthComparison.LessEqual, true, 0, TriangleSampler.LinearWrap)
+        UnityRenderState pass = Pass(surface.Shader);
+        UnityTexture2D texture = surface.TextureAt(frame);
+        TriangleMaterial material = pass.Material with
         {
+            Texture = textures.Get(texture),
+            Sampler = texture.Sampler(),
+            MinimumAlpha = 0,
             TextureSelectsAlpha = false,
             FogColor = view.Weather.Fog,
             FogStart = view.FogStart,
@@ -47,7 +52,10 @@ public sealed partial class Ff9WorldRenderer
             int a = layer.Indices[i];
             int b = layer.Indices[i + 1];
             int c = layer.Indices[i + 2];
-            DrawTriangle(target, view, Light(vertices[a], a), Light(vertices[b], b), Light(vertices[c], c), material, view.Radius);
+            if (!pass.Cull || FacesCamera(vertices[a].Position, vertices[b].Position, vertices[c].Position, false))
+            {
+                DrawTriangle(target, view, Light(vertices[a], a), Light(vertices[b], b), Light(vertices[c], c), material, view.Radius);
+            }
         }
 
         CameraSpaceVertex Light(CameraSpaceVertex vertex, int index)

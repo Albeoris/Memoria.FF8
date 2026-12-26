@@ -211,6 +211,7 @@ public sealed partial class Ff9Session : IEventHost
         navigation?.AdvanceFloors();
         if (World != null)
         {
+            Progress.World!.AdvanceTitle(State.Frame, Machine.Globals);
             UpdateWorldRiders(World);
         }
         if (distance > 0 && nextMap == null && Battle == null)
@@ -344,6 +345,10 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals, retainEffectGraphics);
         session.Machine.Restore(snapshot.Machine);
+        foreach (FieldActor actor in session.State.Actors.Values)
+        {
+            actor.ShortHair ??= session.SelectHair(actor.Model);
+        }
         if (snapshot.Battle is { } battle)
         {
             session.RandomEncounter = battle.RandomEncounter;

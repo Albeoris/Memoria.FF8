@@ -25,6 +25,7 @@ public static partial class WorldTests
             TestProfiles(resources, world);
             TestNavigationGraphics(resources, gameRoot);
             TestControllers(resources);
+            TestVehicleSteering(resources);
             TestVehicleEffects(resources);
             TestBank(resources);
             TestRider(resources);
@@ -38,6 +39,7 @@ public static partial class WorldTests
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSpecialEncounterFlags(resources);
+            TestWorldTitleProgress(resources);
             TestSession(resources);
             TestCavernExit(resources);
         }

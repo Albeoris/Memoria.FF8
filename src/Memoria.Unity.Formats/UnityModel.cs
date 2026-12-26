@@ -33,6 +33,7 @@ public sealed record UnityModelPart(string Name, int NodeIndex, Vector3[] Vertic
 public sealed class UnityModel
 {
     private readonly List<UnityModelNode> nodes = [];
+    private readonly Dictionary<string, int> nodeIndices = new(StringComparer.Ordinal);
     private readonly List<UnityModelRenderer> renderers = [];
     private readonly Dictionary<(string Source, long PathId), UnityTexture2D> textures = [];
 
@@ -91,6 +92,7 @@ public sealed class UnityModel
             string path = parentIndex < 0 ? "" : parentIndex == 0 ? current.Name : nodes[parentIndex].Path + "/" + current.Name;
             bool active = current.Active && (parentIndex < 0 || nodes[parentIndex].Active);
             nodes.Add(new UnityModelNode(current.Name, path, parentIndex, local, active) { Layer = current.Layer, Tag = current.Tag });
+            nodeIndices.TryAdd(current.Name, index);
             if (current.Renderer != 0)
             {
                 pending.Add((current, index));
@@ -277,7 +279,34 @@ public sealed class UnityModel
 
     public int FindNode(string name)
     {
-        return nodes.FindIndex(node => node.Name == name);
+        return nodeIndices.GetValueOrDefault(name, -1);
+    }
+
+    /// <summary>Samples only the ancestors of one joint in the same order as the full pose.</summary>
+    public Matrix4x4 TransformNode(int index, UnityAnimationClip? clip = null, float timeSeconds = 0, int anchor = -1)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)nodes.Count);
+        Span<int> path = stackalloc int[128];
+        int depth = 0;
+        for (int current = index; current >= 0 && current != anchor; current = nodes[current].ParentIndex)
+        {
+            if (depth == path.Length)
+            {
+                return Transforms(clip, timeSeconds, anchor)[index];
+            }
+            path[depth++] = current;
+        }
+        Matrix4x4 result = Matrix4x4.Identity;
+        while (depth > 0)
+        {
+            result = SampleLocal(nodes[path[--depth]], clip, timeSeconds) * result;
+        }
+        return result;
+    }
+
+    private static Matrix4x4 SampleLocal(UnityModelNode node, UnityAnimationClip? clip, float timeSeconds)
+    {
+        return (clip?.Sample(node.Path, timeSeconds, node.Rest) ?? node.Rest).Matrix;
     }
 
     /// <summary>Samples the hierarchy. For a mounted model the anchor node defines its local origin.</summary>
@@ -293,8 +322,8 @@ public sealed class UnityModel
             }
 
             UnityModelNode node = nodes[i];
-            UnityLocalTransform local = clip?.Sample(node.Path, timeSeconds, node.Rest) ?? node.Rest;
-            transforms[i] = node.ParentIndex < 0 ? local.Matrix : local.Matrix * transforms[node.ParentIndex];
+            Matrix4x4 local = SampleLocal(node, clip, timeSeconds);
+            transforms[i] = node.ParentIndex < 0 ? local : local * transforms[node.ParentIndex];
         }
 
         return transforms;

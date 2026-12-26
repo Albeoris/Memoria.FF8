@@ -20,6 +20,8 @@ internal static class BattleProgressTests
             5, 0xD4, 3, 122, 42, 125, 1, 0, 32, 44, 127,
             5, 0xD4, 4, 122, 38, 125, 1, 0, 36, 44, 127,
             5, 0xD4, 5, 122, 39, 125, 1, 0, 36, 44, 127,
+            5, 0xD4, 6, 122, 28, 125, 14, 0, 32, 44, 127,
+            5, 0xD4, 7, 122, 29, 125, 254, 0, 32, 44, 127,
             4
         ];
         byte[] program = new byte[142 + body.Length];
@@ -38,6 +40,8 @@ internal static class BattleProgressTests
         Require(machine.Globals[0] == 64 && machine.Globals[1] == 64 && machine.Globals[2] == 192, "nested member comparison and operand order");
         Require(machine.Globals[3] == 0, "inactive Last Phoenix does not satisfy the script comparison");
         Require(machine.Globals[4] == 1 && machine.Globals[5] == 0, "the weapon fire bit comes from the attacker");
+        Require(machine.Globals[6] == 1 && machine.Globals[7] == 1, "item reaction compares the command and unsigned gem id independently");
+        host.Reaction = 0x01FE;
         host.Phoenix = true;
         host.Weapon = 4;
         host.Magic = 65;
@@ -45,6 +49,7 @@ internal static class BattleProgressTests
         machine.Tick();
         Require(machine.Globals[4] == 0 && machine.Globals[5] == 1, "the current spell has a separate elemental mask");
         Require(machine.Globals[3] == 1, "the restored script sees a newly queued Last Phoenix");
+        Require(machine.Globals[6] == 0 && machine.Globals[7] == 1, "the same sub-command of a different action does not count as an item");
         Require(machine.Globals[0] == 64 && machine.Globals[1] == 64 && machine.Globals[2] == 192, "nested comparison restored before execution");
     }
 
@@ -66,11 +71,14 @@ internal static class BattleProgressTests
         public EventResult Execute(EventObject actor, int opcode, EventArguments args) => throw new InvalidOperationException();
         public int Evaluate(EventObject actor, int operation, int[] operands) => throw new InvalidOperationException();
         public bool Phoenix { get; set; }
+        public ushort Reaction { get; set; } = 0x0EFE;
         public int Weapon { get; set; } = 3;
         public int Magic { get; set; }
 
         public int ReadSystem(int index) => index switch
         {
+            28 => Reaction >> 8,
+            29 => Reaction & 255,
             38 => Weapon,
             39 => Magic,
             42 => Convert.ToInt32(Phoenix),
@@ -216,6 +224,19 @@ internal static class BattleProgressTests
         {
             TestGuardedStance(resources);
         }
+        foreach (int id in new[] { 71, 136, 300, 612 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
+            {
+                TestEnemyTurns(resources, id);
+                BattleScriptTests.TestEnemySkill(resources, id);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_930") == "1")
+        {
+            TestEnemyTurns(resources, 930);
+            TestOpeningDefense(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_74") == "1")
         {
             TestInterrupt(resources);
@@ -228,6 +249,14 @@ internal static class BattleProgressTests
         {
             TestEnemyTurns(resources, 116);
             TestElementReaction(resources);
+        }
+        foreach (int id in new[] { 316, 317, 318, 865, 866, 867, 892, 893, 934 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_{id}") == "1")
+            {
+                TestEnemyTurns(resources, id);
+                TestMultipleParts(resources, id);
+            }
         }
         TestScriptedFormation(resources);
         TestRemovedEnemy(resources);
@@ -442,6 +471,95 @@ internal static class BattleProgressTests
 
             CheckEnemyTurn(resources, encounter, pattern, lower, upper);
             lower = upper;
+        }
+    }
+
+    private static GameProgress PhysicalTeam(Ff9Resources resources, int id)
+    {
+        GameProgress progress = new() { LastBattle = id };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 9000;
+            member.Mp = member.MaxMp = 0;
+            member.Level = 95;
+            member.Strength = 95;
+            member.Defense = 64;
+            member.MagicDefense = 70;
+        }
+        progress.Party.Members[0].Equipment[0] = 15;
+        progress.Party.Members[3].Equipment[0] = 25;
+        return progress;
+    }
+
+    internal static void TestOpeningDefense(Ff9Resources resources)
+    {
+        GameProgress progress = PhysicalTeam(resources, 930);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(930), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        while (battle.Frame < 400 && !battle.ReadySlot.HasValue)
+        {
+            battle.Tick();
+            progress.Ticks++;
+        }
+        Require(battle.ReadySlot.HasValue && battle.Units[4] is { Defense: 255, MagicDefense: 255 }, "the closed book starts at maximum defenses");
+        Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out _);
+        while (!battle.Finished && battle.Frame < 6000)
+        {
+            FieldInput input = battle.AutoPlayInput();
+            Require(input == copy.AutoPlayInput(), "same decision on the restored page");
+            battle.Tick(input);
+            copy.Tick(input);
+            progress.Ticks++;
+            resumed.Ticks++;
+        }
+
+        Require(battle.Finished && battle.Result == 1 && battle.Actions[0] is { Kind: BattleActionKind.Attack, Damage: > 0 and < 255 }, "the party attacks the closed book and completes the fight");
+        Require(battle.Actions.Any(action => action is { Kind: BattleActionKind.Counter, Program: 64 }) &&
+            battle.Actions.Any(action => action is { Kind: BattleActionKind.Attack, Damage: > 1000 }), "the page counter exposes a vulnerable target");
+        Require(copy.Result == 1 && battle.Actions.SequenceEqual(copy.Actions) && progress.Random.State == resumed.Random.State, "page transitions preserve timing and damage through restoration");
+    }
+
+    internal static void TestMultipleParts(Ff9Resources resources, int id)
+    {
+        GameProgress progress = PhysicalTeam(resources, id);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        BattleUnit[] parts = battle.Units.Where(unit => !unit.IsPlayer).ToArray();
+        Require(parts.Length > 1 && parts.All(unit => unit.MasterSlot == 4) && parts.Select(unit => unit.TargetBone).Distinct().Count() == parts.Length, $"formation {id} has one master and distinct targets");
+
+        GameProgress? resumed = null;
+        byte[]? variables = null;
+        Ff9Battle? copy = null;
+        while (!battle.Finished && battle.Frame < 5000)
+        {
+            FieldInput input = default;
+            if (battle.ReadySlot.HasValue && parts.LastOrDefault(unit => unit.Targetable && unit.Alive) is { } target)
+            {
+                input = target.Slot == battle.SelectedTarget ? new FieldInput(Ff9Session.ConfirmButton) : new FieldInput(0, battle.Frame & 1);
+            }
+            battle.Tick(input);
+            progress.Ticks++;
+            if (copy != null)
+            {
+                copy.Tick(input);
+                resumed!.Ticks++;
+                Require(battle.Finished == copy.Finished && battle.SelectedTarget == copy.SelectedTarget && globals.SequenceEqual(variables!), $"formation {id} restored the target cursor and event state");
+            }
+            else if (battle.Actions.LastOrDefault() is { Kind: BattleActionKind.Attack, TargetMask: > 16 })
+            {
+                Require(parts[0].Hp == parts[0].MaxHp && parts[^1].LastImpact != null, $"formation {id} applies contact to the selected part");
+                copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out resumed, out variables);
+            }
+        }
+
+        Require(copy != null && battle.Finished && battle.Result == 1 && copy.Result == 1, $"formation {id} finishes through its own script");
+        Require(copy!.Actions.SequenceEqual(battle.Actions) && BattleSnapshotTests.Encode(progress).SequenceEqual(BattleSnapshotTests.Encode(resumed!)), $"formation {id} retained command order and payout");
+        if (parts.Length > 2)
+        {
+            Require(battle.Actions.Any(action => action is { Kind: BattleActionKind.Counter, Slot: 4, Program: 64 }), $"formation {id} reacts through its master");
+            Require(parts.Skip(1).All(unit => !unit.Targetable) && parts[0].HiddenMeshes != 0 && copy.Units[4].HiddenMeshes == parts[0].HiddenMeshes, $"formation {id} removes defeated parts from the shared model");
         }
     }
 

@@ -13,6 +13,10 @@ public sealed partial class Ff9Battle
     {
         string text = Resources.Messages.TryGetValue(id, out string? value) ? value : throw new InvalidDataException($"Missing battle message {id}.");
         SetBattleText(text, priority, title);
+        if (!title && BattleMessage == text && _currentCommand is { Kind: BattleActionKind.EnemyCommand } command && Resources.Scene.Attacks[command.Ability].Program == 64)
+        {
+            ReadGemRequest(text);
+        }
     }
 
     private void ShowCommandTitle(Command command)
@@ -42,6 +46,49 @@ public sealed partial class Ff9Battle
         _messageDuration = Resources.Assets.BattleMessageTicks * Ff9Session.FieldTicksPerSecond / 15;
     }
 
+    private ushort _reactionCommand;
+
+    // The enemy event interpreter reads the last contact, even after the
+    // animation completes or another character starts a command.
+    private void NotifyEnemy(BattleUnit actor, BattleUnit target, Command command)
+    {
+        if (target.IsPlayer)
+        {
+            return;
+        }
+        int slot = target.MasterSlot;
+
+        _reactionCommand = PackCommand(command);
+        if (actor.IsPlayer && !target.Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop | BattleCondition.Freeze))
+        {
+            if (target.Hp == 0 && (target.Monster!.Flags & 1) != 0)
+            {
+                _machine.RequestBattleAction(slot, BattleEvent.Death, actor.Mask);
+            }
+            else if (target.Hp != 0 && (_reactionCommand >> 8) < 48)
+            {
+                _machine.RequestBattleAction(slot, BattleEvent.Counter, actor.Mask);
+            }
+        }
+        _machine.RequestBattleAction(slot, BattleEvent.Reaction);
+    }
+
+    private static ushort PackCommand(Command command)
+    {
+        int id = command.Reaction ? command.CommandId : command.Kind switch
+        {
+            BattleActionKind.Attack => 1,
+            BattleActionKind.Defend => 4,
+            BattleActionKind.Item => 14,
+            BattleActionKind.EnemyCommand => 47,
+            BattleActionKind.Counter => 53,
+            BattleActionKind.Death => 54,
+            BattleActionKind.Trance => 59,
+            _ => command.CommandId
+        };
+        return (ushort)(id << 8 | command.Ability & 255);
+    }
+
     int IEventHost.ReadSystem(int index)
     {
         return index switch
@@ -57,9 +104,10 @@ public sealed partial class Ff9Battle
             25 => SequencePlaying ? 1 : 0,
             26 => _inResult ? 1 : 0,
             27 => Result,
-            28 or 36 or 37 or 38 or 39 => ReadAction(index),
+            28 => _reactionCommand >> 8,
+            29 => _reactionCommand & 255,
             32 => (int)StartType,
-            29 => _currentCommand?.Ability ?? 0,
+            36 or 37 or 38 or 39 => ReadAction(index),
             41 => Rewards.Experience,
             42 => LastPhoenixActive ? 1 : 0,
             44 => Rewards.AbilityPoints,
@@ -74,7 +122,7 @@ public sealed partial class Ff9Battle
     {
         if (_currentCommand is not Command current)
         {
-            return index == 28 ? 0 : -1;
+            return -1;
         }
 
         return index switch
@@ -86,19 +134,7 @@ public sealed partial class Ff9Battle
             39 when current.Kind == BattleActionKind.Item => BattleItem(current.Ability)?.Element ?? -1,
             39 when !current.UsesAbility => 0,
             39 => ResolveAbility(current).Element,
-            _ when current.Reaction => current.CommandId,
-            _ => current.Kind switch
-            {
-                BattleActionKind.Attack => 1,
-                BattleActionKind.Defend => 4,
-                BattleActionKind.Item => 14,
-                BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Jump or BattleActionKind.Spear => current.CommandId,
-                BattleActionKind.EnemyCommand => 47,
-                BattleActionKind.Counter => 53,
-                BattleActionKind.Death => 54,
-                BattleActionKind.Trance => 59,
-                _ => 0
-            }
+            _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
     }
 

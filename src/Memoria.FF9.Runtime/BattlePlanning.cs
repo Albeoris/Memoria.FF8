@@ -1,3 +1,4 @@
+using System.Globalization;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -5,6 +6,43 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Battle
 {
+    private int? _requestedGem;
+
+    private void ReadGemRequest(string message)
+    {
+        if (_requestedGem.HasValue || !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoVictoryPose))
+        {
+            return;
+        }
+
+        // Match a spoken request against the names in the same language as
+        // the item menu. Follow-up requests may omit the name of the gem.
+        string question = FieldMessages.PlainText(message);
+        int start = _catalog.Items.Length - _catalog.ItemEffects.Length;
+        for (int item = start; item < _catalog.Items.Length; item++)
+        {
+            if (BattleItem(item)?.Program != 74)
+            {
+                continue;
+            }
+            string name = Resources.Assets.ItemNames[item];
+            if (name.Length != 0 && (Mentions(name) || Resources.Assets.Language == "IT" && name.EndsWith('o') && Mentions(name[..^1] + "i")))
+            {
+                _requestedGem = item;
+                return;
+            }
+        }
+
+        bool Mentions(string name)
+        {
+            // Ellipses can break a word in the middle of spoken dialogue.
+            // A suffix of another word (e.g. "ore" in "more") is not a request.
+            const CompareOptions comparison = CompareOptions.IgnoreCase | CompareOptions.IgnoreSymbols | CompareOptions.IgnoreNonSpace;
+            int index = CultureInfo.InvariantCulture.CompareInfo.IndexOf(question, name, comparison);
+            return index == 0 || index > 0 && !char.IsAsciiLetter(question[index - 1]);
+        }
+    }
+
     private FieldInput PlanCommand(BattleUnit actor)
     {
         // A hit in progress can unlock a stronger command or change the only
@@ -13,16 +51,37 @@ public sealed partial class Ff9Battle
         {
             bool nearTrance = actor.GaugeEnabled && !actor.Has(BattleCondition.Trance) && actor.Trance + actor.Spirit > byte.MaxValue;
             bool canHeal = actor.Hp * 2 > actor.MaxHp && FindItem(69) >= 0 && !Units.Any(unit => unit.IsPlayer && unit != actor && unit.CanAct);
-            if (nearTrance || canHeal)
+            if (nearTrance || canHeal || Resources.Scene.Attacks[incoming.Ability].Program == 93)
             {
                 return default;
             }
         }
 
         BattleUnit? enemy = PreferredEnemy();
-        if (enemy != null && OpeningTent(enemy) is int item)
+        if (enemy != null && _requestedGem is int gem && !_actions.Any(action => action.Kind == BattleActionKind.EnemyCommand && action.Program != 64))
         {
-            return ChooseItem(item, enemy);
+            if (RestorativePending(enemy) || _actions.LastOrDefault()?.Kind == BattleActionKind.Item)
+            {
+                return default;
+            }
+            if (CanUseBattleItem(gem, enemy))
+            {
+                return ChooseItem(gem, enemy);
+            }
+        }
+        if (enemy != null && FindItem(62) >= 0)
+        {
+            BattleUnit? stone = Units.Where(unit => unit.IsPlayer && unit.Targetable && unit.Active && unit.Alive &&
+                unit.Has(BattleCondition.Petrify) && (unit.PermanentStatuses & (uint)BattleCondition.Petrify) == 0 && !RestorativePending(unit))
+                .OrderByDescending(unit => ExpectedDamage(unit, enemy, null)).FirstOrDefault();
+            if (stone != null && ExpectedDamage(actor, enemy, null) < enemy.Hp)
+            {
+                return Aim(stone.Slot, -1);
+            }
+        }
+        if (enemy != null && OpeningTent(enemy) is FieldInput opening)
+        {
+            return opening;
         }
         // In solo combat the final actor cannot rely on another healer or a revival.
         // Keep the full restore for the last third of HP after potions run out.
@@ -103,9 +162,10 @@ public sealed partial class Ff9Battle
             return default;
         }
 
-        // A self-directed reaction can raise both defenses before a queued
-        // attack lands. Keep the turn ready until the guarded stance ends.
-        if (enemy.Defense == byte.MaxValue && enemy.MagicDefense == byte.MaxValue && enemy.Monster!.Defense != byte.MaxValue ||
+        // Wait for a defensive counter to wear off. A high defense at
+        // initialization may instead require a hit to change stance.
+        if (enemy.Defense == byte.MaxValue && enemy.MagicDefense == byte.MaxValue &&
+            _actions.LastOrDefault(action => action.Slot == enemy.Slot) is { Kind: BattleActionKind.Counter } last && last.TargetMask == enemy.Mask ||
             CurrentTiming is { Kind: BattleActionKind.Counter } stance && stance.Slot == enemy.Slot && stance.TargetMask == enemy.Mask ||
             _commands.Any(command => command.Kind == BattleActionKind.Counter && command.Slot == enemy.Slot && command.TargetMask == enemy.Mask))
         {
@@ -130,7 +190,7 @@ public sealed partial class Ff9Battle
         return spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
     }
 
-    private int? OpeningTent(BattleUnit enemy)
+    private FieldInput? OpeningTent(BattleUnit enemy)
     {
         // A tent heals its target. Risk the status roll only before damage
         // against a stronger lone opponent vulnerable to both ailments.
@@ -140,12 +200,20 @@ public sealed partial class Ff9Battle
         {
             return null;
         }
+        // A foe that can reduce HP to single digits can finish the party
+        // with a single counter. Wait to see if the first attempt worked
+        // and retry while it is still safe to heal the opponent.
+        bool risk = Resources.Scene.Attacks.Any(attack => attack.Program == 93);
+        if (RestorativePending(enemy))
+        {
+            return risk ? new FieldInput() : null;
+        }
         int tent = FindItem(76);
-        if (tent < 0 || _actions.Any(action => action.Program == 76) || RestorativePending(enemy))
+        if (tent < 0 || !risk && _actions.Any(action => action.Program == 76))
         {
             return null;
         }
-        return tent;
+        return ChooseItem(tent, enemy);
     }
 
     private FieldInput ChooseItem(int item, BattleUnit target)
@@ -205,6 +273,10 @@ public sealed partial class Ff9Battle
     {
         if (target.Alive)
         {
+            if (target.IsPlayer && target.Has(BattleCondition.Petrify))
+            {
+                return FindItem(62);
+            }
             int potion = FindItem(69);
             if (target.IsPlayer && target.Has(BattleCondition.Blind) && (potion < 0 || target.Hp * 2 > target.MaxHp))
             {

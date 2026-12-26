@@ -78,6 +78,10 @@ internal sealed partial class PartyTableReader(PEReader pe)
     {
         foreach (ILOpCode op in ops)
         {
+            if ((ushort)op > byte.MaxValue && Take(1)[0] != (byte)((ushort)op >> 8))
+            {
+                throw Invalid();
+            }
             if (Take(1)[0] != (byte)op)
             {
                 throw Invalid();

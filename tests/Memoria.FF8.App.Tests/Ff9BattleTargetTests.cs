@@ -11,6 +11,94 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff9BattleTargetTests
 {
+    [Fact]
+    public void SharedModelsSelectOnlyTheCurrentCharacterVariant()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GeometryCatalog geometry = resources.Catalog.Geometry;
+        CharacterAppearance profile = resources.Party.Appearance;
+        Assert.Equal(10300, profile.ShortHairScenario);
+        Assert.Equal(12, profile.HairModels.Count);
+        int field = geometry.LogicalId("GEO_MAIN_F0_GRN");
+        int battle = resources.Catalog.BattleModels.PlayerGeometry(3, false);
+        bool? before = profile.ShortHair(geometry, field, 10299);
+        bool? after = profile.ShortHair(geometry, field, 10300);
+        Assert.False(before);
+        Assert.True(after);
+        Assert.Equal(before, profile.BattleHair(geometry, battle, 3));
+        Assert.Equal(after, profile.BattleHair(geometry, resources.Catalog.BattleModels.PlayerGeometry(5, false), 5));
+        Assert.Equal(after, profile.BattleHair(geometry, 671, null));
+        foreach (bool combat in new[] { false, true })
+        {
+            var model = resources.ReadModel(geometry.Resolve(combat ? battle : field));
+            string[] nodes = model.Renderers.Select(renderer => model.Nodes[renderer.NodeIndex].Path).ToArray();
+            Assert.Contains("long_hair", nodes);
+            Assert.Contains("short_hair", nodes);
+            Assert.True(Ff9ModelVisibility.Visible("long_hair/rubber_band", combat, before));
+            Assert.False(Ff9ModelVisibility.Visible("short_hair", combat, before));
+            Assert.False(Ff9ModelVisibility.Visible("long_hair/rubber_band", combat, after));
+            Assert.True(Ff9ModelVisibility.Visible("short_hair", combat, after));
+            Assert.Equal(combat, Ff9ModelVisibility.Visible("battle_model/battle_model0", combat, null));
+            Assert.Equal(!combat, Ff9ModelVisibility.Visible("field_model", combat, null));
+            Assert.False(Ff9ModelVisibility.Visible("battle_model/battle_model1", combat, null, battleEquipment: false));
+        }
+    }
+
+    [Theory]
+    [InlineData(118, 168)]
+    [InlineData(119, 296)]
+    [InlineData(120, 83)]
+    [InlineData(121, 61)]
+    [InlineData(122, 491)]
+    [InlineData(123, 387)]
+    [InlineData(124, 490)]
+    public void InstalledDragoonEffectsSwitchBetweenTheTwoSelectedClips(int ability, int effect)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1", "Select the corresponding installed FFIX technique.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        BattleEffectMotions motions = resources.Catalog.BattleModels.EffectMotions;
+        Assert.Equal(7, motions.Selectors.Count);
+        Assert.Equal(5, resources.ReadAnimation(motions.First).FrameCount);
+        Assert.Equal(26, resources.ReadAnimation(motions.Second).FrameCount);
+        Assert.Equal(effect, resources.Party.Abilities[ability].VisualId);
+        Ff9Battle battle = Cast(resources, 4, ability, out _, mp: 240);
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        using Ff9BattleRenderer scene = new(resources, () => new GpuTriangleRenderer(device.Device));
+        int first = effect is 168 or 491 ? 40 : 49;
+        Ff9BattleEffectPose initial = Present(first + 1);
+        Assert.Equal(motions.First, initial.AnimationId);
+        Assert.Equal(1, initial.MotionFrame);
+        Assert.Equal(initial.MotionFrame, Present(first + 6).MotionFrame);
+        Assert.Equal(motions.Second, Present(first + 26).AnimationId);
+        Assert.Null(Present(first + 52).AnimationId);
+        while (battle.Frame < command.End)
+        {
+            battle.Tick();
+        }
+        Assert.Contains(battle.Actions, action => action.Frame == command.Impact && action.Ability == ability);
+
+        Ff9BattleEffectPose Present(int local)
+        {
+            while (battle.Frame <= command.Start + local)
+            {
+                battle.Tick();
+            }
+            effects.Prepare(battle);
+            scene.Draw(gpu, battle, 640, 440);
+            var pixels = GpuTestDevice.Read(gpu.Target);
+            scene.Draw(gpu, battle, 640, 440);
+            Assert.True(pixels.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+            return Assert.IsType<Ff9BattleEffectPose>(effects.ActorPose(0));
+        }
+    }
+
     [Theory]
     [InlineData(11, 6, 10, 60)]
     [InlineData(98, 1, 41, 69)]
@@ -186,6 +274,7 @@ public sealed class Ff9BattleTargetTests
         Assert.All(battle.Figures, figure =>
         {
             Assert.NotNull(scene.FigureAnchor(figure.Slot));
+            Assert.NotEqual(scene.FigureAnchor(figure.Slot), scene.FigureAnchor(figure.Slot, periodic: true));
             Assert.NotEqual(scene.ActorCenter(figure.Slot), scene.FigureAnchor(figure.Slot));
         });
         while (battle.Frame < command.End)

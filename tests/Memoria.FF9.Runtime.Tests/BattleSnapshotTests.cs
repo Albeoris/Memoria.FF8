@@ -1,9 +1,24 @@
+using System.Text.Json;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
 
 internal static class BattleSnapshotTests
 {
+    private static readonly JsonSerializerOptions SaveOptions = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
+
+    internal static byte[] Encode<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, SaveOptions);
+
+    internal static Ff9Battle Resume(Ff9Resources resources, Ff9Battle battle, GameProgress progress, byte[] globals, out GameProgress other, out byte[] variables)
+    {
+        Ff9Battle.Snapshot saved = Copy(battle.Capture(false));
+        other = Copy(progress);
+        variables = [.. globals];
+        return Ff9Battle.Restore(resources, other, variables, saved, retainEffectGraphics: false);
+
+        static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(Encode(value), SaveOptions) ?? throw new InvalidDataException("Empty snapshot.");
+    }
+
     internal static void ResumeOpening(Ff9Resources resources, Ff9Session session)
     {
         Ff9Battle battle = session.Battle ?? throw new InvalidOperationException("The scripted formation has not started.");

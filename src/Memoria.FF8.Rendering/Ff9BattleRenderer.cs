@@ -13,7 +13,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Pose?> actors = [];
     private readonly Vector2[] centers = new Vector2[8];
-    private readonly Vector2?[] figureAnchors = new Vector2?[8];
+    private readonly Vector3?[] figureJoints = new Vector3?[8];
+    private View figureView;
     private Ff9Battle? current;
     private IReadOnlyList<float[]> cameraTrack = [];
     private int players;
@@ -43,7 +44,16 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     }
 
     public Vector2 ActorCenter(int slot) => centers[slot];
-    public Vector2? FigureAnchor(int slot) => figureAnchors[slot];
+    public Vector2? FigureAnchor(int slot, bool periodic = false)
+    {
+        if (figureJoints[slot] is not { } joint)
+        {
+            return null;
+        }
+        joint.Y += periodic ? -12 : 4;
+        Vector3 point = Vector3.Transform(joint, figureView.Camera);
+        return point.Z > 0 ? figureView.Project(point) : null;
+    }
 
     public bool AdvanceOpening(Ff9Battle battle)
     {
@@ -79,7 +89,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         actors.Clear();
         countdowns.Clear();
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
-        Array.Clear(figureAnchors);
+        Array.Clear(figureJoints);
         ScreenFade? wipe = null;
         const int fadeTicks = Ff9BattleEffectNative.WipeFrames;
         ReadOnlySpan<float> camera = effects.Prepare(battle).Span;
@@ -104,6 +114,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             camera = cameraTrack[Opening ? Math.Min(openingFrame, cameraTrack.Count - 1) : cameraTrack.Count - 1];
         }
         View view = View.Create(width, height, camera);
+        figureView = view;
         PrepareCapture(renderer, battle);
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try

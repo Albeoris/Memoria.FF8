@@ -4,6 +4,8 @@ using static System.Reflection.Metadata.ILOpCode;
 
 namespace Memoria.FF9.Resources;
 
+public readonly record struct BattleWeaponMount(int Weapon, int Bone, int HiddenMeshes);
+
 public sealed class BattleModelCatalog
 {
     private readonly GeometryCatalog models;
@@ -13,7 +15,7 @@ public sealed class BattleModelCatalog
     private readonly int[] weaponBones;
     private readonly BattleShadow[] shadows;
 
-    internal BattleModelCatalog(PEReader pe, Dictionary<string, string> scenes, GeometryCatalog geometry, Dictionary<int, string> animations)
+    internal BattleModelCatalog(PEReader pe, Dictionary<string, string> scenes, GeometryCatalog geometry, Dictionary<int, string> animations, Dictionary<string, int> enemyWeapons, Dictionary<string, int> enemyBones)
     {
         Scenes = new Dictionary<string, string>(scenes, StringComparer.OrdinalIgnoreCase);
         models = geometry;
@@ -46,6 +48,22 @@ public sealed class BattleModelCatalog
         Arena = reader.ReadArenaProfiles();
         StatusLighting = reader.ReadStatusLighting();
         EffectMotions = reader.ReadEffectMotions(clips);
+        Attachments = reader.ReadBattleAttachments();
+        (string hiddenModel, int mesh) = reader.ReadWeaponMesh();
+        if (enemyBones.Count != enemyWeapons.Count || !enemyWeapons.ContainsKey(hiddenModel))
+        {
+            throw new InvalidDataException("Mismatched battle weapon tables.");
+        }
+        Dictionary<string, BattleWeaponMount> mounts = new(StringComparer.OrdinalIgnoreCase);
+        foreach ((string name, int weapon) in enemyWeapons)
+        {
+            if (!enemyBones.TryGetValue(name, out int bone) || (uint)bone > byte.MaxValue || (uint)weapon > byte.MaxValue)
+            {
+                throw new InvalidDataException($"Invalid battle weapon for {name}.");
+            }
+            mounts.Add(name, new BattleWeaponMount(weapon, bone, name == hiddenModel ? 1 << mesh : 0));
+        }
+        EnemyWeapons = mounts;
     }
 
     public IReadOnlyDictionary<string, string> Scenes { get; }
@@ -54,6 +72,13 @@ public sealed class BattleModelCatalog
     public ArenaProfiles Arena { get; }
     public BattleStatusLighting StatusLighting { get; }
     public BattleEffectMotions EffectMotions { get; }
+    public IReadOnlyDictionary<string, BattleAttachment> Attachments { get; }
+    public IReadOnlyDictionary<string, BattleWeaponMount> EnemyWeapons { get; }
+
+    public BattleWeaponMount? EnemyWeapon(int geometry)
+    {
+        return EnemyWeapons.TryGetValue(models.Names[geometry], out BattleWeaponMount weapon) ? weapon : null;
+    }
 
     // The alternate models follow the ordinary motion rows and share their animation banks.
     public bool HasTranceModel(int serial) => (uint)serial < party.Length - motions.GetLength(0);

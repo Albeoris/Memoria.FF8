@@ -183,6 +183,104 @@ internal static class BattleScriptTests
         }
     }
 
+    internal static void TestEnemySkill(Ff9Resources resources, int id)
+    {
+        GameProgress progress = new() { LastBattle = id };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        foreach (PartyMember member in progress.Party.Members.Take(4))
+        {
+            member.Hp = member.MaxHp = 8000;
+            member.Mp = member.MaxMp = 400;
+            member.Level = 70;
+            member.Magic = member.Strength = 60;
+            member.Defense = member.MagicDefense = 40;
+        }
+        for (int item = 236; item <= 239; item++)
+        {
+            progress.AddItem(item, 5);
+        }
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        while (battle.Frame < 1000 && !battle.Finished)
+        {
+            foreach (BattleUnit unit in battle.Units.Where(unit => unit.IsPlayer))
+            {
+                ((IBattleEventHost)battle).WriteMember(unit.Slot, 40, 0);
+            }
+            if (battle.CurrentTiming is { Kind: BattleActionKind.EnemyCommand } timing && battle.Frame == timing.Impact &&
+                battle.Resources.Scene.Attacks[timing.Ability] is { Program: 93 or 101 or 102 } skill)
+            {
+                Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress resumed, out byte[] variables);
+                int stock = progress.ItemCount(skill.Rate);
+                battle.Tick();
+                copy.Tick();
+                BattleAction action = battle.Actions[^1];
+                Require(action.Frame == timing.Impact && action.Program == skill.Program && !action.Miss, $"enemy skill {id} hit the indicated target");
+                Require(copy.Actions[^1] == action && copy.BattleMessage == battle.BattleMessage && globals.SequenceEqual(variables) &&
+                    BattleSnapshotTests.Encode(progress).SequenceEqual(BattleSnapshotTests.Encode(resumed)), $"enemy skill {id} reproduced the contact after loading");
+                if (skill.Program == 93)
+                {
+                    BattleCondition status = id == 300 ? BattleCondition.Blind : BattleCondition.Confuse;
+                    foreach (BattleUnit target in battle.Units.Where(unit => (unit.Mask & action.TargetMask) != 0))
+                    {
+                        Require(target.Hp is > 0 and < 10 && target.Has(status) && target.Has(BattleCondition.LowHp), $"enemy skill {id} set low HP and the additional ailment");
+                        Require(target.LastImpact is { DirectHp: true } && copy.Units[target.Slot].Status == target.Status, "the status accompanies the hit reaction");
+                    }
+                    Require(!battle.Figures.Any(figure => figure.Frame >= action.Frame && figure.Kind == BattleFigureKind.Hp), "direct HP assignment is not displayed as numeric damage");
+                }
+                else
+                {
+                    Require(progress.ItemCount(skill.Rate) == stock - 1 && battle.BattleMessage == resources.BattleFollowText(31, resources.ItemNames[skill.Rate]), "enemy theft consumes and names the selected item");
+                    Require((action.Damage > 0) == (skill.Program == 102), "only the damaging theft also takes HP");
+                }
+                return;
+            }
+            battle.Tick();
+            progress.Ticks++;
+        }
+        throw new InvalidOperationException($"Formation {id} did not use its expected skill.");
+    }
+
+    internal static void TestPeriodicFigures(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        foreach (PartyMember member in progress.Party.Members.Take(4))
+        {
+            member.Hp = 800;
+            member.MaxHp = 1600;
+            member.Mp = member.MaxMp = 160;
+            member.Spirit = member.Slot < 2 ? 5 : 55;
+        }
+        progress.Party.Members[0].Status = 1 << 1;
+        progress.Party.Members[1].Status = 1 << 16;
+        progress.Party.Members[2].Status = 1 << 18;
+        progress.Party.Members[3].Status = 1 << 6;
+        progress.Party.Members[3].EquippedSupport = 1ul << (int)SupportAbility.AutoRegen;
+        Ff9Battle battle = new(resources.LoadBattle(915), progress, resources.Party, new byte[2048], seed: 1, retainEffectGraphics: false);
+        IBattleEventHost script = battle;
+        while (battle.Frame < 60 && battle.Figures.DistinctBy(figure => figure.Slot).Count() < 4)
+        {
+            foreach (BattleUnit unit in battle.Units)
+            {
+                script.WriteMember(unit.Slot, 40, 0);
+            }
+            battle.Tick();
+        }
+
+        BattleFigure[] venom = battle.Figures.Where(figure => figure.Slot == 0).ToArray();
+        Require(venom is [{ Kind: BattleFigureKind.Hp, Amount: 100 }, { Kind: BattleFigureKind.Mp, Amount: 10 }] && venom[1].Frame == venom[0].Frame + 4, "venom delays the MP figure after the HP figure");
+        Require(battle.Units[0].Hp == 700 && battle.Units[0].Mp == 150 && battle.Units[1].Mp == 160, "only venom drains MP");
+        Require(battle.Figures.Count == 5 && battle.Figures.All(figure => figure.Periodic), "the status queue is independent of hit reactions");
+        foreach (int slot in new[] { 1, 2, 3 })
+        {
+            BattleFigure figure = battle.Figures.Single(item => item.Slot == slot);
+            Require(figure.Amount == (slot == 2 ? -100 : 100) && battle.Units[slot].Hp == 800 - figure.Amount && battle.Units[slot].LastImpact == null, "poison damages, regen heals and undead reverse recovery");
+        }
+    }
+
     internal static void TestImpactSymbols(Ff9Resources resources)
     {
         BattleResources source = resources.LoadBattle(915);

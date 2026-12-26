@@ -234,11 +234,18 @@ public sealed partial class Ff9Battle
 
                 int hp = actor.Hp;
                 actor.Hp = Math.Min(actor.MaxHp, target.Hp);
+                target.Hp = Math.Min(target.MaxHp, hp);
                 actor.UpdateHealth();
-                return target.Hp - Math.Min(target.MaxHp, hp);
+                return 0;
             }
             case 93:
-                return target.Has(BattleCondition.Petrify | BattleCondition.Death | BattleCondition.EasyKill) ? null : target.Hp - (1 + _random.Byte() % 9);
+                if (target.Has(BattleCondition.Petrify | BattleCondition.Death | BattleCondition.EasyKill))
+                {
+                    return null;
+                }
+                int remaining = 1 + _random.Byte() % 9;
+                AlterStatus(target, ability);
+                return target.Hp - remaining;
             case 94:
                 target.Magic /= 2;
                 actor.Magic = Math.Min(255, actor.Magic * 2);
@@ -263,12 +270,18 @@ public sealed partial class Ff9Battle
             case 102:
                 if (ability.Program == 101 && !Hits(actor, target))
                 {
+                    FollowMessage(10);
                     return null;
                 }
                 int stolenHit = ability.Program == 102 ? Damage(actor, target, 102, ability.Power, true, out _) : 0;
-                if (_progress.ItemCount(ability.Rate) > 0)
+                if (_progress.ItemCount(ability.Rate) == 0)
+                {
+                    FollowMessage(10);
+                }
+                else
                 {
                     _progress.RemoveItem(ability.Rate, 1);
+                    FollowMessage(31, Resources.Assets.ItemNames[ability.Rate]);
                 }
                 return stolenHit;
             case 103:

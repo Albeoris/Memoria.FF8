@@ -49,10 +49,12 @@ public enum BattleImpactSymbol
     Death = 4
 }
 
+[method: System.Text.Json.Serialization.JsonConstructor]
 public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical, int Motion)
 {
     public BattleImpactSymbol Symbols { get; init; } = Damage.HasValue ? BattleImpactSymbol.None : BattleImpactSymbol.Miss;
     public int? MpDamage { get; init; }
+    public bool DirectHp { get; init; }
 }
 
 public sealed partial class BattleUnit
@@ -62,6 +64,7 @@ public sealed partial class BattleUnit
     internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge)
     {
         Slot = slot;
+        MasterSlot = slot;
         Position = position;
         Member = member;
         (PermanentStatuses, ImmuneStatuses) = SupportStatuses();
@@ -110,6 +113,7 @@ public sealed partial class BattleUnit
     internal BattleUnit(int slot, BattleSpawn spawn, BattleMonster monster, PartyCatalog catalog, bool preemptive)
     {
         Slot = slot;
+        MasterSlot = spawn.Multiple ? 4 : slot;
         clearOnDeath = catalog.Statuses[8].Clear & ~monster.PermanentStatuses;
         Position = slot;
         Heading = ((spawn.Rotation + (preemptive ? 180 : 0)) & 4095) % 360;
@@ -139,6 +143,7 @@ public sealed partial class BattleUnit
     }
 
     public int Slot { get; }
+    public int MasterSlot { get; }
     public int Position { get; }
     public int Heading { get; internal set; }
     internal void FaceOpponent() => Heading = IsPlayer ? 180 : 0;
@@ -208,7 +213,7 @@ public sealed partial class BattleUnit
     internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
 
-    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None)
+    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null, BattleImpactSymbol symbols = BattleImpactSymbol.None, bool directHp = false)
     {
         int motion;
         if (IsPlayer)
@@ -223,7 +228,7 @@ public sealed partial class BattleUnit
         {
             symbols |= BattleImpactSymbol.Miss;
         }
-        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols };
+        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage, Symbols = symbols, DirectHp = directHp };
     }
 
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;

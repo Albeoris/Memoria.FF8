@@ -22,7 +22,7 @@ public sealed partial class Ff9BattleEffectRenderer
         int timer = Math.Max(0, battle.Frame - 1) & ushort.MaxValue;
         foreach (BattleUnit actor in battle.Units)
         {
-            Ff9BattleEffectPose? pose = ActorPose(actor.Slot);
+            Ff9BattleEffectPose? pose = ActorPose(actor.MasterSlot);
             if (!actor.Active || !actor.Alive || actor.Status == 0 || (pose?.Hidden ?? actor.Hidden) || actor.IsPlayer && pose?.Motion == 17)
             {
                 continue;

@@ -47,7 +47,11 @@ public sealed partial class Ff9FieldRenderer
             }
 
             float? slice = !masked && actor.Effects.TryGetValue(4, out ModelEffect cut) && cut.A != 0 ? cut.B : null;
-            Vector4 color = (actor.Attributes & FieldActor.ColorActive) != 0 ? Shade(actor.Color) : new Vector4(light.Color / 128, 1);
+            Vector4 color = lighting.ActiveModelCount == 0 ? Vector4.One : ActorTint(light.Color);
+            if ((actor.Attributes & FieldActor.ColorActive) != 0 && actor.Color is [int r, int g, int b])
+            {
+                color = ActorTint(new Vector3((byte)r, (byte)g, (byte)b));
+            }
             if (!masked && blend == 0)
             {
                 color = Vector4.One;
@@ -62,7 +66,7 @@ public sealed partial class Ff9FieldRenderer
             foreach (UnityModelPart part in skins.Update(pose.Model, pose.Transforms))
             {
                 UnityModelNode node = pose.Model.Nodes[part.NodeIndex];
-                if (node.Path == "battle_model" || node.Path.StartsWith("battle_model/", StringComparison.Ordinal))
+                if (!Ff9ModelVisibility.Visible(node.Path, false, actor.ShortHair))
                 {
                     continue;
                 }
@@ -82,13 +86,16 @@ public sealed partial class Ff9FieldRenderer
                 }
                 if (reflection is { } mirrored)
                 {
-                    Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? new Vector4((byte)mirror.A, (byte)mirror.B, (byte)mirror.C, 128) / 128 : Vector4.One;
+                    Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? ActorTint(new Vector3((byte)mirror.A, (byte)mirror.B, (byte)mirror.C)) : Vector4.One;
                     TriangleMaterial mirrorMaterial = passes.Actor[0].Material with { Texture = image, Sampler = sampler, ClipRectangle = view.Clip };
                     DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, mirrored, tint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
                 }
             }
         }
     }
+
+    // Field materials receive normalized Color32 and double the premultiplied RGB.
+    private static Vector4 ActorTint(Vector3 rgb) => new(rgb * 2 / 255, 1);
 
     private FieldActorPose ResolvePose(FieldState state, int id)
     {

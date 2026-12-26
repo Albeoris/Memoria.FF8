@@ -49,7 +49,18 @@ internal sealed partial class Ff9BattleEffectNative
         int players = battle.Units.Count(unit => unit.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
         rig ??= new Ff9BattleEffectRig(resources);
-        actors = battle.Units.ToDictionary(unit => unit.Mask, unit => new Actor(rig, unit, players, formation, battle.Frame));
+        actors = battle.Units.ToDictionary(unit => unit.Mask, unit => new Actor(rig, unit, players, formation, battle.Frame, battle.OpeningFrame));
+        foreach (Actor actor in actors.Values)
+        {
+            if (actor.Unit.MasterSlot != actor.Unit.Slot)
+            {
+                actor.ShareModel(actors[1 << actor.Unit.MasterSlot]);
+            }
+            if (battle.VisualAttachment(actor.Unit) is { } mount)
+            {
+                actor.Attach(actors[1 << mount.Parent], mount);
+            }
+        }
     }
 
     public Ff9BattleEffectNative(Ff9Resources resources, Ff9BattleEffectRig rig, Ff9Battle battle, BattleAction action, BattleEffectCue cue, int reflectors = 0) : this(resources, battle, rig)

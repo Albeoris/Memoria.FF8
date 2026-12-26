@@ -32,7 +32,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
         {
             Geometry = geometry,
-            BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), geometry, battle.Strings("Animation")),
+            BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), geometry, battle.Strings("Animation"), models.NamedNumbers("defaultWeaponTable"), models.NamedNumbers("defaultWeaponBoneTable")),
             CharacterNames = party.CharacterNames(language),
             Portraits = party.Portraits(),
             Icons = interfaceData.Strings("IconSpriteName"),
@@ -83,6 +83,11 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         public Dictionary<string, string> Names(string name)
         {
             return Read<string, string>(name, StringLiteral, StringLiteral);
+        }
+
+        public Dictionary<string, int> NamedNumbers(string name)
+        {
+            return Read<string, int>(name, StringLiteral, IntegerLiteral);
         }
 
         private static int IntegerLiteral(MetadataReader metadata, ref ReadOnlySpan<byte> data) => Integer(ref data);

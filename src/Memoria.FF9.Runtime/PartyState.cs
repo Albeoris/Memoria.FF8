@@ -41,7 +41,7 @@ public sealed class PartyState
         }
         progress.Party = party;
         progress.Gil = catalog.InitialGil;
-        progress.Inventory = new Dictionary<int, int>(catalog.InitialInventory);
+        progress.Inventory = new OrderedDictionary<int, int>(catalog.InitialInventory);
     }
 
     public void ValidateAndRestore(PartyCatalog catalog)

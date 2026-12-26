@@ -201,7 +201,12 @@ public sealed partial class Ff9Battle
             {
                 return;
             }
-            bool allies = choice.Kind == BattleActionKind.Item || choice.Kind == BattleActionKind.Spell && _catalog.Abilities[choice.Ability].DefaultCursor;
+            bool allies = choice.Kind switch
+            {
+                BattleActionKind.Item => BattleItem(choice.Ability) is { } item && (item.Command & 16) != 0,
+                BattleActionKind.Spell => _catalog.Abilities[choice.Ability].DefaultCursor,
+                _ => false
+            };
             bool preferDead = choice.Kind switch
             {
                 BattleActionKind.Item => BattleItem(choice.Ability) is { } item && (item.Command & (1u << 31)) != 0,

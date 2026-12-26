@@ -132,7 +132,7 @@ public static partial class UnityTests
                 }
             }
 
-            Require(classes.IsSupersetOf([1, 4, 21, 28, 43, 48, 49, 65, 82, 89, 114, 115, 128, 141, 147, 212, 213, 224]), "player, scene, UI and shader layouts");
+            Require(classes.IsSupersetOf([1, 4, 20, 21, 28, 43, 48, 49, 65, 82, 89, 104, 108, 114, 115, 128, 141, 147, 157, 212, 213, 224, 258]), "player, scene, UI and shader layouts");
             if (!sharedChecked)
             {
                 Require(classes.IsSupersetOf([74, 84, 137, 142]), "animation, render texture, skin and bundle layouts");
@@ -175,6 +175,7 @@ public static partial class UnityTests
         {
             UnityField tree = set.ReadTree(file, asset);
             CheckPointers(set, file, tree);
+            CheckSceneComponent(file, asset, tree);
             if (first)
             {
                 CheckPlayerLayout(file, asset, tree);
@@ -189,6 +190,10 @@ public static partial class UnityTests
             case 4 when first:
             case 224 when first:
                 Require((file.ReadTransform(asset).Rect != null) == (asset.ClassId == 224), "Transform kind");
+                break;
+            case 20:
+                UnityCamera camera = file.ReadCamera(asset);
+                Require(camera.Far > camera.Near && set.Resolve(file, camera.Owner).Asset.ClassId == 1, "camera planes and owner");
                 break;
             case 21:
                 UnityMaterial material = file.ReadMaterial(asset);
@@ -272,6 +277,14 @@ public static partial class UnityTests
                 UnityCubemap cube = file.ReadCubemap(asset);
                 Require(cube.Faces.Count == 6 && cube.Faces.All(face => face.DecodeRgba32().Length == face.Width * face.Height * 4), "cubemap faces");
                 break;
+            case 104:
+                UnityRenderSettings settings = file.ReadRenderSettings(asset);
+                Require(settings.AmbientProbe.Coefficients.Count == 27 && settings.AmbientProbeInGamma.Coefficients.Count == 27, "linear and gamma ambient probes");
+                break;
+            case 108:
+                UnityLight light = file.ReadLight(asset);
+                Require(light.Intensity >= 0 && set.Resolve(file, light.Owner).Asset.ClassId == 1, "light intensity and owner");
+                break;
             case 111:
                 file.ReadAnimation(asset);
                 break;
@@ -300,9 +313,17 @@ public static partial class UnityTests
                     set.Resolve(file, pointer);
                 }
                 break;
+            case 157:
+                UnityLightmapSettings lightmaps = file.ReadLightmapSettings(asset);
+                Require(lightmaps.Mapping.Renderers.Count == 0 && lightmaps.Lightmaps.Count == 0, "empty scene lightmaps");
+                break;
             case 213:
                 UnitySprite sprite = file.ReadSprite(asset);
                 Require(sprite.Indices.Length % 3 == 0 && sprite.PixelsPerUnit > 0, "sprite topology and pixel scale");
+                break;
+            case 258:
+                UnityLightProbes probes = file.ReadLightProbes(asset);
+                Require(probes.Tetrahedra.Count == 0 && probes.BakedCoefficients.Count == 0, "empty scene probe sets");
                 break;
         }
     }

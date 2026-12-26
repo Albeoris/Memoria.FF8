@@ -38,6 +38,7 @@ public sealed partial record FieldResources(int Id, string Name, byte[] Script, 
 public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, IReadOnlyDictionary<int, string> Messages)
 {
     public required Ff9Resources Assets { get; init; }
+    public BattleAttachment? Attachment { get; init; }
     public IReadOnlyDictionary<int, BattleSequenceSignal> SequenceSignals { get; init; } = new Dictionary<int, BattleSequenceSignal>();
 }
 
@@ -146,7 +147,8 @@ public sealed partial class Ff9Resources : IDisposable
             signals.Add(i, BattleSequenceSignal.Read(effect, program));
         }
 
-        return new BattleResources(id, script, scene, FieldMessages.Parse(text)) { Assets = this, SequenceSignals = signals };
+        BattleAttachment? attachment = Catalog.BattleModels.Attachments.TryGetValue(name, out BattleAttachment mount) ? mount : null;
+        return new BattleResources(id, script, scene, FieldMessages.Parse(text)) { Assets = this, SequenceSignals = signals, Attachment = attachment };
     }
 
     public IEnumerable<int> BattleIds => BattleIndex().Keys;
@@ -223,11 +225,11 @@ public sealed partial class Ff9Resources : IDisposable
         return FieldAnimationManifest.Parse(ReadBytes(Bundle(7), path));
     }
 
-    internal UnityObject AnimationAsset(string clip)
+    private Dictionary<string, UnityObject> AnimationIndex()
     {
-        UnityArchive source = Bundle(5);
         if (animations == null)
         {
+            UnityArchive source = Bundle(5);
             Dictionary<string, UnityObject> index = new(StringComparer.OrdinalIgnoreCase);
             foreach ((string path, UnityObject asset) in source.Assets)
             {
@@ -239,7 +241,14 @@ public sealed partial class Ff9Resources : IDisposable
             animations = index;
         }
 
-        return animations.TryGetValue(clip, out UnityObject? entry) ? entry : throw new FileNotFoundException($"Missing animation {clip}.");
+        return animations;
+    }
+
+    public bool HasAnimation(int id) => AnimationIndex().ContainsKey(AnimationName(id));
+
+    internal UnityObject AnimationAsset(string clip)
+    {
+        return AnimationIndex().TryGetValue(clip, out UnityObject? entry) ? entry : throw new FileNotFoundException($"Missing animation {clip}.");
     }
 
     internal string AnimationName(int id)

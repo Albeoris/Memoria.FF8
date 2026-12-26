@@ -543,22 +543,12 @@ public sealed partial class Ff9Battle
             }
             if (command.Kind != BattleActionKind.Steal || result.HasValue)
             {
-                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols);
+                // Direct HP assignments can produce a hit pose without
+                // displaying a numerical damage figure.
+                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols, directHp: program is 22 or 25 or 27 or 93);
             }
 
-            if (!target.IsPlayer)
-            {
-                if (actor.IsPlayer && target.CanAct)
-                {
-                    _machine.RequestBattleAction(target.Slot, BattleEvent.Counter, actor.Mask);
-                }
-                else if (actor.IsPlayer && !target.Alive && (target.Monster!.Flags & 1) != 0)
-                {
-                    _machine.RequestBattleAction(target.Slot, BattleEvent.Death, actor.Mask);
-                }
-
-                _machine.RequestBattleAction(target.Slot, BattleEvent.Reaction);
-            }
+            NotifyEnemy(actor, target, command);
         }
 
         Performance!.Miss = missed;

@@ -66,6 +66,23 @@ public sealed partial class Ff9BattleRenderer
 
     private void DrawActor(ITriangleRenderer renderer, View view, Ff9Battle battle, BattleUnit unit, int queue)
     {
+        if (unit.MasterSlot != unit.Slot)
+        {
+            if (queue == passes.Body.Queue)
+            {
+                BattleUnit main = battle.Units.Single(candidate => candidate.Slot == unit.MasterSlot);
+                Pose shared = Resolve(battle, main);
+                actors[unit.Slot] = shared;
+                Vector3 joint = shared.Bone(unit.TargetBone).Translation;
+                centers[unit.Slot] = view.Project(Vector3.Transform(joint, view.Camera));
+                if (!shared.Hidden && !unit.Hidden)
+                {
+                    figureJoints[unit.Slot] = joint;
+                    ProjectCountdown(view, unit, shared, effects.ActorPose(main.Slot));
+                }
+            }
+            return;
+        }
         Pose pose = Resolve(battle, unit);
         bool dissolving = unit.Knockout?.FadeRate != null;
         if (!pose.Hidden && unit.ShadowVisible && queue == (dissolving ? passes.Fade.Queue : passes.Shadow.Queue))
@@ -75,24 +92,31 @@ public sealed partial class Ff9BattleRenderer
         Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
         bool petrified = unit.Has(BattleCondition.Petrify);
         UnityRenderState body = passes.Surface(unit.SequenceFade.HasValue || dissolving || effect?.Translucent == true, petrified);
-        UnityRenderState weaponState = passes.Surface(unit.SequenceFade.HasValue || effect?.WeaponTranslucent == true, petrified);
+        UnityRenderState weaponState = passes.Surface(unit.SequenceFade.HasValue || dissolving || effect?.WeaponTranslucent == true, petrified);
         if (queue != body.Queue && queue != weaponState.Queue)
         {
             return;
         }
         Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + victoryFrame.GetValueOrDefault());
+        BattleModelCatalog models = resources.Catalog.BattleModels;
+        BattleWeaponMount? mount = unit.Monster is { } monster ? models.EnemyWeapon(monster.ModelId) : null;
         if (body.Queue == queue)
         {
             ProjectCountdown(view, unit, pose, effect);
-            DrawBody(renderer, view, unit, pose, effect, Light(effect?.ColorOffset), body);
+            int hidden = (effect?.HiddenMeshes ?? unit.HiddenMeshes) | (mount?.HiddenMeshes ?? 0);
+            int vanished = mount.HasValue && unit.Has(BattleCondition.Vanish) ? ushort.MaxValue : unit.VanishedMeshes;
+            DrawBody(renderer, view, unit, pose, hidden, vanished, Light(effect?.ColorOffset), body);
         }
-        if (weaponState.Queue == queue && !pose.Hidden && effect?.WeaponHidden != true && unit.Weapon?.Model is string name && unit.Member is { } member)
+        ItemWeapon? equipment = mount is { } enemy ? resources.Party.Weapons[enemy.Weapon] : unit.Weapon;
+        bool weaponHidden = effect?.WeaponHidden == true || mount.HasValue && (effect?.HiddenMeshes ?? unit.HiddenMeshes) == ushort.MaxValue;
+        if (weaponState.Queue == queue && !pose.Hidden && !weaponHidden && equipment?.Model is string name)
         {
             if (!weapons.TryGetValue(name, out IReadOnlyList<UnityModelPart>? weapon))
             {
                 weapons.Add(name, weapon = resources.ReadWeapon(name).Pose());
             }
-            Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
+            int bone = mount?.Bone ?? models.WeaponBone(unit.Member!.SerialId);
+            Matrix4x4 weaponCamera = pose.Bone(bone) * view.Camera;
             Vector3 weaponLight = Light(effect?.WeaponColorOffset);
             foreach (UnityModelPart part in weapon)
             {
@@ -103,17 +127,18 @@ public sealed partial class Ff9BattleRenderer
         Vector3 Light(Vector3? offset) => Vector3.Clamp(actorLight + offset.GetValueOrDefault(), Vector3.Zero, new Vector3(255)) * (pose.Intensity / 255);
     }
 
-    private void DrawBody(ITriangleRenderer renderer, View view, BattleUnit unit, Pose pose, Ff9BattleEffectPose? effect, Vector3 light, UnityRenderState state)
+    private void DrawBody(ITriangleRenderer renderer, View view, BattleUnit unit, Pose pose, int hiddenMeshes, int vanishedMeshes, Vector3 light, UnityRenderState state)
     {
         UnityModel model = pose.Model;
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId, unit.TranceModel) : unit.Monster!.ModelId;
+        bool? shortHair = resources.Party.Appearance.BattleHair(resources.Catalog.Geometry, geometry, unit.Member?.SerialId);
         textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
         Matrix4x4 camera = pose.World * view.Camera;
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
         foreach (UnityModelPart part in skins.Update(model, pose.Transforms))
         {
-            if (!Visible(model, part.NodeIndex, effect?.HiddenMeshes ?? unit.HiddenMeshes))
+            if (hiddenMeshes == ushort.MaxValue || !Ff9ModelVisibility.Visible(model.Nodes[part.NodeIndex].Path, true, shortHair, unit.Member?.SerialId != 1) || !Visible(model, part.NodeIndex, hiddenMeshes))
             {
                 continue;
             }
@@ -122,7 +147,7 @@ public sealed partial class Ff9BattleRenderer
                 min = Vector3.Min(min, part.Vertices[i]);
                 max = Vector3.Max(max, part.Vertices[i]);
             }
-            if (!pose.Hidden && (unit.VanishedMeshes == 0 || Visible(model, part.NodeIndex, unit.VanishedMeshes)))
+            if (!pose.Hidden && (vanishedMeshes == 0 || Visible(model, part.NodeIndex, vanishedMeshes)))
             {
                 DrawMesh(renderer, view, part, camera, new Vector4(light, 1), Vector2.Zero, state, affine: true);
             }
@@ -134,12 +159,7 @@ public sealed partial class Ff9BattleRenderer
         {
             int bone = model.FindNode("bone" + unit.TargetBone.ToString("D3", CultureInfo.InvariantCulture));
             Vector3 local = bone < 0 ? center : pose.Transforms[bone].Translation;
-            Vector3 world = Vector3.Transform(local, pose.World) + Vector3.UnitY * 4;
-            Vector3 point = Vector3.Transform(world, view.Camera);
-            if (point.Z > 0)
-            {
-                figureAnchors[unit.Slot] = view.Project(point);
-            }
+            figureJoints[unit.Slot] = Vector3.Transform(local, pose.World);
         }
     }
 
@@ -155,10 +175,10 @@ public sealed partial class Ff9BattleRenderer
         Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
         Matrix4x4 world;
         int anchor = -1;
-        if (unit.AttachedTo is int owner)
+        if (battle.VisualAttachment(unit) is { } attachment)
         {
-            BattleUnit other = battle.Units.Single(candidate => candidate.Slot == owner);
-            world = Resolve(battle, other).Bone(unit.AttachmentBone);
+            BattleUnit other = battle.Units.Single(candidate => candidate.Slot == attachment.Parent);
+            world = Resolve(battle, other).Bone(attachment.Bone);
             anchor = model.FindNode("bone000");
         }
         else
@@ -167,9 +187,9 @@ public sealed partial class Ff9BattleRenderer
             world = Ff9BattleEffectRig.World(unit, position, effect);
         }
 
-        int motion = effect?.Motion ?? StandMotion(unit);
+        int motion = effect?.Motion ?? Ff9BattlePose.StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
-        int tick = unit.AnimationFrame + (unit.StartsPaused ? 0 : openingFrame) + (unit.MotionPaused ? 0 : victoryFrame.GetValueOrDefault());
+        int tick = Ff9BattlePose.AnimationTick(unit, openingFrame, victoryFrame.GetValueOrDefault());
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : Ff9BattleEffectRig.SampleTime(clip, tick);
         float intensity = 1;
         if (victoryFrame is int elapsedTicks)
@@ -192,7 +212,7 @@ public sealed partial class Ff9BattleRenderer
             sample = Ff9BattleEffectRig.SampleTime(clip, fall.Frame, loop: false);
             intensity = (fall.FadeRate ?? 32) / 32f;
         }
-        else if (effect == null && unit.LastImpact is { Damage: > 0 } impact)
+        else if (effect == null && LastHit(battle, unit) is { } impact)
         {
             UnityAnimationClip hit = effects.Rig.Clip(unit, impact.Motion);
             int elapsed = Math.Max(0, battle.Frame - impact.Frame - 1);
@@ -211,21 +231,18 @@ public sealed partial class Ff9BattleRenderer
         return pose;
     }
 
-    private static int StandMotion(BattleUnit unit)
+    private static BattleImpact? LastHit(Ff9Battle battle, BattleUnit unit)
     {
-        if (!unit.IsPlayer)
+        BattleImpact? result = null;
+        for (int i = 0; i < battle.Units.Count; i++)
         {
-            return unit.StandAnimation;
+            BattleUnit target = battle.Units[i];
+            if (target.MasterSlot == unit.Slot && target.LastImpact is { Damage: > 0 } hit && (!result.HasValue || result.Value.Frame < hit.Frame))
+            {
+                result = target == unit ? hit : hit with { Motion = 2 + unit.StandAnimation };
+            }
         }
-        if (!unit.Alive)
-        {
-            return 4;
-        }
-        if ((unit.Status & (1 << 15)) != 0)
-        {
-            return 13;
-        }
-        return Ff9BattlePose.DefaultIdle(unit);
+        return result;
     }
 
     private static bool Visible(UnityModel model, int index, int hiddenMeshes)
@@ -233,7 +250,7 @@ public sealed partial class Ff9BattleRenderer
         while (index >= 0)
         {
             UnityModelNode node = model.Nodes[index];
-            if (node.Name == "field_model" || !node.Active)
+            if (!node.Active)
             {
                 return false;
             }

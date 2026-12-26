@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -24,6 +25,26 @@ public static partial class WorldTests
         actor.Direction = 0;
         actor.WalkRemainder = 0;
         return session;
+    }
+
+    private static void TestVehicleSteering(Ff9Resources resources)
+    {
+        for (byte profile = 7; profile <= 9; profile++)
+        {
+            Ff9Session session = Vehicle(resources, profile);
+            WorldState state = session.Progress.World!;
+            FieldActor actor = session.State.Actors[session.Machine.ControlId];
+            WorldMotionProfile controller = session.World!.Controllers[profile];
+            actor.Position = new Vector3(1056 * 256, profile == 7 ? 180 : -8500, -32 * 256);
+            Vector3 target = actor.Position + new Vector3(6 * 256, 0, -30 * 256);
+            Require(state.SteerVehicle(controller, actor, 6 * 256, -30 * 256) == state.SteerVehicle(controller, actor, (6 - WorldGrid.Width) * 256, (WorldGrid.Depth - 30) * 256), "vehicle takes the shorter route over a world boundary");
+            for (int i = 0; i < 240; i++)
+            {
+                Vector3 delta = target - actor.Position;
+                session.Tick(state.SteerVehicle(controller, actor, delta.X, delta.Z));
+            }
+            Require(state.ForwardSpeed == 0 && Vector3.Distance(target, actor.Position) <= controller.Speed, "vehicle coasts to its waypoint and keeps its altitude");
+        }
     }
 
     private static void TestVehicleEffects(Ff9Resources resources)

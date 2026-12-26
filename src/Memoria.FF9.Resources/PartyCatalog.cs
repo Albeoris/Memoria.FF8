@@ -49,6 +49,7 @@ public sealed class PartyCatalog
     public int[][] TranceMenus { get; }
     public int[][] Shops { get; }
     public ShopRecipe[] Recipes { get; }
+    public CharacterAppearance Appearance { get; }
 
     public static PartyCatalog Read(Stream stream)
     {
@@ -58,6 +59,7 @@ public sealed class PartyCatalog
 
     private PartyCatalog(PartyTableReader reader)
     {
+        Appearance = reader.ReadCharacterAppearance();
         reader.Open("ff9play", "FF9Play_New");
         reader.Method(Call, "get_Common");
         reader.Field(Ldfld, "FF9");

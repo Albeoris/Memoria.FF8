@@ -227,7 +227,7 @@ public sealed class PartyMember
         SerialId = catalog.SlotCharacters[Slot][(Category >> 4) & 1] switch
         {
             0 => shape == 1 ? 0 : 1,
-            2 => (scenario >= 10300 ? 5 : 3) + (shape == 7 ? 1 : 0),
+            2 => (scenario >= catalog.Appearance.ShortHairScenario ? 5 : 3) + (shape == 7 ? 1 : 0),
             5 => 9,
             6 => shape == 7 ? 11 : 10,
             7 => 13,

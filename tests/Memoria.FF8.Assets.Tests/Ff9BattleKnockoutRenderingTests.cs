@@ -8,6 +8,75 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff9BattleKnockoutRenderingTests
 {
+    [Fact]
+    public void EnemyCharacterWeaponTablesResolveAgainstInstalledSkeletons()
+    {
+        using Ff9Resources resources = Open("MEMORIA_FF9_TEST_ENEMY_WEAPONS");
+        BattleModelCatalog models = resources.Catalog.BattleModels;
+        Assert.Equal(12, models.EnemyWeapons.Count);
+        foreach ((string name, BattleWeaponMount mount) in models.EnemyWeapons)
+        {
+            int geometry = resources.Catalog.Geometry.LogicalId(name);
+            Assert.Equal(mount, models.EnemyWeapon(geometry));
+            var model = resources.ReadModel(resources.Catalog.Geometry.Resolve(geometry));
+            Assert.True(model.FindNode($"bone{mount.Bone:D3}") >= 0);
+            string weapon = Assert.IsType<string>(resources.Party.Weapons[mount.Weapon].Model);
+            Assert.NotEmpty(resources.ReadWeapon(weapon).Pose());
+            if (mount.HiddenMeshes != 0)
+            {
+                Assert.Equal(32, mount.HiddenMeshes);
+                Assert.True(model.FindNode("mesh5") >= 0);
+            }
+        }
+    }
+
+    [Fact]
+    public void AbsentCollapseClipKeepsTheLastHitPoseAndDuration()
+    {
+        using Ff9Resources resources = Open("MEMORIA_FF9_TEST_DEFEAT_468");
+        using Ff9BattleRenderer renderer = new(resources);
+        GameProgress progress = new() { LastBattle = 468 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 2, 1, 3];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 3000;
+            member.Level = 40;
+        }
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(468), progress, resources.Party, globals, 1);
+        IBattleEventHost script = battle;
+        BattleUnit mirror = battle.Units.Single(unit => unit.Slot == 4);
+        Assert.False(resources.HasAnimation(mirror.Monster!.MotionIds[4]));
+        for (int tick = 0; tick < 800 && mirror.Knockout?.FadeRate == null; tick++)
+        {
+            if (tick > 15 && mirror.Active && !mirror.Hidden && mirror.Targetable && mirror.Hp > 1)
+            {
+                script.WriteMember(4, 36, 1);
+                script.WriteMember(7, 52, 0);
+            }
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Assert.Equal(new BattleKnockoutPose(3, 14, 32), mirror.Knockout);
+        Assert.Equal(16, battle.Frame - mirror.LastImpact!.Value.Frame);
+        Sink sink = new();
+        renderer.Draw(sink, battle, 640, 440);
+        Assert.True(sink.BodyTriangles > 0);
+        progress.Ticks = battle.Frame;
+        Ff9Battle.Snapshot saved = battle.Capture(false);
+        Ff9Battle copy = Ff9Battle.Restore(resources, progress, (byte[])globals.Clone(), saved, true);
+        copy.Tick();
+        Assert.Equal(new BattleKnockoutPose(3, 14, 30), copy.Units.Single(unit => unit.Slot == 4).Knockout);
+        renderer.Draw(sink, copy, 640, 440);
+        saved.Visuals.Falls[4] = saved.Visuals.Falls[4]! with { StoppedMotion = 4 };
+        saved.Units[4] = saved.Units[4] with { Knockout = new BattleKnockoutPose(4, 14, 32) };
+        Ff9Battle legacy = Ff9Battle.Restore(resources, progress, globals, saved, true);
+        Assert.Equal(mirror.Knockout, legacy.Units.Single(unit => unit.Slot == 4).Knockout);
+        renderer.Draw(sink, legacy, 640, 440);
+        legacy.Tick();
+        Assert.Equal(new BattleKnockoutPose(3, 14, 30), legacy.Units.Single(unit => unit.Slot == 4).Knockout);
+    }
+
     [Theory]
     [InlineData(305, 3, 25, 0, 130)]
     [InlineData(226, 2, 15, 25, 825)]

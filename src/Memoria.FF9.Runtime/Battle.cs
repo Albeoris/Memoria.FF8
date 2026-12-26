@@ -198,6 +198,16 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public int? ScannedSlot { get; private set; }
     public Dictionary<int, int> MessageValues { get; } = [];
     public IReadOnlyList<BattleUnit> Units { get; }
+
+    internal BattleAttachment? VisualAttachment(BattleUnit unit)
+    {
+        BattleAttachment? profile = Resources.Attachment is { } initial && initial.Child == unit.Slot ? initial : null;
+        if (unit.AttachedTo is not int owner)
+        {
+            return profile;
+        }
+        return new BattleAttachment(owner, unit.Slot, unit.AttachmentBone, profile?.Offset ?? 0);
+    }
     public IReadOnlyList<BattleAction> Actions { get; }
     public int RainStrength => Math.Clamp(_progress.RainStrength, 0, 31);
     public int ActiveMask => Units.Where(unit => unit.Active).Sum(unit => unit.Mask);

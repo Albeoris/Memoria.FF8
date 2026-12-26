@@ -10,6 +10,61 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff9BattleEffectRenderingTests
 {
+    [Theory]
+    [InlineData(301)]
+    [InlineData(302)]
+    public void AttachedTargetFollowsItsHostBeforeTheScriptAndAcrossResume(int id)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path) && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_RESCUE_{id}") == "1", "Select the installed FFIX rescue formation.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new() { LastBattle = id };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 3, -1, -1];
+        progress.AddItem(236, 15);
+        BattleResources data = resources.LoadBattle(id);
+        BattleAttachment mount = Assert.IsType<BattleAttachment>(data.Attachment);
+        Assert.Equal(new BattleAttachment(4, 5, 55, 100), mount);
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(data, progress, resources.Party, globals, 1);
+        BattleUnit child = battle.Units.Single(unit => unit.Slot == mount.Child);
+        Assert.Null(child.AttachedTo);
+        Assert.Equal(mount, battle.VisualAttachment(child));
+        BattleUnit parent = battle.Units.Single(unit => unit.Slot == mount.Parent);
+        Ff9BattleEffectNative.Actor origin = new(battle.Rig, parent, 2, data.Scene.Patterns[battle.PatternIndex], 0);
+        Vector3 expected = origin.Joint(mount.Bone) - Vector3.UnitY * mount.Offset;
+        BattleAction action = new(0, BattleActionKind.EnemyCommand, parent.Slot, child.Mask, 0, 0, 0, false, false);
+        Ff9BattleEffectNative native = new(resources, battle.Rig, battle, action, default);
+        Assert.Equal(expected, native.Target);
+        for (int i = 0; i < 900 && battle.CurrentTiming?.TargetMask != child.Mask; i++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Assert.Equal(mount.Parent, child.AttachedTo);
+        Assert.Equal(mount.Bone, child.AttachmentBone);
+        BattleCommandTiming timing = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        Assert.Equal(child.Mask, timing.TargetMask);
+        progress.Ticks = battle.Frame;
+        Ff9Battle.Snapshot snapshot = battle.Capture(false);
+        BattlePerformance.Snapshot performance = Assert.IsType<BattlePerformance.Snapshot>(snapshot.Performance);
+        Assert.Equal(mount.Bone, performance.Opening.Actors.Single(actor => actor.Slot == mount.Child).AttachmentBone);
+        Assert.NotEmpty(battle.Performance!.Effects);
+        Vector3[] targets = battle.Performance.Effects.Select(effect => effect.Target).ToArray();
+        foreach (bool legacy in new[] { false, true })
+        {
+            if (legacy)
+            {
+                var previous = performance.Opening with { Actors = performance.Opening.Actors.Select(actor => actor with { AttachmentBone = null }).ToArray() };
+                snapshot = snapshot with { Performance = performance with { Opening = previous } };
+            }
+            Ff9Battle restored = Ff9Battle.Restore(resources, progress, (byte[])globals.Clone(), snapshot, true);
+            Assert.Equal(targets, restored.Performance!.Effects.Select(effect => effect.Target));
+            restored.Tick();
+            Assert.Equal(battle.Frame + 1, restored.Frame);
+            Assert.Equal(timing, restored.CurrentTiming);
+        }
+    }
+
     [Fact]
     public void EffectActorAndArenaShareTheAnimatedJointTransform()
     {
@@ -31,6 +86,7 @@ public sealed class Ff9BattleEffectRenderingTests
             Marshal.WriteInt16(buffer, 4, -1024);
             actor.Handle(4, 2, 0, 0, 0, buffer);
             actor.Handle(6, 129, 4096, 2048, 8192, buffer);
+            Assert.Equal(34, actor.Handle(7, 0, 0, 0, 0, buffer));
             actor.Handle(19, 0, 0, 0, 0, buffer);
             Ff9BattleEffectPose pose = actor.Pose();
             Assert.True(pose.WeaponHidden);
@@ -60,6 +116,10 @@ public sealed class Ff9BattleEffectRenderingTests
             actor.Advance();
             Assert.Equal(1, actor.Pose().MotionFrame);
             actor.Handle(6, 0, 0, 0, 0, buffer);
+            Assert.Equal(32, actor.Handle(7, 0, 0, 0, 0, buffer));
+            actor.Handle(25, 0, 0, 0, 0, buffer);
+            Assert.Equal(0, actor.Handle(7, 0, 0, 0, 0, buffer));
+            actor.Handle(25, 2, 0, 0, 0, buffer);
             actor.Handle(4, 0, 0, 0, 0, buffer);
             actor.Handle(19, 1, 0, 0, 0, buffer);
             Assert.False(actor.Pose().WeaponHidden);

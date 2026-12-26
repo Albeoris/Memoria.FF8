@@ -45,6 +45,7 @@ public static partial class WorldTests
         foreach (WorldMaterial material in materials.Values.Where(m => m.Name.StartsWith("Volcano", StringComparison.Ordinal)))
         {
             UnityTexture2D initial = material.TextureAt(0);
+            Require(initial.Settings is { FilterMode: 1, WrapMode: 1 }, "expanded palette retains target sampling");
             Require(!initial.Data.AsSpan().SequenceEqual(material.TextureAt(3).Data) && material.TextureAt(material.FrameCount * 2) == initial, $"animated palette {material.Name}");
         }
     }

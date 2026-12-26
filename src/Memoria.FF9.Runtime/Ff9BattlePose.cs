@@ -25,6 +25,24 @@ internal static class Ff9BattlePose
 
     public static int Scale(BattleUnit unit, int? scale) => (scale ?? unit.Scale) / (unit.Has(BattleCondition.Mini) ? 2 : 1);
 
+    public static int AnimationTick(BattleUnit unit, int opening, int victory = 0)
+    {
+        return unit.AnimationFrame + (unit.StartsPaused ? 0 : opening) + (unit.MotionPaused ? 0 : victory);
+    }
+
+    public static int StandMotion(BattleUnit unit)
+    {
+        if (!unit.IsPlayer)
+        {
+            return unit.StandAnimation;
+        }
+        if (!unit.Alive)
+        {
+            return 4;
+        }
+        return unit.Has(BattleCondition.Defend) ? 13 : DefaultIdle(unit);
+    }
+
     public static int DefaultIdle(BattleUnit unit)
     {
         if (unit.RunningAway)
