@@ -138,7 +138,7 @@ public sealed partial class Ff9Session
         return EventResult.Retry;
     }
 
-    private static Vector3 WalkStep(FieldActor actor, Vector3 offset, bool slide, bool vertical)
+    private Vector3 WalkStep(FieldActor actor, Vector3 offset, bool slide, bool vertical)
     {
         int heading = actor.Direction * 16 + actor.WalkRemainder;
         int maximumTurn = actor.WalkTurnSpeed * 8;
@@ -214,7 +214,7 @@ public sealed partial class Ff9Session
 
         FieldLocation from = new(actor.Triangle, actor.Floor, start);
         Vector2 delta = MovementGeometry.Horizontal(target - start);
-        if (!MovementGeometry.TryMove(Walkmesh, from, delta, actor.Size * 4, out FieldLocation location, State.AttributeMask, player))
+        if (!MovementGeometry.TryMove(Walkmesh, from, delta, actor.Size * 4, out FieldLocation location, State.AttributeMask, player, scripted: true))
         {
             return false;
         }

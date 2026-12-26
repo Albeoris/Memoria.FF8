@@ -14,6 +14,8 @@ public sealed class Ff9AutoPlayController
     private readonly Queue<FieldInput> path = [];
     private string? visitKey;
     private string? pending;
+    private FieldActor? contactActor;
+    private int contactTag;
     private FieldActor? contactRegion;
     private int confirmations;
     private int facingSteps;
@@ -44,6 +46,15 @@ public sealed class Ff9AutoPlayController
             return session.Battle.AutoPlayInput();
         }
         FieldState field = session.State;
+        if (field.Selection is { } selection)
+        {
+            int button = selection.NextButton(session.Progress.Party);
+            return (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
+        }
+        if (field.SavePrompt)
+        {
+            return (field.LastButtons & Ff9Session.CancelButton) == 0 ? new FieldInput(Ff9Session.CancelButton) : default;
+        }
         int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
         if (field.Shop is { } menu)
         {
@@ -121,7 +132,9 @@ public sealed class Ff9AutoPlayController
 
         FieldActor player = field.Actors[session.Machine.ControlId];
         string? objective = Ff9AutoPlayRoute.Objective(session, scenario, player.Position);
-        string current = $"{field.Map}/{scenario}/{session.Machine.ControlId}/{field.AttributeMask}/{objective}";
+        // The script's map index distinguishes different entrances, including lift floors.
+        int mapIndex = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals.AsSpan(2));
+        string current = $"{field.Map}/{scenario}/{mapIndex}/{session.Machine.ControlId}/{field.AttributeMask}/{objective}";
         if (visitKey != current || lastPosition == player.Position && path.Count > 0 && field.Contact.Timer == 0)
         {
             if (visitKey != null && pending != null)
@@ -143,7 +156,14 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0 && pending != null)
         {
-            if (facingSteps == 0 && contactRegion != null && ApproachCenter(player, contactRegion) is { } approach)
+            // A character may have moved or blocked the planned approach. Check the
+            // actual contact before pressing confirm at the end of the walk.
+            if (pending == objective && confirmations == 0 && !Ff9AutoPlayRoute.WaitForTarget(field, scenario, pending) && ResumeApproach(player) && path.TryDequeue(out FieldInput approachStep))
+            {
+                lastPosition = player.Position;
+                return approachStep;
+            }
+            if (facingSteps == 0 && !field.Bubble.HasValue && contactRegion != null && ApproachCenter(player, contactRegion) is { } approach)
             {
                 return approach;
             }
@@ -166,7 +186,7 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0)
         {
-            if (Ff9AutoPlayRoute.Destination(field, scenario) is Vector3 destination)
+            if (Ff9AutoPlayRoute.Destination(session, scenario) is Vector3 destination)
             {
                 if (failedRoute is { } retry && retry.Map == field.Map && retry.Scenario == scenario && retry.From == player.Position && retry.Target == destination && field.Frame - retry.AtFrame < Ff9Session.FieldTicksPerSecond)
                 {
@@ -190,6 +210,15 @@ public sealed class Ff9AutoPlayController
         }
         lastPosition = player.Position;
         return path.TryDequeue(out FieldInput step) ? step : confirm;
+    }
+
+    private bool ResumeApproach(FieldActor player)
+    {
+        if (contactRegion != null)
+        {
+            return !Ff9Session.InRegion(contactRegion.Region, MovementGeometry.Horizontal(player.Position)) && FindRoute(player, contactRegion, 2);
+        }
+        return contactActor != null && session.FindContact(player, player.Position, contactTag, out _) != contactActor && FindRoute(player, contactActor, contactTag);
     }
 
     private void Plan(string key, FieldActor player, string? objective)
@@ -230,6 +259,8 @@ public sealed class Ff9AutoPlayController
             if (FindRoute(player, target.Actor, target.Tag))
             {
                 pending = step.Event.Id;
+                contactTag = target.Tag;
+                contactActor = target.Actor.Region.Length == 0 ? target.Actor : null;
                 contactRegion = target.Tag == 2 && target.Actor.Region.Length > 0 ? target.Actor : null;
                 confirmations = 0;
                 facingSteps = 0;

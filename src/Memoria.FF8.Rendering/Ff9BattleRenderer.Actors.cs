@@ -29,7 +29,7 @@ public sealed partial class Ff9BattleRenderer
         Pose pose = Resolve(battle, unit);
         UnityModel model = pose.Model;
         Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
-        UnityRenderState? state = unit.SequenceFade.HasValue || effect?.Translucent == true ? SequenceBlend : null;
+        UnityRenderState? state = unit.SequenceFade.HasValue || unit.Knockout?.FadeRate != null || effect?.Translucent == true ? SequenceBlend : null;
         Vector3 light = (environment.Light + (effect?.ColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId) : unit.Monster!.ModelId;
         textures.Animate(unit.Slot, geometry, model, battle.Frame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
@@ -109,34 +109,29 @@ public sealed partial class Ff9BattleRenderer
             if (battle.VictoryPose && unit.Member is { VictoryPose: > 0 } && unit.CanFight && !unit.Expelled)
             {
                 clip = effects.Rig.Clip(unit, 18);
-                sample = elapsedTicks / (float)Ff9Session.FieldTicksPerSecond;
-                if (sample >= clip.DurationSeconds)
+                if (elapsedTicks >= clip.FrameCount)
                 {
-                    sample -= clip.DurationSeconds;
+                    elapsedTicks -= clip.FrameCount;
                     clip = effects.Rig.Clip(unit, 19);
-                    sample = clip.DurationSeconds > 0 ? sample % clip.DurationSeconds : 0;
+                    elapsedTicks %= clip.FrameCount;
                 }
+                sample = clip.DurationSeconds * elapsedTicks / clip.FrameCount;
             }
+        }
+        else if (unit.Knockout is { } fall)
+        {
+            clip = effects.Rig.Clip(unit, fall.Motion);
+            sample = clip.DurationSeconds * Math.Min(1, fall.Frame / (float)clip.FrameCount);
+            intensity = (fall.FadeRate ?? 32) / 32f;
         }
         else if (effect == null && unit.LastImpact is { Damage: > 0 } impact)
         {
             UnityAnimationClip hit = effects.Rig.Clip(unit, impact.Motion);
-            float elapsed = Math.Max(0, battle.Frame - impact.Frame - 1) / (float)Ff9Session.FieldTicksPerSecond;
-            if (elapsed < hit.DurationSeconds)
+            int elapsed = Math.Max(0, battle.Frame - impact.Frame - 1);
+            if (elapsed < hit.FrameCount)
             {
                 clip = hit;
-                sample = elapsed;
-            }
-            else if (!unit.Alive && unit.Monster is { } enemy && (enemy.Flags & 1) == 0)
-            {
-                // Death on hit freezes the final damage key. Other monsters play
-                // a separate collapse clip before the sixteen-step fade.
-                bool collapse = (enemy.Flags & 2) == 0;
-                clip = collapse ? effects.Rig.Clip(unit, 4 + unit.StandAnimation) : hit;
-                float afterHit = elapsed - hit.DurationSeconds;
-                sample = collapse ? Math.Min(afterHit, clip.DurationSeconds) : hit.DurationSeconds;
-                float fade = (afterHit - (collapse ? clip.DurationSeconds : 0)) * Ff9Session.FieldTicksPerSecond;
-                intensity = 1 - Math.Clamp(fade / 16, 0, 1);
+                sample = hit.DurationSeconds * elapsed / hit.FrameCount;
             }
         }
         if (unit.SequenceFade is int fadeLevel)

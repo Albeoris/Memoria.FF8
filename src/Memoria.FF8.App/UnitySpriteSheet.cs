@@ -30,6 +30,17 @@ internal sealed class UnitySpriteSheet : IDisposable
         texture.SetData(rgba);
     }
 
+    public Texture2D CopySprite(string name)
+    {
+        UnityUiSprite sprite = sprites[name];
+        Rectangle area = new(sprite.X, sprite.Y, sprite.Width, sprite.Height);
+        Color[] pixels = new Color[area.Width * area.Height];
+        texture.GetData(0, area, pixels, 0, pixels.Length);
+        Texture2D result = new(texture.GraphicsDevice, area.Width, area.Height);
+        result.SetData(pixels);
+        return result;
+    }
+
     public int WidthForHeight(string name, int height)
     {
         UnityUiSprite sprite = sprites[name];

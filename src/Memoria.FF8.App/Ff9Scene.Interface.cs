@@ -29,6 +29,18 @@ internal sealed partial class Ff9Scene
         {
             DrawBattle(session, battle, keyboard, bounds, size, margin, confirm, cancel);
         }
+        else if (session.State.Selection is { } selection)
+        {
+            DrawSelection(selection, session.Progress, bounds, size, margin, confirm, cancel);
+        }
+        else if (session.State.SavePrompt)
+        {
+            DrawPanel($"Save progress?\n{confirm}  Save    {cancel}  Back", bounds, bounds.Center.Y + margin * 2, margin, size, Color.White);
+        }
+        else if (session.State.Naming.HasValue && namingMenu?.IsOpen == true)
+        {
+            DrawNaming(bounds);
+        }
         else if (session.State.Shop is { } shop)
         {
             DrawShop(shop, session.Progress, bounds, size, margin, confirm, cancel);

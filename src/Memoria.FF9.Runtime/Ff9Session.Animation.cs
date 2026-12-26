@@ -10,7 +10,7 @@ public sealed partial class Ff9Session
     {
         if (!animationLengths.TryGetValue(clip, out int frames))
         {
-            frames = resources.ReadAnimation(clip).FrameCount;
+            frames = (Field.Motions?.Read(clip) ?? resources.ReadAnimation(clip)).FrameCount;
             animationLengths.Add(clip, frames);
         }
         return frames;

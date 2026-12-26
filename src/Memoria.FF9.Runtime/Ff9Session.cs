@@ -10,6 +10,7 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Session : IEventHost
 {
     public const int FieldTicksPerSecond = 30;
+    public const int NameLimit = 8;
     private const int OpeningField = 70;
     private static readonly JsonSerializerOptions SaveOptions = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
 
@@ -37,6 +38,7 @@ public sealed partial class Ff9Session : IEventHost
     public Ff9Battle? Battle { get; private set; }
     public bool GameOver => Progress.BattleResult == 6;
     public event Action<FieldSound>? Sound;
+    public event Action? SaveRequested;
     public event Action<int, int, int>? Executing;
 
     public Vector2 CameraCenter()
@@ -106,11 +108,25 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         Progress.TickTimer();
-        if (State.Menu != null || State.Shop != null || State.Naming.HasValue || CanOpenMenu())
+        if (State.Menu != null || State.Shop != null || State.Naming.HasValue || State.SavePrompt || State.Selection != null || CanOpenMenu())
         {
-            int pressed = input.Buttons & ~State.LastButtons;
+            // Field input masks gate event commands. A modal menu owns the controller until it closes.
+            int pressed = controls.Buttons & ~State.LastButtons;
             MenuInput action = new(pressed);
-            if (State.Shop is { } menu)
+            bool save = false;
+            if (State.Selection is { } selection)
+            {
+                if (!selection.Handle(action, Progress.Party))
+                {
+                    State.Selection = null;
+                }
+            }
+            else if (State.SavePrompt)
+            {
+                save = action.Confirm && !action.Cancel;
+                State.SavePrompt = !save && !action.Cancel;
+            }
+            else if (State.Shop is { } menu)
             {
                 if (!menu.Handle(action, resources.Party, Progress))
                 {
@@ -121,7 +137,7 @@ public sealed partial class Ff9Session : IEventHost
             {
                 if (action.Confirm)
                 {
-                    State.Naming = null;
+                    AcceptName(string.IsNullOrWhiteSpace(State.NameDraft) ? null : State.NameDraft);
                 }
             }
             else if (State.Menu == null)
@@ -133,8 +149,12 @@ public sealed partial class Ff9Session : IEventHost
                 State.Menu = null;
             }
             Progress.Ticks++;
-            State.LastButtons = input.Buttons;
+            State.LastButtons = FieldButtons(controls.Buttons);
             failed = false;
+            if (save)
+            {
+                SaveRequested?.Invoke();
+            }
             return;
         }
         if (World != null && !AdvanceWorldClock())
@@ -210,6 +230,27 @@ public sealed partial class Ff9Session : IEventHost
         failed = false;
     }
 
+    public void AcceptName(string? name)
+    {
+        int slot = State.Naming ?? throw new InvalidOperationException("No character is being named.");
+        if (name != null)
+        {
+            string value = name.Trim();
+            if (value.Length == 0 || !ValidNameDraft(value))
+            {
+                throw new ArgumentException($"Choose a name of up to {NameLimit} characters.", nameof(name));
+            }
+            Progress.Names[slot] = value;
+        }
+        State.Naming = null;
+        State.NameDraft = null;
+    }
+
+    public static bool ValidNameDraft(string value)
+    {
+        return value.Length <= NameLimit && !value.Any(char.IsControl) && value.EnumerateRunes().All(rune => rune != System.Text.Rune.ReplacementChar);
+    }
+
     private bool CanOpenMenu()
     {
         return (input.Buttons & ~State.LastButtons & MenuButton) != 0 && State.UserControl && State.MenuEnabled && !DialogBlocksInput &&
@@ -282,6 +323,12 @@ public sealed partial class Ff9Session : IEventHost
             throw new InvalidDataException("Invalid FFIX session state.");
         }
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
+        snapshot.Field.Selection?.Validate(snapshot.Progress.Party);
+        if (snapshot.Field.Naming is int slot && (uint)slot >= snapshot.Progress.Party.Members.Length ||
+            snapshot.Field.NameDraft is string draft && (!snapshot.Field.Naming.HasValue || !ValidNameDraft(draft)))
+        {
+            throw new InvalidDataException("Invalid character name prompt.");
+        }
         snapshot.Field.Shop?.Validate(resources.Party, snapshot.Progress);
         snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);

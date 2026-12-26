@@ -10,17 +10,17 @@ internal sealed record BattleReflection(int Sources, int Direct, int Destination
 
 public sealed partial class Ff9Battle
 {
+    private static bool Reflects(BattleUnit target, BattleAttack ability)
+    {
+        return (ability.Category & 1) != 0 && target.Has(BattleCondition.Reflect) && !target.Has(BattleCondition.Petrify);
+    }
+
     private BattleReflection? ReflectSpell(int targets, BattleAttack ability)
     {
-        if ((ability.Category & 1) == 0)
-        {
-            return null;
-        }
-
         int sources = 0;
         foreach (BattleUnit unit in Units)
         {
-            if ((targets & unit.Mask) != 0 && unit.Has(BattleCondition.Reflect) && !unit.Has(BattleCondition.Petrify))
+            if ((targets & unit.Mask) != 0 && Reflects(unit, ability))
             {
                 sources |= unit.Mask;
             }

@@ -18,8 +18,27 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
     private int players;
     private int openingFrame;
     private int? victoryFrame;
+    private IReadOnlyList<BattleCameraSample> victoryTrack = [];
+    private int? victoryFade;
 
-    public bool Opening => current?.Frame == 0 && openingFrame < cameraTrack.Count - 1;
+    public bool Opening => current?.Frame == 0 && openingFrame < Math.Max(cameraTrack.Count - 1, Ff9BattleEffectNative.WipeFrames);
+
+    public int RewardDelay(Ff9Battle battle)
+    {
+        Load(battle);
+        if (victoryFade == null)
+        {
+            if (battle.VictoryPose)
+            {
+                (victoryTrack, victoryFade) = Ff9BattleEffectNative.CaptureVictoryCamera(battle);
+            }
+            else
+            {
+                victoryFade = 0;
+            }
+        }
+        return victoryFade.Value + Ff9BattleEffectNative.WipeFrames;
+    }
 
     public Vector2 ActorCenter(int slot) => centers[slot];
 
@@ -42,6 +61,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
             cameraTrack = Ff9BattleEffectNative.CaptureCamera(resources, battle);
             players = battle.Units.Count(unit => unit.IsPlayer);
             openingFrame = 0;
+            victoryTrack = [];
+            victoryFade = null;
             weapons.Clear();
             textures.Clear();
             current = battle;
@@ -54,14 +75,36 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         victoryFrame = victory;
         actors.Clear();
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
-        ReadOnlySpan<float> effectCamera = effects.Prepare(battle).Span;
-        ReadOnlySpan<float> camera = effectCamera.IsEmpty || victory.HasValue ? cameraTrack[Opening ? openingFrame : cameraTrack.Count - 1] : effectCamera;
+        ScreenFade? wipe = null;
+        const int fadeTicks = Ff9BattleEffectNative.WipeFrames;
+        ReadOnlySpan<float> camera = effects.Prepare(battle).Span;
+        if (victory is int elapsed)
+        {
+            int fadeStart = RewardDelay(battle) - fadeTicks;
+            if (elapsed >= fadeStart)
+            {
+                wipe = new ScreenFade(2, fadeTicks, 0, 255, 255, 255) { StartFrame = fadeStart };
+            }
+            if (victoryTrack.Count != 0)
+            {
+                camera = victoryTrack.Last(sample => sample.Frame <= elapsed).Matrix;
+            }
+        }
+        else if (Opening && openingFrame < fadeTicks)
+        {
+            wipe = new ScreenFade(2, fadeTicks, 0, 0, 0, 0) { StartFrame = 0, Origin = new Vector3(255) };
+        }
+        if (camera.IsEmpty)
+        {
+            camera = cameraTrack[Opening ? Math.Min(openingFrame, cameraTrack.Count - 1) : cameraTrack.Count - 1];
+        }
         View view = View.Create(width, height, camera);
         PrepareCapture(battle);
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            DrawArena(renderer, view, battle.Frame + openingFrame + victory.GetValueOrDefault());
+            int sceneFrame = battle.Frame + openingFrame + victory.GetValueOrDefault();
+            DrawArena(renderer, view, sceneFrame);
             foreach (BattleUnit unit in battle.Units)
             {
                 if (unit.Active && (!victory.HasValue || unit.IsPlayer))
@@ -69,12 +112,17 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
                     DrawActor(renderer, view, battle, unit);
                 }
             }
+            if (wipe == null)
+            {
+                DrawRain(renderer, view, battle, sceneFrame);
+            }
             if (!victory.HasValue)
             {
                 effects.Draw(renderer, battle, width, height, ActorCenter);
                 effects.DrawStatuses(renderer, battle, width, height, ProjectJoint);
                 Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
             }
+            Ff9ScreenFilter.Draw(renderer, wipe, victory ?? openingFrame, Vector2.Zero, new Vector2(width, height));
         }
         finally
         {

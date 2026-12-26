@@ -110,12 +110,72 @@ public sealed class Ff9BattleTargetTests
         Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
     }
 
-    private sealed class Display(GpuTriangleRenderer gpu) : ITriangleRenderer
+    [Fact]
+    public void InstalledCounterCopiesSignedScreenCrop()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_395") == "1", "Select the installed FFIX counter effect.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [1, -1, -1, -1];
+        progress.Party.Members[1].MaxHp = progress.Party.Members[1].Hp = 2400;
+        Ff9Battle battle = new(resources.LoadBattle(326), progress, resources.Party, new byte[2048], seed: 1);
+        while (battle.Frame < 1000 && battle.CurrentTiming is not { Kind: BattleActionKind.Counter, Ability: 4 })
+        {
+            int confirm = battle.SelectedAction == BattleActionKind.Spell ? Ff9Session.ConfirmButton : 0;
+            battle.Tick(battle.ReadySlot == 0 ? new FieldInput(confirm, 0, 1) : default);
+        }
+        BattleCommandTiming counter = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        Assert.Equal(395, resources.ReadBattleEffectCue(326, counter.Ability)?.Id);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer scene = new(resources, () => new GpuTriangleRenderer(device.Device));
+        Display display = new(gpu);
+        Present(57);
+        Assert.Equal(1, display.Copies);
+        Assert.True(display.Aligned > 0);
+        int warped = display.Warped;
+        Present(74);
+        Assert.True(display.Warped > warped);
+        var original = GpuTestDevice.Read(gpu.Target);
+        display.SuppressScreen = true;
+        Present(74);
+        Assert.False(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        display.SuppressScreen = false;
+        Present(74);
+        Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        Assert.Equal(2, display.Copies);
+        Present(counter.End - counter.Start - 1);
+        Assert.Contains(battle.Actions, action => action.Kind == BattleActionKind.Counter && action.Frame == counter.Impact);
+
+        void Present(int elapsed)
+        {
+            while (battle.Frame <= counter.Start + elapsed)
+            {
+                battle.Tick();
+            }
+            scene.Draw(display, battle, 320, 220);
+        }
+    }
+
+    private sealed class Display(GpuTriangleRenderer gpu) : ITriangleRenderer, IFramebufferCaptureRenderer
     {
         public bool Generated { get; private set; }
         public bool Floor { get; private set; }
         public bool SuppressGenerated { get; set; }
         public bool SuppressFloor { get; set; }
+        public bool SuppressScreen { get; set; }
+        public int Aligned { get; private set; }
+        public int Warped { get; private set; }
+        public int Copies { get; private set; }
+
+        public bool TryCaptureArgb(out uint[] pixels)
+        {
+            Copies++;
+            return gpu.TryCaptureArgb(out pixels);
+        }
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1) => gpu.Begin(width, height, clearColor, clearDepth);
 
@@ -123,6 +183,22 @@ public sealed class Ff9BattleTargetTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
+            if (material.DepthComparison == TriangleDepthComparison.Always && material.Texture is { Width: 320, Height: 220 })
+            {
+                Vector2 pixel = a.Uv * new Vector2(320, 220) - new Vector2(0.5f);
+                if (Vector2.DistanceSquared(pixel, a.Position) < 0.01f)
+                {
+                    Aligned++;
+                }
+                else
+                {
+                    Warped++;
+                }
+                if (SuppressScreen)
+                {
+                    return;
+                }
+            }
             if (material.DepthComparison == TriangleDepthComparison.Always && material.Sampler == TriangleSampler.PointClamp && material.Texture is { Height: 256 } texture)
             {
                 if (texture.Width == 512)

@@ -15,6 +15,7 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly PcmAudioOutput audio;
     private readonly bool audioEnabled;
     private readonly Ff9Resources resources;
+    private readonly UiPreferences preferences;
     private readonly string mediaToolsDirectory;
     private readonly Ff9FieldRenderer field;
     private readonly Ff9WorldRenderer world;
@@ -41,6 +42,7 @@ internal sealed partial class Ff9Scene : IDisposable
         this.device = device;
         this.audio = audio;
         this.resources = resources;
+        this.preferences = preferences;
         this.mediaToolsDirectory = mediaToolsDirectory;
         field = new Ff9FieldRenderer(resources);
         world = new Ff9WorldRenderer(resources);
@@ -228,6 +230,7 @@ internal sealed partial class Ff9Scene : IDisposable
     {
         CloseMovie();
         DisposeBattleAudio();
+        DisposeNaming();
         combat.Dispose();
         windows.Dispose();
         general.Dispose();

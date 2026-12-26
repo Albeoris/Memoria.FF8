@@ -11,6 +11,33 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class Ff9FieldRendererTests
 {
     [Fact]
+    public void InstalledLayerPassesKeepTheirOwnQueueBlendAndDepthState()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        FieldResources field = resources.LoadField(50);
+        FieldSprite[] tiles = Enum.GetValues<FieldBlend>().Select((blend, index) => new FieldSprite(index, index * 16, 0, index, blend, 0, 0)).ToArray();
+        FieldOverlay overlay = new(0, 2, 80, 16, 0, 0, 0, 0, 0, 0, tiles);
+        field = field with { Background = new FieldBackground(0, 0, 0, 2, [field.Background!.Cameras[0]], [overlay], [], []) };
+        Capture capture = new();
+        Ff9FieldRenderer renderer = new(resources);
+        FieldCameraView view = new(new Vector2(160, 112), Vector2.Zero, Vector2.Zero);
+        renderer.DrawScene(capture, field, new FieldState { Map = field.Id }, view);
+        TriangleMaterial[] passes = capture.Triangles.Where((_, index) => index % 2 == 0).Select(t => t.Material).ToArray();
+        Assert.Equal(5, passes.Length);
+        Assert.All(passes, pass => Assert.True(pass.PremultiplyAlpha));
+        Assert.Equal(TriangleBlend.PremultipliedAlpha, passes[0].Blend);
+        Assert.Equal(TriangleBlend.Alpha, passes[1].Blend);
+        Assert.Equal(TriangleBlend.Add, passes[2].Blend);
+        Assert.Equal(TriangleBlend.Subtract, passes[3].Blend);
+        Assert.Equal(TriangleBlend.Add, passes[4].Blend);
+        Assert.All(passes[..4], pass => Assert.True(pass.DepthWrite));
+        Assert.False(passes[4].DepthWrite);
+        Assert.Equal(0.01f, passes[4].MinimumAlpha);
+    }
+
+    [Fact]
     public void FloorAndLadderColorsUseTheModelProfileWithSignedLightAdjustments()
     {
         byte[] configuration =

@@ -180,8 +180,10 @@ public sealed partial class Ff9BattleRenderer
         int rz = plate.Depth * 16 / 192;
         Matrix4x4 camera = Matrix4x4.CreateScale(rx * 14, 1, rz * 12) * Matrix4x4.CreateTranslation(position) * view.Camera;
         shadow ??= UnityTextureCache.Decode(resources.ReadShadowPlate());
-        TriangleMaterial material = new(shadow, TriangleBlend.Subtract, TriangleDepthComparison.GreaterEqual, false, 0, TriangleSampler.LinearClamp);
-        Vector4 tint = new(new Vector3(64 * 2 * 0.6f / 255 * pose.Intensity), 1);
+        bool dissolving = unit.Knockout?.FadeRate != null;
+        TriangleMaterial material = new(shadow, dissolving ? TriangleBlend.QuarterAdd : TriangleBlend.Subtract, TriangleDepthComparison.GreaterEqual, false, 0, TriangleSampler.LinearClamp);
+        Vector3 color = dissolving ? environment.Light / 128 : new Vector3(64 * 2 * 0.6f / 255);
+        Vector4 tint = new(color * pose.Intensity, 1);
         Span<CameraSpaceVertex> vertices = stackalloc CameraSpaceVertex[4];
         for (int i = 0; i < vertices.Length; i++)
         {

@@ -76,7 +76,7 @@ public sealed partial class WorldState
 public sealed partial class Ff9Session
 {
     public const int WorldTicksPerSecond = 20;
-    private const int WorldStartupFrames = 5;
+    private const int WorldStartupFrames = WorldResources.StartupFrames;
     private bool worldEncounterEnabled;
 
     public WorldResources? World { get; private set; }

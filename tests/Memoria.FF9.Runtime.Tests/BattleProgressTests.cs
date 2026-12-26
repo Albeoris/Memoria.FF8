@@ -143,6 +143,7 @@ internal static class BattleProgressTests
 
         Ff9Battle battle = new(resources.LoadBattle(encounter), progress, resources.Party, new byte[2048], 1);
         int[] mp = battle.Units.Select(unit => unit.Mp).ToArray();
+        int[] hp = new int[4];
         int seen = 0;
         int previous = 0;
         for (int tick = 0; tick < 3000 && !battle.Finished; tick++)
@@ -151,6 +152,13 @@ internal static class BattleProgressTests
             if (battle.ReadySlot != null && battle.SelectedTarget >= 0)
             {
                 Require(battle.SelectedAbility >= 0, "a selectable command exposes its ability to the HUD");
+            }
+            foreach (BattleUnit unit in battle.Units)
+            {
+                if (unit.IsPlayer)
+                {
+                    hp[unit.Slot] = unit.Hp;
+                }
             }
             battle.Tick(input);
             if (battle.Actions.Count == seen)
@@ -174,7 +182,17 @@ internal static class BattleProgressTests
             }
             if (action.Program == 10)
             {
-                Require(action.Damage < 0 && action.TargetMask == 15 && battle.Units.Where(unit => unit.IsPlayer).All(unit => unit.Hp == unit.MaxHp), "split Cure restores the party together");
+                Require(action.Damage < 0 && action.TargetMask == 15, "split Cure reaches every party member");
+                int restored = 0;
+                foreach (BattleUnit unit in battle.Units.Where(unit => unit.IsPlayer))
+                {
+                    BattleImpact impact = unit.LastImpact ?? throw new InvalidOperationException("No group Cure impact.");
+                    int amount = -impact.Damage.GetValueOrDefault();
+                    Require(impact.Frame == action.Frame && amount > 0, "Cure impacts all members on the same tick");
+                    Require(unit.Hp == Math.Min(unit.MaxHp, hp[unit.Slot] + amount), "each member receives its full share up to maximum HP");
+                    restored += amount;
+                }
+                Require(restored == -action.Damage, "group total agrees with the individual Cure results");
             }
             if (action.Program == 9)
             {

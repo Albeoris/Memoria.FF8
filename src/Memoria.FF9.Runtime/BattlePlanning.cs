@@ -19,7 +19,7 @@ public sealed partial class Ff9Battle
             }
         }
 
-        BattleUnit? enemy = Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
+        BattleUnit? enemy = PreferredEnemy();
         if (enemy != null && OpeningTent(enemy) is int item)
         {
             return ChooseItem(item, enemy);
@@ -28,7 +28,7 @@ public sealed partial class Ff9Battle
         {
             return PressMenu(Ff9Session.CancelButton);
         }
-        int spell = FindSpell(actor);
+        int spell = FindSpell(actor, enemy);
         bool exploitsWeakness = enemy != null && spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
         bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
         bool canDelegate = (exploitsWeakness || tranceSkill) && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
@@ -86,7 +86,7 @@ public sealed partial class Ff9Battle
             return default;
         }
 
-        if (spell >= 0 && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness))
+        if (spell >= 0 && !healingSpell && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness || ExpectedDamage(actor, enemy, _catalog.Abilities[spell]) > ExpectedDamage(actor, enemy, null)))
         {
             return Aim(enemy.Slot, 1);
         }
@@ -101,7 +101,7 @@ public sealed partial class Ff9Battle
 
     private bool ExploitsWeakness(BattleUnit actor, BattleUnit enemy)
     {
-        int spell = FindSpell(actor);
+        int spell = FindSpell(actor, enemy);
         return spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
     }
 
@@ -220,15 +220,73 @@ public sealed partial class Ff9Battle
         return actor.Has(blocked) ? null : Units.FirstOrDefault(unit => unit.Active && unit.Member?.SerialId == 2 && !unit.Has(blocked));
     }
 
-    private int FindSpell(BattleUnit actor)
+    private BattleUnit? PreferredEnemy()
     {
+        return Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
+    }
+
+    private int FindSpell(BattleUnit actor, BattleUnit? enemy = null)
+    {
+        enemy ??= PreferredEnemy();
+        int best = -1;
+        int damage = 0;
         foreach (BattleChoice choice in LearnedSpells(actor))
         {
-            if (_catalog.Abilities[choice.Ability].Program is 9 or 10 or 19 or 63)
+            BattleAttack ability = _catalog.Abilities[choice.Ability];
+            if (ability.Program == 10)
             {
                 return choice.Ability;
             }
+            if (enemy == null || ability.Program is not (9 or 19 or 63))
+            {
+                continue;
+            }
+
+            // Compare only damage still needed to defeat this target. When
+            // both spells finish it, keep the extra MP for the next turn.
+            int amount = ExpectedDamage(actor, enemy, ability);
+            if (amount > damage || amount == damage && best >= 0 && choice.Cost < _catalog.Abilities[best].MpCost)
+            {
+                damage = amount;
+                best = choice.Ability;
+            }
         }
-        return -1;
+        return best;
+    }
+
+    // Base output before variance or critical rolls. Planning is read-only
+    // and must not consume any numbers from the battle random stream.
+    private static int ExpectedDamage(BattleUnit actor, BattleUnit enemy, BattleAttack? ability)
+    {
+        if (ability != null && Reflects(enemy, ability))
+        {
+            return 0;
+        }
+        ItemWeapon weapon = actor.Weapon!;
+        bool magic = ability?.Program == 9;
+        int multiplier = magic ? actor.Magic : actor.Strength;
+        int defense = magic ? enemy.MagicDefense : enemy.Defense;
+        int power = ability?.Program switch
+        {
+            9 => ability.Power,
+            19 => weapon.Power * ability.Power / 10,
+            63 => weapon.Power + ability.Power,
+            _ => weapon.Power
+        };
+        if (magic && enemy.Has(BattleCondition.Shell))
+        {
+            multiplier /= 2;
+        }
+        if (ability == null && (weapon.Category & 3) == 1 && Math.Abs(actor.Row - enemy.Row) > 1)
+        {
+            multiplier /= 2;
+        }
+        int element = ability?.Program is 9 or 63 ? ability.Element : weapon.Element;
+        bool absorbed = false;
+        if (!ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) || absorbed)
+        {
+            return 0;
+        }
+        return Math.Min(enemy.Hp, Math.Max(1, multiplier) * Math.Max(1, power - defense));
     }
 }

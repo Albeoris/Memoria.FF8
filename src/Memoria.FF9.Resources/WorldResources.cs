@@ -143,13 +143,13 @@ public sealed partial class WorldResources
         }
         AreaNames = Array.AsReadOnly(names[..tables.Zones.Length]);
         Zones = Array.AsReadOnly(tables.Zones);
-        byte[] image = archive.ReadTextAsset(Asset($"wmap/disc{disc}/disc.img.bytes"));
+        byte[] image = ReadDiscImage();
         encounters = WorldEncounter.ReadImage(image);
         Emitters = WorldEmitter.ReadImage(image);
-        beachPeriods = WorldImage.BeachPeriods(image);
-        byte[] header = archive.ReadTextAsset(Asset($"wmap/disc{disc}/model_h.hed.bytes"));
-        map = archive.ReadTextAsset(Asset("wmap/map.bin.bytes"));
-        if (header.Length < 4 || BinaryPrimitives.ReadUInt16LittleEndian(header) != WorldGrid.Columns || BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(2)) != WorldGrid.Rows || map.Length != blocks.Length)
+        TextureAnimations = WorldTextureAnimations.ReadImage(image);
+        ModelIndex = new WorldModelIndex(ReadDiscFile(WorldDiscFile.HorizontalIndex), vertical: false);
+        map = ReadDiscFile(WorldDiscFile.Map);
+        if (map.Length != blocks.Length)
         {
             throw new InvalidDataException("Invalid world map dimensions or block table.");
         }

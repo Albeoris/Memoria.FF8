@@ -128,7 +128,8 @@ public sealed partial class Ff9Session
         }
         float pitch = MathF.Atan2(delta.Y, MovementGeometry.Horizontal(delta).Length()) * (2048 / MathF.PI);
         float x = SignedAngle((int)MathF.Round(pitch) - origin.Pitch * 16);
-        float y = SignedAngle(Angle(delta.X, delta.Z) + 2048 - origin.Direction * 16 - origin.WalkRemainder);
+        float yaw = MathF.Atan2(delta.X, delta.Z) * (2048 / MathF.PI);
+        float y = SignedAngle((int)MathF.Round(yaw) - origin.Direction * 16 - origin.WalkRemainder);
         float z = SignedAngle(-origin.Roll * 16);
         return (int)MathF.Round(MathF.Sqrt(x * x + y * y + z * z)) - 2048;
     }

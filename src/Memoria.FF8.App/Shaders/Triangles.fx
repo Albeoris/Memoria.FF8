@@ -1,6 +1,7 @@
 float2 ViewportSize;
 float4 MaterialParameters; // texture present, selects alpha, alpha multiplier, positive depth mapping
 float2 ActorOpacityParameters; // opacity, replace native alpha after coverage test
+float2 CoverageParameters; // weight RGB by alpha, minimum covered color
 float4 AlphaParameters; // minimum, maximum, minimum reciprocal W, source RGB multiplier
 float NativeAlternatePaletteScale; // zero for the original texels, otherwise native alpha scale
 float4 NativePcCaptureMaximum;
@@ -638,6 +639,14 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bo
     }
     color.a *= MaterialParameters.z;
     color.a = ActorOpacityParameters.y > 0 ? ActorOpacityParameters.x : color.a * ActorOpacityParameters.x;
+    if (CoverageParameters.y > 0)
+    {
+        clip(max(color.r, max(color.g, color.b)) * color.a - CoverageParameters.y);
+    }
+    if (CoverageParameters.x > 0)
+    {
+        color.rgb *= color.a;
+    }
     if (FogParameters.y > FogParameters.x)
     {
         float distanceFog = 1 / input.Uv.z;

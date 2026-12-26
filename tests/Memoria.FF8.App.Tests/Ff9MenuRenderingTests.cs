@@ -11,6 +11,81 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9MenuRenderingTests
 {
     [Fact]
+    public void PartySelectionUsesTheActiveAndReservePortraitsAndShowsBothCursors()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX party resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Progress.Party.Slots = [0, -1, -1, -1];
+        session.Progress.Party.SetReserve(15);
+        session.State.Selection = PartySelection.Open(session.Progress.Party, 4, 1);
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Color[] first = Draw();
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        session.Tick(new FieldInput(0x20));
+        Color[] second = Draw();
+        Assert.False(first.AsSpan().SequenceEqual(second));
+        Assert.True(second.AsSpan().SequenceEqual(Draw()));
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedNameEntryRestoresTheDraftAndUpdatesPartyAndMessageNames(bool controller)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX portraits and names.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.State.Naming = 0;
+        session.State.NameDraft = "Mi";
+        session = Ff9Session.Restore(resources, session.Capture());
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Assert.True(scene.UpdateNaming(session, default, keyboard, controller));
+        device.Device.SetRenderTarget(target);
+        scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+        Assert.Contains(GpuTestDevice.Read(target), pixel => pixel.R > 128);
+        if (controller)
+        {
+            scene.UpdateNaming(session, new(0, 0, true, false, false, false), keyboard, true);
+            Assert.Equal(3, session.State.NameDraft!.Length);
+            scene.UpdateNaming(session, new(0, 0, false, false, false, false, MenuHorizontal: -1), keyboard, true);
+            for (int i = 0; i < 5; i++)
+            {
+                scene.UpdateNaming(session, new(0, 0, false, false, false, false, MenuVertical: 1), keyboard, true);
+            }
+            scene.UpdateNaming(session, new(0, 0, true, false, false, false), keyboard, true);
+        }
+        else
+        {
+            scene.EnterNameCharacter(session, 'r');
+            scene.EnterNameCharacter(session, 'a');
+            Assert.Equal("Mira", session.State.NameDraft);
+            scene.UpdateNaming(session, new(0, 0, true, false, false, false), keyboard, false);
+        }
+        Assert.Null(session.State.Naming);
+        string name = session.Progress.CharacterName(resources, session.Progress.Party.Members[0]);
+        Assert.StartsWith("Mi", name);
+        Assert.Equal(name, session.Progress.MessageText(resources, session.Field, "[ZDNE]", session.State.MessageValues));
+    }
+
+    [Fact]
     public void VictoryPoseAndRewardPagesDoNotReplayTheBattleOrPayout()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -33,11 +108,22 @@ public sealed class Ff9MenuRenderingTests
         KeyboardInput keyboard = new();
         scene.ShowResult(battle, session.Progress);
         Color[] victory = Draw();
-        for (int i = 0; i < 65; i++)
+        // The installed victory camera signals after 30 ticks, followed by a 32-tick wipe.
+        for (int tick = 1; tick <= 61; tick++)
         {
             scene.AdvanceResult(default, false);
+            if (tick == 30)
+            {
+                Color[] salute = Draw();
+                Assert.False(victory.AsSpan().SequenceEqual(salute));
+                Assert.True(salute.Count(pixel => pixel.R > 32 || pixel.G > 32 || pixel.B > 32) > 10000);
+            }
         }
+        Color[] dark = Draw();
+        Assert.True(dark.All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
+        scene.AdvanceResult(default, false);
         Color[] rewards = Draw();
+        Assert.False(dark.AsSpan().SequenceEqual(rewards));
         Assert.True(scene.ShowingResult);
         Assert.False(victory.AsSpan().SequenceEqual(rewards));
         Assert.True(rewards.AsSpan().SequenceEqual(Draw()));
@@ -45,7 +131,7 @@ public sealed class Ff9MenuRenderingTests
         Assert.False(scene.ShowingResult);
         Assert.True(paid.AsSpan().SequenceEqual(session.Capture()));
         scene.ShowResult(battle, session.Progress);
-        for (int i = 0; i < 120; i++)
+        for (int i = 0; i < 122; i++)
         {
             scene.AdvanceResult(default, true);
         }

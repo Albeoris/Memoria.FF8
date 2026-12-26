@@ -141,6 +141,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public Dictionary<int, int> MessageValues { get; } = [];
     public IReadOnlyList<BattleUnit> Units { get; }
     public IReadOnlyList<BattleAction> Actions { get; }
+    public int RainStrength => Math.Clamp(_progress.RainStrength, 0, 31);
     public int ActiveMask => Units.Where(unit => unit.Active).Sum(unit => unit.Mask);
     public BattleActionKind SelectedAction { get; private set; } = BattleActionKind.Attack;
     public int Frame { get; private set; }
@@ -210,6 +211,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
 
         _machine.Tick();
+        TickKnockouts();
         if (!_initialized)
         {
             // Publish the loaded formation only after its actor initializers
@@ -232,7 +234,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         {
             StartResult(result);
         }
-        else if (Performance == null && Phase == DefeatPhase)
+        else if (Performance == null && Phase == DefeatPhase && !Units.Any(unit => unit.IsPlayer && unit.Active && Falling(unit)))
         {
             StartResult(Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoGameOver) ? 3 : 6);
         }
@@ -282,7 +284,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         bool defeated = true;
         foreach (BattleUnit enemy in Units.Where(unit => !unit.IsPlayer))
         {
-            if (enemy.Alive || _machine.Objects.Any(actor => actor.BattleSlot == enemy.Slot && actor.Level <= 2) ||
+            if (enemy.Alive || Falling(enemy) || _machine.Objects.Any(actor => actor.BattleSlot == enemy.Slot && actor.Level <= 2) ||
                 _commands.Any(command => command.Slot == enemy.Slot && command.Kind == BattleActionKind.Death))
             {
                 defeated = false;

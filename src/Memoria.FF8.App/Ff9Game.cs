@@ -54,6 +54,14 @@ internal sealed class Ff9Game : GamePresentationHost
     {
         controller = new ControllerDevice();
         scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
+        session.SaveRequested += QuickSave;
+        Window.TextInput += (_, input) =>
+        {
+            if (automatic == null && !paused && physicalInput.CanRead && keyboard.AllowsNameText(input.Key))
+            {
+                scene.EnterNameCharacter(session, input.Character);
+            }
+        };
         if (!options.AudioEnabled)
         {
             return;
@@ -91,6 +99,8 @@ internal sealed class Ff9Game : GamePresentationHost
         GamePadState pad = physicalInput.ReadController();
         keyboard.ControllerGeneration = controller!.Generation;
         keyboard.ControllerPresentation = controller.Presentation;
+        keyboard.TextEntryEnabled = scene.IsTypingName;
+        keyboard.NamingNavigationEnabled = session.State.Naming.HasValue && automatic == null;
         InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
         bool movie = !scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false };
         if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
@@ -123,13 +133,18 @@ internal sealed class Ff9Game : GamePresentationHost
         {
             scene.UpdateMovie(session, suspended);
         }
-        if (!suspended)
+        if (!suspended && automatic == null && scene.UpdateNaming(session, input, keyboard, pad.IsConnected))
+        {
+            controls.Clear();
+            tickUnits = 0;
+        }
+        else if (!suspended)
         {
             if (!movie && automatic == null)
             {
                 controls.Sample(input, keyboard.HeldControlButtons);
             }
-            Advance(gameTime.ElapsedGameTime);
+            Advance(gameTime.ElapsedGameTime, pad.IsConnected);
         }
 
         int limit = session.Battle != null || scene.ShowingResult ? preferences.BattleFps : preferences.FieldFps;
@@ -137,7 +152,7 @@ internal sealed class Ff9Game : GamePresentationHost
         base.Update(gameTime);
     }
 
-    private void Advance(TimeSpan elapsed)
+    private void Advance(TimeSpan elapsed, bool controllerConnected)
     {
         if (!scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false } movie)
         {
@@ -175,6 +190,14 @@ internal sealed class Ff9Game : GamePresentationHost
             FieldInput input = automatic?.NextInput() ?? controls.Take();
             Ff9Battle? previous = session.Battle;
             session.Tick(input);
+            if (automatic == null && session.State.Naming.HasValue)
+            {
+                controls.Clear();
+                keyboard.SuppressHeldNameInput();
+                scene.UpdateNaming(session, default, keyboard, controllerConnected);
+                tickUnits = 0;
+                break;
+            }
             if (previous is { Finished: true, Rewards.Paid: true })
             {
                 scene.ShowResult(previous, session.Progress);
@@ -232,6 +255,7 @@ internal sealed class Ff9Game : GamePresentationHost
 
     protected override void UnloadContent()
     {
+        session.SaveRequested -= QuickSave;
         if (fieldAudio != null)
         {
             session.Sound -= fieldAudio.Dispatch;

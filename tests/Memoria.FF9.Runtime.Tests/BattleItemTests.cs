@@ -7,6 +7,15 @@ internal static class BattleItemTests
 {
     internal static void Run(Ff9Resources resources, int id)
     {
+        TestUse(resources, id, seed: 1);
+        if (id == 253)
+        {
+            TestUse(resources, id, seed: 0);
+        }
+    }
+
+    private static void TestUse(Ff9Resources resources, int id, int seed)
+    {
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 5, 6, 7];
@@ -24,7 +33,7 @@ internal static class BattleItemTests
             _ => 0
         };
 
-        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], 1);
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], seed);
         BattleUnit target = battle.Units[0];
         Require(battle.CanUseBattleItem(id, target) && !battle.CanUseBattleItem(-1, target), "item eligibility");
         Submit();
@@ -67,10 +76,11 @@ internal static class BattleItemTests
                 break;
             case 240:
                 Require(target.Alive && target.Hp is >= 1 and <= 10 && impact.Damage == -target.Hp, "revival");
+                Require(target.Knockout is { Motion: 6, Frame: 0 }, "Phoenix Down starts the recovery animation on impact");
                 break;
             case 253:
                 Require(target.Hp == 201 && target.Mp == 110 && impact is { Damage: -150, MpDamage: -107 }, "tent restores half the maximum HP and MP");
-                Require(target.Status is 0 or 0x10018, "tent status bundle");
+                Require(target.Status == (seed == 0 ? 0x10018 : 0), "tent poison, blind and silence share one roll");
                 break;
             case 242:
             case 244:

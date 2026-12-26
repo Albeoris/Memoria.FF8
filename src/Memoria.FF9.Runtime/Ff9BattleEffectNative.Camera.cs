@@ -12,17 +12,29 @@ internal sealed partial class Ff9BattleEffectNative
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int SendPosition(int command, int slot, float x, float y, float z);
 
+    internal const int WipeFrames = 32;
+    private bool cameraTransition;
+    private int? victoryTransitionFrame;
+
+    public static (IReadOnlyList<BattleCameraSample> Samples, int FadeStart) CaptureVictoryCamera(Ff9Battle battle)
+    {
+        Ff9BattleEffectNative context = new(battle.Resources.Assets, battle, battle.Rig);
+        IReadOnlyList<BattleCameraSample> samples = context.RunModule(module => context.ActionTrack(module, 2, null, victory: true));
+        return (samples, context.victoryTransitionFrame ?? throw new InvalidDataException("The victory camera did not signal the end of the sequence."));
+    }
+
     public static IReadOnlyList<BattleCameraSample> CaptureActionCamera(Ff9Battle battle, int camera, BattleCommandTiming? timing)
     {
         Ff9BattleEffectNative context = new(battle.Resources.Assets, battle, battle.Rig);
         return context.RunModule(module => context.ActionTrack(module, camera, timing));
     }
 
-    private IReadOnlyList<BattleCameraSample> ActionTrack(nint module, int number, BattleCommandTiming? timing)
+    private IReadOnlyList<BattleCameraSample> ActionTrack(nint module, int number, BattleCommandTiming? timing, bool victory = false)
     {
         // The native camera resolves shots in the battle's own sequence file.
         // Select the action after the opening has released the camera controller.
         CameraTrack(module);
+        cameraTransition = false;
         Camera camera = Bind<Camera>(module, "SFX_UpdateCamera");
         Send send = Bind<Send>(module, "SFX_SendIntData");
         Ff9BattleEffectSequence? sequence = battle.Performance?.Sequence;
@@ -70,8 +82,16 @@ internal sealed partial class Ff9BattleEffectNative
             }
             if (samples.Count == 0 || !matrix.AsSpan().SequenceEqual(samples[^1].Matrix))
             {
-                samples.Add(new BattleCameraSample(battle.Frame + tick, matrix));
+                samples.Add(new BattleCameraSample(victory ? tick : battle.Frame + tick, matrix));
                 matrix = new float[13];
+            }
+            if (victory && cameraTransition)
+            {
+                victoryTransitionFrame ??= tick;
+                if (tick >= victoryTransitionFrame + WipeFrames)
+                {
+                    break;
+                }
             }
         }
         return samples;

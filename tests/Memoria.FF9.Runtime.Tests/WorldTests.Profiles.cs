@@ -29,14 +29,18 @@ public static partial class WorldTests
     private static void TestMaterials(Dictionary<string, WorldMaterial> materials)
     {
         Require(materials.Count == 17 && materials["Terrain"] is { Shader: "WorldMap/Terrain", Detail.Width: 512 }, "world material and detail texture bindings");
-        Require(materials["Object"].TextureAt(0).Width == 1024 && materials["Stream"].OffsetAt(5).Y > 0 && materials["Falls"].OffsetAt(5).Y == 0.25f, "atlas and scrolling textures");
+        Require(materials["Object"].TextureAt(0).Width == 1024 && materials["Stream"].OffsetAt(10).Y > 0 && materials["Falls"].OffsetAt(10).Y == 0.25f, "atlas and scrolling textures");
         WorldMaterial sea = materials["Sea1"];
-        Require(sea.TextureAt(0) == sea.TextureAt(4) && sea.TextureAt(5) != sea.TextureAt(0) && sea.TextureAt(30) == sea.TextureAt(0), "animated sea period");
-        Require(materials["Beach1"].TextureAt(0).Name.EndsWith("_0", StringComparison.Ordinal) && materials["Beach2"].TextureAt(0).Name.EndsWith("_2", StringComparison.Ordinal), "beach phase");
+        Require(sea.TextureAt(0) == sea.TextureAt(9) && sea.TextureAt(10) != sea.TextureAt(0) && sea.TextureAt(35) == sea.TextureAt(0), "animated sea starts after world setup");
+        WorldMaterial first = materials["Beach1"];
+        WorldMaterial second = materials["Beach2"];
+        Require(first.TextureAt(0).Name.EndsWith("_0", StringComparison.Ordinal) && second.TextureAt(0).Name.EndsWith("_0", StringComparison.Ordinal), "initial beach frames");
+        Require(first.TextureAt(8) == first.TextureAt(0) && first.TextureAt(9) != first.TextureAt(0) && second.TextureAt(6) == second.TextureAt(0) && second.TextureAt(7) != second.TextureAt(0), "beach counter phase before period division");
+        Require(first.TextureAt(33) == first.TextureAt(17) && second.TextureAt(47) == second.TextureAt(0), "beach reversal and full cycle");
         foreach (WorldMaterial material in materials.Values.Where(m => m.Name.StartsWith("Volcano", StringComparison.Ordinal)))
         {
-            UnityTexture2D first = material.TextureAt(0);
-            Require(!first.Data.AsSpan().SequenceEqual(material.TextureAt(3).Data) && material.TextureAt(material.FrameCount * 2) == first, $"animated palette {material.Name}");
+            UnityTexture2D initial = material.TextureAt(0);
+            Require(!initial.Data.AsSpan().SequenceEqual(material.TextureAt(3).Data) && material.TextureAt(material.FrameCount * 2) == initial, $"animated palette {material.Name}");
         }
     }
 

@@ -27,7 +27,9 @@ public enum TriangleBlend
     QuarterAdd,
     SourceAlphaBoth,
     Screen,
-    AlphaSubtract
+    AlphaSubtract,
+    PremultipliedAlpha,
+    OneSourceAlpha
 }
 public enum TriangleDepthComparison
 {
@@ -79,6 +81,9 @@ public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlen
     public bool TextureSelectsAlpha { get; init; } = true;
     public float MaximumAlpha { get; init; } = 1;
     public float AlphaMultiplier { get; init; } = 1;
+    public bool PremultiplyAlpha { get; init; }
+    /// <summary>Discard a fragment when every RGB channel weighted by its alpha is below this threshold.</summary>
+    public float MinimumCoveredColor { get; init; }
     public float ActorOpacity { get; init; } = 1;
     public bool ActorOpacityReplacesAlpha { get; init; }
     public bool ColorWrite { get; init; } = true;

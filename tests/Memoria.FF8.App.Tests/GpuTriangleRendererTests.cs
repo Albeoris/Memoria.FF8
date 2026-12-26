@@ -34,6 +34,8 @@ public sealed class GpuTriangleRendererTests
     [InlineData(TriangleBlend.Subtract, 0)]
     [InlineData(TriangleBlend.QuarterAdd, 65)]
     [InlineData(TriangleBlend.Screen, 124)]
+    [InlineData(TriangleBlend.PremultipliedAlpha, 120)]
+    [InlineData(TriangleBlend.OneSourceAlpha, 120)]
     public void Hardware_blend_equations_preserve_destination_and_alpha(TriangleBlend blend, int expected)
     {
         using GpuTestDevice device = new();
@@ -46,6 +48,27 @@ public sealed class GpuTriangleRendererTests
             Assert.InRange((int)pixel.R, expected - 1, expected + 1);
             Assert.Equal(pixel.R, pixel.G);
             Assert.Equal(pixel.R, pixel.B);
+            Assert.Equal(255, pixel.A);
+        }
+    }
+
+    [Fact]
+    public void Covered_color_cutoff_preserves_depth_and_premultiplication_is_per_draw()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage texture = new(1, 1, [new Rgba32(100, 40, 60, 128)]);
+        TriangleMaterial material = new(texture, TriangleBlend.Add) { PremultiplyAlpha = true, MinimumCoveredColor = 0.21f };
+        renderer.Begin(16, 16, Vector4.UnitW);
+        Quad(renderer, material, Vector4.One, 0.1f);
+        Quad(renderer, material with { MinimumCoveredColor = 0.19f }, Vector4.One, 0.6f);
+        Quad(renderer, material with { MinimumCoveredColor = 0, PremultiplyAlpha = false }, Vector4.One, 0.5f);
+        renderer.End();
+        foreach (Color pixel in GpuTestDevice.Read(renderer.Target))
+        {
+            Assert.InRange((int)pixel.R, 149, 151);
+            Assert.InRange((int)pixel.G, 59, 61);
+            Assert.InRange((int)pixel.B, 89, 91);
             Assert.Equal(255, pixel.A);
         }
     }

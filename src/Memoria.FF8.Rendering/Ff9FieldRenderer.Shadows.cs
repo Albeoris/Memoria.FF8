@@ -39,7 +39,8 @@ public sealed partial class Ff9FieldRenderer
         shadow ??= UnityTextureCache.Decode(resources.ReadShadowPlate());
         float strength = (byte)(intensity * 2) * (2 * 0.6f / 255);
         Vector4 tint = new(strength, strength, strength, 1);
-        TriangleMaterial material = new(shadow, TriangleBlend.Subtract, TriangleDepthComparison.LessEqual, false, 0, TriangleSampler.LinearClamp) { ClipRectangle = view.Clip };
-        DrawMesh(target, view, depthShift, Ff9Shadow.Corners, Ff9Shadow.Uvs, Ff9Shadow.Indices, transform, tint, material);
+        TriangleMaterial material = passes.Shadow.Material with { Texture = shadow, ClipRectangle = view.Clip };
+        // Unlike the imported actors the field's procedural plate has no reflected X axis.
+        DrawMesh(target, view, depthShift, Ff9Shadow.Corners, Ff9Shadow.Uvs, Ff9Shadow.Indices, transform, tint, material, passes.Shadow.Cull, reflected: true);
     }
 }

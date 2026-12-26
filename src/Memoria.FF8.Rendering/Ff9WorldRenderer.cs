@@ -48,8 +48,8 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             clips.Clear();
             details.Clear();
             spritePages.Clear();
-            chocoboModel = resources.Catalog.BattleModels.Resolve("GEO_SUB_W0_003");
-            shadowModel = resources.Catalog.BattleModels.Resolve("GEO_SUB_W0_025");
+            chocoboModel = resources.Catalog.Geometry.Resolve("GEO_SUB_W0_003");
+            shadowModel = resources.Catalog.Geometry.Resolve("GEO_SUB_W0_025");
             loaded = world;
         }
 

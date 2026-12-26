@@ -6,12 +6,18 @@ namespace Memoria.FF9.Runtime;
 /// <summary>Field movement and contact queries in the event coordinate system.</summary>
 public static class MovementGeometry
 {
-    public static bool TryMove(FieldWalkmesh mesh, FieldLocation from, Vector2 displacement, float radius, out FieldLocation location, byte mask = 255, bool player = true)
+    public static bool TryMove(FieldWalkmesh mesh, FieldLocation from, Vector2 displacement, float radius, out FieldLocation location, byte mask = 255, bool player = true, bool scripted = false)
     {
         Vector2 target = Horizontal(from.Position) + displacement;
         if (!mesh.TryMove(from, target.X, target.Y, out location, mask, player))
         {
-            return false;
+            // A scripted stride can step over a concave corner. The controller
+            // still evaluates the proposed endpoint and selects its active floor.
+            if (!scripted || !mesh.TryLocate(target.X, target.Y, out FieldLocation landing, from.Position.Y, mask, player) || !TouchesFloor(mesh, from.TriangleIndex, landing.TriangleIndex, mask, player, 3))
+            {
+                return false;
+            }
+            location = landing;
         }
         if (radius <= 0)
         {
@@ -46,7 +52,9 @@ public static class MovementGeometry
             correction += offset;
         }
         target += correction / corrections.Count;
-        return mesh.TryMove(from, target.X, target.Y, out location, mask, player);
+        // Wall clearance is a second displacement from the proposed footfall.
+        FieldLocation origin = scripted ? location : from;
+        return mesh.TryMove(origin, target.X, target.Y, out location, mask, player);
 
         void CheckEdge(Vector2 start, Vector2 end, Vector2 interior, int neighbor)
         {
@@ -85,6 +93,21 @@ public static class MovementGeometry
                 normal = -normal;
             }
             sides.Add(radius * normal - offset);
+        }
+    }
+
+    private static bool TouchesFloor(FieldWalkmesh mesh, int source, int destination, byte mask, bool player, int depth)
+    {
+        if (depth == 0 || (uint)source >= mesh.Triangles.Count)
+        {
+            return false;
+        }
+        FieldIndices edges = mesh.Triangles[source].Neighbors;
+        return Connected(edges.A) || Connected(edges.B) || Connected(edges.C);
+
+        bool Connected(int neighbor)
+        {
+            return neighbor >= 0 && mesh.Triangles[neighbor].IsWalkable(mask, player) && (neighbor == destination || TouchesFloor(mesh, neighbor, destination, mask, player, depth - 1));
         }
     }
 

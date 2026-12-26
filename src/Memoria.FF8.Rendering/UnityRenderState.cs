@@ -5,12 +5,14 @@ namespace Memoria.FF8.Rendering;
 /// <summary>Maps the installed ShaderLab fixed-function pass to the shared triangle pipeline.</summary>
 internal readonly record struct UnityRenderState(int Queue, TriangleMaterial Material, bool Cull)
 {
-    public static UnityRenderState From(UnityShaderPass pass)
+    public static UnityRenderState From(UnityShaderPass pass, bool reciprocalDepth = true)
     {
         TriangleBlend blend = (pass.BlendOperation, pass.Blend) switch
         {
             ("Add", "Off" or "One Zero") => TriangleBlend.Replace,
             ("Add", "SrcAlpha OneMinusSrcAlpha") => TriangleBlend.Alpha,
+            ("Add", "One OneMinusSrcAlpha") => TriangleBlend.PremultipliedAlpha,
+            ("Add", "One SrcAlpha") => TriangleBlend.OneSourceAlpha,
             ("Add", "One One") => TriangleBlend.Add,
             ("Add", "SrcAlpha One") => TriangleBlend.AlphaAdd,
             ("Add", "One OneMinusSrcColor") => TriangleBlend.Screen,
@@ -18,14 +20,14 @@ internal readonly record struct UnityRenderState(int Queue, TriangleMaterial Mat
             _ => throw new NotSupportedException($"Unsupported ShaderLab blend {pass.BlendOperation} {pass.Blend}.")
         };
 
-        // The shared perspective path stores reciprocal Z.
+        // Perspective scenes store reciprocal Z. Ordered field layers store increasing distances.
         TriangleDepthComparison depth = pass.DepthTest switch
         {
             "Always" or "False" or "Off" => TriangleDepthComparison.Always,
-            "LEqual" => TriangleDepthComparison.GreaterEqual,
-            "Less" => TriangleDepthComparison.Greater,
-            "GEqual" => TriangleDepthComparison.LessEqual,
-            "Greater" => TriangleDepthComparison.Less,
+            "LEqual" => reciprocalDepth ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.LessEqual,
+            "Less" => reciprocalDepth ? TriangleDepthComparison.Greater : TriangleDepthComparison.Less,
+            "GEqual" => reciprocalDepth ? TriangleDepthComparison.LessEqual : TriangleDepthComparison.GreaterEqual,
+            "Greater" => reciprocalDepth ? TriangleDepthComparison.Less : TriangleDepthComparison.Greater,
             "Equal" => TriangleDepthComparison.Equal,
             _ => throw new NotSupportedException($"Unsupported ShaderLab depth test {pass.DepthTest}.")
         };

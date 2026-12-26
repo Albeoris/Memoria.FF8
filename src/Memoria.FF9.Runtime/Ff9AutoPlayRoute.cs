@@ -22,6 +22,7 @@ internal static class Ff9AutoPlayRoute
 
     private const int Potion = 236;
     private const int PhoenixDown = 240;
+    private const int Tent = 253;
     private const int WeaponShop = 0;
     private const int LindblumShop = 1;
     private const int ItemShop = 25;
@@ -35,6 +36,7 @@ internal static class Ff9AutoPlayRoute
             (LindblumShop, 90 or 116) => 3,
             (DragonGateShop, Potion) => 45,
             (DragonGateShop, PhoenixDown) => 18,
+            (DragonGateShop, Tent) => 2,
             _ => 1
         };
     }
@@ -45,17 +47,18 @@ internal static class Ff9AutoPlayRoute
         // The defensive pieces fit the two current light-armour users and the recruit in the marsh.
         foreach (int id in new[] { 90, 116, 3, 151 })
         {
-            if (session.Catalog.Shops[LindblumShop].Contains(id) && session.Catalog.Items[id].Price <= progress.Gil && MissingGear(progress, id) > 0)
+            if (session.Catalog.Shops[LindblumShop].Contains(id) && session.Catalog.Items[id].Price <= progress.Gil && MissingStock(progress, LindblumShop, id) > 0)
             {
                 return id;
             }
         }
         return -1;
+    }
 
-        static int MissingGear(GameProgress progress, int id)
-        {
-            return StockTarget(LindblumShop, id) - progress.ItemCount(id) - progress.Party.Members.Count(member => member.Equipment.Contains(id));
-        }
+    private static int MissingStock(GameProgress progress, int shop, int item)
+    {
+        int equipped = shop == LindblumShop ? progress.Party.Members.Count(member => member.Equipment.Contains(item)) : 0;
+        return StockTarget(shop, item) - progress.ItemCount(item) - equipped;
     }
 
     private static int SupplyPurchase(Ff9Session session, int shop)
@@ -134,7 +137,7 @@ internal static class Ff9AutoPlayRoute
         {
             return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x40);
         }
-        int needed = Math.Min(StockTarget(menu.Shop, item) - session.Progress.ItemCount(item), offers[target].Limit(session.Progress));
+        int needed = Math.Min(MissingStock(session.Progress, menu.Shop, item), offers[target].Limit(session.Progress));
         if (menu.Quantity == 0 || menu.Quantity == needed)
         {
             return Press(Ff9Session.ConfirmButton);
@@ -144,6 +147,34 @@ internal static class Ff9AutoPlayRoute
             return Press(0x80);
         }
         return Press(needed - menu.Quantity >= 10 ? 0x10 : 0x20);
+    }
+
+    private static (int Slot, int Item)? EquipmentUpgrade(Ff9Session session, PartyMember member, int index, int scenario)
+    {
+        PartyMenu gear = new() { Character = index };
+        if (member.CharacterId is 0 or 3)
+        {
+            int weapon = BetterWeapon(session, member, gear.Choices(session.Catalog, session.Progress));
+            if (weapon >= 0)
+            {
+                return (0, weapon);
+            }
+        }
+        if (scenario >= 3700)
+        {
+            // Water protection for the grotto. The marsh recruit joins after shopping.
+            ReadOnlySpan<int> armour = [116, 90, 151];
+            for (int slot = 1; slot <= armour.Length; slot++)
+            {
+                int item = armour[slot - 1];
+                gear.Slot = slot;
+                if (session.Progress.ItemCount(item) > 0 && gear.Choices(session.Catalog, session.Progress).Contains(item))
+                {
+                    return (slot, item);
+                }
+            }
+        }
+        return null;
     }
 
     internal static FieldInput? PartyInput(Ff9Session session, int scenario)
@@ -191,21 +222,14 @@ internal static class Ff9AutoPlayRoute
                 break;
             }
         }
-        if (scenario is >= 2610 and < 2940)
+        if (scenario is >= 2610 and < 2940 or >= 3700 and <= 3730)
         {
             GameProgress progress = session.Progress;
             PartyMember[] members = PartyMenu.Members(progress);
             for (int i = 0; i < members.Length; i++)
             {
                 PartyMember member = members[i];
-                if (member.CharacterId is not (0 or 3))
-                {
-                    continue;
-                }
-
-                PartyMenu gear = new() { Character = i };
-                int weapon = BetterWeapon(session, member, gear.Choices(session.Catalog, progress));
-                if (weapon < 0)
+                if (EquipmentUpgrade(session, member, i, scenario) is not { } target)
                 {
                     continue;
                 }
@@ -225,12 +249,12 @@ internal static class Ff9AutoPlayRoute
                     }
                     if (menu.Character == i && menu.Page == PartyPage.Gear)
                     {
-                        return Press(menu.Slot == 0 ? Ff9Session.ConfirmButton : 0x40);
+                        return Press(menu.Slot == target.Slot ? Ff9Session.ConfirmButton : 0x40);
                     }
-                    if (menu.Character == i && menu.Slot == 0 && menu.Page == PartyPage.Equipment)
+                    if (menu.Character == i && menu.Slot == target.Slot && menu.Page == PartyPage.Equipment)
                     {
                         int selected = menu.Choices(session.Catalog, progress)[menu.Cursor];
-                        return Press(selected == weapon ? Ff9Session.ConfirmButton : 0x40);
+                        return Press(selected == target.Item ? Ff9Session.ConfirmButton : 0x40);
                     }
                 }
                 break;
@@ -269,6 +293,7 @@ internal static class Ff9AutoPlayRoute
         {
             (563, 3118, 15, 99) => 2,
             (601, 3700, 4, 91) => LindblumPurchase(session) >= 0 ? 1 : 2,
+            (601, 3700, 4, 92) or (551, 3700, 13, 101) => 2,
             (657, 3700, 17, 356) => 1,
             _ => null
         };
@@ -294,6 +319,7 @@ internal static class Ff9AutoPlayRoute
             (9011, 2540) => (280448, -206717, 0x9989),
             (9000, 3700) when !session.Progress.Party.Contains(5) => (239319, -241340, 0x9d75),
             (9000, 3700) => (250880, -225024, 0x9b79),
+            (9000, 3760) => (247064, -183102, 0x9679),
             _ => default
         };
         if (goal.Tag == 0)
@@ -323,20 +349,27 @@ internal static class Ff9AutoPlayRoute
         };
     }
 
-    internal static Vector3? Destination(FieldState field, int scenario)
+    internal static Vector3? Destination(Ff9Session session, int scenario)
     {
+        FieldState field = session.State;
         return (field.Map, scenario) switch
         {
             (116, 1155) => field.Actors.GetValueOrDefault(2)?.Position,
             (153, 1190) when field.Actors.ContainsKey(3) => new Vector3(-1648, -616, 242),
             (154, 1190) => new Vector3(0, -5, -4620),
             (164, 1190) => new Vector3(472, -13309, 2170),
+            (552, 3700) when field.Actors[session.Machine.ControlId].Position.Z > 6000 && LindblumPurchase(session) < 0 => new Vector3(-300, -225, 5600),
+            (555, 3700) when field.Actors[session.Machine.ControlId].Position.X < 3000 && LindblumPurchase(session) >= 0 => new Vector3(3250, -350, 4100),
             (556, 3175) => (field.Actors.GetValueOrDefault(14) ?? field.Actors.GetValueOrDefault(16))?.Position,
             (559, 3175) when field.Actors.GetValueOrDefault(21)?.Position.Z < 0 => new Vector3(300, 0, -1800),
             (567, 3175) when !field.Actors.ContainsKey(24) => field.Actors.GetValueOrDefault(19)?.Position,
             (568, 3175) when field.Actors.ContainsKey(24) => new Vector3(485, 0, -400),
             (568, 3175) => field.Actors.GetValueOrDefault(18)?.Position,
             (614, 3165 or 3700) when field.Actors.GetValueOrDefault(13)?.Position.Y < 0 => new Vector3(3300, 0, 287),
+            (751, 3800) when field.Actors[session.Machine.ControlId].Position.Z < 4250 => new Vector3(-1000, 5, 4450),
+            (752, 3820) when field.Actors[session.Machine.ControlId].Position.Z < 3500 => new Vector3(1750, 0, 3840),
+            (762, 3880) when field.Actors[session.Machine.ControlId].Position.Z < 0 => new Vector3(-1780, -781, 400),
+            (813, 3760) => new Vector3(385, -600, -600),
             _ => null
         };
     }
@@ -481,12 +514,12 @@ internal static class Ff9AutoPlayRoute
             (601, 3700) => "5/2",
             (613, 3700) => LindblumPurchase(session) >= 0 ? "13/2" : "15/2",
             (614, 3700) => LindblumPurchase(session) >= 0 ? "11/2" : "12/2",
-            (610, 3700) => LindblumPurchase(session) >= 0 ? "6/2" : "5/2",
-            (551, 3700) => LindblumPurchase(session) >= 0 ? "11/2" : "12/2",
+            (610, 3700) => LindblumPurchase(session) >= 0 ? "7/2" : "5/2",
+            (551, 3700) => LindblumPurchase(session) >= 0 ? "11/2" : "13/2",
             (552, 3700) => LindblumPurchase(session) >= 0 ? "19/2" : "22/2",
             (555, 3700) => LindblumPurchase(session) >= 0 ? "19/2" : "22/2",
             (559, 3700) => LindblumPurchase(session) >= 0 ? "27/2" : "28/2",
-            (562, 3700) => LindblumPurchase(session) >= 0 ? "4/3" : "8/2",
+            (562, 3700) => LindblumPurchase(session) >= 0 ? "9/3" : "8/2",
             (603, 3700) => "7/2",
             (602, 3700) when SupplyPurchase(session, DragonGateShop) >= 0 => "6/3",
             (602, 3700) => "7/2",
@@ -507,6 +540,39 @@ internal static class Ff9AutoPlayRoute
             (704, 3730) when !FlagSet(0xeeb) => "13/2",
             (704, 3730) => FlagSet(0xeea) ? "8/2" : "7/2",
             (706, 3730) => FlagSet(0xef0) ? "12/2" : "8/3",
+            (751, 3800) => "14/2",
+            (752, 3800) => "22/2",
+            (752, 3820) => "19/2",
+            (753, 3820) => "15/2",
+            (754, 3820) => "4/2",
+            (755, 3820) => "5/2",
+            (755, 3830) when position.Y < -1500 => "9/2",
+            (753, 3830) => "14/2",
+            (754, 3830) => "5/2",
+            (752, 3830) => "20/2",
+            (755, 3830) => "10/2",
+            (756, 3830) => "5/2",
+            (757, 3830) => "3/3",
+            (757, 3840) => "5/2",
+            (757, 3850) => "6/2",
+            (756, 3850) => "4/2",
+            (755, 3850) => "11/2",
+            (752, 3850) => "19/2",
+            (754, 3850) => "4/2",
+            (753, 3850 or 3860) => "16/2",
+            (758, 3870) => "9/2",
+            (759, 3870) => "13/2",
+            (759, 3880) => "11/2",
+            (761 or 762, 3880) => "7/2",
+            (763, 3880) => "11/2",
+            (800, 3740) => "6/2",
+            (801, 3750) when !FlagSet(0x807) => "8/3",
+            (801, 3750) when !FlagSet(0x802) => "3/3",
+            (801, 3750) when !FlagSet(0x804) => "6/3",
+            (801, 3750) when FlagSet(0x801) => (field.Actors[12].Flags & 8) != 0 ? "14/2" : "12/3",
+            (801, 3750) => "15/2",
+            (801, 3760) => "18/2",
+            (802, 3760) => "2/3",
             (615, 3140) => "5/2",
             _ => null
         };

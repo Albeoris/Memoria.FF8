@@ -29,6 +29,11 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         }
 
         current = battle;
+        if (battle.Performance != targetOwner)
+        {
+            targets.Clear();
+            targetOwner = battle.Performance;
+        }
         statusTextureInUse = false;
         BackgroundIntensity = 1;
         Array.Clear(poses);
@@ -73,6 +78,7 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func
         {
             return;
         }
+        PrepareCopies(renderer, battle, performance, width, height);
         PrepareScreen(renderer, battle, performance, width, height);
         float scale = Math.Min(width / 320f, height / 220f);
         Vector2 viewport = new(width * 0.5f - 160 * scale, height * 0.5f - 110 * scale);

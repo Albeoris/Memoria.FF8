@@ -104,7 +104,7 @@ public sealed partial class Ff9Session
         return 0;
     }
 
-    private static int Angle(float x, float z)
+    private int Angle(float x, float z)
     {
         // Event bearings use integer deltas and a 10-bit octant ratio. The
         // engine discards the low four turn bits before steering toward it.
@@ -117,7 +117,7 @@ public sealed partial class Ff9Session
         }
         int minor = Math.Min(Math.Abs(dx), Math.Abs(dz));
         int ratio = (int)((long)minor * 1024 / major);
-        int angle = (int)Math.Round(Math.Atan(ratio / 1024.0) * (2048 / Math.PI));
+        int angle = resources.AngleFromRatio(ratio);
         if (Math.Abs(dx) > Math.Abs(dz))
         {
             angle = 1024 - angle;
@@ -126,7 +126,7 @@ public sealed partial class Ff9Session
         {
             angle = 2048 - angle;
         }
-        return (dx < 0 ? -angle : angle) & ~15;
+        return (dx <= 0 ? -angle : angle) & ~15;
     }
 
     private static int Distance(float x, float z)

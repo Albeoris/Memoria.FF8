@@ -42,11 +42,38 @@ public sealed partial class Ff9BattleEffectRenderer
         }
     }
 
-    private static ScreenSample CaptureScreen(ITriangleRenderer renderer, Ff9Battle battle, int frame, int width, int height)
+    // E7 copies reference the current scene at display resolution, unlike
+    // motion feedback, which intentionally uses the preceding blurred view.
+    private void PrepareCopies(ITriangleRenderer renderer, Ff9Battle battle, BattlePerformance performance, int width, int height)
+    {
+        ScreenSample? currentScene = null;
+        foreach (BattlePerformance.Playback effect in performance.Effects)
+        {
+            int index = battle.Frame - 1 - effect.Start;
+            if ((uint)index >= effect.Frames.Count || performance.Miss && !effect.Overlay || effect.Frames[index].Screen is not { } copy)
+            {
+                continue;
+            }
+
+            if (!targets.TryGetValue(effect, out TargetState? state))
+            {
+                state = new TargetState();
+                targets.Add(effect, state);
+            }
+            int requested = effect.Start + copy.Frame;
+            if (state.DisplayCopy?.Matches(battle, requested, width, height) != true)
+            {
+                currentScene ??= CaptureScreen(renderer, battle, requested, width, height, nativeSize: true);
+                state.DisplayCopy = currentScene with { Frame = requested };
+            }
+        }
+    }
+
+    private static ScreenSample CaptureScreen(ITriangleRenderer renderer, Ff9Battle battle, int frame, int width, int height, bool nativeSize = false)
     {
         PixelBounds viewport = ViewportLayout.Fit(320, 220, width, height);
-        int columns = Math.Max(1, viewport.Width / 4);
-        int rows = Math.Max(1, viewport.Height / 4);
+        int columns = nativeSize ? 320 : Math.Max(1, viewport.Width / 4);
+        int rows = nativeSize ? 220 : Math.Max(1, viewport.Height / 4);
         if (renderer is not IFramebufferCaptureRenderer capture || !capture.TryCaptureArgb(width, height, viewport, columns, rows, out uint[] pixels))
         {
             throw new NotSupportedException("The selected FFIX battle effect requires a readable scene buffer.");

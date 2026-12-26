@@ -30,7 +30,7 @@ public sealed partial class Ff9Resources
 
     public FieldTextureTrack[] ReadTextureTracks(int model)
     {
-        if (!Catalog.BattleModels.Geometry.TryGetValue(model, out string? name))
+        if (!Catalog.Geometry.Names.TryGetValue(model, out string? name))
         {
             return [];
         }

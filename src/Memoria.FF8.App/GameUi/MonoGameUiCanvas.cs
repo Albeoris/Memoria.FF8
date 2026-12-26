@@ -22,6 +22,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private Albeoris.Games.FF8.Imaging.PixelImage? pointerSource;
     private Ff7Installation? pointerInstallation;
     internal Func<Ff7Installation?>? ReadFf7MenuResources { get; set; }
+    internal UiImageSource? HostMenuPointer { get; init; }
     private (long Generation, NativeMenuPointer Pointer)? preparedBattlePointer;
     internal IReadOnlyCollection<Albeoris.Games.FF8.Imaging.PixelImage> PresentedTextureImages => presentedTextureImages;
     private readonly Stack<Rectangle> clips = new();
@@ -418,6 +419,11 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     {
         if (bounds.IsEmpty)
         {
+            return;
+        }
+        if (HostMenuPointer is UiImageSource source)
+        {
+            Image(source, bounds);
             return;
         }
         Ff7Installation? selected = ReadFf7MenuResources?.Invoke();

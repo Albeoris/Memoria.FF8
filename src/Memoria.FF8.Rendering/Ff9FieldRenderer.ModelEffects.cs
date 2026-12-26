@@ -1,23 +1,10 @@
 using System.Numerics;
-using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private static TriangleMaterial ActorMaterial(PixelImage? image, Vector4 clip, int mode)
-    {
-        TriangleBlend blend = mode switch
-        {
-            0 => TriangleBlend.HalfAdd,
-            1 or 2 => TriangleBlend.AlphaAdd,
-            3 => TriangleBlend.QuarterAdd,
-            _ => TriangleBlend.Alpha
-        };
-        return new TriangleMaterial(image, blend, TriangleDepthComparison.LessEqual, mode != 1, mode is >= 0 and <= 3 ? 0.01f : 0.5f, TriangleSampler.LinearWrap) { ClipRectangle = clip };
-    }
-
     private static Matrix4x4? Mirror(FieldActor actor)
     {
         if (actor.Effects.GetValueOrDefault(8).A == 0)

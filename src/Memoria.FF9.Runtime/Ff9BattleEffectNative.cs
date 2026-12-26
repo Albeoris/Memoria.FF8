@@ -7,9 +7,11 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
+internal sealed record Ff9BattleScreenCapture(int Frame, int SourceX, int SourceY, int Width, int Height, int X, int Y);
+
 internal sealed record Ff9BattleGroundCapture(int Frame, int X, int Y, int Width, int Height, int CameraX, int CameraY, int CameraZ);
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea);
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea, Ff9BattleScreenCapture? Screen);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -29,6 +31,7 @@ internal sealed partial class Ff9BattleEffectNative
     private int cameraNumber;
     private int light = 128;
     private Ff9BattleGroundCapture? ground;
+    private Ff9BattleScreenCapture? screen;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
     public int SignalFrame { get; private set; } = -1;
@@ -180,7 +183,7 @@ internal sealed partial class Ff9BattleEffectNative
                 }
 
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
-                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea));
+                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea, screen));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
@@ -219,11 +222,18 @@ internal sealed partial class Ff9BattleEffectNative
     private void CopyRectangle(ReadOnlySpan<byte> command)
     {
         int sourceX = BinaryPrimitives.ReadUInt16LittleEndian(command[2..]);
-        int sourceY = BinaryPrimitives.ReadUInt16LittleEndian(command);
+        int sourceY = BinaryPrimitives.ReadInt16LittleEndian(command);
         int width = BinaryPrimitives.ReadUInt16LittleEndian(command[6..]);
         int height = BinaryPrimitives.ReadUInt16LittleEndian(command[4..]);
         int x = BinaryPrimitives.ReadUInt16LittleEndian(command[10..]);
         int y = BinaryPrimitives.ReadUInt16LittleEndian(command[8..]);
+        // E7 reads from the display when its origin is inside the screen
+        // area. The signed Y coordinate can place part of the crop above it.
+        if (sourceX < 320 && sourceY < 240)
+        {
+            screen = new Ff9BattleScreenCapture(frames.Count, sourceX, sourceY, width, height, x, y);
+            return;
+        }
         WritableMemory().Move(sourceX, sourceY, width, height, x, y);
     }
 
@@ -270,6 +280,9 @@ internal sealed partial class Ff9BattleEffectNative
                     return 0;
                 case 102:
                     WritableMemory().Move(a, b, address);
+                    return 0;
+                case 110:
+                    cameraTransition = true;
                     return 0;
                 case 112:
                     // The battle clock owns script state. Rendering must never mutate the event VM.

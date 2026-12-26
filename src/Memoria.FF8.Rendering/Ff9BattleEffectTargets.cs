@@ -17,6 +17,7 @@ public sealed partial class Ff9BattleEffectRenderer
         public int Frame = -1;
         public Ff9BattleGroundCapture? Request;
         public PixelImage? Ground;
+        public ScreenSample? DisplayCopy;
         public PixelImage? Previous;
         public readonly List<PixelImage> Writes = [];
         public PixelImage? Latest => Writes.Count == 0 ? Previous : Writes[^1];
@@ -28,11 +29,6 @@ public sealed partial class Ff9BattleEffectRenderer
 
     internal void PrepareCapture(Ff9Battle battle, Action<ITriangleRenderer, Ff9BattleGroundCapture, int, float>? drawGround)
     {
-        if (battle.Performance != targetOwner)
-        {
-            targets.Clear();
-            targetOwner = battle.Performance;
-        }
         if (targetOwner == null)
         {
             return;

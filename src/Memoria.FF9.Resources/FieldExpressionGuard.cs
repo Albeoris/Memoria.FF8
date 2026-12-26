@@ -88,7 +88,7 @@ internal sealed partial class PartyTableReader
                 ExpectField(Ldsfld, "EBin", "s1");
                 Method(Callvirt, "get_ip", "Obj");
                 Number();
-                if (BranchTarget(Bne_un) != target || !Next(Br))
+                if (BranchTarget(Bne_un) != target || !Next(Br) || target != index + 5)
                 {
                     throw Invalid();
                 }

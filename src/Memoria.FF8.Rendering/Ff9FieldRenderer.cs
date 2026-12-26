@@ -13,7 +13,6 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
     private const float ViewWidth = 320;
     private const float ViewHeight = 224;
     private readonly Dictionary<int, UnityModel> models = [];
-    private readonly Dictionary<int, UnityAnimationClip> clips = [];
     private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Vector3> positions = [];
     private readonly HashSet<int> moving = [];
@@ -88,11 +87,9 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         float scale = Math.Min(width / ViewWidth, height / ViewHeight);
         View view = new(camera, viewport.Center, new Vector2(width * 0.5f, height * 0.5f), scale);
         PrepareTiles(scene, state, viewport.Focus, view);
-        DrawTiles(target, view, atlas, transparent: false);
-        DrawActors(target, state, scene, view);
-        DrawSprites(target, state, scene.DepthShift, view);
-        DrawTiles(target, view, atlas, transparent: true);
+        DrawLayers(target, state, scene, view);
         DrawBorders(target, view);
+        DrawRain(target, state, view);
         Ff9ScreenFilter.Draw(target, state.Fade, state.Frame, view.OutputCenter - view.HalfSize, view.HalfSize * 2);
     }
 
@@ -116,7 +113,6 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         loaded = field;
         models.Clear();
         textures.Clear();
-        clips.Clear();
         positions.Clear();
         moving.Clear();
         previousFrame = -1;

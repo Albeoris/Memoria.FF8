@@ -3,8 +3,9 @@ using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Resources;
 
-public sealed record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages)
+public sealed partial record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages)
 {
+    public FieldAnimationBank? Motions { get; init; }
     public string[][] TextTables { get; } = FieldMessages.ReadTables(Messages);
     private readonly Dictionary<int, DialogPage[]> pages = [];
 
@@ -56,6 +57,7 @@ public sealed partial class Ff9Resources : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         string installation = Path.GetFullPath(root);
+        RootDirectory = installation;
         streaming = Path.Combine(installation, "StreamingAssets");
         data = Path.Combine(installation, "x64", "FF9_Data");
         if (!Directory.Exists(data))
@@ -76,6 +78,7 @@ public sealed partial class Ff9Resources : IDisposable
     }
 
     public string Language { get; }
+    public string RootDirectory { get; }
     public static bool SupportsLanguage(string language) => language is "US" or "UK" or "JP" or "FR" or "GR" or "IT" or "ES";
     public InstalledCatalog Catalog { get; }
     public PartyCatalog Party { get; }
@@ -98,7 +101,7 @@ public sealed partial class Ff9Resources : IDisposable
         {
             UnityArchive source = FieldArchive(background);
             string prefix = $"assets/resources/fieldmaps/{background}/{background}";
-            scene = FieldBackground.Parse(ReadBytes(source, $"{prefix}.bgs.bytes"));
+            scene = ReadFieldBackground(background);
             if (source.Assets.TryGetValue($"{prefix}.bgi.bytes", out UnityObject? geometry))
             {
                 mesh = FieldWalkmesh.Parse(source.ReadTextAsset(geometry));
@@ -110,7 +113,11 @@ public sealed partial class Ff9Resources : IDisposable
         IReadOnlyDictionary<int, string> messages = embedded.Assets.TryGetValue(path, out UnityObject? asset)
             ? FieldMessages.Parse(embedded.ReadTextAsset(asset))
             : new Dictionary<int, string>();
-        return new FieldResources(id, Catalog.Events[id], script, background, scene, mesh, messages);
+        return new FieldResources(id, Catalog.Events[id], script, background, scene, mesh, messages)
+        {
+            Visuals = background == null ? null : FieldVisuals,
+            Motions = new FieldAnimationBank(this, ReadFieldAnimations(id))
+        };
     }
 
     public BattleResources LoadBattle(int id)
@@ -210,7 +217,13 @@ public sealed partial class Ff9Resources : IDisposable
         throw new FileNotFoundException($"Missing model {id}.");
     }
 
-    public UnityAnimationClip ReadAnimation(int id)
+    public FieldAnimationManifest ReadFieldAnimations(int id)
+    {
+        string path = $"assets/resources/commonasset/eventengine/eventanimation/{Catalog.Events[id]}.txt.bytes";
+        return FieldAnimationManifest.Parse(ReadBytes(Bundle(7), path));
+    }
+
+    internal UnityObject AnimationAsset(string clip)
     {
         UnityArchive source = Bundle(5);
         if (animations == null)
@@ -226,11 +239,17 @@ public sealed partial class Ff9Resources : IDisposable
             animations = index;
         }
 
-        if (!Catalog.Animations.TryGetValue(id, out string? clip) || !animations.TryGetValue(clip, out UnityObject? entry))
-        {
-            throw new FileNotFoundException($"Missing animation {id} ({clip}).");
-        }
-        return UnityAnimationClip.Read(source, entry);
+        return animations.TryGetValue(clip, out UnityObject? entry) ? entry : throw new FileNotFoundException($"Missing animation {clip}.");
+    }
+
+    internal string AnimationName(int id)
+    {
+        return Catalog.Animations.TryGetValue(id, out string? clip) ? clip : throw new FileNotFoundException($"Missing animation {id}.");
+    }
+
+    public UnityAnimationClip ReadAnimation(int id)
+    {
+        return UnityAnimationClip.Read(Bundle(5), AnimationAsset(AnimationName(id)));
     }
 
     public string MoviePath(int id)

@@ -14,6 +14,7 @@ internal static class SessionTests
         TestContact();
         TestMovingFloor();
         TestOverlayMovement();
+        TestScriptedCorner();
         TestFieldEncounters();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
         Require(messages.Count == 3 && FieldMessages.PlainText(messages[1]) == "B" && FieldMessages.PlainText(messages[4]) == "C", "sparse message offsets");
@@ -23,6 +24,8 @@ internal static class SessionTests
         }
 
         using Ff9Resources resources = new(gameRoot);
+        TestScriptMenus(resources);
+        TestPartySelection(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
         var scene = resources.LoadField(guard.Field);
         var program = Memoria.FF9.Events.EventProgram.Parse(scene.Script);
@@ -155,8 +158,36 @@ internal static class SessionTests
         OverlayMotion motion = new(5, -384, 0, 10);
         Vector2 offset = motion.Offset(overlay, new Vector2(30, 8), 20, window);
         Require(offset == new Vector2(20, 10), "a screen-anchored loop combines signed speed and fractional camera compensation");
+        OverlayMotion diagonal = OverlayMotion.Initial(overlay).WithOffsetScroll(true, 128, 128, false, 4);
+        Require(diagonal.Offset(overlay, Vector2.Zero, 68) == new Vector2(32, 0), "the perpendicular displacement is not a second speed");
+        Vector2 wrapped = diagonal.WrapTile(overlay, new Vector2(32, 100), new Vector2(480, 32), Vector2.Zero, window);
+        Require(wrapped == new Vector2(20, 12), "a horizontal strip crossing the seam moves vertically by one displacement");
+        diagonal = diagonal.WithOffsetScroll(true, -256, -60, true, 10);
+        Require(diagonal.Offset(overlay, Vector2.Zero, 30) == new Vector2(0, -20), "vertical offset scroll accepts negative speeds");
+        wrapped = diagonal.WrapTile(overlay, new Vector2(75, -20), Vector2.Zero, Vector2.Zero, window);
+        Require(wrapped == new Vector2(20, 230), "reverse vertical wrapping includes the signed horizontal displacement");
+        Require(diagonal.WithOffsetScroll(false, 128, 2, true, 12).Offset(overlay, Vector2.Zero, 15) == Vector2.Zero, "disabling diagonal motion stops the scroll");
         Vector4 clip = window.Clip(new Vector2(10, -5), 2, new Vector4(0, 0, 320, 224));
         Require(clip == new Vector4(50, 15, 320, 224), "scroll window is clipped to the rendered viewport");
+    }
+
+    private static void TestScriptedCorner()
+    {
+        Vector3[] vertices = [new(0, 0, 0), new(-128, 0, 0), new(48, 0, 128), new(48, 0, -128)];
+        FieldTriangle[] triangles =
+        [
+            new(1, 0, 0, -1, new(0, 1, 2), default, new(-1, 1, -1), default, 0),
+            new(1, 0, 0, -1, new(1, 0, 3), default, new(-1, 0, -1), default, 0)
+        ];
+        FieldWalkmesh mesh = new(default, default, vertices, triangles, [new FieldFloor(1, default, [0, 1])], [], [], []);
+        FieldLocation from = new(0, 0, new(4, 0, 32));
+        Vector2 step = new(0, -64);
+        Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _), "manual input cannot walk across the indentation");
+        Require(MovementGeometry.TryMove(mesh, from, step, 4, out FieldLocation land, player: false, scripted: true) && land.TriangleIndex == 1 && land.Position == new Vector3(4, 0, -32), "a scripted step can land on the adjoining triangle across a corner");
+        Require(MovementGeometry.TryMove(mesh, from, new Vector2(6, -64), 4, out FieldLocation corrected, player: false, scripted: true) && corrected.TriangleIndex == 1 && corrected.Position.X < 10, "clearance is checked from the scripted landing");
+        Require(!MovementGeometry.TryMove(mesh, from, new Vector2(32, -64), 4, out _, player: false, scripted: true), "scripted motion cannot finish outside the walkmesh");
+        triangles[1] = triangles[1] with { Flags = 0 };
+        Require(!MovementGeometry.TryMove(mesh, from, step, 4, out _, player: false, scripted: true), "scripted motion cannot finish on a disabled floor");
     }
 
     private static void TestMovingFloor()
@@ -207,6 +238,64 @@ internal static class SessionTests
         Require(contact == default, "the crossing window expires");
         contact = contact.Advance(true).Advance(false);
         Require(contact.Timer == 2 && contact.Advance(false) == default, "releasing pressure resets contact after one grace step");
+    }
+
+    private static void TestPartySelection(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources);
+        PartyState party = session.Progress.Party;
+        party.Slots = [0, -1, -1, -1];
+        party.SetReserve(15);
+        party.Members[0].Hp = 0;
+        session.State.Selection = PartySelection.Open(party, 4, 1);
+        session.State.InputMasks[0] = 0xffff;
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        session.Tick(new FieldInput(0x20));
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(session.State.Selection.Picked == 0 && session.State.Selection.Slots[0] == 0, "locked member cannot move to the reserve");
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.State.Selection?.Picked == 0 && session.State.Selection.Cursor == 4, "party selection retains the held party member");
+        Ff9AutoPlayController driver = new(session);
+        for (int i = 0; i < 80 && session.State.Selection != null; i++)
+        {
+            session.Tick(driver.NextInput());
+        }
+        party = session.Progress.Party;
+        Require(session.State.Selection == null && party.Slots[0] == 0 && party.Slots.Order().SequenceEqual(new[] { 0, 1, 2, 3 }), "complete a party through unmasked menu commands");
+        foreach (int slot in party.Slots)
+        {
+            party.Members[slot].Status = 2;
+        }
+        Require(!PartySelection.Open(party, 4, 1).CanAccept(party), "a full party still needs a fit member");
+    }
+
+    private static void TestScriptMenus(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.State.Naming = 0;
+        session.State.NameDraft = "Mira";
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.State.NameDraft == "Mira" && !Ff9Session.ValidNameDraft("123456789"), "name prompt retains the draft and the scene input limit");
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(session.State.Naming == null && session.Progress.CharacterName(resources, session.Progress.Party.Members[0]) == "Mira", "accepted name on the party member");
+        session.State.SavePrompt = true;
+        byte[]? saved = null;
+        session.SaveRequested += () => saved = session.Capture();
+        int frame = session.State.Frame;
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(session.State.SavePrompt && saved == null, "held confirm cannot accept a new save prompt");
+        session.Tick();
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(saved != null && !session.State.SavePrompt && session.State.Frame == frame, "save after closing the prompt on a completed tick");
+        Ff9Session resumed = Ff9Session.Restore(resources, saved!);
+        Require(!resumed.State.SavePrompt && resumed.Progress.Names[0] == "Mira", "restoring the save does not reopen the prompt");
+        resumed.Tick();
+        Require(resumed.State.Frame == frame + 1, "scripts continue after saving");
+        resumed.State.SavePrompt = true;
+        resumed.SaveRequested += () => throw new InvalidOperationException("Automatic play must not overwrite player saves.");
+        Ff9AutoPlayController driver = new(resumed);
+        resumed.Tick(driver.NextInput());
+        Require(!resumed.State.SavePrompt, "automatic cancellation of a script save");
     }
 
     private static void TestInventory()

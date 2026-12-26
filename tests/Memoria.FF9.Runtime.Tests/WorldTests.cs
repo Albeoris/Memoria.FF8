@@ -12,6 +12,7 @@ public static partial class WorldTests
     public static void Run(string? gameRoot)
     {
         TestTerrain();
+        TestPackedFormats();
         TestSpriteOrientation();
         TestTitleTiming();
         if (gameRoot is not null)
@@ -109,6 +110,7 @@ public static partial class WorldTests
             }
         }
         TestMaterials(materials);
+        TestPackedWorld(world);
         Require(triangles == expectedTriangles && areas.Count == 64 && switchable == 26 && sea == 205 && world.Map.Count == 480, $"disc {world.Disc} world geometry");
     }
 

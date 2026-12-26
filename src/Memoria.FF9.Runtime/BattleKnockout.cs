@@ -1,0 +1,155 @@
+namespace Memoria.FF9.Runtime;
+
+/// <summary>One non-looping hit, fall or recovery sample. A fade rate runs from 32 to zero.</summary>
+public readonly record struct BattleKnockoutPose(int Motion, int Frame, int? FadeRate = null);
+
+public sealed partial class Ff9Battle
+{
+    private sealed class KnockoutTrack(int start, bool down)
+    {
+        private readonly record struct Segment(int Start, int End, int Motion);
+        private readonly List<Segment> clips = [];
+        private int stoppedMotion;
+
+        public bool Down { get; } = down;
+        public int End { get; private set; } = start;
+        public int Sound { get; set; } = -1;
+        public int Fade { get; private set; } = -1;
+
+        public void Add(int motion, int length)
+        {
+            int end = checked(End + length);
+            clips.Add(new Segment(End, end, motion));
+            End = end;
+        }
+
+        public void Dissolve(int motion)
+        {
+            stoppedMotion = motion;
+            Fade = End;
+            End += 16;
+        }
+
+        public BattleKnockoutPose? At(int frame)
+        {
+            foreach (Segment segment in clips)
+            {
+                if (frame < segment.End)
+                {
+                    return new BattleKnockoutPose(segment.Motion, frame - segment.Start);
+                }
+            }
+            if (Fade >= 0)
+            {
+                Segment last = clips[^1];
+                return new BattleKnockoutPose(stoppedMotion, last.End - last.Start - 1, Math.Max(0, End - frame) * 2);
+            }
+            return Down ? new BattleKnockoutPose(4, 0) : null;
+        }
+    }
+
+    private readonly KnockoutTrack?[] _knockouts = new KnockoutTrack?[8];
+    private int _nextDeathSound;
+
+    private void TickKnockouts()
+    {
+        foreach (BattleUnit unit in Units)
+        {
+            if (!unit.Active)
+            {
+                continue;
+            }
+
+            KnockoutTrack? track = _knockouts[unit.Slot];
+            if (unit.Alive && track?.Down == true)
+            {
+                track = null;
+                if (unit.IsPlayer && unit.Knockout is { Motion: 4 or 8 })
+                {
+                    track = new KnockoutTrack(Frame, down: false);
+                    track.Add(6, Rig.Clip(unit, 6).FrameCount);
+                    if (!unit.Has(BattleCondition.LowHp))
+                    {
+                        track.Add(5, Rig.Clip(unit, 5).FrameCount);
+                    }
+                }
+            }
+            else if (!unit.Alive && track?.Down != true && !DeathCommandPending(unit))
+            {
+                track = Fall(unit);
+            }
+
+            if (track is { Down: false } && (Frame >= track.End || unit.LastImpact is { Damage: > 0 } hit && hit.Frame == Frame))
+            {
+                track = null;
+            }
+            _knockouts[unit.Slot] = track;
+            unit.Knockout = track?.At(Frame);
+            if (track == null || unit.Monster == null)
+            {
+                continue;
+            }
+
+            if (Frame == track.Sound && Frame >= _nextDeathSound)
+            {
+                _nextDeathSound = Frame + 8;
+                if (unit.Monster.DeathSoundId != ushort.MaxValue)
+                {
+                    Sound?.Invoke(new FieldSound(0xd000, unit.Monster.DeathSoundId, 0, 128, 127));
+                }
+            }
+            if (Frame == track.Fade)
+            {
+                Sound?.Invoke(new FieldSound(0xd000, 121, 0, 128, 127));
+                Sound?.Invoke(new FieldSound(0xd000, 120, 0, 128, 127));
+            }
+        }
+    }
+
+    private KnockoutTrack Fall(BattleUnit unit)
+    {
+        KnockoutTrack track = new(Frame, down: true);
+        if (unit.IsPlayer && !unit.EnteredAlive && Frame == 0)
+        {
+            return track;
+        }
+        int hit = unit.LastImpact is { Damage: > 0 } impact && impact.Frame == Frame ? impact.Motion : -1;
+        if (hit >= 0)
+        {
+            track.Add(hit, Rig.Clip(unit, hit).FrameCount);
+        }
+        if (unit.IsPlayer)
+        {
+            if (hit != 3)
+            {
+                if (!unit.FellFromLowHp)
+                {
+                    track.Add(7, Rig.Clip(unit, 7).FrameCount);
+                }
+                track.Add(8, Rig.Clip(unit, 8).FrameCount);
+            }
+        }
+        else
+        {
+            bool diesOnHit = hit == 3 && (unit.Monster!.Flags & 2) != 0;
+            track.Sound = diesOnHit ? Frame : track.End;
+            if (!diesOnHit)
+            {
+                int collapse = 4 + unit.StandAnimation;
+                track.Add(collapse, Rig.Clip(unit, collapse).FrameCount);
+            }
+            track.Dissolve(diesOnHit ? 4 : 4 + unit.StandAnimation);
+        }
+        return track;
+    }
+
+    private bool DeathCommandPending(BattleUnit unit)
+    {
+        return unit.Monster is { } monster && (monster.Flags & 1) != 0 &&
+            (_machine.Objects.Any(actor => actor.BattleSlot == unit.Slot && actor.Level <= 2) ||
+             _commands.Any(command => command.Slot == unit.Slot && command.Kind == BattleActionKind.Death) ||
+             CurrentTiming is { Kind: BattleActionKind.Death } active && active.Slot == unit.Slot);
+    }
+
+    private bool Falling(BattleUnit unit) => _knockouts[unit.Slot] is { Down: true } track && Frame < track.End;
+}

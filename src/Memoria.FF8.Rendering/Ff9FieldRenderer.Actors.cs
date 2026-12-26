@@ -12,12 +12,12 @@ public sealed partial class Ff9FieldRenderer
     private sealed record ActorPose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World);
 
     private readonly Dictionary<int, ActorPose?> poses = [];
+    private readonly List<(FieldActor Actor, ActorPose Pose, FieldActorLight Light)> shadows = [];
     private readonly UnitySkinCache skins = new();
     private readonly CameraSpaceMesh cameraMesh = new();
 
-    private void DrawActors(ITriangleRenderer target, FieldState state, FieldBackground scene, View view)
+    private void DrawActors(ITriangleRenderer target, FieldState state, FieldBackground scene, View view, int queue, bool masked)
     {
-        poses.Clear();
         foreach ((int id, FieldActor actor) in state.Actors)
         {
             if (actor.Model < 0 || (actor.Flags & 1) == 0)
@@ -25,12 +25,26 @@ public sealed partial class Ff9FieldRenderer
                 continue;
             }
 
+            int blend = actor.Effects.TryGetValue(0, out ModelEffect transparency) ? transparency.A & 255 : -1;
+            UnityRenderState pass = masked ? passes.MaskedActor : passes.Actor[blend is >= 0 and <= 3 ? blend + 1 : 0];
+            if (queue != pass.Queue)
+            {
+                continue;
+            }
+
             ActorPose pose = ResolvePose(state, id);
             Matrix4x4? reflection = Mirror(actor);
-            int blend = actor.Effects.TryGetValue(0, out ModelEffect transparency) ? transparency.A & 255 : -1;
             float? slice = actor.Effects.TryGetValue(4, out ModelEffect cut) && cut.A != 0 ? cut.B : null;
             FieldActorLight light = lighting.Sample(actor.Model, actor.Floor, (actor.Attributes & 4) != 0);
             Vector4 color = (actor.Attributes & FieldActor.ColorActive) != 0 ? Shade(actor.Color) : new Vector4(light.Color / 128, 1);
+            if (!masked && blend == 0)
+            {
+                color = Vector4.One;
+            }
+            else if (!masked && blend == 3)
+            {
+                color *= new Vector4(0.25f, 0.25f, 0.25f, 1);
+            }
             textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
             foreach (UnityModelPart part in skins.Update(pose.Model, pose.Transforms))
             {
@@ -46,15 +60,16 @@ public sealed partial class Ff9FieldRenderer
                 }
 
                 PixelImage? image = textures.Image(part);
-                TriangleMaterial material = ActorMaterial(image, view.Clip, blend);
-                DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, slice);
+                TriangleMaterial material = pass.Material with { Texture = image, ClipRectangle = view.Clip };
+                DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, pass.Cull, slice);
                 if (reflection is { } plane)
                 {
                     Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? new Vector4(mirror.A, mirror.B, mirror.C, 128) / 128 : Vector4.One;
-                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World * plane, tint, ActorMaterial(image, view.Clip, -1));
+                    TriangleMaterial mirrorMaterial = passes.Actor[0].Material with { Texture = image, ClipRectangle = view.Clip };
+                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World * plane, tint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
                 }
             }
-            DrawShadow(target, view, scene.DepthShift, actor, pose, light);
+            shadows.Add((actor, pose, light));
         }
     }
 
@@ -67,7 +82,7 @@ public sealed partial class Ff9FieldRenderer
         poses.Add(id, null);
 
         FieldActor actor = state.Actors[id];
-        int file = resources.Catalog.BattleModels.Resolve(actor.Model);
+        int file = loaded?.Motions?.ModelFile(actor.Model) ?? resources.Catalog.Geometry.Resolve(actor.Model);
         if (!models.TryGetValue(file, out UnityModel? model))
         {
             models.Add(file, model = resources.ReadModel(file));
@@ -122,16 +137,12 @@ public sealed partial class Ff9FieldRenderer
             }
         }
 
-        if (!clips.TryGetValue(clipId, out UnityAnimationClip? clip))
-        {
-            clips.Add(clipId, clip = resources.ReadAnimation(clipId));
-        }
-
+        UnityAnimationClip clip = loaded?.Motions?.Read(clipId) ?? resources.ReadAnimation(clipId);
         int sample = animation.Clip >= 0 ? animation.Frame : frame % clip.FrameCount;
         return model.Transforms(clip, sample / clip.SampleRate, anchor);
     }
 
-    private void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, float? slice = null)
+    private void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, bool cull, float? slice = null, bool reflected = false)
     {
         Matrix4x4 transform = slice.HasValue ? world : world * view.Camera.WorldToCamera;
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(points, uvs, transform, null, Vector2.One, Vector2.Zero);
@@ -168,6 +179,15 @@ public sealed partial class Ff9FieldRenderer
                 TriangleVertex a = Project(clipped[0]);
                 TriangleVertex b = Project(clipped[k - 1]);
                 TriangleVertex c = Project(clipped[k]);
+                if (cull)
+                {
+                    Vector2 ab = b.Position - a.Position;
+                    Vector2 ac = c.Position - a.Position;
+                    if ((ab.X * ac.Y < ab.Y * ac.X) != reflected)
+                    {
+                        continue;
+                    }
+                }
                 Vector2 min = Vector2.Min(a.Position, Vector2.Min(b.Position, c.Position));
                 Vector2 max = Vector2.Max(a.Position, Vector2.Max(b.Position, c.Position));
                 if (min.X < clip.Z && max.X > clip.X && min.Y < clip.W && max.Y > clip.Y)

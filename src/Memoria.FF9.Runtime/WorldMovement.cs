@@ -110,8 +110,8 @@ public sealed partial class Ff9Session
             bool walking = input.X != 0 || input.Z != 0;
             (float sin, float cos) = MathF.SinCos(state.CameraYaw * MathF.Tau / 4096);
             direction = walking ? Vector2.Normalize(new Vector2(-cos * input.X - sin * input.Z, sin * input.X - cos * input.Z)) : default;
-            // The event bearing function quantizes its arguments to integer coordinates.
-            target = walking ? Angle(direction.X * 4096, direction.Y * 4096) : facing;
+            // The world controller uses the analog pad bearing in the camera frame.
+            target = walking ? (int)MathF.Round(MathF.Atan2(-direction.X, -direction.Y) * (2048 / MathF.PI)) : facing;
             SetFacing(actor, facing + (int)Math.Round(SignedAngle(target - facing) / 3.0));
             speed = walking ? profile.Speed : 0;
         }

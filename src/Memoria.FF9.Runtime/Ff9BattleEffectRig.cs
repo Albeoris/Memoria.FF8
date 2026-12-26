@@ -28,8 +28,7 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
 
     public UnityModel Model(BattleUnit unit)
     {
-        BattleModelCatalog catalog = resources.Catalog.BattleModels;
-        int id = unit.Member is { } member ? catalog.PlayerModel(member.SerialId) : catalog.Resolve(catalog.Geometry[unit.Monster!.ModelId]);
+        int id = unit.Member is { } member ? resources.Catalog.BattleModels.PlayerModel(member.SerialId) : resources.Catalog.Geometry.Resolve(unit.Monster!.ModelId);
         if (!models.TryGetValue(id, out UnityModel? model))
         {
             model = resources.ReadModel(id);

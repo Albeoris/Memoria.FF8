@@ -25,30 +25,7 @@ public sealed partial class Ff9FieldRenderer
                 {
                     throw new InvalidDataException($"Missing field atlas cell {sprite.AtlasIndex}.");
                 }
-
-                // Normal sprites use the backend's straight-alpha source-over pass. Other
-                // materials multiply RGB by coverage before applying their blend equation.
-                if (sprite.Blend == FieldBlend.Normal)
-                {
-                    continue;
-                }
-
-                int x = sprite.AtlasIndex % columns * Pitch + Padding;
-                int y = sprite.AtlasIndex / columns * Pitch + Padding;
-                for (int row = 0; row < TileSize; row++)
-                {
-                    Span<Rgba32> line = atlas.Pixels.AsSpan((y + row) * atlas.Width + x, TileSize);
-                    foreach (ref Rgba32 pixel in line)
-                    {
-                        pixel = new Rgba32(Premultiply(pixel.R, pixel.A), Premultiply(pixel.G, pixel.A), Premultiply(pixel.B, pixel.A), pixel.A);
-                    }
-                }
             }
-        }
-
-        static byte Premultiply(int channel, int alpha)
-        {
-            return (byte)((channel * alpha + 127) / 255);
         }
     }
 
@@ -100,7 +77,8 @@ public sealed partial class Ff9FieldRenderer
 
             bool loop = (motion.Flags & 4) != 0;
             Vector2 anchor = (motion.Flags & 1) != 0 ? view.OutputCenter - view.HalfSize : view.Screen(Vector2.Zero);
-            Vector4 clip = loop ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
+            bool diagonal = !loop && (motion.Flags & 128) != 0;
+            Vector4 clip = loop || diagonal ? window.Clip(anchor, view.Scale, view.Clip) : view.Clip;
             if (clip.Z <= clip.X || clip.W <= clip.Y)
             {
                 continue;
@@ -108,9 +86,13 @@ public sealed partial class Ff9FieldRenderer
             float repeatX = loop && motion.DeltaX != 0 ? overlay.Width * view.Scale : 0;
             float repeatY = loop && motion.DeltaY != 0 ? overlay.Height * view.Scale : 0;
             float size = view.Scale * 16;
+            Vector2 screenStart = view.OutputCenter - view.HalfSize;
             foreach (FieldSprite sprite in overlay.Sprites)
             {
-                Vector2 start = view.Screen(origin + new Vector2(sprite.X, sprite.Y));
+                Vector2 tile = new(sprite.X, sprite.Y);
+                Vector2 start = diagonal
+                    ? screenStart + view.Scale * motion.WrapTile(overlay, (view.Screen(origin) - screenStart) / view.Scale, tile, (anchor - screenStart) / view.Scale, window)
+                    : view.Screen(origin + tile);
                 if (repeatX > 0)
                 {
                     start.X -= repeatX * MathF.Floor((start.X + size - clip.X) / repeatX);
@@ -132,7 +114,7 @@ public sealed partial class Ff9FieldRenderer
                     {
                         if (x + size > clip.X && y + size > clip.Y)
                         {
-                            tiles.Add(new Tile(new Vector2(x, y), sprite, color, depth + sprite.Depth, clip));
+                            tiles.Add(new Tile(new Vector2(x, y), sprite, color, depth + sprite.Depth, clip, passes.Background[(int)sprite.Blend].Queue));
                         }
                     }
                 }
@@ -141,35 +123,26 @@ public sealed partial class Ff9FieldRenderer
 
         tiles.Sort(static (left, right) =>
         {
-            int order = right.Depth.CompareTo(left.Depth);
+            int order = left.Queue.CompareTo(right.Queue);
+            if (order != 0)
+            {
+                return order;
+            }
+            order = right.Depth.CompareTo(left.Depth);
             return order != 0 ? order : left.Sprite.AtlasIndex.CompareTo(right.Sprite.AtlasIndex);
         });
     }
 
-    private void DrawTiles(ITriangleRenderer target, View view, PixelImage atlas, bool transparent)
+    private void DrawTiles(ITriangleRenderer target, View view, PixelImage atlas, int queue, ref int index)
     {
         Vector2 size = new(16 * view.Scale);
         Vector2 extent = new(atlas.Width, atlas.Height);
         int columns = atlas.Width / Pitch;
-        foreach (Tile tile in tiles)
+        while (index < tiles.Count && tiles[index].Queue == queue)
         {
+            Tile tile = tiles[index++];
             FieldSprite sprite = tile.Sprite;
-            if ((sprite.Blend != FieldBlend.Normal) != transparent)
-            {
-                continue;
-            }
-
-            TriangleBlend blend = sprite.Blend switch
-            {
-                FieldBlend.Normal or FieldBlend.Alpha => TriangleBlend.Alpha,
-                FieldBlend.Add => TriangleBlend.Add,
-                FieldBlend.Subtract => TriangleBlend.Subtract,
-                FieldBlend.AddQuarter => TriangleBlend.QuarterAdd,
-                _ => throw new InvalidDataException("Unknown field blend mode.")
-            };
-            bool depthWrite = sprite.Blend is FieldBlend.Normal or FieldBlend.Alpha;
-            float threshold = sprite.Blend == FieldBlend.Add ? 0.01f : 0.1f;
-            TriangleMaterial material = new(atlas, blend, TriangleDepthComparison.LessEqual, depthWrite, threshold, TriangleSampler.PointClamp) { ClipRectangle = tile.Clip };
+            TriangleMaterial material = passes.Background[(int)sprite.Blend].Material with { Texture = atlas, ClipRectangle = tile.Clip };
             Vector2 cell = new(sprite.AtlasIndex % columns * Pitch + Padding, sprite.AtlasIndex / columns * Pitch + Padding);
             Vector2 end = (cell + new Vector2(TileSize)) / extent;
             TrianglePrimitives.Quad(target, tile.Start, size, Depth(tile.Depth), tile.Color, material, end, cell / extent, pointSampleRectangle: true);
@@ -200,6 +173,6 @@ public sealed partial class Ff9FieldRenderer
         }
     }
 
-    private readonly record struct Tile(Vector2 Start, FieldSprite Sprite, Vector4 Color, int Depth, Vector4 Clip);
+    private readonly record struct Tile(Vector2 Start, FieldSprite Sprite, Vector4 Color, int Depth, Vector4 Clip, int Queue);
     private readonly record struct Border(Vector2 Start, Vector2 End, Vector4 Color);
 }

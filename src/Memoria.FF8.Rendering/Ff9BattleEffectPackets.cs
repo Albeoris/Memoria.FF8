@@ -83,14 +83,22 @@ public sealed partial class Ff9BattleEffectRenderer
             }
             else if (textured && (texturePage & 0x180) == 0x100)
             {
-                if (state?.Request is { } ground && (texturePage & 31) == ((ground.X >> 6) | (ground.Y >> 8 << 4)))
+                int pageX = (texturePage & 15) * 64;
+                int pageY = (texturePage & 16) * 16;
+                if (frame.Screen is { } display && (uint)(pageX - display.X) < display.Width && (uint)(pageY - display.Y) < display.Height)
+                {
+                    target = state?.DisplayCopy?.Image ?? throw new NotSupportedException("The selected effect has no display copy to sample.");
+                    uvOffset = new Vector2(display.SourceX + pageX - display.X, display.SourceY + pageY - display.Y);
+                    uvSize = new Vector2(320, 220);
+                }
+                else if (state?.Request is { } ground && (texturePage & 31) == ((ground.X >> 6) | (ground.Y >> 8 << 4)))
                 {
                     target = state.Ground;
                 }
                 else if (generated != null)
                 {
                     target = generated;
-                    uvOffset.X = (texturePage & 15) * 64 - TargetX;
+                    uvOffset.X = pageX - TargetX;
                     uvSize.X = TargetWidth;
                 }
             }

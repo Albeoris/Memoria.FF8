@@ -14,7 +14,7 @@ internal sealed partial class Ff9Scene
     private bool canContinue;
 
     public bool ShowingResult => result != null;
-    private int RewardDelay => result?.VictoryPose == true ? Ff9Session.FieldTicksPerSecond : 0;
+    private int RewardDelay => result == null ? 0 : combat.RewardDelay(result);
 
     public void ShowResult(Ff9Battle battle, GameProgress progress)
     {

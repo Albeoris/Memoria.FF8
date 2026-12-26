@@ -4,6 +4,8 @@ The four effects share shader model 6 HLSL sources for Direct3D 12 and Vulkan. B
 
 The detail technique reserves slot 7 for a separate, linearly sampled repeating texture. Its batches carry up to seven primary textures. The shader derives the second UV from the interpolated primary UV, then fades multiplication and brightness by projected distance. Other techniques keep their existing texture capacity.
 
+Triangle materials can independently request premultiplied RGB and a minimum visible color. The color test uses the brightest tinted channel multiplied by opacity, before any fixed blend factor. Both options default to off. This allows masked additive passes to preserve the destination and depth where the source contributes no light.
+
 From the product root on Windows, regenerate every supported variant:
 
 ```powershell

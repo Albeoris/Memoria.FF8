@@ -226,6 +226,13 @@ public sealed partial class EventMachine
 
     private void Write(Operand target, int value)
     {
+        if (target.Format == -1)
+        {
+            // System reads and computed numbers are values, not variable references.
+            // Assignment still evaluates its right-hand side and returns the result.
+            return;
+        }
+
         if (target.Format == Operand.Object)
         {
             _host.WriteObject(target.Data >> 8, target.Data & 255, value);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.Unity.Formats;
 
@@ -10,12 +11,22 @@ public static class ModelTests
     {
         TransformCurves();
         VertexStreams();
+        AnimationManifest();
         ShaderPass();
         if (gameRoot is not null)
         {
             InstalledModel(gameRoot);
             InstalledInterface(gameRoot);
         }
+    }
+
+    private static void AnimationManifest()
+    {
+        FieldAnimationManifest manifest = FieldAnimationManifest.Parse("animation:ANH_A,ANH_B,ANH_A\r\nGEO_A:ANH_A,ANH_A\r\nGEO_B:ANH_A,ANH_B\r\n"u8);
+        Require(manifest.Clips.Count == 2 && manifest.Bindings["GEO_A"].Length == 2 && manifest.Bindings["GEO_B"][1] == "ANH_B", "Preserve model bindings and share distinct clips");
+        Require(FieldAnimationManifest.Parse("animation\r\n"u8).Clips.Count == 0, "Empty field animation manifest");
+        RejectInvalid(() => FieldAnimationManifest.Parse("animation:ANH_X\nGEO_A:ANH_Y"u8));
+        RejectInvalid(() => FieldAnimationManifest.Parse("animation:ANH_X\nGEO_A:ANH_X\nGEO_A:ANH_X"u8));
     }
 
     private static void ShaderPass()
@@ -44,6 +55,11 @@ public static class ModelTests
     private static void InstalledInterface(string root)
     {
         using Ff9Resources resources = new(root);
+        FieldAnimationBank field = resources.LoadField(100).Motions!;
+        Require(field.ModelFile(222) == 397 && resources.Catalog.Geometry.Names[222] != resources.Catalog.Geometry.Names[397], "Field geometry aliases retain logical names");
+        UnityAnimationClip prop = field.Read(10359);
+        Require(prop.FrameCount > 0 && ReferenceEquals(prop, field.Read(10359)), "Field clip shared between timing and posing");
+        Require(resources.LoadField(100).Motions!.Read(10359) != prop, "Release field clips with their field");
         UnityUiAtlas windows = resources.ReadUiAtlas("Blue Atlas");
         UnityUiSprite frame = windows.Sprites["dialog_frame_chat"];
         Require(frame.Border.Left > 0 && frame.Border.Left + frame.Border.Right < frame.Width, "dialog border slice");

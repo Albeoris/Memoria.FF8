@@ -14,7 +14,7 @@ public sealed partial class Ff9FieldRenderer
     private string? effectMap;
     private FieldTextureBank? effectTextures;
 
-    private void DrawSprites(ITriangleRenderer target, FieldState state, int depthShift, View view)
+    private void DrawSprites(ITriangleRenderer target, FieldState state, int depthShift, View view, int queue)
     {
         if (state.Sprites.Count == 0)
         {
@@ -42,7 +42,9 @@ public sealed partial class Ff9FieldRenderer
             }
 
             int slot = key >> 8;
-            if (!state.SpriteVisible(slot))
+            int blend = state.SpriteValue(slot, 156, 15).A;
+            UnityRenderState pass = passes.Sprite[blend is >= 0 and <= 3 ? blend + 1 : 0];
+            if (queue != pass.Queue || !state.SpriteVisible(slot))
             {
                 continue;
             }
@@ -83,19 +85,24 @@ public sealed partial class Ff9FieldRenderer
             }
 
             Vector2 center = view.Screen(new Vector2(projected.X, projected.Y));
-            float depth = Depth(MathF.ScaleB(projected.Z, -depthShift) + view.Camera.DepthOffset + state.SpriteValue(slot, 170).A);
+            int offset = loaded?.SpriteDepth(slot) ?? 0;
+            float depth = Depth(MathF.ScaleB(projected.Z, -depthShift) + view.Camera.DepthOffset + state.SpriteValue(slot, 170).A + offset);
             float scale = state.SpriteValue(slot, 145, 4096).A / 4096f * view.Scale * view.Camera.FocalLength / projected.Z;
             Vector3 rotation = state.SpriteVector(slot, 140) * (MathF.Tau / 4096);
             Matrix4x4 transform = Matrix4x4.CreateFromYawPitchRoll(rotation.Y, -rotation.X, rotation.Z);
             Vector2 right = new Vector2(transform.M11, transform.M12) * scale;
             Vector2 down = new Vector2(transform.M21, transform.M22) * scale;
             int fade = state.SpriteValue(slot, 155, 128).A;
-            int blend = state.SpriteValue(slot, 156, 15).A;
-            TriangleMaterial material = SpriteMaterial(effect, origin, blend, view.Clip);
+            float divisor = loaded?.SpriteColorDivisor(command.A, fade) ?? 127f;
+            TriangleMaterial material = pass.Material with { Texture = SpritePage(effect, origin), ClipRectangle = view.Clip };
+            if (blend == 3)
+            {
+                material = material with { ActorOpacity = 0.25f, ActorOpacityReplacesAlpha = true, MinimumAlpha = 0 };
+            }
             foreach (SpsSprite sprite in effect.Frames[(frame % count + count) % count])
             {
-                Vector3 rgb = sprite.Color * fade / 256;
-                Vector4 color = new(MathF.Floor(rgb.X) / 127, MathF.Floor(rgb.Y) / 127, MathF.Floor(rgb.Z) / 127, 1);
+                Vector3 rgb = fade < 0 ? sprite.Color : sprite.Color * fade / 256;
+                Vector4 color = new(MathF.Floor(rgb.X) / divisor, MathF.Floor(rgb.Y) / divisor, MathF.Floor(rgb.Z) / divisor, 1);
                 Vector2 start = sprite.Center - effect.Size * 2;
                 Vector2 corner = center + right * start.X + down * start.Y;
                 Vector2 u = right * effect.Size.X * 4;
@@ -113,7 +120,7 @@ public sealed partial class Ff9FieldRenderer
         }
     }
 
-    private TriangleMaterial SpriteMaterial(FieldSps effect, string origin, int mode, Vector4 clip)
+    private PixelImage SpritePage(FieldSps effect, string origin)
     {
         var key = (effect.TexturePage, effect.Palette);
         if (!pages.TryGetValue(key, out PixelImage? image))
@@ -124,14 +131,6 @@ public sealed partial class Ff9FieldRenderer
             pages.Add(key, image);
         }
 
-        TriangleBlend blend = mode switch
-        {
-            0 => TriangleBlend.HalfAdd,
-            1 => TriangleBlend.Add,
-            2 => TriangleBlend.Subtract,
-            3 => TriangleBlend.QuarterAdd,
-            _ => TriangleBlend.Alpha
-        };
-        return new TriangleMaterial(image, blend, TriangleDepthComparison.LessEqual, mode is 0 or > 3, 0.1f, TriangleSampler.PointWrap) { ClipRectangle = clip };
+        return image;
     }
 }

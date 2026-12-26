@@ -167,6 +167,8 @@ public sealed class BattleUnit
     public int HiddenMeshes { get; internal set; }
     internal bool EnteredAlive { get; }
     public bool Expelled { get; internal set; }
+    public BattleKnockoutPose? Knockout { get; internal set; }
+    internal bool FellFromLowHp { get; private set; }
     public bool Alive => Hp > 0 && !Has(BattleCondition.Death);
     public bool CanAct => Charging && !Has(BattleCondition.Venom | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Charging => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Stop | BattleCondition.Jump);
@@ -192,6 +194,10 @@ public sealed class BattleUnit
 
     internal void UpdateHealth()
     {
+        if (Hp == 0 && !Has(BattleCondition.Death))
+        {
+            FellFromLowHp = Has(BattleCondition.LowHp);
+        }
         Status &= ~(uint)(BattleCondition.Death | BattleCondition.LowHp);
         if (Hp == 0)
         {

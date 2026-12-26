@@ -8,6 +8,48 @@ internal sealed partial class Ff9Scene
 {
     private UnitySpriteSheet? faces;
 
+    private void DrawSelection(PartySelection selection, GameProgress progress, Rectangle bounds, float size, int margin, string confirm, string cancel)
+    {
+        bounds.Inflate(-margin, -margin);
+        int width = bounds.Width / 3;
+        int row = bounds.Height / 5;
+        if (width <= 4 * margin || row <= 3 * margin)
+        {
+            return;
+        }
+        faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
+        for (int i = 0; i < selection.Slots.Length; i++)
+        {
+            int column = i / PartySelection.PartySize;
+            Rectangle box = new(bounds.Left + column * width, bounds.Top + i % PartySelection.PartySize * row, width, row);
+            Panel(box, margin);
+            int slot = selection.Slots[i];
+            if (slot >= 0)
+            {
+                PartyMember hero = progress.Party.Members[slot];
+                string sprite = resources.Catalog.Portraits[hero.SerialId];
+                int height = Math.Min(row - 2 * margin, width / 3);
+                Rectangle portrait = new(box.Left + margin, box.Top + margin, faces.WidthForHeight(sprite, height), height);
+                faces.Draw(batch, sprite, portrait);
+                string name = progress.CharacterName(resources, hero);
+                Color color = selection.Fixed(slot) ? Color.Gray : i == selection.Cursor || i == selection.Picked ? Accent : Color.White;
+                text.DrawLineClipped(batch, name, size, new Vector2(portrait.Right + margin, portrait.Top), color, box);
+                text.DrawLineClipped(batch, $"HP {hero.Hp}/{hero.MaxHp}", size * 0.8f, new Vector2(portrait.Right + margin, box.Center.Y), color, box);
+            }
+            if (selection.Cursor == i || selection.Picked == i)
+            {
+                general.Draw(batch, "cursor_hand_choice", new Rectangle(box.Left - margin, box.Center.Y - margin, margin * 3, margin * 2));
+            }
+        }
+
+        Rectangle footer = new(bounds.Left, bounds.Top + row * 4, width * 3, row);
+        Panel(footer, margin);
+        string finish = selection.Picked.HasValue ? "Cancel" : selection.CanAccept(progress.Party) ? "Finish" : "Choose a party able to fight";
+        text.DrawLineClipped(batch, $"Party  ·  {selection.Required} required", size, new Vector2(footer.Left + margin, footer.Top + margin), Accent, footer);
+        text.DrawLineClipped(batch, "Reserves", size, new Vector2(footer.Left + width + margin, footer.Top + margin), Accent, footer);
+        text.DrawLineClipped(batch, $"{confirm}  Select or swap     {cancel}  {finish}", size * 0.9f, new Vector2(footer.Left + margin, footer.Center.Y), Color.White, footer);
+    }
+
     private void DrawParty(PartyMenu menu, GameProgress progress, Rectangle bounds, float size, int margin, string confirm, string cancel)
     {
         int row = (int)Math.Ceiling(size * 1.5f);

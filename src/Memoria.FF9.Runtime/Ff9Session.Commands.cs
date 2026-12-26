@@ -374,6 +374,9 @@ public sealed partial class Ff9Session
                 }
                 break;
             }
+            case 0xb2:
+                State.Selection = PartySelection.Open(Progress.Party, args.Byte(), args.UInt16());
+                return EventResult.Stop;
             case 0xb4:
                 Progress.Party.SetReserve(args.UInt16());
                 break;
@@ -500,6 +503,16 @@ public sealed partial class Ff9Session
             {
                 int menu = args.Byte();
                 int index = args.Byte();
+                if (menu == 0)
+                {
+                    State.Menu = new PartyMenu();
+                    return EventResult.Stop;
+                }
+                if (menu == 4 && index == 0)
+                {
+                    State.SavePrompt = true;
+                    return EventResult.Stop;
+                }
                 if (menu == 2)
                 {
                     State.Shop = new ShopMenu { Shop = index };
@@ -511,6 +524,7 @@ public sealed partial class Ff9Session
                     throw new NotSupportedException($"Unsupported event menu {menu}.");
                 }
                 State.Naming = Progress.Party.Find(index)?.Slot ?? throw new InvalidDataException($"Unknown name entry {index}.");
+                State.NameDraft = null;
                 return EventResult.Stop;
             }
             case 0xe7:
@@ -647,7 +661,8 @@ public sealed partial class Ff9Session
                 OverlayPosition origin = State.OverlayPositions.GetValueOrDefault(index, overlay.Origin);
                 int x = Math.Clamp((int)(short)(origin.X + args.Int16()), overlay.MinX, overlay.MaxX);
                 int y = Math.Clamp((int)(short)(origin.Y + args.Int16()), overlay.MinY, overlay.MaxY);
-                State.OverlayPositions[index] = new OverlayPosition(x, y, (ushort)(origin.Depth + args.Int16()));
+                int depth = Field.MoveDepth(index, origin.Depth, args.Int16());
+                State.OverlayPositions[index] = new OverlayPosition(x, y, depth);
                 break;
             }
             case 0x4c:
@@ -667,9 +682,30 @@ public sealed partial class Ff9Session
                 }
                 break;
             }
+            case 0xd8:
+            {
+                int strength = args.Byte();
+                int speed = args.Byte();
+                Progress.RainStrength = strength;
+                State.Rain = strength == 0 && speed > 0 && State.Rain is { } previous
+                    ? previous with { Speed = speed, HoldFrame = State.Frame }
+                    : new FieldRain(Math.Min(strength, 130), speed, State.Frame);
+                break;
+            }
             case 0xd4:
                 owner.ParentOffset = new(-args.Int16(), -args.Int16(), -args.Int16());
                 break;
+            case 0xe4:
+            {
+                int index = args.Byte();
+                bool enabled = args.Byte() != 0;
+                int speed = args.Int16();
+                int displacement = args.Int16();
+                bool offsetAlongX = args.Byte() != 0;
+                OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(GetOverlay(index)));
+                State.OverlayMotions[index] = motion.WithOffsetScroll(enabled, speed, displacement, offsetAlongX, State.Frame);
+                break;
+            }
             case 0xe6:
             {
                 int index = args.Byte();
@@ -709,7 +745,7 @@ public sealed partial class Ff9Session
                 FieldOverlay overlay = GetOverlay(index);
                 OverlayMotion motion = State.OverlayMotions.GetValueOrDefault(index, OverlayMotion.Initial(overlay));
                 int flag = opcode == 0x5c ? 4 : 8;
-                State.OverlayMotions[index] = new OverlayMotion(enabled ? motion.Flags | flag : motion.Flags & ~flag, x, y, State.Frame);
+                State.OverlayMotions[index] = motion with { Flags = enabled ? motion.Flags | flag : motion.Flags & ~flag, DeltaX = x, DeltaY = y, StartFrame = State.Frame };
                 break;
             }
             case 0x5e:

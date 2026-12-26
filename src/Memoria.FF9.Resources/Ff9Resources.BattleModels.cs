@@ -48,7 +48,7 @@ public sealed partial class Ff9Resources
 
     public UnityModel ReadWeapon(string name)
     {
-        int id = Catalog.BattleModels.Resolve(name);
+        int id = Catalog.Geometry.Resolve(name);
         UnityArchive source = Bundle(2);
         return UnityModel.Read(source, Find(source, $"assets/resources/battlemap/battlemodel/6/{id}/{id}.fbx"));
     }

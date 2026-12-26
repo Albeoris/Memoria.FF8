@@ -21,7 +21,39 @@ public readonly record struct OverlayWindow(int X, int Y, int Width, int Height,
 
 public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, int StartFrame)
 {
-    public static OverlayMotion Initial(FieldOverlay overlay) => new(overlay.Flags, overlay.ScrollX, overlay.ScrollY, 0);
+    // The alternate axis supplies a displacement per full revolution, in pixels.
+    public bool OffsetAlongX { get; init; }
+
+    public static OverlayMotion Initial(FieldOverlay overlay) => new(overlay.Flags, overlay.ScrollX, overlay.ScrollY, 0) { OffsetAlongX = overlay.OffsetAlongX };
+
+    public OverlayMotion WithOffsetScroll(bool enabled, int speed, int displacement, bool offsetAlongX, int frame)
+    {
+        int flags = enabled ? Flags | 128 : Flags & ~128;
+        return new OverlayMotion(flags, offsetAlongX ? displacement : speed, offsetAlongX ? speed : displacement, frame) { OffsetAlongX = offsetAlongX };
+    }
+
+    public Vector2 WrapTile(FieldOverlay overlay, Vector2 screenOrigin, Vector2 sprite, Vector2 anchor, OverlayWindow window)
+    {
+        int extent = OffsetAlongX ? overlay.Height : overlay.Width;
+        int crossExtent = OffsetAlongX ? overlay.Width : overlay.Height;
+        if (extent <= 0 || crossExtent <= 0)
+        {
+            return screenOrigin + sprite;
+        }
+
+        // At the seam the next strip starts one displacement away. Apply that
+        // change to each tile crossing the edge, including reverse motion.
+        int displacement = OffsetAlongX ? DeltaX : DeltaY;
+        float start = (OffsetAlongX ? window.Height : window.Width) - extent;
+        float phase = ((OffsetAlongX ? screenOrigin.Y : screenOrigin.X) - start) % extent + start;
+        float position = phase + (OffsetAlongX ? sprite.Y : sprite.X);
+        float turns = MathF.Floor((position + 16) / extent);
+        float drift = (phase * displacement / extent) % crossExtent - turns * displacement;
+        float wrapped = position - turns * extent;
+        return OffsetAlongX
+            ? new Vector2(screenOrigin.X + sprite.X + drift, anchor.Y + window.Y + wrapped)
+            : new Vector2(anchor.X + window.X + wrapped, screenOrigin.Y + sprite.Y + drift);
+    }
 
     public Vector2 Offset(FieldOverlay overlay, Vector2 cameraDelta, int frame, OverlayWindow? viewport = null)
     {
@@ -31,7 +63,15 @@ public readonly record struct OverlayMotion(int Flags, int DeltaX, int DeltaY, i
         }
         if ((Flags & 4) == 0)
         {
-            return default;
+            if ((Flags & 128) == 0)
+            {
+                return default;
+            }
+
+            int ticks = frame - StartFrame;
+            return OffsetAlongX
+                ? new Vector2(0, cameraDelta.Y + Loop(ticks, DeltaY, overlay.Height))
+                : new Vector2(cameraDelta.X + Loop(ticks, DeltaX, overlay.Width), 0);
         }
         // Moving axes follow the camera when anchored to the screen. A window's
         // fixed-point alpha sets how much of the camera displacement to undo.

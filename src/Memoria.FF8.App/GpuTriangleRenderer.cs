@@ -811,6 +811,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         float multiplier = material.Blend == TriangleBlend.HalfAdd ? -1f : material.Blend == TriangleBlend.QuarterAdd ? 0.25f : 1;
         effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is not null || hasDeviceTexture ? 1 : 0, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
+        effect.Parameters["CoverageParameters"].SetValue(new Vector2(material.PremultiplyAlpha ? 1 : 0, material.MinimumCoveredColor));
         effect.Parameters["AlphaParameters"].SetValue(new Vector4(material.MinimumAlpha, material.MaximumAlpha, material.MinimumReciprocalW, multiplier));
         float alternatePaletteScale = 0;
         if (material.NativeAlternatePaletteShift is byte paletteShift)
@@ -1159,8 +1160,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             ColorDestinationBlend = blend switch
             {
                 TriangleBlend.Replace => Microsoft.Xna.Framework.Graphics.Blend.Zero,
-                TriangleBlend.SourceAlphaBoth => Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha,
-                TriangleBlend.Alpha or TriangleBlend.HalfAdd => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha,
+                TriangleBlend.SourceAlphaBoth or TriangleBlend.OneSourceAlpha => Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha,
+                TriangleBlend.Alpha or TriangleBlend.HalfAdd or TriangleBlend.PremultipliedAlpha => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha,
                 TriangleBlend.Screen => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceColor,
                 _ => Microsoft.Xna.Framework.Graphics.Blend.One
             },

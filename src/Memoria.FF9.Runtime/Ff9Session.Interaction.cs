@@ -65,7 +65,7 @@ public sealed partial class Ff9Session
         return distance;
     }
 
-    private static int TalkAngle(FieldActor player, FieldActor talk)
+    private int TalkAngle(FieldActor player, FieldActor talk)
     {
         Vector3 offset = talk.Position - player.Position;
         return SignedAngle(Angle(offset.X, offset.Z) - player.Direction * 16 - player.WalkRemainder);

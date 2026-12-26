@@ -163,8 +163,11 @@ public readonly record struct PlayerContact(int Timer, bool Recent)
     }
 }
 
+public readonly record struct FieldRain(int Strength, int Speed, int StartFrame, int? HoldFrame = null);
+
 public sealed partial class FieldState
 {
+    public FieldRain? Rain { get; set; }
     public PlayerContact Contact { get; set; }
     public FieldEncounterState Encounters { get; set; } = new();
     public int ActiveTimeEventIcon { get; set; }
@@ -183,6 +186,9 @@ public sealed partial class FieldState
     public bool ReturningFromBattle { get; set; }
     public OverlayAnimation[] Animations { get; set; } = [];
     public int? Naming { get; set; }
+    public string? NameDraft { get; set; }
+    public bool SavePrompt { get; set; }
+    public PartySelection? Selection { get; set; }
     public CameraScroll? Scroll { get; set; }
     public bool CameraActive { get; set; } = true;
     public bool CameraUnlocked { get; set; }
@@ -234,6 +240,7 @@ public sealed partial class GameProgress
     public int LastBattle { get; set; }
     public int LastFieldEncounter { get; set; }
     public int BattleResult { get; set; }
+    public int RainStrength { get; set; }
     public GameplayRandom Random { get; set; } = new();
     public Dictionary<int, string> Names { get; set; } = [];
     public PartyState Party { get; set; } = new();

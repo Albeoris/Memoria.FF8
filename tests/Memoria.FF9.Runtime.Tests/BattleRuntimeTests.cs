@@ -34,6 +34,7 @@ public static class BattleRuntimeTests
         TestControls(opening, resources.Party);
         TestCommandMenu(opening, resources.Party);
         TestSpellMenu(opening, resources.Party);
+        TestSpellChoice(resources);
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
         BattleProgressTests.TestInstalled(resources);
@@ -374,6 +375,62 @@ public static class BattleRuntimeTests
         {
             battle.Tick(new FieldInput(buttons));
             battle.Tick();
+        }
+    }
+
+    private static void TestSpellChoice(Ff9Resources resources)
+    {
+        BattleResources encounter = resources.LoadBattle(226);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [1, -1, -1, -1];
+        progress.Party.Members[1].Abilities = [25, 33, 34];
+        Ff9Battle battle = Ready(encounter);
+        IBattleEventHost host = battle;
+        host.WriteMember(4, 51, 4);
+        host.WriteMember(4, 76, 8);
+        host.WriteMember(5, 52, 0);
+        Require(Select() == 34, "strongest affordable spell exploits a weakness");
+        host.WriteMember(0, 38, 6);
+        Require(Select() == 33, "weaker spell when MP is low");
+        host.WriteMember(0, 38, 30);
+        host.WriteMember(4, 49, 4);
+        Require(Select() == 25, "do not heal an absorbing target");
+        host.WriteMember(4, 48, 1);
+        Require(Select() == -1, "no safe spell against immunity and absorption");
+        host.WriteMember(4, 49, 0);
+        host.WriteMember(4, 36, 1);
+        Require(Select() == 33, "avoid paying for excess damage");
+
+        // Supply a monster with permanent Reflect before the script starts.
+        byte[] formation = new byte[8 + 56 + 116];
+        formation[0] = 7;
+        formation[1] = formation[2] = formation[9] = 1;
+        formation[64 + 7] = 0x20;
+        formation[64 + 12] = 100;
+        BattleMonster mirror = BattleScene.Read(formation).Monsters.Single();
+        battle = Ready(encounter with { Scene = encounter.Scene with { Monsters = encounter.Scene.Monsters.Select(_ => mirror).ToArray() } });
+        Require(Select() == -1 && battle.AutoPlayInput().Z == 0, "avoid casting reflected magic at the party");
+
+        Ff9Battle Ready(BattleResources scene)
+        {
+            Ff9Battle next = new(scene, progress, resources.Party, new byte[2048], seed: 1);
+            ((IBattleEventHost)next).WriteMember(0, 40, ushort.MaxValue);
+            while (next.Frame < 20 && next.ReadySlot == null)
+            {
+                next.Tick();
+            }
+            Require(next.ReadySlot == 0, "available black mage");
+            return next;
+        }
+
+        int Select()
+        {
+            battle.Tick(new FieldInput(0, 0, 1));
+            ulong before = progress.Random.State;
+            int id = battle.SelectedAbility;
+            Require(id == battle.SelectedAbility && progress.Random.State == before, "preview preserves random state");
+            return id;
         }
     }
 

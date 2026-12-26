@@ -15,9 +15,13 @@ public static partial class UnityTests
         TestPixels();
         TestTypeTrees();
         TestShaderLayouts();
+        TestFieldMapManifest();
+        TestCardSheets();
+        TestManifests();
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);
+            TestInstalledFieldMaps(gameRoot);
             TestInstalledLayouts(gameRoot);
         }
     }

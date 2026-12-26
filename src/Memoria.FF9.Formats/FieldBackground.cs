@@ -52,6 +52,7 @@ public sealed record FieldOverlay(int CameraIndex, int Flags, int Width, int Hei
     public int MaxX { get; init; } = short.MaxValue;
     public int MinY { get; init; } = short.MinValue;
     public int MaxY { get; init; } = short.MaxValue;
+    public bool OffsetAlongX { get; init; }
     public bool IsVisible => (Flags & 2) != 0;
 }
 
@@ -129,6 +130,7 @@ public sealed record FieldBackground(int X, int Y, int Depth, int DepthShift, IR
             overlays[i] = new FieldOverlay(camera, overlay[0], overlay.U16(4), overlay.U16(6), overlay.I16(12), overlay.I16(14), overlay.U16(1) & 4095, overlay.I16(28), overlay.I16(30), overlay[37] >> 1, sprites)
             {
                 Origin = new OverlayPosition(overlay.I16(8), overlay.I16(10), overlay.U16(2) >> 4),
+                OffsetAlongX = (overlay[37] & 1) != 0,
                 MinX = overlay.I16(16),
                 MaxX = overlay.I16(18),
                 MinY = overlay.I16(20),

@@ -43,12 +43,12 @@ public sealed partial class Ff9FieldRenderer
         {
             TriangleMaterial video = new(image, TriangleBlend.Replace, TriangleDepthComparison.Always, false, 0, TriangleSampler.LinearClamp);
             TrianglePrimitives.Quad(target, origin, size, 1, Vector4.One, video, Vector2.One);
-            if (movie.Masks.TryGetValue(frame, out MovieMask mask))
+            bool masked = movie.Masks.TryGetValue(frame, out MovieMask mask);
+            if (masked)
             {
                 DrawMask(target, movie, mask, origin, size);
             }
-            DrawActors(target, state, background, view);
-            DrawSprites(target, state, background.DepthShift, view);
+            DrawLayers(target, state, background, view, movie: true, masked: masked);
         }
         finally
         {

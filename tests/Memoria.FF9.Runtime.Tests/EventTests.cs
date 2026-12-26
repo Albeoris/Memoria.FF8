@@ -12,6 +12,7 @@ public static class EventTests
         ValidateProgram();
         TestMapStoreGuard();
         EvaluateOperands();
+        AssignToValue();
         Branch();
         RetryAndStop();
         InterruptAndRestore();
@@ -79,6 +80,22 @@ public static class EventTests
             EventProgram malformed = EventProgram.Parse(Build(Script((0, statement))));
             ExpectInvalid(() => malformed.SuppressMapByteAssignment(0, 7, 7));
         }
+    }
+
+    private static void AssignToValue()
+    {
+        Probe host = new();
+        EventMachine machine = Machine(host, Script((0,
+        [
+            // The assignment expression produces its right operand. The left
+            // operand is the current signal value and has no backing storage.
+            5, 0xD5, 1, 122, 8, 125, 9, 0, 44, 44, 127,
+            5, 0xD5, 2, 122, 8, 44, 127,
+            5, 0xD5, 3, 125, 1, 0, 125, 8, 0, 47, 44, 127,
+            4
+        ])));
+        machine.Tick();
+        Require(machine.MapVariables[1] == 9 && machine.MapVariables[2] == 24 && machine.MapVariables[3] == 8, "assignments to computed values preserve the expression result without a store");
     }
 
     private static void EvaluateOperands()

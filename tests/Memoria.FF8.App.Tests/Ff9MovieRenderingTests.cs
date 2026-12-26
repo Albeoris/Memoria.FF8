@@ -55,7 +55,8 @@ public sealed class Ff9MovieRenderingTests
         Color[] video = Render(movie);
         Assert.Equal(new Color(10, 30, 200), video[120 * 320 + 80]);
         actor.Flags = 1;
-        Color[] full = Render(movie with { Masks = new Dictionary<int, MovieMask>() });
+        // Keep the movie pass's own coverage threshold and culling when comparing the visible half.
+        Color[] full = Render(movie with { ReadSheet = _ => new UnityTexture2D("clear", 1, 1, 1, 1, [0]) });
         Color[] clipped = Render(movie);
         int hidden = 0;
         int visible = 0;

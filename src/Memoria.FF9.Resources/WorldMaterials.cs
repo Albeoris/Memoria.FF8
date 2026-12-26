@@ -40,7 +40,8 @@ public sealed class WorldMaterial
             "WaterShrine_mat" or "quicksand_mat" => 0.007f,
             _ => 0
         };
-        return offset + new Vector2(0, frame * rate % 1);
+        int elapsed = Math.Max(frame, WorldResources.StartupFrames) - WorldResources.StartupFrames;
+        return offset + new Vector2(0, elapsed * rate % 1);
     }
 
     public UnityTexture2D TextureAt(int frame)
@@ -53,11 +54,14 @@ public sealed class WorldMaterial
             return frames[shift] ??= paletteFrame(shift);
         }
 
-        int tick = period == 0 ? 0 : frame / period;
-        if (reverse)
+        int elapsed = Math.Max(0, frame - WorldResources.StartupFrames);
+        int tick = period == 0 ? 0 : elapsed / period;
+        if (reverse && period > 0 && elapsed > 0)
         {
+            // Both beaches start at frame zero. The second tests counter + 2 before taking the remainder.
+            int phase = WorldResources.StartupFrames - 1 + (Name == "Beach2" ? 2 : 0);
             int last = frames.Length - 1;
-            tick = (tick + (Name == "Beach2" ? 2 : 0)) % (last * 2);
+            tick = (int)(((long)elapsed + phase) / period - phase / period) % (last * 2);
             tick = last - Math.Abs(tick - last);
         }
         return frames[tick % frames.Length]!;
@@ -66,10 +70,12 @@ public sealed class WorldMaterial
 
 public sealed partial class WorldResources
 {
+    public const int StartupFrames = 5;
+    public WorldTextureAnimations TextureAnimations { get; }
+
     private readonly Dictionary<WorldMesh, UnityObject> meshOwners = [];
     private readonly Dictionary<WorldMesh, WorldMaterial> meshMaterials = [];
     private readonly Dictionary<long, WorldMaterial> materials = [];
-    private readonly int[] beachPeriods;
     private readonly Dictionary<long, UnityTexture2D> detailTextures = [];
 
     public WorldMaterial Material(WorldMesh mesh)
@@ -141,8 +147,8 @@ public sealed partial class WorldResources
         UnityObject texture = Local(main.Texture, 28);
         int period = name switch
         {
-            "Beach1" => beachPeriods[0],
-            "Beach2" => beachPeriods[1],
+            "Beach1" => TextureAnimations.Frames[0].Speed,
+            "Beach2" => TextureAnimations.Frames[1].Speed,
             "Sea6" => 4,
             "Sea1" or "Sea2" or "Sea3" or "Sea4" or "Sea5" or "River" or "RiverJoint" => 5,
             _ => 0
