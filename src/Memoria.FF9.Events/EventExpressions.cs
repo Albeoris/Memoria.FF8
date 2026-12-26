@@ -15,7 +15,7 @@ public sealed partial class EventMachine
         internal static Operand Number(int value) => new(value << 6 >> 6);
     }
 
-    internal int Evaluate(EventObject thread)
+    internal int Evaluate(EventObject thread, bool suppressStore = false)
     {
         Stack<Operand> stack = new();
         while (true)
@@ -81,8 +81,11 @@ public sealed partial class EventMachine
                         value = Binary(arithmetic, Read(destination), value);
                     }
 
-                    Write(destination, value);
-                    stack.Push(Operand.Number(value));
+                    if (!suppressStore)
+                    {
+                        Write(destination, value);
+                    }
+                    stack.Push(Operand.Number(suppressStore ? 0 : value));
                     break;
                 }
                 case 12 or 13 or 14 or 16 or 42 or 80 or 81 or 98 or 99:

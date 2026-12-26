@@ -81,6 +81,12 @@
   <data name="Core.Ff7Title" xml:space="preserve">
     <value>Memoria — FINAL FANTASY VII (experimental)</value>
   </data>
+  <data name="Core.Ff9Choice" xml:space="preserve">
+    <value>FINAL FANTASY IX · Experimental</value>
+  </data>
+  <data name="Core.Ff9Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY IX (experimental)</value>
+  </data>
   <data name="Core.Ff8FilesRequired" xml:space="preserve">
     <value>Select English Steam (2013) game files including FF8_EN.exe and Data/lang-en, or English Steam Remastered game files including main.zzz, other.zzz and FFVIII_EFIGS.dll. Remastered support is partial.</value>
   </data>
@@ -231,7 +237,7 @@ Keep copyright, license and other notices alongside the tools. Use native {3} bu
     <value>{0} did not report a successful FFmpeg tool version. Install a matching native {1} LGPL pair.</value>
   </data>
   <data name="Core.GameChoiceHelp" xml:space="preserve">
-    <value>Choose the game to launch. Both resource installations are kept.</value>
+    <value>Choose the game to launch. Memoria remembers the folder for each game.</value>
   </data>
   <data name="Core.GameInstallation" xml:space="preserve">
     <value>Game installation</value>
@@ -995,6 +1001,36 @@ If update recovery failed, keep the .memoria-update folder and its backups, clos
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
     <value>FINAL FANTASY VII runs on its own. To switch worlds from the in-game Debug Menu at a save point, also select a FINAL FANTASY VIII installation.</value>
+  </data>
+  <data name="Ff9.BrowseTitle" xml:space="preserve">
+    <value>Select installed FINAL FANTASY IX resources</value>
+  </data>
+  <data name="Ff9.Continue" xml:space="preserve">
+    <value>Continue from the FFIX quick save</value>
+  </data>
+  <data name="Ff9.Experimental" xml:space="preserve">
+    <value>EXPERIMENTAL</value>
+  </data>
+  <data name="Ff9.MissingResource" xml:space="preserve">
+    <value>The selected folder is missing {0}. Choose the root folder of your FFIX installation.</value>
+  </data>
+  <data name="Ff9.NewGameLanguage" xml:space="preserve">
+    <value>New game language</value>
+  </data>
+  <data name="Ff9.Platform" xml:space="preserve">
+    <value>Playing FFIX requires Windows x64.</value>
+  </data>
+  <data name="Ff9.Requirements" xml:space="preserve">
+    <value>Select the Steam installation with its original 64-bit battle effects plugin.</value>
+  </data>
+  <data name="Ff9.SaveError" xml:space="preserve">
+    <value>Cannot read the FFIX quick save. Clear the Continue checkbox to start a new game.</value>
+  </data>
+  <data name="Ff9.SaveHelp" xml:space="preserve">
+    <value>Save outside battle to continue in the same language. Starting a new game keeps the previous quick save until you save again.</value>
+  </data>
+  <data name="Ff9.Scope" xml:space="preserve">
+    <value>Explore the opening of the game. Later areas may be incomplete.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Maintenance, {0}</value>

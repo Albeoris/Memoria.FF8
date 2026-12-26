@@ -8,6 +8,24 @@ namespace Memoria.FF9.Runtime.Tests;
 
 public static partial class WorldTests
 {
+    private static void TestSpriteOrientation()
+    {
+        WorldSprite sprite = new() { Id = 20, Size = 4096, Position = new Vector3(10, 20, 30) };
+        Vector3 right = Vector3.Transform(Vector3.UnitX * WorldGrid.FixedPointScale, sprite.Transform());
+        Require(right == sprite.Position + Vector3.UnitX, "world sprite uses world axes");
+        sprite.Id = 16;
+        sprite.Age = 2;
+        Matrix4x4 first = sprite.Transform();
+        Require(first.Translation == sprite.Position + new Vector3(0, 400f / 256, 0) && Math.Abs(first.M22) < 0.00001f, "flat rotating sprite height");
+        sprite.Reverse = true;
+        Require(sprite.BlendRate == 2 && first != sprite.Transform(), "alternate sprite orientation and blend mode");
+        sprite.Id = 25;
+        sprite.Position = new Vector3(196657f / 256, 0, -81774f / 256 - 1);
+        Require(sprite.Transform().M13 == 0, "oriented emitter on the target meridian");
+        sprite.Position -= Vector3.UnitX;
+        Require(sprite.Transform().M13 != 0, "oriented emitter off the target meridian");
+    }
+
     private static void TestMaterials(Dictionary<string, WorldMaterial> materials)
     {
         Require(materials.Count == 17 && materials["Terrain"] is { Shader: "WorldMap/Terrain", Detail.Width: 512 }, "world material and detail texture bindings");
@@ -32,6 +50,9 @@ public static partial class WorldTests
         Require(first.Cameras.Select(0, 0, 864, 0).Height < first.Cameras.Select(0, 0, 864, 1).Height, "camera pose blend");
         Require(first.WeatherAt(new Vector3(1291, 0, -928), 4) == first.Weather[2] && first.WeatherAt(new Vector3(500, 0, -790), 4) == first.Weather[1], "regional sky and fog");
         Require(first.Shadow.Width == 64 && first.Clouds.Height == 512, "world atmosphere and shadow resources");
+        Require(first.SkyDome.Vertices.Length == 643 && first.CloudDome.Vertices.Length == 1899 && first.CloudDome.Material?.Scale == new Vector2(3, 4), "installed sky and cloud mesh transforms");
+        Require(first.ShadowPlane.Vertices.Length == 4 && first.ShadowPlane.Vertices.All(point => MathF.Abs(point.Y) < 0.0001f) && first.ShadowPlane.Material?.Properties?.Floats["_Alpha"] is > 0.51f and < 0.52f, "built-in shadow plane and material");
+        Require(first.Weather[0].Light0.X == 1012f / 4096 && first.Weather[2].ShadowFactor == 1296f / 4096 && first.Weather[0].Ambient == new Vector3(207, 207, 247) / 255, "ambient, directional and shadow factors");
         Require(first.SpriteBank.Palettes.SetEquals(Enumerable.Range(0x3f90, 11)), "world texture bank palette directory");
         Require(first.SpritePass(1) is { QueueIndex: 3100, Blend: "One One", BlendOperation: "Add", DepthWrite: "Off" }, "installed additive world sprite shader");
         Require(first.SpritePass(2) is { QueueIndex: 3000, BlendOperation: "RevSub", DepthWrite: "Off" }, "installed subtractive world sprite shader");

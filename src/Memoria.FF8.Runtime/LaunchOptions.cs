@@ -89,6 +89,7 @@ public sealed record LaunchOptions
         return argument switch
         {
             "--media-tools" => this with { MediaToolsDirectory = Path.GetFullPath(value()) },
+            "--graphics-backend" => this with { RequestedGraphicsBackend = GraphicsBackendSelection.Parse(value()) },
             "--exit-after" => this with { ExitAfterSeconds = double.Parse(value(), System.Globalization.CultureInfo.InvariantCulture) },
             "--capture-frame" => this with { CaptureFramePath = Path.GetFullPath(value()) },
             "--capture-after" => this with { CaptureAfterSeconds = double.Parse(value(), System.Globalization.CultureInfo.InvariantCulture) },
@@ -151,7 +152,6 @@ public sealed record LaunchOptions
                 "--movie-time" => options with { InitialState = options.InitialState with { MovieSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) } },
                 "--open-mod-manager" => options with { OpenModManager = true },
                 "--validate" => options with { ValidateOnly = true },
-                "--graphics-backend" => options with { RequestedGraphicsBackend = GraphicsBackendSelection.Parse(Value()) },
                 "--control-dir" => options with { ControlDirectory = Path.GetFullPath(Value()) },
                 "--control-exclusive" => options with { ControlExclusive = true },
                 "--update-control-dir" => options with { UpdateControlDirectory = Path.GetFullPath(Value()) },

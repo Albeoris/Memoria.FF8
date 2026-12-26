@@ -70,6 +70,7 @@ internal static class Ff9Command
             throw new ArgumentException("Choose a separate output file to preserve the input save.");
         }
 
+        GraphicsHostReadiness.RequireBackend(options.RequestedGraphicsBackend);
         using Ff9Resources resources = new(root, language);
         Ff9Session session = resume == null ? Ff9Session.NewGame(resources) : Ff9Session.Restore(resources, File.ReadAllBytes(resume));
         if (!headless)

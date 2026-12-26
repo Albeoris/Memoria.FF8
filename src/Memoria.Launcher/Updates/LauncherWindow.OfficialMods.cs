@@ -157,7 +157,11 @@ internal sealed partial class LauncherWindow
 
     private async Task ManageOfficialModsAsync()
     {
-        if (selectedGame.SelectedIndex == 1 || runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
+        if (SelectedGame == LauncherGame.Ff9)
+        {
+            return;
+        }
+        if (SelectedGame == LauncherGame.Ff7 || runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
         {
             launcherPages.SelectedIndex = 1;
             await InitializeLauncherModsAsync();

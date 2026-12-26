@@ -389,11 +389,12 @@ public sealed partial class Ff9Session
                 break;
             case 0x62:
             case 0xd9:
+            case 0xdb:
             case 0xf1:
             case 0xf2:
             {
                 PartyMember? member = Progress.Party.Find(args.Byte());
-                int value = opcode is 0x62 or 0xd9 ? args.Byte() : args.Int16();
+                int value = opcode is 0x62 or 0xd9 or 0xdb ? args.Byte() : args.Int16();
                 if (member == null)
                 {
                     break;
@@ -405,6 +406,9 @@ public sealed partial class Ff9Session
                         break;
                     case 0xd9:
                         member.Status &= ~value;
+                        break;
+                    case 0xdb:
+                        member.VictoryPose = (byte)value;
                         break;
                     case 0xf1:
                         member.Hp = Math.Clamp(value, 0, member.MaxHp);

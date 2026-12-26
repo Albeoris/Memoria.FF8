@@ -81,6 +81,12 @@
   <data name="Core.Ff7Title" xml:space="preserve">
     <value>Memoria — FINAL FANTASY VII (экспериментально)</value>
   </data>
+  <data name="Core.Ff9Choice" xml:space="preserve">
+    <value>FINAL FANTASY IX · Экспериментально</value>
+  </data>
+  <data name="Core.Ff9Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY IX (экспериментально)</value>
+  </data>
   <data name="Core.Ff8FilesRequired" xml:space="preserve">
     <value>Выберите файлы английской версии Steam (2013) с FF8_EN.exe и Data/lang-en или Steam Remastered с main.zzz, other.zzz и FFVIII_EFIGS.dll. Поддержка Remastered частичная.</value>
   </data>
@@ -231,7 +237,7 @@ FFmpeg — отдельная сторонняя зависимость под �
     <value>{0} не сообщил действительную версию FFmpeg. Установите совместимую нативную пару {1} под LGPL.</value>
   </data>
   <data name="Core.GameChoiceHelp" xml:space="preserve">
-    <value>Выберите игру для запуска. Обе установки сохраняются.</value>
+    <value>Выберите игру для запуска. Memoria запоминает папку каждой игры.</value>
   </data>
   <data name="Core.GameInstallation" xml:space="preserve">
     <value>Установка игры</value>
@@ -995,6 +1001,36 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
     <value>В FINAL FANTASY VII можно играть отдельно. Чтобы переключаться между мирами через меню отладки в точке сохранения, также укажите папку установки FINAL FANTASY VIII.</value>
+  </data>
+  <data name="Ff9.BrowseTitle" xml:space="preserve">
+    <value>Выберите установленные ресурсы FINAL FANTASY IX</value>
+  </data>
+  <data name="Ff9.Continue" xml:space="preserve">
+    <value>Продолжить с быстрого сохранения FFIX</value>
+  </data>
+  <data name="Ff9.Experimental" xml:space="preserve">
+    <value>ЭКСПЕРИМЕНТАЛЬНЫЙ РЕЖИМ</value>
+  </data>
+  <data name="Ff9.MissingResource" xml:space="preserve">
+    <value>В выбранной папке нет файла {0}. Выберите корневую папку установленной FFIX.</value>
+  </data>
+  <data name="Ff9.NewGameLanguage" xml:space="preserve">
+    <value>Язык новой игры</value>
+  </data>
+  <data name="Ff9.Platform" xml:space="preserve">
+    <value>Для запуска FFIX требуется Windows x64.</value>
+  </data>
+  <data name="Ff9.Requirements" xml:space="preserve">
+    <value>Выберите папку версии Steam с оригинальным 64-разрядным модулем боевых эффектов.</value>
+  </data>
+  <data name="Ff9.SaveError" xml:space="preserve">
+    <value>Не удалось прочитать быстрое сохранение FFIX. Чтобы начать новую игру, снимите флажок «Продолжить».</value>
+  </data>
+  <data name="Ff9.SaveHelp" xml:space="preserve">
+    <value>Сохраняйтесь вне боя. При продолжении загрузится язык сохранения. Новая игра заменит быстрое сохранение только при следующей записи.</value>
+  </data>
+  <data name="Ff9.Scope" xml:space="preserve">
+    <value>Доступно начало игры. Дальнейшее прохождение может быть неполным.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Обслуживание, {0}</value>

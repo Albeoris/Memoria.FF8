@@ -20,6 +20,14 @@ public sealed partial class Ff9Battle
         }
 
         BattleUnit? enemy = Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
+        if (enemy != null && OpeningTent(enemy) is int item)
+        {
+            return ChooseItem(item, enemy);
+        }
+        if (_choices.Count > 0)
+        {
+            return PressMenu(Ff9Session.CancelButton);
+        }
         int spell = FindSpell(actor);
         bool exploitsWeakness = enemy != null && spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
         bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
@@ -97,6 +105,55 @@ public sealed partial class Ff9Battle
         return spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
     }
 
+    private int? OpeningTent(BattleUnit enemy)
+    {
+        // A tent heals its target. Risk the status roll only before damage
+        // against a stronger lone opponent vulnerable to both ailments.
+        const BattleCondition ailments = BattleCondition.Blind | BattleCondition.Silence;
+        if (enemy.Hp != enemy.MaxHp || enemy.Has(ailments) || (enemy.ImmuneStatuses & (uint)ailments) != 0 ||
+            Units.Any(unit => unit != enemy && IsEnemyTarget(unit)) || enemy.Monster!.MaxHp <= Units.Where(unit => unit.IsPlayer).Sum(unit => unit.MaxHp))
+        {
+            return null;
+        }
+        int tent = FindItem(76);
+        if (tent < 0 || _actions.Any(action => action.Program == 76) || RestorativePending(enemy))
+        {
+            return null;
+        }
+        return tent;
+    }
+
+    private FieldInput ChooseItem(int item, BattleUnit target)
+    {
+        if (_choices.Count == 0)
+        {
+            return PressMenu(Ff9Session.MenuButton);
+        }
+        int index = _choices.FindIndex(choice => choice.Kind == BattleActionKind.Item && choice.Ability == item);
+        if (index < 0 || _aiming && ChoiceIndex != index)
+        {
+            return PressMenu(Ff9Session.CancelButton);
+        }
+        if (_aiming)
+        {
+            BattleUnit[] targets = Units.Where(IsSelectable).ToArray();
+            return MoveTo(Array.IndexOf(targets, Unit(SelectedTarget)), Array.IndexOf(targets, target), targets.Length);
+        }
+        return MoveTo(ChoiceIndex, index, _choices.Count);
+
+        FieldInput MoveTo(int cursor, int destination, int count)
+        {
+            if (destination < 0)
+            {
+                return PressMenu(Ff9Session.CancelButton);
+            }
+            int steps = (destination - cursor + count) % count;
+            return PressMenu(steps == 0 ? Ff9Session.ConfirmButton : steps * 2 > count ? 0x10 : 0x40);
+        }
+    }
+
+    private FieldInput PressMenu(int button) => (_previousButtons & button) == 0 ? new FieldInput(button) : default;
+
     private FieldInput Aim(int target, int vertical, bool group = false)
     {
         return target == SelectedTarget
@@ -148,12 +205,7 @@ public sealed partial class Ff9Battle
             {
                 continue;
             }
-            int reserved = _commands.Count(command => command.Kind == BattleActionKind.Item && command.Ability == id);
-            if (CurrentTiming is { Kind: BattleActionKind.Item } pending && pending.Ability == id && pending.Impact >= Frame)
-            {
-                reserved++;
-            }
-            if (_progress.ItemCount(id) > reserved)
+            if (AvailableItemCount(id) > 0)
             {
                 return first + i;
             }
@@ -170,42 +222,13 @@ public sealed partial class Ff9Battle
 
     private int FindSpell(BattleUnit actor)
     {
-        if (actor.Member is not PartyMember member || actor.Has(BattleCondition.Silence))
+        foreach (BattleChoice choice in LearnedSpells(actor))
         {
-            return -1;
-        }
-
-        int[] commands = _catalog.Menus[member.MenuType];
-        int[] current = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : commands;
-        for (int i = 0; i < commands.Length; i++)
-        {
-            int[] standard = _catalog.Commands[commands[i]].Abilities;
-            int[] available = _catalog.Commands[current[i]].Abilities;
-            for (int j = 0; j < Math.Min(standard.Length, available.Length); j++)
+            if (_catalog.Abilities[choice.Ability].Program is 9 or 10 or 19 or 63)
             {
-                int ability = available[j];
-                BattleAttack attack = _catalog.Abilities[ability];
-                if (attack.MpCost > actor.Mp)
-                {
-                    continue;
-                }
-
-                if (current[i] == 31 && attack.Program == 63)
-                {
-                    if (SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true)
-                    {
-                        return ability;
-                    }
-                    continue;
-                }
-
-                if (member.Abilities.Contains(standard[j]) && attack.Program is 9 or 10 or 19)
-                {
-                    return ability;
-                }
+                return choice.Ability;
             }
         }
-
         return -1;
     }
 }

@@ -99,7 +99,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         for (int i = 0; i < formation.Spawns.Count; i++)
         {
             BattleSpawn spawn = formation.Spawns[i];
-            _slots[i + 4] = new BattleUnit(i + 4, spawn, resources.Scene.Monsters[spawn.MonsterIndex]);
+            _slots[i + 4] = new BattleUnit(i + 4, spawn, resources.Scene.Monsters[spawn.MonsterIndex], catalog);
         }
 
         Units = Array.AsReadOnly(_slots.OfType<BattleUnit>().ToArray());
@@ -146,18 +146,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public int Frame { get; private set; }
     public int Phase { get; private set; }
     public int Result { get; private set; }
+    public bool VictoryPose { get; private set; }
     public bool Finished { get; private set; }
     public int? ReadySlot { get; private set; }
     public int SelectedTarget { get; private set; } = -1;
-    public int SelectedAbility => ReadySlot is int slot && SelectedTarget >= 0
-        ? SelectedAction switch
-        {
-            BattleActionKind.Item => FindRestorative(Unit(SelectedTarget)),
-            BattleActionKind.Spell => FindSpell(Unit(slot)),
-            BattleActionKind.Attack => _catalog.Commands[1].Ability,
-            _ => -1
-        }
-        : -1;
     public string? Message { get; private set; }
     public ScreenFade? Fade { get; private set; }
     public int? NextMap { get; private set; }
@@ -202,7 +194,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
         else if (ReadySlot is int slot)
         {
-            SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z));
+            SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z), input.Buttons);
         }
 
         _previousButtons = input.Buttons;
@@ -317,6 +309,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private void StartResult(int result)
     {
+        VictoryPose = result == 1 && !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoVictoryPose);
         Result = result == 2 ? 1 : result;
         Phase = ClosePhase;
         _pendingResult = null;
@@ -346,7 +339,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     {
         _commands.Clear();
         ReadySlot = null;
-        SelectedTarget = -1;
+        ResetSelection();
         foreach (BattleUnit unit in Units)
         {
             unit.Queued = false;
@@ -383,106 +376,18 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             else if (ReadySlot == null)
             {
                 ReadySlot = unit.Slot;
-                SelectedAction = BattleActionKind.Attack;
-                SelectedTarget = -1;
+                ResetSelection();
             }
         }
 
         if (ReadySlot == null)
         {
-            SelectedTarget = -1;
-        }
-        else if (SelectedTarget < 0 || !IsSelectable(Unit(SelectedTarget)))
-        {
-            SelectedTarget = Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
-        }
-    }
-
-    private void SelectCommand(BattleUnit unit, int pressed, int direction, int vertical)
-    {
-        SelectedAction = vertical switch
-        {
-            < 0 => BattleActionKind.Item,
-            > 0 => BattleActionKind.Spell,
-            _ => BattleActionKind.Attack
-        };
-        if (SelectedTarget < 0 || !IsSelectable(Unit(SelectedTarget)))
-        {
-            SelectedTarget = Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
-        }
-
-        if (direction != 0 && direction != _previousX)
-        {
-            int[] targets = Units.Where(IsSelectable).Select(candidate => candidate.Slot).ToArray();
-            if (targets.Length > 0)
-            {
-                int index = Array.IndexOf(targets, SelectedTarget);
-                SelectedTarget = targets[(index + direction + targets.Length) % targets.Length];
-            }
-        }
-
-        if ((pressed & Ff9Session.CancelButton) != 0)
-        {
-            _commands.Enqueue(new Command(BattleActionKind.Defend, unit.Slot, unit.Mask, _catalog.Commands[4].Ability));
-        }
-        else if ((pressed & Ff9Session.ConfirmButton) != 0 && SelectedTarget >= 0 && IsSelectable(Unit(SelectedTarget)))
-        {
-            int ability = SelectedAbility;
-            if (ability < 0)
-            {
-                return;
-            }
-
-            int mask = 1 << SelectedTarget;
-            if (SelectedAction == BattleActionKind.Spell && (pressed & Ff9Session.SpecialButton) != 0 && _catalog.Abilities[ability].Cursor is >= 3 and <= 5)
-            {
-                bool ally = Unit(SelectedTarget).IsPlayer;
-                foreach (BattleUnit target in Units)
-                {
-                    if (target.IsPlayer == ally && IsSelectable(target))
-                    {
-                        mask |= target.Mask;
-                    }
-                }
-            }
-
-            int spellCommand = SelectedAction == BattleActionKind.Spell ? FindAbilityCommand(unit, ability) : 0;
-            Command command = new(SelectedAction, unit.Slot, mask, ability, spellCommand);
-            _commands.Enqueue(command);
-            if (spellCommand is 21 or 23 && unit.Mp >= _catalog.Abilities[ability].MpCost * 2)
-            {
-                _commands.Enqueue(command);
-            }
+            ResetSelection();
         }
         else
         {
-            return;
+            UpdateTarget(0);
         }
-
-        unit.Status &= ~(uint)BattleCondition.Defend;
-        unit.Queued = true;
-        ReadySlot = null;
-    }
-
-    private bool IsSelectable(BattleUnit candidate)
-    {
-        if (SelectedAction == BattleActionKind.Item)
-        {
-            return candidate.Active && candidate.Targetable && FindRestorative(candidate) >= 0;
-        }
-        if (SelectedAction == BattleActionKind.Spell && ReadySlot is int slot)
-        {
-            int spell = FindSpell(Unit(slot));
-            if (spell < 0)
-            {
-                return false;
-            }
-            if (_catalog.Abilities[spell].Program == 10)
-            {
-                return candidate.Active && candidate.Targetable && candidate.Alive;
-            }
-        }
-        return IsEnemyTarget(candidate);
     }
 
     private static bool IsEnemyTarget(BattleUnit candidate)

@@ -7,6 +7,8 @@ namespace Memoria.FF9.Resources;
 /// <summary>Reads literal catalog initializers from the selected PC release without loading the assembly into the runtime.</summary>
 public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, IReadOnlyDictionary<int, string> Backgrounds, IReadOnlyDictionary<int, int> Locations, IReadOnlyDictionary<int, string> Messages, IReadOnlyDictionary<int, string> Animations, IReadOnlyDictionary<int, string> Movies)
 {
+    public IReadOnlyDictionary<(int Field, bool Player), int?> PositionCopies { get; private init; } = null!;
+    public FieldExpressionGuard ExpressionGuard { get; private init; } = null!;
     public BattleModelCatalog BattleModels { get; private init; } = null!;
     public IReadOnlyList<string> CharacterNames { get; private init; } = [];
     public IReadOnlyList<string> Portraits { get; private init; } = [];
@@ -25,7 +27,9 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         {
             BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), battle.Strings("GEO"), battle.Strings("Animation"), models.Names("upscaleTable"), models.Names("revertUpscaleTable")),
             CharacterNames = party.CharacterNames(language),
-            Portraits = party.Portraits()
+            Portraits = party.Portraits(),
+            ExpressionGuard = party.ReadFieldExpressionGuard(),
+            PositionCopies = party.ReadPositionCopies()
         };
     }
 

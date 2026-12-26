@@ -5,9 +5,10 @@ using Memoria.FF9.Runtime;
 namespace Memoria.FF8.Rendering;
 
 /// <summary>Projects the current battle clock sample. Drawing cannot advance the command or its effects.</summary>
-public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : IDisposable
+public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources, Func<ITriangleRenderer>? createRenderer = null) : IDisposable
 {
     private readonly Ff9BattleEffectPose?[] poses = new Ff9BattleEffectPose?[8];
+    private readonly Func<ITriangleRenderer>? captureFactory = createRenderer;
     private Ff9Battle? current;
     private bool statusTextureInUse;
     private bool disposed;
@@ -95,7 +96,12 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
 
                 origin = center - Project(frame.Camera, effect.Target) * scale;
             }
-            DrawPackets(renderer, frame, origin, scale);
+            targets.TryGetValue(effect, out TargetState? state);
+            if ((frame.WritesArea || frame.Ground != null) && state?.Frame != elapsed)
+            {
+                throw new InvalidOperationException("The selected battle effect requires an offscreen pass before drawing the scene.");
+            }
+            DrawPackets(renderer, frame, origin, scale, state, writing: false);
         }
         KeepScreen(renderer, battle, performance, width, height);
     }
@@ -118,6 +124,10 @@ public sealed partial class Ff9BattleEffectRenderer(Ff9Resources resources) : ID
         Array.Clear(poses);
         source = null;
         pending = null;
+        targets.Clear();
+        targetOwner = null;
+        (offscreen as IDisposable)?.Dispose();
+        offscreen = null;
         statusTextures.Clear();
         current = null;
         disposed = true;

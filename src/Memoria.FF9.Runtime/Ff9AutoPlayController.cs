@@ -16,6 +16,7 @@ public sealed class Ff9AutoPlayController
     private string? pending;
     private FieldActor? contactRegion;
     private int confirmations;
+    private int facingSteps;
     private int telescopeBand = -1;
     private Vector3? lastPosition;
     private DialogState? answeredPrompt;
@@ -62,7 +63,7 @@ public sealed class Ff9AutoPlayController
         if (field.Dialogs.Values.FirstOrDefault(dialog => dialog.ChoiceCount > 0) is { } choice)
         {
             var key = (field.Map, scenario, choice.Owner, choice.TextId);
-            int desired = Ff9AutoPlayRoute.Choice(field, scenario, choice) ?? answers.GetValueOrDefault(key, choice.Selection);
+            int desired = Ff9AutoPlayRoute.Choice(session, scenario, choice) ?? answers.GetValueOrDefault(key, choice.Selection);
             if (!choice.Available(desired))
             {
                 desired = choice.NextChoice(desired, 1);
@@ -86,9 +87,9 @@ public sealed class Ff9AutoPlayController
         {
             return Ff9AutoPlayRoute.TelescopeInput(session, ref telescopeBand, confirm);
         }
-        if (Ff9AutoPlayRoute.EquipWeapons(session, scenario) is { } equipment)
+        if (Ff9AutoPlayRoute.PartyInput(session, scenario) is { } partyInput)
         {
-            return equipment;
+            return partyInput;
         }
         if (!field.UserControl || field.MovementMasked)
         {
@@ -120,7 +121,7 @@ public sealed class Ff9AutoPlayController
 
         FieldActor player = field.Actors[session.Machine.ControlId];
         string? objective = Ff9AutoPlayRoute.Objective(session, scenario, player.Position);
-        string current = $"{field.Map}/{scenario}/{session.Machine.ControlId}/{objective}";
+        string current = $"{field.Map}/{scenario}/{session.Machine.ControlId}/{field.AttributeMask}/{objective}";
         if (visitKey != current || lastPosition == player.Position && path.Count > 0 && field.Contact.Timer == 0)
         {
             if (visitKey != null && pending != null)
@@ -142,11 +143,16 @@ public sealed class Ff9AutoPlayController
 
         if (path.Count == 0 && pending != null)
         {
-            if (contactRegion != null && ApproachCenter(player, contactRegion, scenario) is { } approach)
+            if (facingSteps == 0 && contactRegion != null && ApproachCenter(player, contactRegion) is { } approach)
             {
                 return approach;
             }
-            if (confirmations < 2)
+            if (confirmations == 0 && facingSteps < 4 && field.Bubble == null && Ff9AutoPlayRoute.FaceInteraction(field, scenario, pending) is { } facing)
+            {
+                facingSteps++;
+                return facing;
+            }
+            if (confirmations < 2 || Ff9AutoPlayRoute.WaitForTarget(field, scenario, pending))
             {
                 if (canConfirm)
                 {
@@ -226,6 +232,7 @@ public sealed class Ff9AutoPlayController
                 pending = step.Event.Id;
                 contactRegion = target.Tag == 2 && target.Actor.Region.Length > 0 ? target.Actor : null;
                 confirmations = 0;
+                facingSteps = 0;
                 planner.BeginEvent(key, pending);
                 return;
             }
@@ -235,13 +242,13 @@ public sealed class Ff9AutoPlayController
 
     // Some region scripts test height or distance inside the polygon on each contact.
     // Continue inward while control is available and the next step makes progress.
-    private FieldInput? ApproachCenter(FieldActor player, FieldActor region, int scenario)
+    private FieldInput? ApproachCenter(FieldActor player, FieldActor region)
     {
         if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
             return null;
         }
-        Vector2 center = Ff9AutoPlayRoute.InteractionPoint(session.State, scenario, region) ?? Center(region);
+        Vector2 center = Center(region);
         Vector2 position = MovementGeometry.Horizontal(from.Position);
         float distance = Vector2.DistanceSquared(center, position);
         FieldInput? best = null;

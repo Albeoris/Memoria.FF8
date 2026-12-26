@@ -1,0 +1,278 @@
+using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Rendering;
+using Memoria.FF9.Events;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.App.Tests;
+
+[Collection("GPU rendering")]
+public sealed class Ff9BattleTargetTests
+{
+    [Theory]
+    [InlineData(11, 6, 10, 60)]
+    [InlineData(98, 1, 41, 69)]
+    public void InstalledSpellRendersOffscreenPages(int id, int caster, int ability, int first)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{id}") == "1", "Select the corresponding installed FFIX spell.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Battle battle = Cast(resources, caster, ability, out GameProgress progress);
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        Assert.Equal(ability, command.Ability);
+
+        Pass capture = new();
+        Pass display = new();
+        using (Ff9BattleRenderer scene = new(resources, () => capture))
+        {
+            Present(first);
+            Assert.True(capture.Textured > 0);
+            Assert.True(display.Generated > 0);
+            Assert.Equal(id == 98 ? 1 : 0, capture.GroundCaptures);
+            Assert.Equal(id == 98 ? 1 : 2, capture.Writes);
+            Assert.Equal(id == 98 ? new Vector2(64, 128) : new Vector2(64, 96), capture.FirstTile);
+            int revision = capture.Writes;
+            int samples = display.Generated;
+            Present(first);
+            Assert.Equal(revision, capture.Writes);
+            Assert.Equal(samples * 2, display.Generated);
+
+            if (id == 98)
+            {
+                Assert.True(capture.GroundTriangles > 0);
+                Assert.Equal(0, display.GroundSamples);
+                Present(77);
+                Assert.Equal(10, capture.Writes);
+                Assert.True(capture.GroundSamples > 0);
+                Assert.True(display.GroundSamples > 0);
+                Assert.Equal(1, capture.GroundCaptures);
+            }
+            else
+            {
+                Present(62);
+                Assert.Equal(4, capture.Writes);
+            }
+            Assert.True(capture.Restored > 0);
+            Present(command.End - command.Start - 1);
+            BattleAction cast = Assert.Single(battle.Actions, action => action.Kind == BattleActionKind.Spell);
+            Assert.Equal(ability, cast.Ability);
+            Assert.Equal(command.Impact, cast.Frame);
+            Assert.Same(command, battle.CurrentTiming);
+
+            void Present(int elapsed)
+            {
+                while (battle.Frame <= command.Start + elapsed)
+                {
+                    battle.Tick();
+                }
+                ulong random = progress.Random.State;
+                scene.Draw(display, battle, 320, 220);
+                Assert.False(capture.Active);
+                Assert.Equal(random, progress.Random.State);
+            }
+        }
+        Assert.True(capture.Disposed);
+    }
+
+    [Fact]
+    public void InstalledDemiUsesRenderedFloor()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_98_GPU") == "1", "Select the installed FFIX Demi GPU check.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Battle battle = Cast(resources, 1, 41, out _);
+        BattleCommandTiming command = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        while (battle.Frame <= command.Start + 88)
+        {
+            battle.Tick();
+        }
+
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        using Ff9BattleRenderer scene = new(resources, () => new GpuTriangleRenderer(device.Device));
+        Display display = new(gpu);
+        scene.Draw(display, battle, 640, 440);
+        var original = GpuTestDevice.Read(gpu.Target);
+        Assert.True(display.Generated);
+        Assert.True(display.Floor);
+        display.SuppressFloor = true;
+        scene.Draw(display, battle, 640, 440);
+        Assert.False(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        display.SuppressFloor = false;
+        display.SuppressGenerated = true;
+        scene.Draw(display, battle, 640, 440);
+        Assert.False(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        display.SuppressGenerated = false;
+        scene.Draw(display, battle, 640, 440);
+        Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+    }
+
+    private sealed class Display(GpuTriangleRenderer gpu) : ITriangleRenderer
+    {
+        public bool Generated { get; private set; }
+        public bool Floor { get; private set; }
+        public bool SuppressGenerated { get; set; }
+        public bool SuppressFloor { get; set; }
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1) => gpu.Begin(width, height, clearColor, clearDepth);
+
+        public void End() => gpu.End();
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            if (material.DepthComparison == TriangleDepthComparison.Always && material.Sampler == TriangleSampler.PointClamp && material.Texture is { Height: 256 } texture)
+            {
+                if (texture.Width == 512)
+                {
+                    Generated = true;
+                    if (SuppressGenerated)
+                    {
+                        return;
+                    }
+                }
+                if (texture.Width == 256)
+                {
+                    Floor = true;
+                    if (SuppressFloor)
+                    {
+                        return;
+                    }
+                }
+            }
+            gpu.Draw(a, b, c, material);
+        }
+    }
+
+    private static Ff9Battle Cast(Ff9Resources resources, int caster, int ability, out GameProgress progress)
+    {
+        progress = new GameProgress();
+        PartyState.Initialize(resources.Party, progress);
+        if (caster == 6)
+        {
+            progress.Party.Join(resources.Party, 10, true, 6, resources.Party.Categories[6], 6);
+        }
+        progress.Party.Slots = [caster, -1, -1, -1];
+        progress.Party.Members[caster].Abilities = [ability];
+        Ff9Battle battle = new(resources.LoadBattle(226), progress, resources.Party, new byte[2048], seed: 1);
+        ((IBattleEventHost)battle).WriteMember(0, 40, ushort.MaxValue);
+        while (battle.ReadySlot == null && battle.Frame < 32)
+        {
+            battle.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        int index = battle.Choices.ToList().FindIndex(choice => choice.Kind == BattleActionKind.Spell && choice.Ability == ability);
+        Assert.True(index >= 0);
+        for (int i = 0; i < index; i++)
+        {
+            Press(0x40);
+        }
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        return battle;
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
+    }
+
+    private sealed class Pass : ITriangleRenderer, IFramebufferCaptureRenderer, IDisposable
+    {
+        private int width;
+        public bool Active { get; private set; }
+        public bool Disposed { get; private set; }
+        public int GroundCaptures { get; private set; }
+        public int GroundTriangles { get; private set; }
+        public int GroundSamples { get; private set; }
+        public int Generated { get; private set; }
+        public int Restored { get; private set; }
+        public int Textured { get; private set; }
+        public int Writes { get; private set; }
+        public Vector2? FirstTile { get; private set; }
+
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
+        {
+            Assert.False(Active);
+            Active = true;
+            this.width = width;
+        }
+
+        public bool TryCaptureArgb(out uint[] pixels)
+        {
+            Assert.True(Active);
+            pixels = new uint[width * 256];
+            if (width == 256)
+            {
+                GroundCaptures++;
+                Array.Fill(pixels, 0xFF152637u, 0, width * 128);
+                Array.Fill(pixels, 0xFF70A98Cu, width * 128, width * 128);
+            }
+            else
+            {
+                Assert.Equal(512, width);
+                Writes++;
+                Array.Fill(pixels, 0xFFA46F2Au);
+            }
+            return true;
+        }
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
+        {
+            if (width == 256)
+            {
+                GroundTriangles++;
+                return;
+            }
+            if (material.DepthComparison != TriangleDepthComparison.Always)
+            {
+                return;
+            }
+            if (material.Texture is not PixelImage texture)
+            {
+                if (width == 512)
+                {
+                    FirstTile ??= a.Position;
+                }
+                return;
+            }
+            Rgba32 first = texture.Pixels[0];
+            if (texture.Width == 512 && texture.Height == 256 && first == new Rgba32(165, 109, 41, 255))
+            {
+                if (width == 512)
+                {
+                    Restored++;
+                }
+                else
+                {
+                    Assert.InRange(a.Uv.X, 0.125f, 0.25f);
+                    Generated++;
+                }
+            }
+            else if (texture.Width == 256 && texture.Height == 256 && first == new Rgba32(112, 169, 140, 255))
+            {
+                Assert.Equal(new Rgba32(21, 38, 55, 255), texture.Pixels[^1]);
+                GroundSamples++;
+            }
+            else if (width == 512)
+            {
+                Textured++;
+            }
+        }
+
+        public void End()
+        {
+            Assert.True(Active);
+            Active = false;
+        }
+
+        public void Dispose()
+        {
+            Assert.False(Active);
+            Disposed = true;
+        }
+    }
+}

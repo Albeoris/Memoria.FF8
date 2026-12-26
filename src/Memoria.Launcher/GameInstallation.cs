@@ -123,18 +123,7 @@ internal static class GameInstallationSelection
         {
             throw new ArgumentException("Select a FINAL FANTASY VII installation before starting its debug title.", nameof(ff7GameDirectory));
         }
-        Memoria.FF8.Platform.HostPlatform platform = hostPlatform ?? Memoria.FF8.Platform.HostPlatforms.Current;
-        string dataDirectory = Path.Combine(packageDirectory, "Data");
-        ProcessStartInfo result = new(Path.Combine(dataDirectory, platform.ExecutableName("Memoria.FF8")))
-        {
-            WorkingDirectory = dataDirectory,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = redirectOutput,
-            RedirectStandardError = redirectOutput,
-            StandardOutputEncoding = redirectOutput ? System.Text.Encoding.UTF8 : null,
-            StandardErrorEncoding = redirectOutput ? System.Text.Encoding.UTF8 : null
-        };
+        ProcessStartInfo result = CreateHostStartInfo(packageDirectory, hostPlatform, redirectOutput);
         if (!string.IsNullOrWhiteSpace(gameDirectory))
         {
             result.ArgumentList.Add("--game-dir");
@@ -176,13 +165,7 @@ internal static class GameInstallationSelection
             result.ArgumentList.Add("--settings-dir");
             result.ArgumentList.Add(Path.GetFullPath(configurationDirectory));
         }
-        result.ArgumentList.Add("--media-tools");
-        result.ArgumentList.Add(MediaToolsInstallation.ResolveDirectory(mediaToolsDirectory));
-        if (graphicsBackend is Memoria.FF8.Platform.GraphicsBackend backend)
-        {
-            result.ArgumentList.Add("--graphics-backend");
-            result.ArgumentList.Add(backend.ToString());
-        }
+        AddPresentationArguments(result, mediaToolsDirectory, graphicsBackend);
         if (!string.IsNullOrWhiteSpace(gameDirectory) && GameResourceLanguages.Normalize(resourceLanguage) is string language)
         {
             result.ArgumentList.Add("--resource-language");
@@ -193,5 +176,49 @@ internal static class GameInstallationSelection
             result.ArgumentList.Add("--achievements-local-only");
         }
         return result;
+    }
+
+    internal static ProcessStartInfo CreateFf9StartInfo(string packageDirectory, Ff9Launch launch, string? mediaToolsDirectory, GraphicsBackend? graphicsBackend, bool redirectOutput = true)
+    {
+        ProcessStartInfo result = CreateHostStartInfo(packageDirectory, null, redirectOutput);
+        result.ArgumentList.Add("--ff9");
+        result.ArgumentList.Add("--game-dir");
+        result.ArgumentList.Add(Path.GetFullPath(launch.Directory));
+        result.ArgumentList.Add("--language");
+        result.ArgumentList.Add(launch.Language);
+        if (launch.ResumePath is not null)
+        {
+            result.ArgumentList.Add("--resume");
+            result.ArgumentList.Add(Path.GetFullPath(launch.ResumePath));
+        }
+        AddPresentationArguments(result, mediaToolsDirectory, graphicsBackend);
+        return result;
+    }
+
+    private static ProcessStartInfo CreateHostStartInfo(string packageDirectory, HostPlatform? hostPlatform, bool redirectOutput)
+    {
+        HostPlatform platform = hostPlatform ?? HostPlatforms.Current;
+        string dataDirectory = Path.Combine(packageDirectory, "Data");
+        return new ProcessStartInfo(Path.Combine(dataDirectory, platform.ExecutableName("Memoria.FF8")))
+        {
+            WorkingDirectory = dataDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = redirectOutput,
+            RedirectStandardError = redirectOutput,
+            StandardOutputEncoding = redirectOutput ? System.Text.Encoding.UTF8 : null,
+            StandardErrorEncoding = redirectOutput ? System.Text.Encoding.UTF8 : null
+        };
+    }
+
+    private static void AddPresentationArguments(ProcessStartInfo result, string? mediaToolsDirectory, GraphicsBackend? graphicsBackend)
+    {
+        result.ArgumentList.Add("--media-tools");
+        result.ArgumentList.Add(MediaToolsInstallation.ResolveDirectory(mediaToolsDirectory));
+        if (graphicsBackend is GraphicsBackend backend)
+        {
+            result.ArgumentList.Add("--graphics-backend");
+            result.ArgumentList.Add(backend.ToString());
+        }
     }
 }

@@ -10,6 +10,7 @@ public static class EventTests
     public static void Run(string? gameRoot)
     {
         ValidateProgram();
+        TestMapStoreGuard();
         EvaluateOperands();
         Branch();
         RetryAndStop();
@@ -39,6 +40,45 @@ public static class EventTests
         ExpectInvalid(() => Machine(host, Script((0, [5, 0xD9, 79, 127, 4]))).Tick());
         ExpectInvalid(() => Machine(host, Script((0, [5, 20, 127, 4]))).Tick());
         ExpectInvalid(() => Machine(host, Script((0, [5, 0xD6, 8, 127, 4]))).Tick());
+    }
+
+    private static void TestMapStoreGuard()
+    {
+        byte[] source = Build(Script((0,
+        [
+            5, 0xD5, 12, 125, 9, 0, 44, 127,
+            0,
+            5, 0xD5, 12, 125, 4, 0, 44, 127,
+            2, 1, 0, 0x60, 0x61, 4
+        ])));
+        EventProgram program = EventProgram.Parse(source);
+        const int address = 16;
+        EventProgram guarded = program.SuppressMapByteAssignment(0, address, 7);
+        Probe ordinary = new();
+        EventMachine original = new(program, ordinary, new byte[2048]);
+        original.Tick();
+        EventSnapshot saved = original.Capture();
+        original.Tick();
+        Require(original.MapVariables[12] == 4 && ordinary.Commands.SequenceEqual([0x60, 0x61]), "ordinary stores still assign and produce their value");
+
+        Probe host = new();
+        EventMachine resumed = new(guarded, host, new byte[2048]);
+        resumed.Restore(saved);
+        resumed.Tick();
+        Require(resumed.MapVariables[12] == 9 && host.Commands.SequenceEqual([0x61]), "the guarded store keeps the earlier value and supplies zero to the following branch");
+
+        ExpectInvalid(() => program.SuppressMapByteAssignment(1, address, 7));
+        ExpectInvalid(() => program.SuppressMapByteAssignment(0, address - 1, 7));
+        ExpectInvalid(() => program.SuppressMapByteAssignment(0, address + 1, 7));
+        ExpectInvalid(() => program.SuppressMapByteAssignment(0, address, 8));
+        ExpectInvalid(() => program.SuppressMapByteAssignment(0, int.MaxValue, 7));
+        foreach ((int offset, byte value) in new (int, byte)[] { (0, 0xD4), (1, 80), (2, 126), (4, 1), (5, 47), (6, 0) })
+        {
+            byte[] statement = [5, 0xD5, 0, 125, 8, 0, 44, 127, 4];
+            statement[1 + offset] = value;
+            EventProgram malformed = EventProgram.Parse(Build(Script((0, statement))));
+            ExpectInvalid(() => malformed.SuppressMapByteAssignment(0, 7, 7));
+        }
     }
 
     private static void EvaluateOperands()

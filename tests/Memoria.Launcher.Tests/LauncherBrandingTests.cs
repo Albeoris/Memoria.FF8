@@ -33,7 +33,19 @@ public sealed class LauncherBrandingTests(LauncherHeadlessFixture fixture)
                 Assert.True(home.Children[1].IsVisible);
                 Assert.False(home.Children[0].IsVisible);
 
+                tabs.SelectedIndex = 1;
+                game.SelectedIndex = (int)LauncherGame.Ff9;
+                Assert.Contains("FINAL FANTASY IX", window.Title);
+                Assert.Same(HeroEmblem(home.Children[2]).Source, brand.Source);
+                Assert.False(home.Children[0].IsVisible);
+                Assert.False(home.Children[1].IsVisible);
+                Assert.True(home.Children[2].IsVisible);
+                Assert.Equal(0, tabs.SelectedIndex);
+                Assert.False(Assert.IsType<TabItem>(tabs.Items[1]).IsVisible);
+
                 game.SelectedIndex = 0;
+                Assert.False(home.Children[2].IsVisible);
+                Assert.True(Assert.IsType<TabItem>(tabs.Items[1]).IsVisible);
                 Assert.Same(ff8Emblem.Source, brand.Source);
                 Assert.Same(lion, window.Icon);
                 Assert.True(home.Children[0].IsVisible);

@@ -64,7 +64,7 @@ public sealed partial class Ff9Resources : IDisposable
         }
 
         Language = language.ToUpperInvariant();
-        if (Language is not ("US" or "UK" or "JP" or "FR" or "GR" or "IT" or "ES"))
+        if (!SupportsLanguage(Language))
         {
             throw new ArgumentException($"Unsupported event language {language}.", nameof(language));
         }
@@ -76,6 +76,7 @@ public sealed partial class Ff9Resources : IDisposable
     }
 
     public string Language { get; }
+    public static bool SupportsLanguage(string language) => language is "US" or "UK" or "JP" or "FR" or "GR" or "IT" or "ES";
     public InstalledCatalog Catalog { get; }
     public PartyCatalog Party { get; }
 
@@ -234,11 +235,16 @@ public sealed partial class Ff9Resources : IDisposable
 
     public string MoviePath(int id)
     {
+        return Path.Combine(streaming, "ma", MovieName(id) + ".bytes");
+    }
+
+    private string MovieName(int id)
+    {
         if (!Catalog.Movies.TryGetValue(id, out string? name) || name.Length == 0 || !name.All(char.IsAsciiLetterOrDigit))
         {
             throw new NotSupportedException($"No installed movie mapping for disc {id >> 8}, movie {id & 255}.");
         }
-        return Path.Combine(streaming, "ma", name + ".bytes");
+        return name;
     }
 
     private UnityArchive FieldArchive(string name)

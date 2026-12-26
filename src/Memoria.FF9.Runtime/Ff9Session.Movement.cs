@@ -177,6 +177,15 @@ public sealed partial class Ff9Session
         actor.WalkRemainder = angle & 15;
     }
 
+    private bool CapturesPositionBeforeMovement(FieldActor actor, bool player)
+    {
+        if (!resources.Catalog.PositionCopies.TryGetValue((Field.Id, player), out int? script))
+        {
+            return false;
+        }
+        return !script.HasValue || Machine.Objects.Any(item => item.ScriptId == script && State.Actors.GetValueOrDefault(item.Id) == actor);
+    }
+
     private bool Move(FieldActor actor, Vector3 target)
     {
         Vector3 start = actor.Position;
@@ -187,10 +196,9 @@ public sealed partial class Ff9Session
         }
 
         bool player = IsPlayer(actor);
-        // During a cutscene the walk command owns the trajectory. Sample
-        // floor height where the path crosses the active mesh without
-        // introducing a lateral controller push into the scripted bearing.
-        if (actor.Triangle < 0 || !State.UserControl)
+        // The radius pass operates on scripted as well as manual movement.
+        // Controllers that already copied the scripted position only sample floor height.
+        if (actor.Triangle < 0 || CapturesPositionBeforeMovement(actor, player))
         {
             if (Walkmesh.TryLocate(target.X, target.Z, out FieldLocation entry, target.Y, State.AttributeMask, player))
             {

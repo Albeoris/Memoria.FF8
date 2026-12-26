@@ -64,7 +64,12 @@ public sealed class BattleModelCatalog
     {
         string alias = aliases.GetValueOrDefault(name, name);
         string file = files.GetValueOrDefault(alias, alias);
-        return models.TryGetValue(file, out int id) ? id : throw new InvalidDataException($"Missing battle geometry {file}.");
+        return models.TryGetValue(file, out int id) ? id : throw new InvalidDataException($"Missing geometry {file}.");
+    }
+
+    public int Resolve(int geometry)
+    {
+        return Geometry.TryGetValue(geometry, out string? name) ? Resolve(name) : throw new InvalidDataException($"Missing geometry {geometry}.");
     }
 
     public int PlayerModel(int serial) => Resolve(party[serial]);

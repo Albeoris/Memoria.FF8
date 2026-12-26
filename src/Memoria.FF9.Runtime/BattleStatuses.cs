@@ -57,6 +57,10 @@ public sealed partial class Ff9Battle
                     }
 
                     actor.UpdateHealth();
+                    if (!actor.Alive)
+                    {
+                        return;
+                    }
                     actor.PulseTime[index] = PulseInterval(actor, index, condition);
                 }
                 else
@@ -79,6 +83,7 @@ public sealed partial class Ff9Battle
             {
                 actor.Hp = 0;
                 actor.UpdateHealth();
+                return;
             }
             else if (condition == BattleCondition.GradualPetrify && (actor.ImmuneStatuses & (uint)BattleCondition.Petrify) == 0)
             {

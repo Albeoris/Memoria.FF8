@@ -17,7 +17,8 @@ public sealed partial class WorldState
     public int Destination { get; set; } = -1;
     public bool MapMarkersHidden { get; set; }
     public WorldMapMode MapMode => (WorldMapMode)Parameters.GetValueOrDefault(4, 1);
-    public bool MiniMapVisible => MapMode == WorldMapMode.Mini && Parameters.GetValueOrDefault(2, 1) != 0;
+    public bool MiniMapVisible => MapMode == WorldMapMode.Mini && Parameters.GetValueOrDefault(2, 1) == 1;
+    public bool CanChangeMap(int frame) => Parameters.GetValueOrDefault(2, 1) == 1 && (Title < 0 || frame >= TitleStart + 180);
     public Vector2 PointerPosition(WorldResources world) => Destination < 0 ? MapPointer : world.DestinationPosition(Destination) + new Vector2(8, 14);
 
     internal void ValidateNavigation(WorldResources world, byte[] globals)
@@ -100,7 +101,11 @@ public sealed partial class Ff9Session
             return true;
         }
 
-        if (!select || !State.UserControl || DialogBlocksInput || State.ReturningFromBattle || state.TitlePhase(State.Frame) != 3 || Machine.ControlId == 0)
+        if (!select || !State.UserControl || DialogBlocksInput || State.ReturningFromBattle || !state.CanChangeMap(State.Frame) || Machine.ControlId == 0)
+        {
+            return false;
+        }
+        if (State.Actors.Values.Any(actor => actor.Index == 11 && actor.Model >= 0 && (actor.Flags & 1) != 0))
         {
             return false;
         }

@@ -37,7 +37,8 @@ public sealed partial class EventMachine
 
     public byte[] Globals { get; }
 
-    public byte[] MapVariables { get; } = new byte[80];
+    internal const int MapVariableCount = 80;
+    public byte[] MapVariables { get; } = new byte[MapVariableCount];
 
     public int[] PartyIds { get; } = [-1, -1, -1, -1];
 
@@ -259,7 +260,7 @@ public sealed partial class EventMachine
                 Return(thread);
                 return EventResult.Yield;
             case 5:
-                thread.Current.Value = Evaluate(thread);
+                thread.Current.Value = Evaluate(thread, thread.ProgramCounter == thread.Script.SuppressedStore);
                 break;
             case 6:
             case 11:

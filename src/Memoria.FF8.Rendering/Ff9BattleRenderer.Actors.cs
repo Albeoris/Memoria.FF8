@@ -32,7 +32,7 @@ public sealed partial class Ff9BattleRenderer
         UnityRenderState? state = unit.SequenceFade.HasValue || effect?.Translucent == true ? SequenceBlend : null;
         Vector3 light = (environment.Light + (effect?.ColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId) : unit.Monster!.ModelId;
-        textures.Animate(unit.Slot, geometry, model, battle.Frame, unit.TextureAnimations, blink: false);
+        textures.Animate(unit.Slot, geometry, model, battle.Frame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
         if (!pose.Hidden && unit.ShadowVisible)
         {
             DrawShadow(renderer, view, unit, pose);
@@ -101,10 +101,24 @@ public sealed partial class Ff9BattleRenderer
 
         int motion = effect?.Motion ?? StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
-        float seconds = (battle.Frame + openingFrame) / (float)Ff9Session.FieldTicksPerSecond;
+        float seconds = (battle.Frame + openingFrame + victoryFrame.GetValueOrDefault()) / (float)Ff9Session.FieldTicksPerSecond;
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : clip.DurationSeconds > 0 ? seconds % clip.DurationSeconds : 0;
         float intensity = 1;
-        if (effect == null && unit.LastImpact is { Damage: > 0 } impact)
+        if (victoryFrame is int elapsedTicks)
+        {
+            if (battle.VictoryPose && unit.Member is { VictoryPose: > 0 } && unit.CanFight && !unit.Expelled)
+            {
+                clip = effects.Rig.Clip(unit, 18);
+                sample = elapsedTicks / (float)Ff9Session.FieldTicksPerSecond;
+                if (sample >= clip.DurationSeconds)
+                {
+                    sample -= clip.DurationSeconds;
+                    clip = effects.Rig.Clip(unit, 19);
+                    sample = clip.DurationSeconds > 0 ? sample % clip.DurationSeconds : 0;
+                }
+            }
+        }
+        else if (effect == null && unit.LastImpact is { Damage: > 0 } impact)
         {
             UnityAnimationClip hit = effects.Rig.Clip(unit, impact.Motion);
             float elapsed = Math.Max(0, battle.Frame - impact.Frame - 1) / (float)Ff9Session.FieldTicksPerSecond;

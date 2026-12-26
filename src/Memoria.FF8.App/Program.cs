@@ -124,10 +124,7 @@ internal static partial class Program
                     options = options with { ModLocations = installed with { Primary = temporaryMods, Preferences = temporaryMods, LegacyDefault = temporaryMods } };
                 }
             }
-            if (options.RequestedGraphicsBackend is Memoria.FF8.Platform.GraphicsBackend requested && requested != Memoria.FF8.Platform.GraphicsBackend.Auto && requested.ToString() != GraphicsHostReadiness.Backend)
-            {
-                throw new ArgumentException($"This executable is the {GraphicsHostReadiness.Backend} host, but {requested} was requested. Start Data/Memoria.FF8.exe to select a backend, or try Auto.");
-            }
+            GraphicsHostReadiness.RequireBackend(options.RequestedGraphicsBackend);
             if (editor is null && options.Ff7Debug)
             {
                 return RunFf7(options);

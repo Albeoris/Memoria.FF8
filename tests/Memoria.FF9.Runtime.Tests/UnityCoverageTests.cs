@@ -114,6 +114,7 @@ public static partial class UnityTests
             files.AddRange(Directory.GetFiles(data, "level*").Where(path => int.TryParse(Path.GetFileName(path).AsSpan(5), out _)).Select(set.Open));
             HashSet<int> classes = [];
             HashSet<int> formats = [];
+            Dictionary<(UnityArchive, long), UnityShaderLayout> shaders = [];
             foreach (UnityArchive file in files)
             {
                 Require(file.FormatVersion == 15 && file.UnityVersion.StartsWith("5.2.", StringComparison.Ordinal), "installed Unity version");
@@ -122,7 +123,7 @@ public static partial class UnityTests
                     try
                     {
                         bool first = classes.Add(asset.ClassId);
-                        CheckObject(set, file, asset, first, formats);
+                        CheckObject(set, file, asset, first, formats, shaders);
                     }
                     catch (Exception exception)
                     {
@@ -161,7 +162,7 @@ public static partial class UnityTests
         }
     }
 
-    private static void CheckObject(UnityAssetSet set, UnityArchive file, UnityObject asset, bool first, HashSet<int> formats)
+    private static void CheckObject(UnityAssetSet set, UnityArchive file, UnityObject asset, bool first, HashSet<int> formats, Dictionary<(UnityArchive, long), UnityShaderLayout> shaders)
     {
         if (asset.ClassId is 28 or 43 or 48 or 49 or 74)
         {
@@ -191,7 +192,16 @@ public static partial class UnityTests
                 UnityMaterial material = file.ReadMaterial(asset);
                 if (!material.Shader.IsNull)
                 {
-                    Require(set.Resolve(file, material.Shader).Asset.ClassId == 48, "material shader reference");
+                    (UnityArchive source, UnityObject program) = set.Resolve(file, material.Shader);
+                    Require(program.ClassId == 48, "material shader reference");
+                    if (!shaders.TryGetValue((source, program.PathId), out UnityShaderLayout? layout))
+                    {
+                        layout = UnityShaderLayout.Read(source.ReadShader(program));
+                        shaders.Add((source, program.PathId), layout);
+                    }
+                    UnityShaderPass state = layout.SubShaders.Count == 0 ? UnityShaderLayout.FirstPass(set, source, program) : layout.SubShaders[0].Passes[0].State;
+                    UnityShaderPass resolved = state.Resolve(material, layout.Properties);
+                    Require(resolved.QueueIndex >= 0 && !resolved.Blend.Contains('[') && resolved.DepthWrite is "On" or "Off", "installed material render state");
                 }
                 break;
             case 28:
@@ -211,6 +221,7 @@ public static partial class UnityTests
             case 48:
                 UnityShader shader = file.ReadShader(asset);
                 Require(shader.DeclaredName == file.ReadShaderName(asset), "ShaderLab declaration and fast name lookup");
+                CheckShader(set, file, asset, shader);
                 foreach (UnityReference dependency in shader.Dependencies)
                 {
                     if (!dependency.IsNull)

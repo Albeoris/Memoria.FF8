@@ -7,7 +7,9 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds);
+internal sealed record Ff9BattleGroundCapture(int Frame, int X, int Y, int Width, int Height, int CameraX, int CameraY, int CameraZ);
+
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, Ff9BattleGroundCapture? Ground, bool WritesArea);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -26,6 +28,7 @@ internal sealed partial class Ff9BattleEffectNative
     private int commandFlag;
     private int cameraNumber;
     private int light = 128;
+    private Ff9BattleGroundCapture? ground;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
     public int SignalFrame { get; private set; } = -1;
@@ -151,6 +154,7 @@ internal sealed partial class Ff9BattleEffectNative
                 Marshal.Copy(camera(0), matrix, 0, matrix.Length);
                 finish();
                 packets.Clear();
+                bool writesArea = false;
                 if (begin() != 0)
                 {
                     int depth = 0;
@@ -169,13 +173,14 @@ internal sealed partial class Ff9BattleEffectNative
                         }
                         else
                         {
+                            writesArea |= packet[7] == 0xE4;
                             packets.Write(packet.AsSpan(0, bytes));
                         }
                     }
                 }
 
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
-                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds()));
+                frames.Add(new Ff9BattleEffectFrame(packets.WrittenSpan.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), ground, writesArea));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
@@ -279,6 +284,11 @@ internal sealed partial class Ff9BattleEffectNative
                     return light;
                 case 118:
                     light = a;
+                    return 0;
+                case 120:
+                    int[] capture = new int[7];
+                    Marshal.Copy(address, capture, 0, capture.Length);
+                    ground = new Ff9BattleGroundCapture(frames.Count, capture[0], capture[1], capture[2], capture[3], capture[4], capture[5], capture[6]);
                     return 0;
                 case 121:
                     return battle.ActiveMask & 15;

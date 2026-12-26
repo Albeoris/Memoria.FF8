@@ -132,9 +132,10 @@ public sealed partial class Ff9Battle
 
         if (command.Kind == BattleActionKind.Item)
         {
-            BattleUnit target = Unit(System.Numerics.BitOperations.TrailingZeroCount((uint)command.TargetMask));
-            ItemEffect item = _catalog.ItemEffects[command.Ability - (_catalog.Items.Length - _catalog.ItemEffects.Length)];
-            if (!target.Active || !target.Targetable || target.Alive == (item.Program == 72) || _progress.ItemCount(command.Ability) == 0)
+            ItemEffect item = BattleItem(command.Ability) ?? throw new InvalidDataException($"Unsupported battle item {command.Ability}.");
+            bool dead = TargetsDead(item);
+            command = command with { TargetMask = SelectTargets(command.TargetMask, dead, !dead) };
+            if (command.TargetMask == 0 || _progress.ItemCount(command.Ability) == 0)
             {
                 ReleaseGauge(command.Kind, actor);
                 return;
@@ -353,50 +354,12 @@ public sealed partial class Ff9Battle
         }
     }
 
-    private void UseItem(Command command)
+    private int SelectTargets(int requested, BattleAttack ability)
     {
-        int index = command.Ability - (_catalog.Items.Length - _catalog.ItemEffects.Length);
-        ItemEffect item = _catalog.ItemEffects[index];
-        BattleUnit target = Unit(System.Numerics.BitOperations.TrailingZeroCount((uint)command.TargetMask));
-        if (!target.Active || !target.Targetable || _progress.ItemCount(command.Ability) == 0 || target.Alive == (item.Program == 72))
-        {
-            return;
-        }
-
-        _currentCommand = command;
-        _progress.RemoveItem(command.Ability, 1);
-        int amount;
-        if (item.Program == 72)
-        {
-            amount = 1 + _random.Byte() % 10;
-            target.Status &= ~item.Status;
-        }
-        else if (item.Program == 73)
-        {
-            amount = 0;
-            target.Status &= ~item.Status;
-        }
-        else
-        {
-            amount = item.Power * 15;
-        }
-        if (IsUndead(target))
-        {
-            amount = -amount;
-        }
-
-        target.Hp = Math.Clamp(target.Hp + amount, 0, target.MaxHp);
-        target.ShowImpact(Frame, -amount, false, 0);
-        target.UpdateHealth();
-        if (!target.IsPlayer)
-        {
-            _machine.RequestBattleAction(target.Slot, BattleEvent.Reaction);
-        }
-
-        Record(command, item.Program, -amount);
+        return SelectTargets(requested, ability.TargetsDead, ability.Cursor is not (>= 6 and <= 12));
     }
 
-    private int SelectTargets(int requested, BattleAttack ability)
+    private int SelectTargets(int requested, bool targetsDead, bool retarget)
     {
         // The script chooses targets when the turn is scheduled. Revalidate at execution,
         // keeping the requested side if a single-target command needs a replacement.
@@ -404,7 +367,7 @@ public sealed partial class Ff9Battle
         int alternatives = 0;
         foreach (BattleUnit unit in Units)
         {
-            if (!unit.Active || !unit.Targetable || (!unit.Alive && !(ability.TargetsDead && unit.IsPlayer)))
+            if (!unit.Active || !unit.Targetable || (!unit.Alive && !(targetsDead && unit.IsPlayer)))
             {
                 continue;
             }
@@ -420,7 +383,7 @@ public sealed partial class Ff9Battle
             }
         }
 
-        if (valid != 0 || alternatives == 0 || ability.Cursor is >= 6 and <= 12)
+        if (valid != 0 || alternatives == 0 || !retarget)
         {
             return valid;
         }

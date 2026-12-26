@@ -10,11 +10,43 @@ public static class FieldTests
     public static void Run(string? gameRoot)
     {
         BackgroundTables();
+        MovieCameraAndMask();
         WalkmeshQueries();
         if (gameRoot is not null)
         {
             InstalledField(gameRoot);
         }
+    }
+
+    private static void MovieCameraAndMask()
+    {
+        byte[] track = new byte[404];
+        Write32(track, 0, 3);
+        foreach (int sector in new[] { 104, 304 })
+        {
+            Write16(track, sector, 352);
+            Write16(track, sector + 2, 8);
+        }
+        Write16(track, 122, 1);
+        Write16(track, 124, 512);
+        Write16(track, 126, 4096);
+        Write16(track, 134, 4096);
+        Write16(track, 142, 4096);
+        Write32(track, 152, 1024);
+        Write16(track, 156, -3);
+        Write16(track, 158, 7);
+        MovieTrack parsed = MovieTrack.Parse(track);
+        Require(parsed.CameraAt(0) is { } camera && camera.TryProject(new Vector3(8, -4, 0), out Vector3 xy) && xy == new Vector3(161, 125, 1024), "Movie sector projection");
+        Require(parsed.CameraAt(1) == null && parsed.CameraAt(2) == null && parsed.CameraAt(-1) == null, "Movie sector range");
+        RejectInvalid(() => MovieTrack.Parse(track.AsSpan(1)));
+        track[104] = 0;
+        RejectInvalid(() => MovieTrack.Parse(track));
+
+        byte[] json = """{"frames":{"0002":{"frame":{"x":4,"y":1,"w":8,"h":4},"rotated":false,"spriteSourceSize":{"x":22,"y":20,"w":8,"h":4},"sourceSize":{"w":32,"h":24}}}}"""u8.ToArray();
+        Dictionary<int, MovieMask> frames = [];
+        MovieMask.ReadSheet(json, 3, frames);
+        Require(frames[1] == new MovieMask(3, 4, 1, 8, 4, 22, 20, 32, 24), "Trimmed mask relative to movie frame");
+        RejectInvalid(() => MovieMask.ReadSheet(json, 4, frames));
     }
 
     private static void BackgroundTables()

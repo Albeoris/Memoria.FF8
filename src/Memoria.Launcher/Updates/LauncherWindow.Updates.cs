@@ -134,7 +134,7 @@ internal sealed partial class LauncherWindow
         bool chooseTag = selectOtherRelease.IsChecked == true;
         ReleaseCatalogEntry? selected = releaseChoices.SelectedItem as ReleaseCatalogEntry;
         releaseUpdate.Content = chooseTag && selected is not null ? Ui.Get("Updates.Download", selected.Tag) : Ui.Get("Updates.LatestRelease");
-        releaseUpdate.IsEnabled = (!busy || runningGame is not null) && !updating && !maintenanceCleaning && !checkingUpdates && LauncherCapabilities.CanUpdate && (!chooseTag || selected is not null);
+        releaseUpdate.IsEnabled = (!busy || gameUpdateSession is not null) && !updating && !maintenanceCleaning && !checkingUpdates && LauncherCapabilities.CanUpdate && (!chooseTag || selected is not null);
     }
 
     private async Task LoadReleaseCatalogAsync()
@@ -287,7 +287,7 @@ internal sealed partial class LauncherWindow
                 {
                     updateStatus.Text = Ui.Get("Updates.Saving");
                     await control.SaveAsync(() => process.HasExited);
-                    new UpdateResume(gameDirectory, control.SavePath, runningAchievementsLocalOnly, launchFf7Debug).Write(root);
+                    new UpdateResume(gameDirectory, control.SavePath, runningAchievementsLocalOnly, launchGame == LauncherGame.Ff7).Write(root);
                     updateStatus.Text = Ui.Get("Updates.ClosingGame");
                     await control.RequestAsync("quit", () => process.HasExited);
                     using CancellationTokenSource exitTimeout = new(TimeSpan.FromSeconds(30));

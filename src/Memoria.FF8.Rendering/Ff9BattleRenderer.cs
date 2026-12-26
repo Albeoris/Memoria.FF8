@@ -6,9 +6,9 @@ using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Rendering;
 
-public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposable
+public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITriangleRenderer>? createRenderer = null) : IDisposable
 {
-    private readonly Ff9BattleEffectRenderer effects = new(resources);
+    private readonly Ff9BattleEffectRenderer effects = new(resources, createRenderer);
     private readonly Dictionary<string, IReadOnlyList<UnityModelPart>> weapons = [];
     private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Pose?> actors = [];
@@ -17,6 +17,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
     private IReadOnlyList<float[]> cameraTrack = [];
     private int players;
     private int openingFrame;
+    private int? victoryFrame;
 
     public bool Opening => current?.Frame == 0 && openingFrame < cameraTrack.Count - 1;
 
@@ -47,28 +48,33 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
         }
     }
 
-    public void Draw(ITriangleRenderer renderer, Ff9Battle battle, int width, int height)
+    public void Draw(ITriangleRenderer renderer, Ff9Battle battle, int width, int height, int? victory = null)
     {
         Load(battle);
+        victoryFrame = victory;
         actors.Clear();
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
         ReadOnlySpan<float> effectCamera = effects.Prepare(battle).Span;
-        ReadOnlySpan<float> camera = effectCamera.IsEmpty ? cameraTrack[Opening ? openingFrame : cameraTrack.Count - 1] : effectCamera;
+        ReadOnlySpan<float> camera = effectCamera.IsEmpty || victory.HasValue ? cameraTrack[Opening ? openingFrame : cameraTrack.Count - 1] : effectCamera;
         View view = View.Create(width, height, camera);
+        PrepareCapture(battle);
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            DrawArena(renderer, view, battle.Frame + openingFrame);
+            DrawArena(renderer, view, battle.Frame + openingFrame + victory.GetValueOrDefault());
             foreach (BattleUnit unit in battle.Units)
             {
-                if (unit.Active)
+                if (unit.Active && (!victory.HasValue || unit.IsPlayer))
                 {
                     DrawActor(renderer, view, battle, unit);
                 }
             }
-            effects.Draw(renderer, battle, width, height, ActorCenter);
-            effects.DrawStatuses(renderer, battle, width, height, ProjectJoint);
-            Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
+            if (!victory.HasValue)
+            {
+                effects.Draw(renderer, battle, width, height, ActorCenter);
+                effects.DrawStatuses(renderer, battle, width, height, ProjectJoint);
+                Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
+            }
         }
         finally
         {

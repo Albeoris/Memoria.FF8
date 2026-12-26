@@ -413,6 +413,7 @@ public sealed partial class Ff9Battle
             {
                 target.Hp = 0;
                 target.UpdateHealth();
+                continue;
             }
             target.Status = (target.Status & ~status.Clear) | (uint)condition;
             StartStatusTimers(target, (uint)condition);

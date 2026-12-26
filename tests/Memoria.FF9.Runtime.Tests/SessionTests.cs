@@ -23,10 +23,19 @@ internal static class SessionTests
         }
 
         using Ff9Resources resources = new(gameRoot);
+        FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
+        var scene = resources.LoadField(guard.Field);
+        var program = Memoria.FF9.Events.EventProgram.Parse(scene.Script);
+        Require(program.SuppressMapByteAssignment(guard.Script, guard.OperandOffset, guard.Length).Fingerprint == program.Fingerprint, "the installed expression guard binds to an intact standalone map assignment");
         BattleResources battle = resources.LoadBattle(336);
         Require(battle.Scene.Monsters.Count == 3 && battle.Scene.Monsters[0].MaxHp == 10188 && battle.Messages.ContainsKey(19), "formation, script and message bank use the same scene");
         Ff9Session game = Ff9Session.NewGame(resources);
         TestGameOver(resources, game.Capture());
+        Require(game.Progress.Party.Members.All(member => member.VictoryPose == resources.Party.Profiles[member.Slot].VictoryPose), "initial victory poses use the selected party profiles");
+        Ff9Session poses = Ff9Session.Restore(resources, game.Capture());
+        poses.Progress.Party.Members[4].VictoryPose = 0;
+        Ff9Session restoredPoses = Ff9Session.Restore(resources, poses.Capture());
+        Require(restoredPoses.Progress.Party.Members[4].VictoryPose == 0 && restoredPoses.Progress.Party.Members[0].VictoryPose == game.Progress.Party.Members[0].VictoryPose, "per-member victory pose suppression is retained across a save");
         AdvanceUntil(game, state => state.Movie is { Playing: true, Frame: > 1 }, 256);
         Ff9Session resumed = Ff9Session.Restore(resources, game.Capture());
         game.Tick();
@@ -35,6 +44,10 @@ internal static class SessionTests
         AdvanceUntil(resumed, state => state.UserControl, 5000);
         Require(resumed.Field.Id == 50 && resumed.Machine.ControlId == 17 && resumed.Progress.Party.Slots.SequenceEqual([0, -1, -1, -1]), "script-controlled field and party");
         Ff9Session forward = Ff9Session.Restore(resources, resumed.Capture());
+        using MemoryStream save = new(resumed.Capture());
+        Require(Ff9Session.ReadSaveLanguage(save) == resources.Language, "saved event language for launch");
+        save.Position = 0;
+        Require(Ff9Session.Restore(resources, save.ToArray()).State.Frame == resumed.State.Frame, "preview does not change the stored session");
         Ff9Session backward = Ff9Session.Restore(resources, resumed.Capture());
         forward.Tick(new FieldInput(0, 1, 1));
         backward.Tick(new FieldInput(0, -1, -1));

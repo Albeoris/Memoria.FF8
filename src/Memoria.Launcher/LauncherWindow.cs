@@ -27,7 +27,7 @@ internal sealed partial class LauncherWindow : Window
     private GraphicsRestartRecovery? pendingGraphicsRecovery;
     private UpdateResume? pendingGraphicsRecoveryResume;
     private bool graphicsPreferenceReadFailed;
-    private bool launchFf7Debug;
+    private LauncherGame launchGame;
     private readonly Button browse = new() { Content = Ui.Get("Core.Browse"), MinWidth = 92, Margin = new Thickness(10, 0, 0, 0) };
     private readonly Button mediaSetup = new() { Content = Ui.Get("Core.SetUpFfmpeg"), MinWidth = 130, MinHeight = 32 };
     private readonly Button play = new() { Content = Ui.Get("Core.Play"), MinWidth = 130, MinHeight = 38, IsDefault = true };
@@ -98,6 +98,14 @@ internal sealed partial class LauncherWindow : Window
         grid.Children.Add(control);
     }
 
+    private static void SetInstallationChoices(ComboBox selector, string? previous, IEnumerable<GameInstallation> found)
+    {
+        GameInstallation[] discovered = found.ToArray();
+        IReadOnlyList<GameInstallation> choices = GameInstallationSelection.Order(previous, discovered);
+        selector.ItemsSource = choices.Select(choice => discovered.FirstOrDefault(candidate => LauncherCapabilities.PathComparer.Equals(GameInstallationSelection.Normalize(candidate.Directory), choice.Directory)) ?? choice).ToArray();
+        selector.SelectedIndex = choices.Count > 0 ? 0 : -1;
+    }
+
     private async Task InitializeAsync()
     {
         SetBusy(true);
@@ -117,6 +125,8 @@ internal sealed partial class LauncherWindow : Window
             string? previous = settings.LastGameDirectory;
             string? ff7Directory = updateResume is { Ff7Debug: true } ? updateResume.GameDirectory : settings.Ff7GameDirectory;
             PopulateFf7Installations(ff7Directory, []);
+            string? ff9Directory = GameInstallationSelection.Normalize(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR")) ?? settings.Ff9GameDirectory;
+            PopulateFf9Installations(ff9Directory, [], settings.Ff9ResourceLanguage);
             SetModelSourceDirectory(settings.ModelSourceDirectory);
             achievementsLocalOnly.IsChecked = settings.AchievementsLocalOnly;
             IReadOnlyList<GameInstallation> found = await Task.Run(() => GameInstallationDiscovery.Find(warnings.Add, discoveryLifetime.Token), discoveryLifetime.Token);
@@ -150,11 +160,22 @@ internal sealed partial class LauncherWindow : Window
             await RefreshResourceLanguagesAsync(discoveryLifetime.Token);
             await ValidateSelectionAsync();
             List<string> ff7Warnings = [];
-            IReadOnlyList<GameInstallation> ff7Found = await Task.Run(() => GameInstallationDiscovery.Find(ff7Warnings.Add, discoveryLifetime.Token, ff7: true), discoveryLifetime.Token);
+            IReadOnlyList<GameInstallation> ff7Found = await Task.Run(() => GameInstallationDiscovery.Find(ff7Warnings.Add, discoveryLifetime.Token, LauncherGame.Ff7), discoveryLifetime.Token);
             PopulateFf7Installations(ff7Directory, ff7Found);
+            List<string> ff9Warnings = [];
+            IReadOnlyList<GameInstallation> ff9Found = await Task.Run(() => GameInstallationDiscovery.Find(ff9Warnings.Add, discoveryLifetime.Token, LauncherGame.Ff9), discoveryLifetime.Token);
+            PopulateFf9Installations(ff9Directory, ff9Found, settings.Ff9ResourceLanguage);
             if (updateResume?.Ff7Debug ?? (!selectedInstallationPlayable && effectiveFf7ResourceLanguage is not null))
             {
-                selectedGame.SelectedIndex = 1;
+                selectedGame.SelectedIndex = (int)LauncherGame.Ff7;
+            }
+            else if (updateResume is null && !selectedInstallationPlayable && ff9InstallationPlayable)
+            {
+                selectedGame.SelectedIndex = (int)LauncherGame.Ff9;
+            }
+            if (ff9Warnings.Count > 0)
+            {
+                ff9Status.Text += Environment.NewLine + string.Join(Environment.NewLine, ff9Warnings);
             }
             QueueMaintenanceRefresh();
             if (ff7Warnings.Count > 0)
@@ -193,7 +214,7 @@ internal sealed partial class LauncherWindow : Window
         Task officialMods = CheckOfficialModsAsync();
         if (updateResume is not null)
         {
-            await Task.WhenAll(PlayAsync(updateResume, ff7Debug: updateResume.Ff7Debug), officialMods);
+            await Task.WhenAll(PlayAsync(updateResume, game: updateResume.Ff7Debug ? LauncherGame.Ff7 : LauncherGame.Ff8), officialMods);
             return;
         }
         await Task.WhenAll(CheckUpdatesAsync(), officialMods);
@@ -574,7 +595,7 @@ internal sealed partial class LauncherWindow : Window
         try
         {
             await Task.Run(() => GraphicsBackendPreferences.Write(GraphicsBackendPreferences.DefaultPath, GraphicsBackend.Auto));
-            await PlayAsync(pendingGraphicsRecoveryResume, pendingGraphicsRecovery, launchFf7Debug);
+            await PlayAsync(pendingGraphicsRecoveryResume, pendingGraphicsRecovery, pendingGraphicsRecovery is null ? SelectedGame : launchGame);
         }
         catch (Exception exception)
         {
@@ -582,13 +603,13 @@ internal sealed partial class LauncherWindow : Window
         }
     }
 
-    private async Task PlayAsync(UpdateResume? resume = null, GraphicsRestartRecovery? graphicsRecovery = null, bool ff7Debug = false, bool openModManager = false)
+    private async Task PlayAsync(UpdateResume? resume = null, GraphicsRestartRecovery? graphicsRecovery = null, LauncherGame game = LauncherGame.Ff8, bool openModManager = false)
     {
         if (busy || !IsVisible)
         {
             return;
         }
-        launchFf7Debug = ff7Debug;
+        launchGame = game;
         if (graphicsRecovery is null)
         {
             pendingGraphicsRecovery = null;
@@ -599,7 +620,16 @@ internal sealed partial class LauncherWindow : Window
             status.Text = LauncherCapabilities.GameStatus;
             return;
         }
-        if (ff7Debug)
+        if (game == LauncherGame.Ff9)
+        {
+            ValidateFf9Selection();
+            if (!ff9InstallationPlayable)
+            {
+                status.Text = ff9Status.Text;
+                return;
+            }
+        }
+        else if (game == LauncherGame.Ff7)
         {
             ValidateFf7Selection();
             if (resume is not null && !LauncherCapabilities.PathComparer.Equals(selectedFf7GameDirectory, resume.GameDirectory))
@@ -619,7 +649,12 @@ internal sealed partial class LauncherWindow : Window
             await LauncherDialogs.ShowAsync(this, Ui.Get("Core.ResourcesUnavailable"), Ui.Get("Core.ResourcesUnavailableHelp"));
             return;
         }
-        string? gameDirectory = ff7Debug ? selectedFf7GameDirectory : resume?.GameDirectory ?? (installations.SelectedItem as GameInstallation)?.Directory;
+        string? gameDirectory = game switch
+        {
+            LauncherGame.Ff7 => selectedFf7GameDirectory,
+            LauncherGame.Ff9 => SelectedFf9Directory,
+            _ => resume?.GameDirectory ?? (installations.SelectedItem as GameInstallation)?.Directory
+        };
         if (gameDirectory is null)
         {
             status.Text = Ui.Get("Core.SelectOrBrowse");
@@ -630,7 +665,7 @@ internal sealed partial class LauncherWindow : Window
         bool gameStarted = false;
         try
         {
-            if (!ff7Debug && await Task.Run(() => GameInstallationSelection.ValidateForEngine(gameDirectory)) is string validationError)
+            if (game == LauncherGame.Ff8 && await Task.Run(() => GameInstallationSelection.ValidateForEngine(gameDirectory)) is string validationError)
             {
                 status.Text = validationError;
                 return;
@@ -647,10 +682,31 @@ internal sealed partial class LauncherWindow : Window
                 return;
             }
             bool localOnly = resume?.AchievementsLocalOnly ?? achievementsLocalOnly.IsChecked == true;
-            string? ff8Directory = ff7Debug ? await ResolveFf8ForCrossoverAsync() : gameDirectory;
-            string? launchLanguage = ff8Directory is null ? null : SelectedResourceLanguage;
-            if (!ff7Debug)
+            string? ff8Directory = null;
+            string? launchLanguage = null;
+            Ff9Launch? ff9 = null;
+            if (game == LauncherGame.Ff9)
             {
+                string? resumePath = continueFf9.IsChecked == true ? ApplicationPaths.Current.Ff9QuickSave : null;
+                string newGameLanguage = SelectedFf9Language;
+                try
+                {
+                    ff9 = await Task.Run(() => Ff9Launch.Prepare(gameDirectory, newGameLanguage, resumePath));
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    await LauncherDialogs.ShowAsync(this, Ui.Get("Core.StartError"), Ui.Get("Ff9.SaveError") + Environment.NewLine + exception.Message);
+                    return;
+                }
+            }
+            else if (game == LauncherGame.Ff7)
+            {
+                ff8Directory = await ResolveFf8ForCrossoverAsync();
+                launchLanguage = ff8Directory is null ? null : SelectedResourceLanguage;
+            }
+            else
+            {
+                ff8Directory = gameDirectory;
                 InstalledResourceLanguages resources = LauncherCapabilities.PathComparer.Equals(resourceLanguageInstallationDirectory, gameDirectory)
                     ? selectedResourceLanguages
                     : await Task.Run(() => GameInstallationResourceLanguages.Discover(gameDirectory));
@@ -658,7 +714,14 @@ internal sealed partial class LauncherWindow : Window
             }
             achievementsLocalOnly.IsChecked = localOnly;
             runningAchievementsLocalOnly = localOnly;
-            ProcessStartInfo StartInfo(bool detached) => GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, ff8Directory, localOnly, mediaDirectory, requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: ff7Debug, openModManager: openModManager, ff7ResourceLanguage: effectiveFf7ResourceLanguage);
+            ProcessStartInfo StartInfo(bool detached)
+            {
+                if (ff9 is not null)
+                {
+                    return GameInstallationSelection.CreateFf9StartInfo(AppContext.BaseDirectory, ff9, mediaDirectory, requestedGraphicsBackend, redirectOutput: !detached);
+                }
+                return GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, ff8Directory, localOnly, mediaDirectory, requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: game == LauncherGame.Ff7, openModManager: openModManager, ff7ResourceLanguage: effectiveFf7ResourceLanguage);
+            }
 
             ProcessStartInfo start = StartInfo(detached: false);
             if (!File.Exists(start.FileName))
@@ -681,30 +744,34 @@ internal sealed partial class LauncherWindow : Window
             if (detached)
             {
                 await StopLauncherModLibraryAsync();
-                using Process game = Process.Start(start) ?? throw new InvalidOperationException(Ui.Get("Core.GameStartFailed"));
-                if (ff7Debug)
+                using Process detachedGame = Process.Start(start) ?? throw new InvalidOperationException(Ui.Get("Core.GameStartFailed"));
+                if (game == LauncherGame.Ff8)
                 {
-                    SaveFf7Selection();
+                    SaveSelection();
                 }
                 else
                 {
-                    SaveSelection();
+                    Remember(gameDirectory, game);
                 }
                 closeLauncher = true;
                 return;
             }
             status.Text = Ui.Get("Core.StartingGame");
-            GameUpdateSession control = new();
-            start.ArgumentList.Add("--update-control-dir");
-            start.ArgumentList.Add(control.ControlDirectory);
-            if (graphicsRecovery is not null)
+            GameUpdateSession? control = null;
+            if (game != LauncherGame.Ff9)
             {
-                graphicsRecovery.ApplyTo(start);
-            }
-            else if (resume is not null)
-            {
-                start.ArgumentList.Add("--state");
-                start.ArgumentList.Add(resume.SavePath);
+                control = new GameUpdateSession();
+                start.ArgumentList.Add("--update-control-dir");
+                start.ArgumentList.Add(control.ControlDirectory);
+                if (graphicsRecovery is not null)
+                {
+                    graphicsRecovery.ApplyTo(start);
+                }
+                else if (resume is not null)
+                {
+                    start.ArgumentList.Add("--state");
+                    start.ArgumentList.Add(resume.SavePath);
+                }
             }
             using TextWriter? console = GameConsole.Open();
             using GameProcessDiagnostics diagnostics = new(console: console);
@@ -737,7 +804,7 @@ internal sealed partial class LauncherWindow : Window
                 if (!remembered && diagnostics.GraphicsReady is string ready)
                 {
                     graphicsStatus.Text = ready;
-                    Remember(gameDirectory, ff7Debug);
+                    Remember(gameDirectory, game);
                     remembered = true;
                     if (resume is not null && graphicsRecovery is null)
                     {
@@ -753,7 +820,7 @@ internal sealed partial class LauncherWindow : Window
             await capture;
             string completion = diagnostics.Complete(process.ExitCode);
             pendingGraphicsRecovery = diagnostics.RestartRecovery ?? (diagnostics.GraphicsReady is null ? graphicsRecovery : null);
-            pendingGraphicsRecoveryResume = pendingGraphicsRecovery is null ? null : new UpdateResume(gameDirectory, pendingGraphicsRecovery.StatePath, localOnly, ff7Debug);
+            pendingGraphicsRecoveryResume = pendingGraphicsRecovery is null ? null : new UpdateResume(gameDirectory, pendingGraphicsRecovery.StatePath, localOnly, game == LauncherGame.Ff7);
             if (pendingGraphicsRecovery is not null)
             {
                 graphicsStatus.Text = Ui.Get("Core.GraphicsRecoveryFailed");
@@ -769,7 +836,7 @@ internal sealed partial class LauncherWindow : Window
                 if (!remembered && diagnostics.GraphicsReady is string ready)
                 {
                     graphicsStatus.Text = ready;
-                    Remember(gameDirectory, ff7Debug);
+                    Remember(gameDirectory, game);
                 }
                 if (diagnostics.GraphicsReady is null)
                 {
@@ -800,6 +867,10 @@ internal sealed partial class LauncherWindow : Window
             runningGame = null;
             runningGameDirectory = null;
             gameUpdateSession = null;
+            if (game == LauncherGame.Ff9 && gameStarted)
+            {
+                RefreshFf9QuickSave();
+            }
             ReadSelectedLanguage();
             SetBusy(false);
             if (closeLauncher)
@@ -813,9 +884,14 @@ internal sealed partial class LauncherWindow : Window
         }
     }
 
-    private void Remember(string directory, bool ff7Debug)
+    private void Remember(string directory, LauncherGame game)
     {
-        if (ff7Debug)
+        if (game == LauncherGame.Ff9)
+        {
+            SaveFf9Selection();
+            return;
+        }
+        if (game == LauncherGame.Ff7)
         {
             SaveFf7Selection();
             return;
@@ -889,7 +965,7 @@ internal sealed partial class LauncherWindow : Window
         mediaSetup.IsEnabled = !busy;
         play.IsEnabled = !busy && selectedInstallationPlayable && !ResourceLanguageDiscoveryPending && SelectedResourceLanguage is not null && LauncherCapabilities.CanLaunchGame;
         UpdateFf7Controls();
-        releaseUpdate.IsEnabled = (!busy || runningGame is not null) && !updating && !checkingUpdates && LauncherCapabilities.CanUpdate;
+        UpdateFf9Controls();
         selectOtherRelease.IsEnabled = !busy && !checkingUpdates && LauncherCapabilities.CanUpdate;
         releaseChoices.IsEnabled = !busy && !checkingUpdates && LauncherCapabilities.CanUpdate;
         RefreshReleaseSelection();
@@ -904,7 +980,7 @@ internal sealed partial class LauncherWindow : Window
 
     private void UpdateManageModsAvailability()
     {
-        manageOfficialMods.IsEnabled = LauncherCapabilities.CanLaunchGame && (runningGame is not null || !busy && SelectedModProfile is not null);
+        manageOfficialMods.IsEnabled = SelectedGame != LauncherGame.Ff9 && LauncherCapabilities.CanLaunchGame && (runningGame is not null || !busy && SelectedModProfile is not null);
     }
 
     private bool stoppingLauncherMods;

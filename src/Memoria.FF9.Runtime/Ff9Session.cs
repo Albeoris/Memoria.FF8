@@ -25,7 +25,7 @@ public sealed partial class Ff9Session : IEventHost
         State = state;
         Field = LoadScene(state.Map, globals);
         RestoreWalkmesh();
-        Machine = new EventMachine(EventProgram.Parse(Field.Script), this, globals);
+        Machine = new EventMachine(ReadProgram(Field), this, globals);
     }
 
     public GameProgress Progress { get; }
@@ -226,11 +226,18 @@ public sealed partial class Ff9Session : IEventHost
         return buttons | physical;
     }
 
+    private EventProgram ReadProgram(FieldResources field)
+    {
+        EventProgram program = EventProgram.Parse(field.Script);
+        FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
+        return field.Id == guard.Field ? program.SuppressMapByteAssignment(guard.Script, guard.OperandOffset, guard.Length) : program;
+    }
+
     private void ChangeField(int map)
     {
         Progress.World = null;
         FieldResources field = LoadScene(map, Machine.Globals);
-        EventMachine machine = new(EventProgram.Parse(field.Script), this, Machine.Globals);
+        EventMachine machine = new(ReadProgram(field), this, Machine.Globals);
         machine.BindParty(Progress.Party.Slots);
         State = new FieldState { Map = map };
         Field = field;
@@ -251,6 +258,16 @@ public sealed partial class Ff9Session : IEventHost
         }
         Snapshot save = new(1, resources.Language, Progress, State, Machine.Capture());
         return JsonSerializer.SerializeToUtf8Bytes(save, SaveOptions);
+    }
+
+    public static string ReadSaveLanguage(Stream save)
+    {
+        SaveHeader? header = JsonSerializer.Deserialize<SaveHeader>(save, SaveOptions);
+        if (header?.Version != 1 || !Ff9Resources.SupportsLanguage(header.Language))
+        {
+            throw new InvalidDataException("Unsupported FFIX save version or event language.");
+        }
+        return header.Language;
     }
 
     public static Ff9Session Restore(Ff9Resources resources, ReadOnlySpan<byte> bytes)
@@ -308,7 +325,8 @@ public sealed partial class Ff9Session : IEventHost
         });
     }
 
-    private sealed record Snapshot(int Version, string Language, GameProgress Progress, FieldState Field, EventSnapshot Machine);
+    private record SaveHeader(int Version, string Language);
+    private sealed record Snapshot(int Version, string Language, GameProgress Progress, FieldState Field, EventSnapshot Machine) : SaveHeader(Version, Language);
 
     void IEventHost.OnCreated(EventObject actor)
     {

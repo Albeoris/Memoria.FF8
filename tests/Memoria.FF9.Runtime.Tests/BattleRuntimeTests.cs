@@ -23,8 +23,17 @@ public static class BattleRuntimeTests
         TestPhysicalTargets(opening, resources.Party);
         TestRevival(opening, resources.Party);
         TestBlindRecovery(opening, resources.Party);
+        foreach (int id in new[] { 236, 238, 239, 240, 242, 244, 253 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_ITEM_{id}") == "1")
+            {
+                BattleItemTests.Run(resources, id);
+            }
+        }
         TestOpening(opening, resources.Party);
         TestControls(opening, resources.Party);
+        TestCommandMenu(opening, resources.Party);
+        TestSpellMenu(opening, resources.Party);
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
         BattleProgressTests.TestInstalled(resources);
@@ -214,10 +223,14 @@ public static class BattleRuntimeTests
     {
         GameProgress progress = OpeningParty(catalog);
         int stock = progress.ItemCount(240);
+        const int poison = 1 << 16;
+        const int virus = 1 << 2;
+        progress.Party.Members[progress.Party.Slots[2]].Status = poison | virus;
         Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 1);
         IBattleEventHost host = battle;
+        Require((battle.Units[2].Status & poison) != 0, "poison active before knockout");
         host.WriteMember(2, 36, 0);
-        Require(!battle.Units[2].Alive, "scripted knockout");
+        Require(!battle.Units[2].Alive && (battle.Units[2].Status & (poison | virus)) == virus, "knockout removes poison and preserves virus");
         while (battle.Actions.Count == 0 && battle.Frame < 400)
         {
             Require(progress.ItemCount(240) == stock && !battle.Units[2].Alive, "restorative is reserved until impact");
@@ -318,6 +331,114 @@ public static class BattleRuntimeTests
         int actionCount = battle.Actions.Count;
         battle.Tick(new FieldInput(Ff9Session.ConfirmButton));
         Require(battle.Frame == lastFrame && battle.Actions.Count == actionCount && progress.Gil == gil, "completion is final and the after-event grants no normal defeat loot");
+    }
+
+    private static void TestCommandMenu(BattleResources resources, PartyCatalog catalog)
+    {
+        GameProgress progress = OpeningParty(catalog);
+        progress.Party.Members[0].Hp = 1;
+        progress.AddItem(236, 1);
+        Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 0);
+        for (int i = 0; i < 1000 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        int ready = battle.ReadySlot ?? throw new InvalidOperationException("The opening actor did not charge.");
+        Press(Ff9Session.MenuButton);
+        Require(battle.Choices[0].Kind == BattleActionKind.Attack && battle.SelectedMask == 0, "command list before target selection");
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.ChoosingTarget && battle.SelectedTarget == 4 && battle.SelectedMask == 16, "opening attack defaults to the enemy");
+        Press(Ff9Session.CancelButton);
+        Require(!battle.ChoosingTarget && battle.Choices.Count > 0 && battle.ReadySlot == ready, "back to list without spending ATB");
+        Press(Ff9Session.CancelButton);
+        Require(battle.Choices.Count == 0 && battle.ReadySlot == ready, "back to shortcuts without defending");
+        Press(Ff9Session.MenuButton);
+        int stock = progress.ItemCount(236);
+        int index = battle.Choices.ToList().FindIndex(choice => choice.Kind == BattleActionKind.Item && choice.Ability == 236);
+        Require(index >= 2 && battle.Choices[index].Count == stock, "known stock displayed by item entry");
+        for (int i = 0; i < index; i++)
+        {
+            Press(0x40);
+        }
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.SelectedMask == 1 && battle.SelectedAbility == 236 && battle.ChoosingTarget, "item selection starts on an ally");
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.Choices.Count == 0 && battle.AvailableItemCount(236) == stock - 1, "reserve the potion when queuing a command");
+        for (int i = 0; i < 300 && progress.ItemCount(236) == stock; i++)
+        {
+            battle.Tick();
+        }
+        Require(progress.ItemCount(236) == stock - 1 && battle.Units[0].Hp > 1 && battle.Actions.Any(action => action is { Kind: BattleActionKind.Item, Ability: 236, TargetMask: 1 }), "menu entry reaches item impact exactly once");
+
+        void Press(int buttons)
+        {
+            battle.Tick(new FieldInput(buttons));
+            battle.Tick();
+        }
+    }
+
+    private static void TestSpellMenu(BattleResources resources, PartyCatalog catalog)
+    {
+        GameProgress progress = OpeningParty(catalog);
+        progress.Party.Slots = [0, 2, -1, -1];
+        progress.Party.Members[2].Hp = 60;
+        progress.Party.Members[0].Hp = 20;
+        Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 0);
+        ChooseFirstSpell();
+        Require(battle.SelectedAbility == 1 && battle.CanGroup && battle.SelectedMask == 1, "Cure starts on one friend");
+        Press(Ff9Session.SpecialButton);
+        Require(battle.SelectedMask == 3, "group selection matches the allied party");
+        Press(Ff9Session.ConfirmButton);
+        ResolveCasts(1);
+        Require(battle.Actions.Any(action => action is { Kind: BattleActionKind.Spell, Ability: 1, TargetMask: 3, Damage: < 0 }), "group Cure from the command list");
+
+        progress = OpeningParty(catalog);
+        progress.Party.Slots = [1, -1, -1, -1];
+        PartyMember caster = progress.Party.Members[1];
+        caster.Trance = 255;
+        caster.Status = 1 << 14;
+        caster.Abilities = [25, 29];
+        caster.Hp = caster.MaxHp = 300;
+        caster.Mp = caster.MaxMp = 60;
+        byte[] globals = new byte[2048];
+        globals[16] = 1;
+        battle = new Ff9Battle(resources, progress, catalog, globals, seed: 0);
+        ChooseFirstSpell();
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.SecondCast && battle.Choices.Count == 2 && battle.Units[0].Mp == 60, "first target waits for the second order");
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        ResolveCasts(2);
+        Require(battle.Actions.Where(action => action.Kind == BattleActionKind.Spell).Select(action => action.Ability).SequenceEqual([25, 29]), "different spells in a single double-cast turn");
+        Require(battle.Units[0].Mp == 60 - catalog.Abilities[25].MpCost - catalog.Abilities[29].MpCost, "pay for both spells once");
+
+        void ChooseFirstSpell()
+        {
+            for (int i = 0; i < 800 && battle.ReadySlot == null; i++)
+            {
+                battle.Tick(battle.AutoPlayInput());
+            }
+            Press(Ff9Session.MenuButton);
+            Press(0x40);
+            Press(0x40);
+            Press(Ff9Session.ConfirmButton);
+            Require(battle.ChoosingTarget && battle.SelectedAction == BattleActionKind.Spell, "choose learned magic");
+        }
+
+        void ResolveCasts(int count)
+        {
+            for (int i = 0; i < 600 && battle.Actions.Count(action => action.Kind == BattleActionKind.Spell) < count; i++)
+            {
+                battle.Tick(battle.Message == null ? default : new FieldInput(Ff9Session.ConfirmButton));
+            }
+        }
+
+        void Press(int buttons)
+        {
+            battle.Tick(new FieldInput(buttons));
+            battle.Tick();
+        }
     }
 
     private static void TestControls(BattleResources resources, PartyCatalog catalog)

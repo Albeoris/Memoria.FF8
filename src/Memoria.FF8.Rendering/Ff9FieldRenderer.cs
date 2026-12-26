@@ -155,7 +155,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
     private readonly record struct View(FieldCamera Camera, Vector2 Center, Vector2 OutputCenter, float Scale)
     {
-        public Vector2 HalfSize => new(ViewWidth * Scale * 0.5f, ViewHeight * Scale * 0.5f);
+        public Vector2 HalfSize { get; init; } = new(ViewWidth * Scale * 0.5f, ViewHeight * Scale * 0.5f);
         public Vector4 Clip => new(OutputCenter - HalfSize, OutputCenter.X + HalfSize.X, OutputCenter.Y + HalfSize.Y);
         public Vector2 Principal => Screen(new Vector2(Camera.Width * 0.5f + Camera.CenterX, Camera.Height * 0.5f + Camera.CenterY));
 

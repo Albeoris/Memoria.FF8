@@ -80,20 +80,17 @@ internal sealed partial class LauncherWindow
         {
             ff7Installations.SelectedIndex = -1;
         };
-        startFf7.Click += async (_, _) => await PlayAsync(ff7Debug: true);
+        startFf7.Click += async (_, _) => await PlayAsync(game: LauncherGame.Ff7);
         SetFf7GameDirectory(null);
         return panel;
     }
 
     private void PopulateFf7Installations(string? previous, IEnumerable<GameInstallation> found)
     {
-        GameInstallation[] discovered = found.ToArray();
-        IReadOnlyList<GameInstallation> choices = GameInstallationSelection.Order(previous, discovered);
         updatingFf7Selection = true;
         try
         {
-            ff7Installations.ItemsSource = choices.Select(choice => discovered.FirstOrDefault(candidate => LauncherCapabilities.PathComparer.Equals(GameInstallationSelection.Normalize(candidate.Directory), choice.Directory)) ?? choice).ToArray();
-            ff7Installations.SelectedIndex = choices.Count > 0 ? 0 : -1;
+            SetInstallationChoices(ff7Installations, previous, found);
         }
         finally
         {

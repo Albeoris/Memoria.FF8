@@ -10,6 +10,10 @@ public sealed record UnityShaderPass(string Queue, string Blend, string BlendOpe
     {
         get
         {
+            if (int.TryParse(Queue, NumberStyles.None, CultureInfo.InvariantCulture, out int index))
+            {
+                return index;
+            }
             int suffix = Queue.AsSpan().IndexOfAny('+', '-');
             string group = suffix < 0 ? Queue : Queue[..suffix];
             int order = group switch
@@ -27,78 +31,59 @@ public sealed record UnityShaderPass(string Queue, string Blend, string BlendOpe
 
     public static UnityShaderPass Read(UnityShader shader)
     {
-        int sub = shader.Script.IndexOf("SubShader", StringComparison.Ordinal);
-        if (sub < 0)
+        UnityShaderLayout layout = UnityShaderLayout.Read(shader);
+        if (layout.SubShaders.Count == 0)
         {
-            throw new InvalidDataException($"Missing subshader in {shader.DeclaredName}.");
+            throw new NotSupportedException($"Shader {layout.Name} requires linked fallback '{layout.Fallback}'.");
         }
+        return layout.SubShaders[0].Passes[0].State;
+    }
 
-        string queue = "Geometry";
-        string blend = "Off";
-        string operation = "Add";
-        string test = "LEqual";
-        string write = "On";
-        string cull = "Back";
-        string mask = "RGBA";
-        bool pass = false;
-        foreach (ReadOnlySpan<char> source in shader.Script.AsSpan(sub).EnumerateLines())
+    /// <summary>Apply a material's queue and numeric state overrides. Unbound global references remain symbolic.</summary>
+    public UnityShaderPass Resolve(UnityMaterial material, IReadOnlyDictionary<string, UnityShaderProperty>? properties = null)
+    {
+        string blend = Blend;
+        if (blend.Contains('['))
         {
-            ReadOnlySpan<char> line = source.Trim();
-            if (line.StartsWith("Program ", StringComparison.Ordinal) || pass && line.SequenceEqual("}"))
+            string[] groups = blend.Split(',', StringSplitOptions.TrimEntries);
+            for (int i = 0; i < groups.Length; i++)
             {
-                break;
+                string[] factors = groups[i].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                for (int j = 0; j < factors.Length; j++)
+                {
+                    factors[j] = ResolveValue(factors[j], ["Zero", "One", "DstColor", "SrcColor", "OneMinusDstColor", "SrcAlpha", "OneMinusSrcColor", "DstAlpha", "OneMinusDstAlpha", "SrcAlphaSaturate", "OneMinusSrcAlpha"]);
+                }
+                groups[i] = string.Join(' ', factors);
             }
-            if (line.StartsWith("Pass ", StringComparison.Ordinal))
-            {
-                pass = true;
-            }
-            int space = line.IndexOf(' ');
-            if (space <= 0)
-            {
-                continue;
-            }
+            blend = string.Join(", ", groups);
+        }
+        return this with
+        {
+            Queue = material.RenderQueue >= 0 ? material.RenderQueue.ToString(CultureInfo.InvariantCulture) : Queue,
+            Blend = blend,
+            BlendOperation = ResolveValue(BlendOperation, ["Add", "Sub", "RevSub", "Min", "Max"]),
+            DepthWrite = ResolveValue(DepthWrite, ["Off", "On"]),
+            DepthTest = ResolveValue(DepthTest, ["False", "Never", "Less", "Equal", "LEqual", "Greater", "NotEqual", "GEqual", "Always"]),
+            Cull = ResolveValue(Cull, ["Off", "Front", "Back"]),
+            ColorMask = ResolveValue(ColorMask, ["0", "A", "B", "BA", "G", "GA", "GB", "GBA", "R", "RA", "RB", "RBA", "RG", "RGA", "RGB", "RGBA"])
+        };
 
-            ReadOnlySpan<char> value = line[(space + 1)..].Trim();
-            switch (line[..space])
-            {
-                case "Tags":
-                    const string marker = "\"QUEUE\"=\"";
-                    int start = value.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-                    if (start >= 0)
-                    {
-                        ReadOnlySpan<char> name = value[(start + marker.Length)..];
-                        int end = name.IndexOf('"');
-                        if (end <= 0)
-                        {
-                            throw new InvalidDataException("Malformed ShaderLab queue tag.");
-                        }
-                        queue = name[..end].ToString();
-                    }
-                    break;
-                case "Blend":
-                    blend = value.ToString();
-                    break;
-                case "BlendOp":
-                    operation = value.ToString();
-                    break;
-                case "ZTest":
-                    test = value.ToString();
-                    break;
-                case "ZWrite":
-                    write = value.ToString();
-                    break;
-                case "Cull":
-                    cull = value.ToString();
-                    break;
-                case "ColorMask":
-                    mask = value.ToString();
-                    break;
-            }
-        }
-        if (!pass)
+        string ResolveValue(string source, ReadOnlySpan<string> values)
         {
-            throw new NotSupportedException($"Missing explicit first pass in {shader.DeclaredName}.");
+            if (!source.StartsWith('[') || !source.EndsWith(']'))
+            {
+                return source;
+            }
+            string key = source[1..^1];
+            if (!material.Floats.TryGetValue(key, out float value) && !float.TryParse(properties?.GetValueOrDefault(key)?.DefaultValue, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            {
+                return source;
+            }
+            if ((uint)(int)value >= values.Length || value != (int)value)
+            {
+                throw new NotSupportedException($"Unsupported {key} value {value} on material {material.Name}.");
+            }
+            return values[(int)value];
         }
-        return new UnityShaderPass(queue, blend, operation, test, write, cull, mask);
     }
 }

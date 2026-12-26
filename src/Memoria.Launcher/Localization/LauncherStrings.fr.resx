@@ -81,6 +81,12 @@
   <data name="Core.Ff7Title" xml:space="preserve">
     <value>Memoria — FINAL FANTASY VII (expérimental)</value>
   </data>
+  <data name="Core.Ff9Choice" xml:space="preserve">
+    <value>FINAL FANTASY IX · Expérimental</value>
+  </data>
+  <data name="Core.Ff9Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY IX (expérimental)</value>
+  </data>
   <data name="Core.Ff8FilesRequired" xml:space="preserve">
     <value>Sélectionnez les fichiers de la version anglaise Steam (2013) avec FF8_EN.exe et Data/lang-en, ou ceux de Steam Remastered en anglais avec main.zzz, other.zzz et FFVIII_EFIGS.dll. La prise en charge de Remastered est partielle.</value>
   </data>
@@ -231,7 +237,7 @@ Conservez les mentions de copyright et de licence avec les outils. Utilisez des 
     <value>{0} n’a pas indiqué de version FFmpeg valide. Installez une paire LGPL native {1} compatible.</value>
   </data>
   <data name="Core.GameChoiceHelp" xml:space="preserve">
-    <value>Choisissez le jeu à lancer. Les deux installations sont conservées.</value>
+    <value>Choisissez le jeu à lancer. Memoria mémorise le dossier de chaque jeu.</value>
   </data>
   <data name="Core.GameInstallation" xml:space="preserve">
     <value>Installation du jeu</value>
@@ -995,6 +1001,36 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
     <value>Vous pouvez jouer à FINAL FANTASY VII seul. Pour changer de monde depuis le menu de débogage à un point de sauvegarde, sélectionnez aussi une installation de FINAL FANTASY VIII.</value>
+  </data>
+  <data name="Ff9.BrowseTitle" xml:space="preserve">
+    <value>Sélectionner les ressources installées de FINAL FANTASY IX</value>
+  </data>
+  <data name="Ff9.Continue" xml:space="preserve">
+    <value>Reprendre la sauvegarde rapide de FFIX</value>
+  </data>
+  <data name="Ff9.Experimental" xml:space="preserve">
+    <value>EXPÉRIMENTAL</value>
+  </data>
+  <data name="Ff9.MissingResource" xml:space="preserve">
+    <value>Le fichier {0} manque dans le dossier sélectionné. Choisissez le dossier racine de votre installation de FFIX.</value>
+  </data>
+  <data name="Ff9.NewGameLanguage" xml:space="preserve">
+    <value>Langue de la nouvelle partie</value>
+  </data>
+  <data name="Ff9.Platform" xml:space="preserve">
+    <value>FFIX nécessite Windows x64.</value>
+  </data>
+  <data name="Ff9.Requirements" xml:space="preserve">
+    <value>Choisissez la version Steam avec le module 64 bits d’origine pour les effets de combat.</value>
+  </data>
+  <data name="Ff9.SaveError" xml:space="preserve">
+    <value>Impossible de lire la sauvegarde rapide de FFIX. Décochez l’option de reprise pour commencer une nouvelle partie.</value>
+  </data>
+  <data name="Ff9.SaveHelp" xml:space="preserve">
+    <value>Sauvegardez hors combat pour reprendre dans la même langue. Une nouvelle partie conserve la sauvegarde rapide précédente jusqu’à la prochaine sauvegarde.</value>
+  </data>
+  <data name="Ff9.Scope" xml:space="preserve">
+    <value>Découvrez le début du jeu. Les zones suivantes peuvent être incomplètes.</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>Maintenance, {0}</value>

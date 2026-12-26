@@ -58,6 +58,7 @@ internal sealed class MoviePresentation : IDisposable
 
     public int Width => decoder.Information.Width;
     public int Height => decoder.Information.Height;
+    internal int MediaFrame => decodedMediaFrame;
     public ReadOnlySpan<byte> DecodedPixels => decodedFrame is { } frame ? frame.Pixels : [];
     internal MovieFrameRevision FrameRevision => new(frameOwner, revision);
     private double ElapsedSeconds => soundAttached ? audioOutput.CapturePlaybackPosition(sound.PositionSecondsBeforeQueuedFrames) : clock.Elapsed.TotalSeconds;

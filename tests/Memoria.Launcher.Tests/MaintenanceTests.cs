@@ -233,6 +233,7 @@ public sealed class MaintenanceStorageTests : IDisposable
         string another = Path.Combine(mixed, "keep.bin");
         string vm = Path.Combine(mixed, "ext4.vhdx");
         string configured = Path.Combine(mixed, "model-source", "asset");
+        string ff9 = Path.Combine(mixed, "ff9", "StreamingAssets", "p0data7.bin");
         string recovery = Path.Combine(paths.LegacyState, "private-recovery", "archive");
         string journal = Path.Combine(paths.LegacyState, "replay-journals", "pending.json");
         string original = Path.Combine(paths.LegacyState, "original-bank", "slot1_save01.ff8");
@@ -241,11 +242,11 @@ public sealed class MaintenanceStorageTests : IDisposable
         string index = Path.Combine(paths.Cache, "mod-library", "official-catalog", "catalog-v1.json");
         string log = Path.Combine(paths.Logs, "used.log");
         string incident = Path.Combine(ErrorIncident.PendingRoot(paths.Reports), "incident", "incident.json");
-        foreach (string path in new[] { untracked, another, vm, configured, recovery, journal, original, save, unknownSave, index, log, incident })
+        foreach (string path in new[] { untracked, another, vm, configured, ff9, recovery, journal, original, save, unknownSave, paths.Ff9QuickSave, index, log, incident })
         {
             Write(path, 16);
         }
-        new LauncherSettings { ModelSourceDirectory = Path.GetDirectoryName(configured) }.Save(paths.LauncherSettings);
+        new LauncherSettings { ModelSourceDirectory = Path.GetDirectoryName(configured), Ff9GameDirectory = Path.Combine(mixed, "ff9") }.Save(paths.LauncherSettings);
         File.WriteAllText(Path.Combine(paths.Configuration, "save-banks.json"), JsonSerializer.Serialize(new { OriginalDirectory = Path.GetDirectoryName(original) }));
         File.WriteAllText(incident, JsonSerializer.Serialize(new { LogPaths = new[] { log } }));
 
@@ -263,7 +264,7 @@ public sealed class MaintenanceStorageTests : IDisposable
         Assert.Equal(1, result.Removed);
         Assert.Empty(result.Failures);
         Assert.False(File.Exists(untracked));
-        foreach (string path in new[] { another, vm, configured, recovery, journal, original, save, unknownSave, index, log, incident, added })
+        foreach (string path in new[] { another, vm, configured, ff9, recovery, journal, original, save, unknownSave, paths.Ff9QuickSave, index, log, incident, added })
         {
             Assert.True(File.Exists(path), path);
         }

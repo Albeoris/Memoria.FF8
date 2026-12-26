@@ -20,6 +20,29 @@ public sealed class EventProgram
 
     internal EventScript this[int id] => (uint)id < _scripts.Length ? _scripts[id] : throw new InvalidDataException($"Unknown event script {id}.");
 
+    /// <summary>Bind the installed player's zero-result expression rule to a standalone literal store.</summary>
+    public EventProgram SuppressMapByteAssignment(int scriptId, int operandOffset, int length)
+    {
+        EventScript script = this[scriptId];
+        if (length != 7 || operandOffset <= 0 || !script.IsCodeOffset(operandOffset - 1) || operandOffset >= script.Bytes.Length - length)
+        {
+            throw new InvalidDataException("Invalid field expression guard range.");
+        }
+
+        // A short map-byte address and a signed word literal followed by assignment and the terminator.
+        // Match the whole statement. Inline operands and longer expressions cannot inherit this rule.
+        ReadOnlySpan<byte> expression = script.Bytes.AsSpan(operandOffset - 1, length + 1);
+        if (expression is not [5, 0xd5, < EventMachine.MapVariableCount, 125, _, 0, 44, 127] ||
+            script.Functions.Values.Any(offset => offset >= operandOffset && offset < operandOffset + length))
+        {
+            throw new InvalidDataException("Field expression guard does not identify a literal map byte assignment.");
+        }
+
+        EventScript[] scripts = (EventScript[])_scripts.Clone();
+        scripts[scriptId] = script with { SuppressedStore = operandOffset };
+        return new EventProgram(scripts, Fingerprint);
+    }
+
     public static EventProgram Parse(ReadOnlySpan<byte> data)
     {
         const int headerSize = 128;
@@ -94,6 +117,8 @@ public sealed class EventProgram
 
 internal sealed record EventScript(int Id, int LocalSize, byte[] Bytes, Dictionary<int, int> Functions)
 {
+    internal int SuppressedStore { get; init; } = -1;
+
     internal bool IsCodeOffset(int address)
     {
         return Bytes.Length > 0 && address >= 2 + Bytes[1] * 4 && address < Bytes.Length;

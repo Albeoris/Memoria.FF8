@@ -83,6 +83,7 @@ internal static class BattleProgressTests
         Ff9Battle battle = Fight(resources, 305, progress, 26);
         Require(battle.Result == 1 && battle.PatternIndex == 4 && battle.Rewards.Paid, "ordinary victory in a weighted formation");
         Require(battle.Rewards is { Experience: 46, AbilityPoints: 1, Gil: 180, Card: 1 }, "two defeated monsters and formation AP");
+        Require(battle.VictoryPose && battle.Rewards.Members.Count == 2 && battle.Rewards.Members[0] is { Experience: 23, Levels: 1 } && !battle.Rewards.Members.ContainsKey(2), "result screen uses the actual experience recipients");
         Require(progress.Gil == gil + 180 && progress.ItemCount(240) == inventory + 1 && progress.Cards.Count == cards + 1 && progress.Cards[^1] == 1, "treasure, gil and card delivered");
         Require(progress.Party.Members.Take(2).All(member => member is { Level: 2, Experience: 23 } && member.AbilityPoints.Sum() > 0), "shared experience crosses a level and advances equipped skills");
         Require(leader.MagicGrowth >= 34 && leader.Magic == magic + 1 && leader.CapacityGrowth == 5, "fractional growth and capacity bonus across level-up");

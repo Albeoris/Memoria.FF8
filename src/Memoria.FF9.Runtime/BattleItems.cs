@@ -1,0 +1,158 @@
+using System.Numerics;
+using Memoria.FF9.Events;
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class Ff9Battle
+{
+    /// <summary>Inventory still available to the menu after orders for other party members.</summary>
+    public int AvailableItemCount(int id)
+    {
+        int count = _progress.ItemCount(id) - _commands.Count(command => command.Kind == BattleActionKind.Item && command.Ability == id);
+        if (Performance is { ItemSpent: false, Timing.Kind: BattleActionKind.Item } active && active.Timing.Ability == id)
+        {
+            count--;
+        }
+        return Math.Max(0, count);
+    }
+
+    public bool CanUseBattleItem(int id, BattleUnit target)
+    {
+        return BattleItem(id) is ItemEffect item && AvailableItemCount(id) > 0 && target.Active && target.Targetable &&
+            (target.Alive || target.IsPlayer && TargetsDead(item));
+    }
+
+    private ItemEffect? BattleItem(int id)
+    {
+        int index = id - (_catalog.Items.Length - _catalog.ItemEffects.Length);
+        if ((uint)index >= _catalog.ItemEffects.Length || (_catalog.Items[id].Type & 4) == 0)
+        {
+            return null;
+        }
+        ItemEffect item = _catalog.ItemEffects[index];
+        return item.Program is 62 or 69 or 70 or 71 or 72 or 73 or 76 ? item : null;
+    }
+
+    private static bool TargetsDead(ItemEffect item) => (item.Command & (1u << 29)) != 0;
+
+    private void UseItem(Command command)
+    {
+        BattlePerformance action = Performance ?? throw new InvalidOperationException("An item requires an active command.");
+        if (action.ItemSpent)
+        {
+            return;
+        }
+
+        ItemEffect item = BattleItem(command.Ability) ?? throw new InvalidDataException($"Unsupported battle item {command.Ability}.");
+        BattleUnit target = Unit(BitOperations.TrailingZeroCount((uint)command.TargetMask));
+        if (!target.Active || !target.Targetable || _progress.ItemCount(command.Ability) == 0)
+        {
+            return;
+        }
+
+        _currentCommand = command;
+        _progress.RemoveItem(command.Ability, 1);
+        action.ItemSpent = true;
+        int previousHp = target.Hp;
+        int previousMp = target.Mp;
+        int? displayHp = null;
+        int? displayMp = null;
+        bool undead = IsUndead(target);
+        bool miss = false;
+        switch (item.Program)
+        {
+            case 69:
+            case 70:
+                miss = !target.Alive;
+                if (!miss)
+                {
+                    int amount = target.Has(BattleCondition.Petrify) ? 0 : Math.Min(9999, 15 * item.Power);
+                    int damage = undead ? amount : -amount;
+                    if (item.Program == 69)
+                    {
+                        target.Hp = Math.Clamp(target.Hp - damage, 0, target.MaxHp);
+                        displayHp = damage;
+                    }
+                    else
+                    {
+                        target.Mp = Math.Clamp(target.Mp - damage, 0, target.MaxMp);
+                        displayMp = damage;
+                    }
+                }
+                break;
+            case 71:
+                miss = target.Has(BattleCondition.Death | BattleCondition.Petrify);
+                if (!miss)
+                {
+                    target.Hp = undead ? 0 : target.MaxHp;
+                    target.Mp = undead ? 0 : target.MaxMp;
+                    displayMp = previousMp - target.Mp;
+                }
+                break;
+            case 72:
+                if (target.Has(BattleCondition.Petrify) || undead && !target.Alive)
+                {
+                    miss = true;
+                }
+                else if (undead)
+                {
+                    target.Hp = _random.Byte() % 10;
+                }
+                else if (target.IsPlayer && !target.Alive)
+                {
+                    target.Hp = 1 + _random.Byte() % 10;
+                    target.Status &= ~item.Status;
+                }
+                else
+                {
+                    miss = true;
+                }
+                break;
+            case 76:
+                if (_random.Word() % 100 > item.Rate)
+                {
+                    AlterStatus(target, item.Status);
+                }
+                if (!target.Alive)
+                {
+                    miss = true;
+                    break;
+                }
+                int health = target.Has(BattleCondition.Petrify) ? 0 : target.MaxHp / 2;
+                int mana = target.Has(BattleCondition.Petrify) ? 0 : target.MaxMp / 2;
+                target.Hp = Math.Min(target.MaxHp, target.Hp + health);
+                target.Mp = Math.Min(target.MaxMp, target.Mp + mana);
+                displayHp = -health;
+                displayMp = -mana;
+                break;
+            case 62 when (target.Monster?.Category & 32) > 0:
+                miss = target.Has(BattleCondition.Death | BattleCondition.Petrify);
+                if (!miss)
+                {
+                    target.Hp = 0;
+                }
+                break;
+            case 62:
+            case 73:
+                uint remove = target.Status & item.Status & ~(target.Monster?.PermanentStatuses ?? 0);
+                target.Status &= ~remove;
+                miss = remove == 0;
+                break;
+        }
+
+        target.UpdateHealth();
+        int hp = displayHp ?? previousHp - target.Hp;
+        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp);
+        if (!target.IsPlayer)
+        {
+            if (!target.Alive && (target.Monster!.Flags & 1) != 0)
+            {
+                _machine.RequestBattleAction(target.Slot, BattleEvent.Death, Unit(command.Slot).Mask);
+            }
+            _machine.RequestBattleAction(target.Slot, BattleEvent.Reaction);
+        }
+
+        Record(command, item.Program, hp, miss);
+    }
+}

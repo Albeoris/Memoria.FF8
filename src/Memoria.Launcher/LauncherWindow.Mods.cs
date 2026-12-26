@@ -329,12 +329,18 @@ internal sealed partial class LauncherWindow
         public bool IsCompatible(ModFormat format) => Ff8Edition is { } edition ? ModCompatibility.IsCompatible(edition, format) : ModCompatibility.IsCompatibleWithFf7(format);
     }
 
-    private string? SelectedModDirectory => selectedGame.SelectedIndex == 1 ? selectedFf7GameDirectory : (installations.SelectedItem as GameInstallation)?.Directory;
-    private string? SelectedModLanguage => selectedGame.SelectedIndex == 1 ? effectiveFf7ResourceLanguage : EffectiveResourceLanguage;
-    private string? SelectedModLocationOwner => selectedGame.SelectedIndex == 1 ? SelectedFf8ForCrossover ?? selectedFf7GameDirectory : SelectedModDirectory;
+    private string? SelectedModDirectory => SelectedGame switch
+    {
+        LauncherGame.Ff8 => (installations.SelectedItem as GameInstallation)?.Directory,
+        LauncherGame.Ff7 => selectedFf7GameDirectory,
+        _ => null
+    };
+
+    private string? SelectedModLanguage => SelectedGame == LauncherGame.Ff7 ? effectiveFf7ResourceLanguage : EffectiveResourceLanguage;
+    private string? SelectedModLocationOwner => SelectedGame == LauncherGame.Ff7 ? SelectedFf8ForCrossover ?? selectedFf7GameDirectory : SelectedModDirectory;
 
     internal LauncherModProfile? SelectedModProfile => SelectedModDirectory is string directory && SelectedModLanguage is string language
-        ? new(directory, SelectedModLocationOwner ?? directory, language, selectedGame.SelectedIndex == 1 ? null : selectedResourceLanguages.Edition)
+        ? new(directory, SelectedModLocationOwner ?? directory, language, SelectedGame == LauncherGame.Ff7 ? null : selectedResourceLanguages.Edition)
         : null;
 
     private bool LauncherModCommandsAvailable => !updating && !maintenanceCleaning &&
@@ -581,7 +587,7 @@ internal sealed partial class LauncherWindow
             return;
         }
         ModLibrarySnapshot shared = launcherModLibrary.View;
-        ModCatalogScope scope = new(selectedGame.SelectedIndex == 1 ? ModCatalogGame.Ff7 : ModCatalogGame.Ff8, shared.TargetProfile);
+        ModCatalogScope scope = new(SelectedGame == LauncherGame.Ff7 ? ModCatalogGame.Ff7 : ModCatalogGame.Ff8, shared.TargetProfile);
         ModLibrarySnapshot snapshot = scope.Filter(shared);
         string? category = (launcherModCategory.SelectedItem as LauncherModCategory)?.Name;
         string search = launcherModSearch.Text?.Trim() ?? "";

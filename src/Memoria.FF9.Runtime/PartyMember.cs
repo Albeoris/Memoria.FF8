@@ -12,6 +12,7 @@ public sealed class PartyMember
     public int Category { get; set; }
     public bool Available { get; set; }
     public int Row { get; set; }
+    public byte VictoryPose { get; set; } = 1;
     public int Level { get; set; } = 1;
     public int Experience { get; set; }
     public int Hp { get; set; }

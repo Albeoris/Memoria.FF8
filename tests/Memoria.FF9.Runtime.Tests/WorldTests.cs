@@ -12,6 +12,7 @@ public static partial class WorldTests
     public static void Run(string? gameRoot)
     {
         TestTerrain();
+        TestSpriteOrientation();
         TestTitleTiming();
         if (gameRoot is not null)
         {

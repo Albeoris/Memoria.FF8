@@ -4,11 +4,14 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
+public sealed record BattleMemberReward(int Experience, int Levels, int[] Mastered);
+
 /// <summary>Bonuses registered during a fight, before the result script decides the payout.</summary>
 public sealed class BattleRewards
 {
     private readonly HashSet<(BattleMonster Monster, int Slot)> _taken = [];
     private readonly List<int> _items = [];
+    private readonly Dictionary<int, BattleMemberReward> _members = [];
 
     public BattleRewards()
     {
@@ -20,6 +23,7 @@ public sealed class BattleRewards
     public int AbilityPoints { get; internal set; }
     public int? Card { get; private set; }
     public IReadOnlyList<int> Items { get; }
+    public IReadOnlyDictionary<int, BattleMemberReward> Members => _members;
     public bool Paid { get; private set; }
 
     internal void Register(BattleMonster monster, GameplayRandom random)
@@ -69,16 +73,16 @@ public sealed class BattleRewards
         int share = recipients > 0 ? Experience / recipients : 0;
         foreach (PartyMember member in eligible)
         {
+            int previousExperience = member.Experience;
+            int previousLevel = member.Level;
             member.Experience = Math.Min(9999999, member.Experience + share);
             while (member.Level < catalog.Levels.Length && member.Experience >= catalog.Experience[member.Level])
             {
                 member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
             }
 
-            if ((member.Category & 16) == 0 && member.MenuType < 8)
-            {
-                AwardAbilities(member, catalog);
-            }
+            int[] mastered = (member.Category & 16) == 0 && member.MenuType < 8 ? AwardAbilities(member, catalog) : [];
+            _members.Add(member.Slot, new BattleMemberReward(member.Experience - previousExperience, member.Level - previousLevel, mastered));
         }
 
         progress.ChangeGil(Gil);
@@ -95,8 +99,9 @@ public sealed class BattleRewards
         Paid = true;
     }
 
-    private void AwardAbilities(PartyMember member, PartyCatalog catalog)
+    private int[] AwardAbilities(PartyMember member, PartyCatalog catalog)
     {
+        List<int> mastered = [];
         PartyAbility[] skills = catalog.Learnable[member.MenuType];
         foreach (int item in member.Equipment)
         {
@@ -116,8 +121,13 @@ public sealed class BattleRewards
                 if (index >= 0 && skills[index].MaxAp > member.AbilityPoints[index])
                 {
                     member.AbilityPoints[index] = Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + AbilityPoints);
+                    if (member.AbilityPoints[index] == skills[index].MaxAp)
+                    {
+                        mastered.Add(ability);
+                    }
                 }
             }
         }
+        return mastered.ToArray();
     }
 }

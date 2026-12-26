@@ -10,7 +10,22 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
-    private sealed record Layer(UnityModelPart Part, bool Sky, UnityRenderState State, FieldTextureTrack? Scroll, int Object);
+    private sealed record Layer(UnityModelPart Part, bool Sky, UnityRenderState State, FieldTextureTrack? Scroll, int Object)
+    {
+        public Vector2 TextureOffset(int frame)
+        {
+            if (Scroll is not { } track || Part.Texture is not { } texture)
+            {
+                return Vector2.Zero;
+            }
+            Vector2 pixel = track.Frames.Length == 0
+                ? new Vector2(0, (long)frame * track.Rate >> 12)
+                : track.Frames[track.Sample(frame % track.Duration)] - track.Target;
+            return pixel / new Vector2(texture.Width, texture.Height);
+        }
+    }
+
+    private readonly List<Layer> ground = [];
 
     private readonly List<Layer> arena = [];
     private BattleEnvironment environment;
@@ -22,6 +37,7 @@ public sealed partial class Ff9BattleRenderer
     private void LoadArena(int battle)
     {
         arena.Clear();
+        ground.Clear();
         environment = resources.ReadBattleEnvironment(battle);
         UnityModel background = resources.ReadBattleBackground(battle);
         ArenaProfiles profiles = resources.Catalog.BattleModels.Arena;
@@ -88,7 +104,12 @@ public sealed partial class Ff9BattleRenderer
                     state = state with { Material = state.Material with { AlphaMultiplier = 110f / 255 } };
                 }
                 FieldTextureTrack? scroll = part.Material != null ? animated.GetValueOrDefault(part.Material) : null;
-                arena.Add(new Layer(part, group == "Sky", state, scroll, index));
+                Layer layer = new(part, group == "Sky", state, scroll, index);
+                arena.Add(layer);
+                if (group == "Ground" && index < 0)
+                {
+                    ground.Add(layer);
+                }
             }
         }
     }
@@ -103,16 +124,8 @@ public sealed partial class Ff9BattleRenderer
         }
         foreach (Layer layer in arena)
         {
-            Vector2 offset = Vector2.Zero;
-            if (layer.Scroll is { } track && layer.Part.Texture is { } texture)
-            {
-                Vector2 pixel = track.Frames.Length == 0
-                    ? new Vector2(0, (long)frame * track.Rate >> 12)
-                    : track.Frames[track.Sample(frame % track.Duration)] - track.Target;
-                offset = pixel / new Vector2(texture.Width, texture.Height);
-            }
             Matrix4x4 camera = layer.Object >= 0 ? objectCameras[layer.Object] : layer.Sky ? sky : view.Camera;
-            DrawMesh(renderer, view, layer.Part, camera, new Vector3(effects.BackgroundIntensity), offset, layer.State);
+            DrawMesh(renderer, view, layer.Part, camera, new Vector3(effects.BackgroundIntensity), layer.TextureOffset(frame), layer.State);
         }
     }
 

@@ -21,7 +21,11 @@ internal sealed partial class Ff9Scene
             return;
         }
         int bottom = bounds.Bottom - margin;
-        if (session.Battle is { } battle)
+        if (result != null)
+        {
+            DrawResult(result, keyboard, bounds, margin, size);
+        }
+        else if (session.Battle is { } battle)
         {
             DrawBattle(session, battle, keyboard, bounds, size, margin, confirm, cancel);
         }
@@ -150,6 +154,12 @@ internal sealed partial class Ff9Scene
         }
         if (battle.Message == null && battle.ReadySlot.HasValue)
         {
+            Rectangle commands = new(bounds.Left, bounds.Top, width + gap * 2, bounds.Height);
+            if (battle.Choices.Count > 0 && !battle.ChoosingTarget)
+            {
+                DrawCommandMenu(battle, session.Progress, keyboard, commands, gap, size * 0.9f);
+                return;
+            }
             string target = "";
             if (battle.SelectedTarget >= 4)
             {
@@ -163,30 +173,93 @@ internal sealed partial class Ff9Scene
             {
                 target = battle.CharacterName(member);
             }
-            if (battle.SelectedTarget >= 0)
+            int mask = battle.SelectedMask;
+            foreach (BattleUnit unit in battle.Units)
             {
-                var anchor = combat.ActorCenter(battle.SelectedTarget);
-                general.Draw(batch, "cursor_hand_choice", new Rectangle(bounds.Left + (int)anchor.X - 4 * gap, bounds.Top + (int)anchor.Y - gap, 4 * gap, 2 * gap));
+                if ((mask & (1 << unit.Slot)) != 0 && !unit.Hidden)
+                {
+                    var anchor = combat.ActorCenter(unit.Slot);
+                    general.Draw(batch, "cursor_hand_choice", new Rectangle(bounds.Left + (int)anchor.X - 4 * gap, bounds.Top + (int)anchor.Y - gap, 4 * gap, 2 * gap));
+                }
             }
-            int ability = battle.SelectedAbility;
-            string action = battle.SelectedAction switch
+            string action = ActionName(session.Progress, battle.SelectedAction, battle.SelectedAbility);
+            string back = battle.ChoosingTarget ? "Back" : ActionName(session.Progress, BattleActionKind.Defend, 0);
+            string prompt = $"←  {target}  →\n{confirm}  {action}     {cancel}  {back}";
+            if (!battle.ChoosingTarget)
             {
-                BattleActionKind.Item when ability >= 0 => session.Progress.ItemName(resources, ability),
-                BattleActionKind.Spell when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
-                BattleActionKind.Attack => FieldMessages.PlainText(resources.CommandNames[1]),
-                _ => "—"
-            };
-            string defend = FieldMessages.PlainText(resources.CommandNames[4]);
-            string prompt = $"←  {target}  →\n{confirm}  {action}     {cancel}  {defend}\n↑  Spell     ↓  Item";
-            DrawPanel(prompt, new Rectangle(bounds.Left, bounds.Top, width + gap * 2, bounds.Height), bottom, gap, size * 0.83f, Color.White);
+                prompt += $"\n↑  Spell   ↓  Item   {keyboard.BindingHint(ControlAction.Menu)}  Commands";
+            }
+            if (battle.CanGroup)
+            {
+                prompt += $"\n{keyboard.BindingHint(ControlAction.Card)}  Group";
+            }
+            DrawPanel(prompt, commands, bottom, gap, size * 0.83f, Color.White);
         }
+    }
+
+    private void DrawCommandMenu(Ff9Battle battle, GameProgress progress, KeyboardInput keyboard, Rectangle bounds, int gap, float size)
+    {
+        int row = Math.Max(1, (int)Math.Ceiling(size * 1.35f));
+        int rows = Math.Clamp((bounds.Height - gap * 4) / row - 2, 1, 6);
+        int start = Math.Clamp(battle.ChoiceIndex - rows / 2, 0, Math.Max(0, battle.Choices.Count - rows));
+        int count = Math.Min(rows, battle.Choices.Count);
+        int height = row * (count + 2) + gap;
+        Rectangle panel = new(bounds.Left + gap, bounds.Bottom - gap - height, bounds.Width - 2 * gap, height);
+        Panel(panel, gap);
+        float x = panel.Left + gap * 2;
+        float y = panel.Top + gap * 0.5f;
+        BattleChoice selected = battle.Choices[battle.ChoiceIndex];
+        string title = FieldMessages.PlainText(resources.CommandNames[selected.CommandId]);
+        string page = $"{battle.ChoiceIndex + 1}/{battle.Choices.Count}";
+        if (battle.SecondCast)
+        {
+            title += "  2/2";
+        }
+        text.DrawLineClipped(batch, title, size, new Vector2(x, y), Accent, panel);
+        text.DrawLineClipped(batch, page, size, new Vector2(panel.Right - gap * 5, y), Color.White, panel);
+        for (int i = start; i < start + count; i++)
+        {
+            y += row;
+            BattleChoice choice = battle.Choices[i];
+            string name = ActionName(progress, choice.Kind, choice.Ability);
+            string cost = choice.Kind switch
+            {
+                BattleActionKind.Spell => $"{choice.Cost} MP",
+                BattleActionKind.Item => $"× {choice.Count}",
+                _ => ""
+            };
+            bool cursor = i == battle.ChoiceIndex;
+            if (cursor)
+            {
+                general.Draw(batch, "cursor_hand_choice", new Rectangle(panel.Left - gap / 2, (int)y, gap * 5 / 2, row));
+            }
+            Color color = cursor ? Accent : Color.White;
+            Rectangle nameClip = panel;
+            nameClip.Width -= 6 * gap;
+            text.DrawLineClipped(batch, name, size, new Vector2(x, y), color, nameClip);
+            text.DrawLineClipped(batch, cost, size, new Vector2(nameClip.Right, y), color, panel);
+        }
+        string controls = $"{keyboard.BindingHint(ControlAction.Confirm)}  Select    {keyboard.BindingHint(ControlAction.Cancel)}  Back";
+        text.DrawLineClipped(batch, controls, size * 0.86f, new Vector2(x, y + row), Color.LightBlue, panel);
+    }
+
+    private string ActionName(GameProgress progress, BattleActionKind kind, int ability)
+    {
+        return kind switch
+        {
+            BattleActionKind.Item when ability >= 0 => progress.ItemName(resources, ability),
+            BattleActionKind.Spell when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
+            BattleActionKind.Attack => FieldMessages.PlainText(resources.CommandNames[1]),
+            BattleActionKind.Defend => FieldMessages.PlainText(resources.CommandNames[4]),
+            _ => "—"
+        };
     }
 
     private void DrawImpacts(Ff9Battle battle, Rectangle bounds, float size)
     {
         foreach (BattleUnit unit in battle.Units)
         {
-            if (unit.Hidden || unit.LastImpact is not { } impact || impact.Damage == 0)
+            if (unit.Hidden || unit.LastImpact is not { } impact)
             {
                 continue;
             }
@@ -195,15 +268,29 @@ internal sealed partial class Ff9Scene
             {
                 continue;
             }
-            string value = impact.Damage is int damage ? Math.Abs(damage).ToString(System.Globalization.CultureInfo.InvariantCulture) : "Miss";
             float phase = age / (float)Ff9Session.FieldTicksPerSecond;
             float font = size * (impact.Critical ? 1.6f : 1.25f);
             var anchor = combat.ActorCenter(unit.Slot);
-            Vector2 dimensions = text.MeasureWrapped(value, font, bounds.Width);
-            Vector2 top = new(bounds.Left + anchor.X - dimensions.X / 2, bounds.Top + anchor.Y - font * (1.8f + 1.2f * MathF.Sin(phase * MathF.PI)));
-            Color color = impact.Damage < 0 ? Color.LightGreen : impact.Critical ? Accent : Color.White;
-            text.DrawLine(batch, value, font, top + new Vector2(2), Color.Black);
-            text.DrawLine(batch, value, font, top, color);
+            float y = bounds.Top + anchor.Y - font * (1.8f + 1.2f * MathF.Sin(phase * MathF.PI));
+            if (impact.Damage != 0)
+            {
+                DrawValue(impact.Damage, "");
+                y -= font * 1.2f;
+            }
+            if (impact.MpDamage.HasValue)
+            {
+                DrawValue(impact.MpDamage, " MP");
+            }
+
+            void DrawValue(int? damage, string suffix)
+            {
+                string value = damage.HasValue ? Math.Abs(damage.Value).ToString(System.Globalization.CultureInfo.InvariantCulture) + suffix : "Miss";
+                Vector2 dimensions = text.MeasureWrapped(value, font, bounds.Width);
+                Vector2 top = new(bounds.Left + anchor.X - dimensions.X / 2, y);
+                Color color = damage < 0 ? Color.LightGreen : impact.Critical ? Accent : Color.White;
+                text.DrawLine(batch, value, font, top + new Vector2(2), Color.Black);
+                text.DrawLine(batch, value, font, top, color);
+            }
         }
     }
 

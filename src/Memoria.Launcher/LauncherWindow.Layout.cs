@@ -37,6 +37,9 @@ internal sealed partial class LauncherWindow
     private readonly List<(Border Frame, Grid Layout, TextBlock Heading, Image Emblem, bool Ff7)> gameHeroes = [];
     private Control? ff8Home;
     private Control? ff7Home;
+    private Control? ff9Home;
+    private LauncherGame SelectedGame => (LauncherGame)selectedGame.SelectedIndex;
+    private readonly List<Control> ff7AndFf8Controls = [];
     private readonly TextBlock installationProblem = new() { Foreground = LauncherProblem, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
     internal static Border IncidentCard(Control content)
@@ -107,7 +110,7 @@ internal sealed partial class LauncherWindow
             }
         });
 
-        selectedGame.ItemsSource = new[] { "FINAL FANTASY VIII", Ui.Get("Core.Ff7Choice") };
+        selectedGame.ItemsSource = new[] { "FINAL FANTASY VIII", Ui.Get("Core.Ff7Choice"), Ui.Get("Core.Ff9Choice") };
         selectedGame.SelectedIndex = 0;
         ToolTip.SetTip(selectedGame, Ui.Get("Core.GameChoiceHelp"));
 
@@ -124,13 +127,17 @@ internal sealed partial class LauncherWindow
 
         ff8Home = CreateFf8Home();
         ff7Home = CreateFf7Selection();
+        ff9Home = CreateFf9Selection();
         StackPanel home = new() { Spacing = 18 };
         home.Children.Add(ff8Home);
         home.Children.Add(ff7Home);
+        home.Children.Add(ff9Home);
+        TabItem modsPage = CreateLauncherTab(Ui.Get("Core.Mods"), CreateModsPage(), scroll: false);
+        ff7AndFf8Controls.Add(modsPage);
         launcherPages.ItemsSource = new[]
         {
             CreateLauncherTab(Ui.Get("Core.Play"), home),
-            CreateLauncherTab(Ui.Get("Core.Mods"), CreateModsPage(), scroll: false),
+            modsPage,
             CreateLauncherTab(Ui.Get("Core.Settings"), CreateSettingsPage()),
             CreateLauncherTab(Ui.Get("Core.Updates"), CreateUpdatesPage()),
             CreateLauncherTab(Ui.Get("Core.Tools"), CreateToolsPage()),
@@ -251,13 +258,20 @@ internal sealed partial class LauncherWindow
 
         achievementsLocalOnly.Margin = new Thickness(0);
         StackPanel preferences = new() { Spacing = 10 };
+        Control achievementsHelp = LauncherDescription(Ui.Get("Core.AchievementsHelp"));
         preferences.Children.Add(achievementsLocalOnly);
-        preferences.Children.Add(LauncherDescription(Ui.Get("Core.AchievementsHelp")));
+        preferences.Children.Add(achievementsHelp);
+        ff7AndFf8Controls.AddRange([achievementsLocalOnly, achievementsHelp]);
         if (!RecompLauncherEnvironment.IsActive)
         {
             preferences.Children.Add(closeAfterLaunch);
         }
-        page.Children.Add(LauncherCard(Ui.Get("Core.Launcher"), null, preferences));
+        Control preferencesCard = LauncherCard(Ui.Get("Core.Launcher"), null, preferences);
+        if (RecompLauncherEnvironment.IsActive)
+        {
+            ff7AndFf8Controls.Add(preferencesCard);
+        }
+        page.Children.Add(preferencesCard);
         page.Children.Add(LauncherCard(Ui.Get("Core.InterfaceLanguage"), null, CreateInterfaceLanguageSelection()));
         page.Children.Add(LauncherCard(Ui.Get("Core.Appearance"), Ui.Get("Core.AppearanceHelp"), CreateAppearanceSelection()));
 
@@ -267,7 +281,9 @@ internal sealed partial class LauncherWindow
     private Control CreateToolsPage()
     {
         StackPanel page = LauncherPage(Ui.Get("Core.Tools"), Ui.Get("Core.ToolsHelp"));
-        page.Children.Add(LauncherCard(Ui.Get("Core.ModelResources"), null, CreateModelSourceSelection()));
+        Control models = LauncherCard(Ui.Get("Core.ModelResources"), null, CreateModelSourceSelection());
+        ff7AndFf8Controls.Add(models);
+        page.Children.Add(models);
 
         StackPanel media = new() { Spacing = 12 };
         mediaStatus.TextWrapping = TextWrapping.Wrap;
@@ -291,7 +307,9 @@ internal sealed partial class LauncherWindow
         authoring.Children.Add(fieldEditor);
         authoring.Children.Add(LauncherDescription(Ui.Get("Core.FieldEditorHelp")));
         authoring.Children.Add(encodingEditor);
-        page.Children.Add(LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), authoring));
+        Control editors = LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), authoring);
+        ff7AndFf8Controls.Add(editors);
+        page.Children.Add(editors);
         return page;
     }
 
@@ -312,7 +330,7 @@ internal sealed partial class LauncherWindow
         headerUpdate.Content = updateContent;
         headerUpdate.Click += (_, _) => launcherPages.SelectedIndex = 3;
         actions.Children.Add(headerUpdate);
-        foreach (Button button in new[] { play, startFf7 })
+        foreach (Button button in new[] { play, startFf7, startFf9 })
         {
             button.IsDefault = false;
             button.Content = Ui.Get("Core.Play");
@@ -342,21 +360,41 @@ internal sealed partial class LauncherWindow
 
     private void UpdateSelectedGamePresentation()
     {
-        bool ff7 = selectedGame.SelectedIndex == 1;
+        bool ff7 = SelectedGame == LauncherGame.Ff7;
+        bool ff9 = SelectedGame == LauncherGame.Ff9;
         launcherEmblem.Source = GameEmblem(ff7);
         Icon = ff7
             ? meteorIcon ??= ReadBrandArtwork("Memoria.Application.Meteor.ico", stream => new WindowIcon(stream))
             : silverCrestIcon ??= ReadBrandArtwork("Memoria.Application.ico", stream => new WindowIcon(stream));
-        if (ff8Home is not null && ff7Home is not null)
+        if (ff8Home is not null && ff7Home is not null && ff9Home is not null)
         {
-            ff8Home.IsVisible = !ff7;
+            ff8Home.IsVisible = !ff7 && !ff9;
             ff7Home.IsVisible = ff7;
+            ff9Home.IsVisible = ff9;
         }
-        play.IsVisible = !ff7;
+        if (ff9 && launcherPages.SelectedIndex == 1)
+        {
+            launcherPages.SelectedIndex = 0;
+        }
+        foreach (Control control in ff7AndFf8Controls)
+        {
+            control.IsVisible = !ff9;
+        }
+        play.IsVisible = !ff7 && !ff9;
         startFf7.IsVisible = ff7;
+        startFf9.IsVisible = ff9;
+        if (ff9)
+        {
+            RefreshFf9QuickSave();
+        }
         manageOfficialMods.Content = Ui.Get(ff7 ? "Core.Mods" : "Updates.AdvancedInGame");
         UpdateManageModsAvailability();
-        Title = ff7 ? Ui.Get("Core.Ff7Title") : "Memoria — FINAL FANTASY VIII";
+        Title = SelectedGame switch
+        {
+            LauncherGame.Ff7 => Ui.Get("Core.Ff7Title"),
+            LauncherGame.Ff9 => Ui.Get("Core.Ff9Title"),
+            _ => "Memoria — FINAL FANTASY VIII"
+        };
     }
 
     private void UpdateNavigationWidth()

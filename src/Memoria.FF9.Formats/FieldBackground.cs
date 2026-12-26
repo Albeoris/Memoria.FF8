@@ -4,6 +4,18 @@ namespace Memoria.FF9.Formats;
 
 public sealed record FieldCamera(int Width, int Height, int FocalLength, int CenterX, int CenterY, int MinX, int MaxX, int MinY, int MaxY, int DepthOffset, Matrix4x4 WorldToCamera)
 {
+    // Both the field table and the movie sectors start with this 36-byte projection.
+    internal static FieldCamera ReadProjection(ReadOnlySpan<byte> camera, int width, int height)
+    {
+        // Transpose the packed Q12 rotation for System.Numerics row-vector transforms.
+        Matrix4x4 transform = new(
+            camera.I16(2) / 4096f, camera.I16(8) / 4096f, camera.I16(14) / 4096f, 0,
+            camera.I16(4) / 4096f, camera.I16(10) / 4096f, camera.I16(16) / 4096f, 0,
+            camera.I16(6) / 4096f, camera.I16(12) / 4096f, camera.I16(18) / 4096f, 0,
+            camera.I32(20), camera.I32(24), camera.I32(28), 1);
+        return new FieldCamera(width, height, camera.U16(0), camera.I16(32), camera.I16(34), 0, 0, 0, 0, 0, transform);
+    }
+
     // BGI coordinates and full-camera logical pixels both use positive Y down.
     public bool TryProject(Vector3 worldPosition, out Vector3 projected)
     {
@@ -79,13 +91,14 @@ public sealed record FieldBackground(int X, int Y, int Depth, int DepthShift, IR
                 throw new InvalidDataException($"Invalid field camera dimensions {width}×{height}.");
             }
 
-            // Transpose the packed Q12 rotation for System.Numerics row-vector transforms.
-            Matrix4x4 transform = new(
-                camera.I16(2) / 4096f, camera.I16(8) / 4096f, camera.I16(14) / 4096f, 0,
-                camera.I16(4) / 4096f, camera.I16(10) / 4096f, camera.I16(16) / 4096f, 0,
-                camera.I16(6) / 4096f, camera.I16(12) / 4096f, camera.I16(18) / 4096f, 0,
-                camera.I32(20), camera.I32(24), camera.I32(28), 1);
-            cameras[i] = new FieldCamera(width, height, camera.U16(0), camera.I16(32), camera.I16(34), camera.I16(40), camera.I16(42), camera.I16(44), camera.I16(46), camera.I32(48), transform);
+            cameras[i] = FieldCamera.ReadProjection(camera, width, height) with
+            {
+                MinX = camera.I16(40),
+                MaxX = camera.I16(42),
+                MinY = camera.I16(44),
+                MaxY = camera.I16(46),
+                DepthOffset = camera.I32(48)
+            };
         }
 
         return cameras;

@@ -11,6 +11,7 @@ public sealed partial class Ff9Resources
     private string[]? importantItems;
     private string[]? cards;
     private string[]? abilities;
+    private string[]? support;
     private string[]? commands;
     private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.Ordinal);
 
@@ -19,6 +20,7 @@ public sealed partial class Ff9Resources
     public IReadOnlyList<string> ImportantItemNames => importantItems ??= ReadMenuText("keyitem/imp_name");
     public IReadOnlyList<string> CardNames => cards ??= ReadMenuText("etc/minista");
     public IReadOnlyList<string> AbilityNames => abilities ??= ReadMenuText("ability/aa_name");
+    public IReadOnlyList<string> SupportNames => support ??= ReadMenuText("ability/sa_name");
     public IReadOnlyList<string> CommandNames => commands ??= ReadMenuText("command/com_name");
 
     private string[] ReadMenuText(string bank)

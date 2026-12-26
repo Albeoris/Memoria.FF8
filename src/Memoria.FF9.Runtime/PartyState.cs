@@ -30,6 +30,7 @@ public sealed class PartyState
                 Slot = profile.Slot,
                 MenuType = profile.MenuType,
                 Row = profile.Row,
+                VictoryPose = checked((byte)profile.VictoryPose),
                 Category = catalog.Categories[id],
                 Available = catalog.Available[profile.Slot],
                 Equipment = [..catalog.DefaultEquipment[id]],

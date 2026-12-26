@@ -1,15 +1,19 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleEffectRenderer
 {
-    private void DrawPackets(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, Vector2 origin, float scale)
+    private void DrawPackets(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, Vector2 origin, float scale, TargetState? state, bool writing)
     {
         ReadOnlySpan<byte> packets = frame.Packets;
         int page = 0;
+        bool inArea = false;
+        int write = 0;
+        PixelImage? generated = state?.Previous;
         Vector2 offset = default;
         Span<TriangleVertex> vertices = stackalloc TriangleVertex[4];
         while (!packets.IsEmpty)
@@ -29,7 +33,29 @@ public sealed partial class Ff9BattleEffectRenderer
                 offset = Point(packet[8..]);
                 continue;
             }
-            if (command is 0xE2 or 0xE3 or 0xE6)
+            if (command == 0xE4)
+            {
+                bool opening = Word(packet, 10) != 0;
+                if (opening)
+                {
+                    if (inArea)
+                    {
+                        throw new InvalidDataException("Nested battle effect drawing areas.");
+                    }
+                    offset -= new Vector2(TargetX, TargetY);
+                }
+                else if (inArea)
+                {
+                    if (writing)
+                    {
+                        state!.Writes.Add(ReadTarget(renderer, generated: true));
+                    }
+                    generated = state!.Writes[write++];
+                }
+                inArea = opening;
+                continue;
+            }
+            if (writing != inArea || command is 0xE2 or 0xE3 or 0xE6)
             {
                 continue;
             }
@@ -47,7 +73,27 @@ public sealed partial class Ff9BattleEffectRenderer
             int count;
             int texturePage = textured ? TexturePage(packet, page) : page;
             bool feedback = textured && IsScreenPage(texturePage);
-            Vector2 uvSize = feedback ? new Vector2(320, 240) : new Vector2(256);
+            Vector2 uvSize = new(256);
+            Vector2 uvOffset = default;
+            PixelImage? target = null;
+            if (feedback)
+            {
+                target = (writing ? pending : source)?.Image ?? throw new NotSupportedException("The selected effect has no captured scene to sample.");
+                uvSize = new Vector2(320, 240);
+            }
+            else if (textured && (texturePage & 0x180) == 0x100)
+            {
+                if (state?.Request is { } ground && (texturePage & 31) == ((ground.X >> 6) | (ground.Y >> 8 << 4)))
+                {
+                    target = state.Ground;
+                }
+                else if (generated != null)
+                {
+                    target = generated;
+                    uvOffset.X = (texturePage & 15) * 64 - TargetX;
+                    uvSize.X = TargetWidth;
+                }
+            }
             Vector2 start = origin + offset * scale;
             if ((command & 0xE0) == 0x20)
             {
@@ -72,13 +118,13 @@ public sealed partial class Ff9BattleEffectRenderer
                         {
                             palette = Word(packet, at + 2);
                         }
-                        if (copy && (texturePage & 31) != 0)
+                        if (copy && feedback && (texturePage & 31) != 0)
                         {
                             uv.X += 128;
                         }
                         at += 4;
                     }
-                    vertices[vertex] = new TriangleVertex(start + position * scale, 0, 1, uv / uvSize, color);
+                    vertices[vertex] = new TriangleVertex(start + position * scale, 0, 1, (uv + uvOffset) / uvSize, color);
                 }
             }
             else if ((command & 0xFC) is 0x40 or 0x50)
@@ -121,7 +167,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 for (int vertex = 0; vertex < 4; vertex++)
                 {
                     Vector2 delta = new((vertex & 1) * size.X, (vertex >> 1) * size.Y);
-                    vertices[vertex] = new TriangleVertex(start + (corner + delta) * scale, 0, 1, (texel + delta) / uvSize, color);
+                    vertices[vertex] = new TriangleVertex(start + (corner + delta) * scale, 0, 1, (texel + delta + uvOffset) / uvSize, color);
                 }
             }
             else
@@ -136,14 +182,18 @@ public sealed partial class Ff9BattleEffectRenderer
                 2 => TriangleBlend.Subtract,
                 _ => TriangleBlend.QuarterAdd
             };
-            TriangleMaterial material = feedback
-                ? new TriangleMaterial(source!.Image, blend, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.LinearClamp)
+            TriangleMaterial material = target != null
+                ? new TriangleMaterial(target, blend, TriangleDepthComparison.Always, false, Sampler: feedback ? TriangleSampler.LinearClamp : TriangleSampler.PointClamp)
                 : new TriangleMaterial(textured ? frame.Memory.Texture(texturePage, palette) : null, blend, TriangleDepthComparison.Always, false);
             renderer.Draw(vertices[0], vertices[1], vertices[2], material);
             if (count == 4)
             {
                 renderer.Draw(vertices[2], vertices[1], vertices[3], material);
             }
+        }
+        if (inArea)
+        {
+            throw new InvalidDataException("Unclosed battle effect drawing area.");
         }
     }
 

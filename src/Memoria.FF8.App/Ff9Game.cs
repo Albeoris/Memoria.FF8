@@ -39,7 +39,7 @@ internal sealed class Ff9Game : GamePresentationHost
         this.resources = resources;
         this.session = session;
         this.mediaToolsDirectory = mediaToolsDirectory;
-        this.savePath = savePath ?? Path.Combine(ApplicationPaths.Current.Saves, "ff9", "quick.ffsave");
+        this.savePath = savePath ?? ApplicationPaths.Current.Ff9QuickSave;
         automatic = autoPlay ? new Ff9AutoPlayController(session) : null;
         GlobalSettingsPaths paths = new(isolatedDirectory: options.SettingsDirectory);
         preferences = UiPreferences.Load(paths.UiPreferencesPath);
@@ -92,7 +92,7 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.ControllerGeneration = controller!.Generation;
         keyboard.ControllerPresentation = controller.Presentation;
         InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
-        bool movie = session.State.Movie is { Playing: true, Ended: false };
+        bool movie = !scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false };
         if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
         {
             session.SkipMovie();
@@ -117,9 +117,12 @@ internal sealed class Ff9Game : GamePresentationHost
         }
 
         bool suspended = session.GameOver || paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
-        fieldAudio?.Update(gameTime.ElapsedGameTime, suspended || session.Battle != null);
+        fieldAudio?.Update(gameTime.ElapsedGameTime, suspended || scene.ShowingResult || session.Battle != null);
         scene.UpdateBattleAudio(session.Battle, gameTime.ElapsedGameTime, suspended);
-        scene.UpdateMovie(session, suspended);
+        if (!scene.ShowingResult)
+        {
+            scene.UpdateMovie(session, suspended);
+        }
         if (!suspended)
         {
             if (!movie && automatic == null)
@@ -129,14 +132,14 @@ internal sealed class Ff9Game : GamePresentationHost
             Advance(gameTime.ElapsedGameTime);
         }
 
-        int limit = session.Battle != null ? preferences.BattleFps : preferences.FieldFps;
+        int limit = session.Battle != null || scene.ShowingResult ? preferences.BattleFps : preferences.FieldFps;
         ApplyPresentationSettings(preferences, limit, scene.Invalidate);
         base.Update(gameTime);
     }
 
     private void Advance(TimeSpan elapsed)
     {
-        if (session.State.Movie is { Playing: true, Ended: false } movie)
+        if (!scene.ShowingResult && session.State.Movie is { Playing: true, Ended: false } movie)
         {
             // The decoder's clock starts on its first frame and also resumes at a restored seek.
             tickUnits = 0;
@@ -148,18 +151,36 @@ internal sealed class Ff9Game : GamePresentationHost
             return;
         }
 
-        TimeSpan delta = clock.Advance(elapsed, SceneKind.Field, battle: session.Battle != null);
+        TimeSpan delta = clock.Advance(elapsed, SceneKind.Field, battle: scene.ShowingResult || session.Battle != null);
         tickUnits += delta.Ticks * Ff9Session.FieldTicksPerSecond;
         while (tickUnits >= TimeSpan.TicksPerSecond)
         {
             tickUnits -= TimeSpan.TicksPerSecond;
+            if (scene.ShowingResult)
+            {
+                scene.AdvanceResult(controls.Take(), automatic != null);
+                if (!scene.ShowingResult)
+                {
+                    keyboard.SuppressHeldUiInput();
+                    controls.Clear();
+                    tickUnits = 0;
+                }
+                continue;
+            }
             if (session.Battle is { Frame: 0 } battle && scene.AdvanceBattleOpening(battle))
             {
                 controls.Clear();
                 continue;
             }
             FieldInput input = automatic?.NextInput() ?? controls.Take();
+            Ff9Battle? previous = session.Battle;
             session.Tick(input);
+            if (previous is { Finished: true, Rewards.Paid: true })
+            {
+                scene.ShowResult(previous, session.Progress);
+                controls.Clear();
+                continue;
+            }
             if (session.State.Movie is { Playing: true, Ended: false })
             {
                 controls.Clear();

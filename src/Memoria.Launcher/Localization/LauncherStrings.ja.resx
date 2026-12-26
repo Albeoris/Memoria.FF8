@@ -81,6 +81,12 @@
   <data name="Core.Ff7Title" xml:space="preserve">
     <value>Memoria — FINAL FANTASY VII（実験的）</value>
   </data>
+  <data name="Core.Ff9Choice" xml:space="preserve">
+    <value>FINAL FANTASY IX · 実験的</value>
+  </data>
+  <data name="Core.Ff9Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY IX（実験的）</value>
+  </data>
   <data name="Core.Ff8FilesRequired" xml:space="preserve">
     <value>FF8_EN.exe と Data/lang-en を含む英語版 Steam（2013）、または main.zzz、other.zzz、FFVIII_EFIGS.dll を含む英語版 Steam Remastered のファイルを選んでください。Remastered への対応は一部に限られます。</value>
   </data>
@@ -231,7 +237,7 @@ FFmpeg はサードパーティー製の独立した LGPL 依存コンポーネ�
     <value>{0} から FFmpeg のバージョンを取得できませんでした。対応する {1} ネイティブの LGPL 版を両方インストールしてください。</value>
   </data>
   <data name="Core.GameChoiceHelp" xml:space="preserve">
-    <value>起動するゲームを選びます。両方のインストールは保持されます。</value>
+    <value>起動するゲームを選びます。Memoria はゲームごとにフォルダーを記憶します。</value>
   </data>
   <data name="Core.GameInstallation" xml:space="preserve">
     <value>ゲームのインストール</value>
@@ -995,6 +1001,36 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   </data>
   <data name="Ff7.WorldSwitch" xml:space="preserve">
     <value>FINAL FANTASY VII は単独でプレイできます。セーブポイントでデバッグメニューからワールドを切り替えるには、FINAL FANTASY VIII のインストール先も選択してください。</value>
+  </data>
+  <data name="Ff9.BrowseTitle" xml:space="preserve">
+    <value>インストール済みの FINAL FANTASY IX のリソースを選択</value>
+  </data>
+  <data name="Ff9.Continue" xml:space="preserve">
+    <value>FFIX のクイックセーブから再開</value>
+  </data>
+  <data name="Ff9.Experimental" xml:space="preserve">
+    <value>試験運用中</value>
+  </data>
+  <data name="Ff9.MissingResource" xml:space="preserve">
+    <value>選択したフォルダーに {0} がありません。FFIX のインストール先のルートフォルダーを選択してください。</value>
+  </data>
+  <data name="Ff9.NewGameLanguage" xml:space="preserve">
+    <value>新しく始めるときの言語</value>
+  </data>
+  <data name="Ff9.Platform" xml:space="preserve">
+    <value>FFIX の起動には Windows x64 が必要です。</value>
+  </data>
+  <data name="Ff9.Requirements" xml:space="preserve">
+    <value>オリジナルの 64 ビット版バトルエフェクトプラグインを含む Steam 版のインストール先を選択してください。</value>
+  </data>
+  <data name="Ff9.SaveError" xml:space="preserve">
+    <value>FFIX のクイックセーブを読み込めません。新しく始めるには再開のチェックを外してください。</value>
+  </data>
+  <data name="Ff9.SaveHelp" xml:space="preserve">
+    <value>戦闘中以外にセーブできます。再開時にはセーブ時の言語が使われます。新しく始めても、次にセーブするまでは以前のクイックセーブが残ります。</value>
+  </data>
+  <data name="Ff9.Scope" xml:space="preserve">
+    <value>ゲームの序盤をプレイできます。以降のエリアには未対応の部分があります。</value>
   </data>
   <data name="Maintenance.AccessibleTotal" xml:space="preserve">
     <value>メンテナンス、{0}</value>

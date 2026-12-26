@@ -67,9 +67,10 @@ public sealed partial class Ff9FieldRenderer
         poses.Add(id, null);
 
         FieldActor actor = state.Actors[id];
-        if (!models.TryGetValue(actor.Model, out UnityModel? model))
+        int file = resources.Catalog.BattleModels.Resolve(actor.Model);
+        if (!models.TryGetValue(file, out UnityModel? model))
         {
-            models.Add(actor.Model, model = resources.ReadModel(actor.Model));
+            models.Add(file, model = resources.ReadModel(file));
         }
 
         // A carried object replaces its root transform with the animated

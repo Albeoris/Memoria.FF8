@@ -24,6 +24,7 @@ internal sealed class BattlePerformance
 
     private readonly Dictionary<int, int> impacts = [];
     public BattleCommandTiming Timing { get; }
+    public bool ItemSpent { get; set; }
     public BattleReflection? Reflection { get; }
     public Ff9BattleEffectSequence? Sequence { get; }
     public List<Playback> Effects { get; } = [];

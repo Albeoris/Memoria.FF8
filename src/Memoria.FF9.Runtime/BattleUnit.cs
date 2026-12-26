@@ -39,13 +39,19 @@ internal enum BattleCondition : uint
     GradualPetrify = 1u << 31
 }
 
-public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical, int Motion);
+public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical, int Motion)
+{
+    public int? MpDamage { get; init; }
+}
 
 public sealed class BattleUnit
 {
+    private readonly uint clearOnDeath;
+
     internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge)
     {
         Slot = slot;
+        clearOnDeath = catalog.Statuses[8].Clear;
         Position = position;
         Member = member;
         Row = backAttack ? member.Row ^ 1 : member.Row;
@@ -84,9 +90,10 @@ public sealed class BattleUnit
         UpdateHealth();
     }
 
-    internal BattleUnit(int slot, BattleSpawn spawn, BattleMonster monster)
+    internal BattleUnit(int slot, BattleSpawn spawn, BattleMonster monster, PartyCatalog catalog)
     {
         Slot = slot;
+        clearOnDeath = catalog.Statuses[8].Clear & ~monster.PermanentStatuses;
         Position = slot;
         Heading = (spawn.Rotation & 4095) % 360;
         Monster = monster;
@@ -159,7 +166,7 @@ public sealed class BattleUnit
     internal bool BonusRegistered { get; set; }
     public int HiddenMeshes { get; internal set; }
     internal bool EnteredAlive { get; }
-    internal bool Expelled { get; set; }
+    public bool Expelled { get; internal set; }
     public bool Alive => Hp > 0 && !Has(BattleCondition.Death);
     public bool CanAct => Charging && !Has(BattleCondition.Venom | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Charging => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Stop | BattleCondition.Jump);
@@ -167,7 +174,7 @@ public sealed class BattleUnit
     internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
 
-    internal void ShowImpact(int frame, int? damage, bool critical, int type)
+    internal void ShowImpact(int frame, int? damage, bool critical, int type, int? mpDamage = null)
     {
         int motion;
         if (IsPlayer)
@@ -178,7 +185,7 @@ public sealed class BattleUnit
         {
             motion = Hp == 0 && (Monster!.Flags & 2) != 0 ? 3 : 2 + StandAnimation;
         }
-        LastImpact = new BattleImpact(frame, damage, critical, motion);
+        LastImpact = new BattleImpact(frame, damage, critical, motion) { MpDamage = mpDamage };
     }
 
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
@@ -188,7 +195,7 @@ public sealed class BattleUnit
         Status &= ~(uint)(BattleCondition.Death | BattleCondition.LowHp);
         if (Hp == 0)
         {
-            Status |= (uint)BattleCondition.Death;
+            Status = (Status & ~clearOnDeath) | (uint)BattleCondition.Death;
             Atb = 0;
         }
         else if (IsPlayer && Hp * 6 <= MaxHp)

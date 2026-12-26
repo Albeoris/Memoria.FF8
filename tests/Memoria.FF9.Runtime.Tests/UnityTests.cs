@@ -14,6 +14,7 @@ public static partial class UnityTests
         TestBundle();
         TestPixels();
         TestTypeTrees();
+        TestShaderLayouts();
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);

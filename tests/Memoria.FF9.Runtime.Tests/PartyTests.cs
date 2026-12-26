@@ -22,7 +22,7 @@ public static class PartyTests
     {
         Ff9Session game = Ff9Session.NewGame(resources);
         Require(resources.Catalog.Portraits.Count == 19 && resources.Catalog.Portraits.Distinct().Count() == 13, "portrait lookup by battle model");
-        Require(resources.AbilityNames.Count == 192 && resources.CommandNames.Count == 48, "battle text bank lengths");
+        Require(resources.AbilityNames.Count == 192 && resources.SupportNames.Count == 64 && resources.CommandNames.Count == 48, "battle text bank lengths");
         GameProgress progress = game.Progress;
         progress.Names[0] = "A";
         progress.Names[1] = "B";

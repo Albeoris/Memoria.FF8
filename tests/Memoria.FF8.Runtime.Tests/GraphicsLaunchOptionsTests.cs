@@ -8,7 +8,7 @@ public sealed class GraphicsLaunchOptionsTests
     [Fact]
     public void StandalonePresentationAndGameLaunchReadTheSameCaptureOptions()
     {
-        string[] args = ["--settings-dir", "local", "--capture-frame", "frame.png", "--capture-after", "1.25", "--exit-after", "2.75", "--frames", "30", "--resolution", "960x660", "--mute-audio"];
+        string[] args = ["--settings-dir", "local", "--capture-frame", "frame.png", "--capture-after", "1.25", "--exit-after", "2.75", "--frames", "30", "--resolution", "960x660", "--mute-audio", "--graphics-backend", "Vulkan"];
         LaunchOptions full = LaunchOptions.Parse(args);
         LaunchOptions standalone = new();
         for (int i = 0; i < args.Length; i++)
@@ -24,6 +24,8 @@ public sealed class GraphicsLaunchOptionsTests
         Assert.Equal((full.Width, full.Height), (standalone.Width, standalone.Height));
         Assert.True(standalone.ResolutionSpecified && standalone.MuteAudio);
         Assert.Equal(full.SettingsDirectory, standalone.SettingsDirectory);
+        Assert.Equal(GraphicsBackend.Vulkan, standalone.RequestedGraphicsBackend);
+        Assert.Equal(full.RequestedGraphicsBackend, standalone.RequestedGraphicsBackend);
         Assert.Null(standalone.WithPresentationArgument("--state", () => throw new InvalidOperationException()));
         Assert.Throws<ArgumentException>(() => LaunchOptions.Parse(["--capture-frame"]));
     }

@@ -19,6 +19,9 @@ public static partial class WorldTests
         }
         state.Parameters[11] = 2;
         Require(state.TitlePhase(7) == 0 && state.TitlePhase(8) == 1 && state.TitlePhase(128) == 2 && state.TitlePhase(188) == 3, "scripted title start");
+        Require(!state.CanChangeMap(186) && state.CanChangeMap(187), "navigation unlocks on the last title tick");
+        state.Parameters[2] = 0;
+        Require(!state.CanChangeMap(188) && !state.MiniMapVisible, "script hides and disables the map");
     }
 
     private static void TestNavigationGraphics(Ff9Resources resources, string root)

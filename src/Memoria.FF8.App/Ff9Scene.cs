@@ -26,6 +26,8 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly UnitySpriteSheet general;
     private MovieState? playing;
     private MoviePresentation? movie;
+    private MovieBackground? movieBackground;
+    private int renderedMovieFrame = -1;
     private string? movieError;
     private bool suspended;
     private long renderedTick = -1;
@@ -42,7 +44,7 @@ internal sealed partial class Ff9Scene : IDisposable
         this.mediaToolsDirectory = mediaToolsDirectory;
         field = new Ff9FieldRenderer(resources);
         world = new Ff9WorldRenderer(resources);
-        combat = new Ff9BattleRenderer(resources);
+        combat = new Ff9BattleRenderer(resources, () => new GpuTriangleRenderer(device));
         triangles = new GpuTriangleRenderer(device);
         batch = new SpriteBatch(device);
         text = new SystemTextRenderer(device) { FontFamily = preferences.DialogueFontFamily };
@@ -78,6 +80,7 @@ internal sealed partial class Ff9Scene : IDisposable
             try
             {
                 string path = resources.MoviePath(current.Id);
+                movieBackground = resources.ReadMovieBackground(current.Id);
                 double position = current.Ticks / (double)Ff9Session.FieldTicksPerSecond;
                 MovieInformation information = ReadMovieInformation(path, current.Timing);
                 // The external stream shares the decoder's seek, pause and playback clock.
@@ -119,8 +122,16 @@ internal sealed partial class Ff9Scene : IDisposable
 
     public void CloseMovie()
     {
+        if (playing == null)
+        {
+            return;
+        }
         movie?.Dispose();
         movie = null;
+        movieBackground = null;
+        field.ReleaseMovie();
+        renderedMovieFrame = -1;
+        renderedTick = -1;
         playing = null;
         movieError = null;
         suspended = false;
@@ -145,11 +156,23 @@ internal sealed partial class Ff9Scene : IDisposable
             return;
         }
 
-        bool showMovie = session.State.Movie is { Playing: true, Ended: false };
-        bool showMap = !session.GameOver && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
-        if (showMap && (session.Progress.Ticks != renderedTick || renderedBounds != bounds))
+        bool showMovie = !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
+        bool showMap = !session.GameOver && !showMovie && (ShowingResult || session.Battle != null || session.Field.Background != null || session.World != null);
+        bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.Track.CameraAt(movie.MediaFrame) != null;
+        if (composite && (renderedMovieFrame != movie!.MediaFrame || session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
-            if (session.Battle is { } battle)
+            field.DrawMovie(triangles, session.Field, session.State, movieBackground!, movie!.MediaFrame, movie.DecodedPixels, movie.Width, movie.Height, movie.FrameRevision, bounds.Width, bounds.Height);
+            renderedMovieFrame = movie.MediaFrame;
+            renderedTick = session.Progress.Ticks;
+            renderedBounds = bounds;
+        }
+        else if (showMap && (session.Progress.Ticks != renderedTick || renderedBounds != bounds))
+        {
+            if (result != null)
+            {
+                combat.Draw(triangles, result, bounds.Width, bounds.Height, resultTicks);
+            }
+            else if (session.Battle is { } battle)
             {
                 combat.Draw(triangles, battle, bounds.Width, bounds.Height);
             }
@@ -170,14 +193,18 @@ internal sealed partial class Ff9Scene : IDisposable
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
         try
         {
-            if (showMovie)
+            if (composite)
+            {
+                batch.Draw(triangles.Target, bounds, Color.White);
+            }
+            else if (showMovie)
             {
                 movie?.Draw(batch, bounds);
             }
             else if (showMap)
             {
                 batch.Draw(triangles.Target, bounds, Color.White);
-                if (session.World != null && session.Battle == null && session.State.Menu == null)
+                if (!ShowingResult && session.World != null && session.Battle == null && session.State.Menu == null)
                 {
                     DrawWorldInterface(session, bounds);
                 }
