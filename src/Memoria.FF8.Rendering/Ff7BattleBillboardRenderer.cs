@@ -46,12 +46,12 @@ internal sealed class Ff7BattleBillboardRenderer
                     // Out-of-range CLUT rows select the first palette on the bound page.
                     palette = 0;
                 }
-                if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || (source.Width == 0) != (source.Height == 0) || source.U + source.Width > texture.Width || source.V + source.Height > texture.Height)
+                if ((uint)palette >= texture.Palettes.Count || (uint)source.U >= texture.Width || (uint)source.V >= texture.Height || (uint)source.Width > texture.Width - source.U || (uint)source.Height > texture.Height - source.V)
                 {
                     throw new InvalidDataException("FFVII battle billboard quad references data outside its original page.");
                 }
-                // Zero-size entries keep their frame in the sequence but cover no pixels.
-                if (source.Width != 0)
+                // Either zero dimension collapses both triangles without removing the frame.
+                if (source.Width != 0 && source.Height != 0)
                 {
                     quads[count++] = new(source.X, source.Y, source.U, source.V, source.Width, source.Height, page, palette, (ushort)(source.Flags & 3), blend);
                 }

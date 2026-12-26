@@ -32,8 +32,10 @@ public sealed partial class Ff7BattleSession
         }
         ApplyPrimaryCameraFocusY(primary.CameraFocusYDelta);
         ApplyStigmaCamera(primary);
+        ApplyGreatGospelCamera(primary);
         ApplyWhirlsandCamera(primary);
         ApplyTentacleCamera();
+        ApplyCatastropheCamera(primary);
         ApplyFinalDissolveCamera();
         ApplySuperNovaCamera(primary);
         if (primary.ClearCameraActiveAction && state.Camera is { } camera)

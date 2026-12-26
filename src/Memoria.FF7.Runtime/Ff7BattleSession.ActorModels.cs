@@ -630,7 +630,7 @@ public sealed partial class Ff7BattleSession
         {
             position = Ff7BattlePosition.FromVector(HomePlacement(write.Target).Position);
         }
-        int? facing = model.FacingYaw;
+        int? facing = write.WorldYaw ?? model.FacingYaw;
         if (write.YawDelta != 0)
         {
             facing = ((facing ?? HomePlacement(write.Target).Yaw) + write.YawDelta) & 4095;

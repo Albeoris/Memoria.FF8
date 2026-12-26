@@ -117,6 +117,16 @@ public sealed partial class Ff7BattleAnimationResources(LgpArchive archive, Ff7B
         return BattleRigidPose.WeaponPosition(frames[frame % frames.Count], placement.Position, placement.Yaw * MathF.Tau / 4096, localPoint, extra);
     }
 
+    public BattleRotationWords JointRotation(string prefix, int clip, int frame, ushort? limit, int joint)
+    {
+        BattleClipFrame pose = ReadBodyPose(prefix, clip, frame, limit).Frame;
+        if ((uint)joint >= pose.Rotations.Count)
+        {
+            throw new InvalidDataException("FFVII effect joint rotation is outside the active clip.");
+        }
+        return pose.Rotations[joint];
+    }
+
     public Vector3 LimitBonePosition(string prefix, int clip, int frame, Ff7BattlePlacement placement, ushort limit, int bone, Vector3 localPoint, BattleActorPoseTransform? extra = null)
     {
         (BattleModelData model, BattleClipFrame pose) = ReadBodyPose(prefix, clip, frame, limit);

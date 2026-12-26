@@ -20,7 +20,7 @@ public sealed partial class Ff7PcExecutableData
     {
         ArgumentNullException.ThrowIfNull(model);
         const int count = 1080;
-        ReadOnlySpan<byte> indices = ReadSuperNovaVertexMap(model, count, count);
+        ReadOnlySpan<byte> indices = ReadEffectVertexMap(model, count, count);
         Ff7PcExecutableImage image = GetNativeImage(installation);
         ReadOnlySpan<byte> start = image.ReadVirtual(0x7C5C18, count * 8);
         ReadOnlySpan<byte> end = image.ReadVirtual(0x7C7DD8, count * 8);

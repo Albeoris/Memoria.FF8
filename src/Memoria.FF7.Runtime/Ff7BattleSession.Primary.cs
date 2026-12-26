@@ -51,6 +51,7 @@ public sealed partial class Ff7BattleSession
             TentacleGround = animations?.ActorResources?.TentacleGround is { } ground ? () => ground.Value : null,
             FinalDissolveFlashes = animations?.ActorResources?.FinalDissolveFlashes is { } flashes ? () => flashes.Value : null,
             ActorRoot = slot => VisualPlacement(slot).Position,
+            JointRotation = CurrentJointRotation,
             CurrentCamera = () => RenderCameraOutput,
             SuperNovaProjection = ReadSuperNovaProjection,
             PointPan = SoundPointPan,
@@ -174,6 +175,7 @@ public sealed partial class Ff7BattleSession
             return;
         }
         Ff7BattleActionState before = action;
+        action = ApplyCidMovement(action, primary);
         if (action.Fire is { Completed: false } fire)
         {
             action = action with { Fire = Ff7BattlePrimaryEffects.ProjectFire(primary, fire) };

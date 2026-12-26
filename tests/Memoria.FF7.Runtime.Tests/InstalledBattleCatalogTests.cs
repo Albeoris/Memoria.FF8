@@ -4,12 +4,17 @@ using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
-internal static class InstalledBattleCatalogTests
+internal static partial class InstalledBattleCatalogTests
 {
     public static void Run() => Run(false);
     public static void RunTechniques() => Run(true);
 
-    private static void Run(bool techniques)
+    public static void CheckLimit(byte attackId, Action<Ff7BattleSession> observe, Action<Ff7BattleActorState[]>? prepare = null)
+    {
+        Run(true, attackId, observe, prepare);
+    }
+
+    private static void Run(bool techniques, byte? limit = null, Action<Ff7BattleSession>? observe = null, Action<Ff7BattleActorState[]>? prepare = null)
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(directory))
@@ -100,15 +105,23 @@ internal static class InstalledBattleCatalogTests
                     };
                     foreach (byte attack in Ff7NativeBattleLimits.ReadLearnedIds(caster, kernel))
                     {
-                        if (attack is 0x96 or 0x98 or 0x9A)
+                        if (attack is 0x96 or 0x98 or 0x9A || limit.HasValue && attack != limit.Value)
                         {
                             continue;
                         }
                         entry = Create().Capture() with { Intro = null };
                         CheckBank(Ff7BattleCommand.Limit, attack, 1);
+                        if (limit.HasValue)
+                        {
+                            return;
+                        }
                         completed++;
                     }
                 }
+            }
+            if (limit.HasValue)
+            {
+                throw new InvalidOperationException($"FFVII Limit {limit:X2} was not selectable.");
             }
             Console.WriteLine($"Checked {completed} Limit selections including both reel processes and four transformations.");
             if (completed != 52)
@@ -170,6 +183,7 @@ internal static class InstalledBattleCatalogTests
             {
                 actors[i] = actors[i] with { Actor = actors[i].Actor with { HitPoints = 200000, MaxHitPoints = 200000 }, StatusProtection = command == Ff7BattleCommand.Limit ? Ff7NativeBattleActionResolver.Death : 0 };
             }
+            prepare?.Invoke(actors);
             Ff7BattleSession battle = Create(entry with { Actors = actors });
             Ff7BattleCommandOption option = battle.Commands(0).Single(candidate => candidate.Command == command && candidate.Argument == id);
             (ushort elements, uint statuses) = battle.ReadCommandResistanceProfile(0, option);
@@ -205,6 +219,7 @@ internal static class InstalledBattleCatalogTests
             bool reels = command == Ff7BattleCommand.Limit && id is >= 0x95 and <= 0x9B;
             int strikes = 0;
             int previousAnimation = -1;
+            bool restoredPrimary = false;
             long allocated = 0;
             long peak = 0;
             for (int tick = 0; tick < 6400; tick++)
@@ -214,6 +229,12 @@ internal static class InstalledBattleCatalogTests
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
                 allocated += bytes;
                 peak = Math.Max(peak, bytes);
+                observe?.Invoke(battle);
+                if (limit.HasValue && !restoredPrimary && battle.PrimaryEffects is { HasCallbacks: true, Draws.Count: > 0 })
+                {
+                    battle = Restore(battle);
+                    restoredPrimary = true;
+                }
                 denied |= battle.EscapeBlocked;
                 if (reels && battle.BeatRushSelecting && battle.TifaReels.Count(row => row.Stopped) == 1)
                 {

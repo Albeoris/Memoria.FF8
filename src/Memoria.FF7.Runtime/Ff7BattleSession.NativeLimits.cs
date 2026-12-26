@@ -115,17 +115,28 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private void ResolveSecondaryAttack(Ff7BattleQueuedCommand command, byte effect, byte secondary)
+    private ushort secondaryTargets;
+
+    private ushort ResolveSecondaryAttack(Ff7BattleQueuedCommand command, byte effect, byte secondary)
     {
         Ff7BattleAttack record = ReadKernelAttack(secondary);
         Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);
         int side = (command.TargetMask & 15) == 0 ? 0x3F0 : 15;
         int candidates = effect == 0x1A ? side & ~command.TargetMask : command.TargetMask;
-        ushort targets = Mask(state.Actors.Where(actor => (candidates & 1 << actor.Actor.Slot) != 0 && (actor.Actor.Conditions & 8) != 0 && IsAlive(actor)));
-        Ff7BattleQueuedCommand followup = command with { TargetMask = targets, AttackId = secondary };
-        foreach (Ff7BattleActorState actor in state.Actors.Where(actor => (targets & 1 << actor.Actor.Slot) != 0).ToArray())
+        ushort targets = 0;
+        foreach (Ff7BattleActorState actor in state.Actors)
         {
-            ApplyHit(followup, actor.Actor.Slot, action, record, record.Elements);
+            int bit = 1 << actor.Actor.Slot;
+            if ((candidates & bit) != 0 && (actor.Actor.Conditions & 8) != 0 && IsAlive(actor))
+            {
+                targets |= (ushort)bit;
+            }
         }
+        Ff7BattleQueuedCommand followup = command with { TargetMask = targets, AttackId = secondary };
+        for (int mask = targets; mask != 0; mask &= mask - 1)
+        {
+            ApplyHit(followup, System.Numerics.BitOperations.TrailingZeroCount(mask), action, record, record.Elements);
+        }
+        return targets;
     }
 }

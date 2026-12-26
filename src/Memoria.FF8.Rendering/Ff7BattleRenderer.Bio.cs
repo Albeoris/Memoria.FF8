@@ -12,8 +12,8 @@ public sealed partial class Ff7BattleRenderer
         public Vector3[] CameraPositions { get; } = new Vector3[Model.Mesh.Vertices.Count];
     }
 
-    private sealed record BioGrid(Ff7BattleEffectGrid Mesh, PixelImage Texture);
-    private BioGrid?[]? bioGrids;
+    private sealed record EffectGridSurface(Ff7BattleEffectGrid Mesh, PixelImage Texture);
+    private EffectGridSurface?[]? bioGrids;
     private AnimatedEffectMesh? bioSingle;
     private AnimatedEffectMesh? bioArea;
     private Ff7BattleBillboardRenderer?[]? bioSprites;
@@ -63,8 +63,8 @@ public sealed partial class Ff7BattleRenderer
             throw new InvalidDataException("Invalid FFVII Bio grid index.");
         }
         int resource = draw.Index + (draw.Third ? 4 : 0);
-        bioGrids ??= new BioGrid[8];
-        BioGrid grid = bioGrids[resource] ??= LoadBioGrid(draw.Index, draw.Third);
+        bioGrids ??= new EffectGridSurface[8];
+        EffectGridSurface grid = bioGrids[resource] ??= LoadBioGrid(draw.Index, draw.Third);
         Vector3 anchor = view.Transform(draw.Origin.Position);
         Span<Vector3> positions = stackalloc Vector3[grid.Mesh.Vertices.Length];
         for (int index = 0; index < positions.Length; index++)
@@ -74,24 +74,29 @@ public sealed partial class Ff7BattleRenderer
             int y = (int)point.Y * draw.ScaleY >> 12;
             positions[index] = anchor + new Vector3(x, -y, 0);
         }
-        TriangleMaterial material = new(grid.Texture, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, Sampler: TriangleSampler.PointClamp);
+        DrawEffectGrid(renderer, view, grid, positions, TriangleBlend.Replace, Vector4.One, new(1f / 256), default);
+    }
+
+    private static void DrawEffectGrid(ITriangleRenderer renderer, CameraView view, EffectGridSurface grid, ReadOnlySpan<Vector3> positions, TriangleBlend blend, Vector4 color, Vector2 uvScale, Vector2 uvOffset)
+    {
+        TriangleMaterial material = new(grid.Texture, blend, TriangleDepthComparison.GreaterEqual, Sampler: TriangleSampler.PointClamp);
         foreach (Ff7BattleGridQuad face in grid.Mesh.Faces)
         {
-            CameraSpaceVertex a = GridVertex(face.A, positions);
-            CameraSpaceVertex b = GridVertex(face.B, positions);
-            CameraSpaceVertex c = GridVertex(face.C, positions);
-            CameraSpaceVertex d = GridVertex(face.D, positions);
+            CameraSpaceVertex a = GridVertex(face.A, positions, color, uvScale, uvOffset);
+            CameraSpaceVertex b = GridVertex(face.B, positions, color, uvScale, uvOffset);
+            CameraSpaceVertex c = GridVertex(face.C, positions, color, uvScale, uvOffset);
+            CameraSpaceVertex d = GridVertex(face.D, positions, color, uvScale, uvOffset);
             CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material);
             CameraSpaceTriangleSubmission.Draw(renderer, b, d, c, view.Width, view.Height, view.Focal, material);
         }
 
-        static CameraSpaceVertex GridVertex(Ff7BattleGridCorner corner, ReadOnlySpan<Vector3> positions)
+        static CameraSpaceVertex GridVertex(Ff7BattleGridCorner corner, ReadOnlySpan<Vector3> positions, Vector4 color, Vector2 uvScale, Vector2 uvOffset)
         {
-            return new(positions[corner.Index], new((corner.U + 0.5f) / 256, (corner.V + 0.5f) / 256), Vector4.One);
+            return new(positions[corner.Index], (new Vector2(corner.U + 0.5f, corner.V + 0.5f) - uvOffset) * uvScale, color);
         }
     }
 
-    private BioGrid LoadBioGrid(int index, bool third)
+    private EffectGridSurface LoadBioGrid(int index, bool third)
     {
         Ff7BattleEffectGrid mesh = Ff7PcExecutableData.LoadBattleBioGrid(EffectInstallation(), index);
         int page = Math.Max(0, index - 1);

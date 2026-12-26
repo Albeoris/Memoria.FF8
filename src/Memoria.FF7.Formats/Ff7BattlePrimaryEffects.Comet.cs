@@ -3,7 +3,7 @@ using System.Numerics;
 
 namespace Memoria.FF7.Formats;
 
-public readonly record struct Ff7BattleCometSpin(byte Single, byte Multiple);
+public readonly record struct Ff7BattleCometSpin(byte Single, byte Multiple, byte Meteorain = 0);
 public readonly record struct Ff7BattleCometPoint(short X, short Y, short Z)
 {
     public Ff7BattleCometPoint Offset(Ff7BattleCometPoint step, int count = 1) => new((short)(X + step.X * count), (short)(Y + step.Y * count), (short)(Z + step.Z * count));
@@ -13,7 +13,10 @@ public sealed record Ff7BattlePrimaryCometFlash : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCometShower(int Source, Ff7BattleCometPoint Center) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCometController(int Source, int Target, Ff7BattleCometPoint Center) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCometFlight(bool Multiple, Ff7BattleCometPoint Position, Ff7BattleCometPoint Step, Ff7BattleSearchScopeBasis Basis) : Ff7BattlePrimaryCallback;
-public sealed record Ff7BattlePrimaryCometSpark(int Start, Ff7BattleCometPoint Position, Ff7BattleCometPoint Step) : Ff7BattlePrimaryCallback;
+public sealed record Ff7BattlePrimaryCometSpark(int Start, Ff7BattleCometPoint Position, Ff7BattleCometPoint Step) : Ff7BattlePrimaryCallback
+{
+    public int Duration { get; init; } = 8;
+}
 public sealed record Ff7BattlePrimaryCometImpact(int Start, bool Multiple, Ff7BattleCometPoint Center) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCometStone(bool Multiple, int Model, int Scale, Ff7BattleCometPoint Position, Ff7BattleCometPoint Velocity, BattleRotationWords Rotation, BattleRotationWords Spin, int Bounces = 0) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryCometExplosion(int Start, bool Multiple, Ff7BattleCometPoint Position) : Ff7BattlePrimaryCallback;
@@ -87,8 +90,8 @@ public static partial class Ff7BattlePrimaryEffects
                 return AdvanceCometFlight(flight, pass);
             case Ff7BattlePrimaryCometSpark spark:
                 int frame = pass.Tick - spark.Start;
-                pass.Emit(new Ff7BattlePrimaryCometSparkDraw(spark.Position.Offset(spark.Step, Math.Min(frame, 6)), (byte)(random() & 255)));
-                return frame >= 7 ? null : spark;
+                pass.Emit(new Ff7BattlePrimaryCometSparkDraw(spark.Position.Offset(spark.Step, Math.Min(frame, spark.Duration - 2)), (byte)(random() & 255)));
+                return frame >= spark.Duration - 1 ? null : spark;
             case Ff7BattlePrimaryCometStone stone:
                 return AdvanceCometStone(stone, pass);
             case Ff7BattlePrimaryCometImpact impact:
@@ -200,19 +203,25 @@ public static partial class Ff7BattlePrimaryEffects
         BattleRotationWords rotation = new((short)(step * 128), (short)(step * 256), (short)(step * 384));
         pass.Emit(new Ff7BattlePrimaryCometMeshDraw(flight.Multiple, 1, flight.Position, 4096, Ff7BattleStageFade.Alpha((short)((step & 1) * 128)), Basis: flight.Basis));
         pass.Emit(new Ff7BattlePrimaryCometMeshDraw(flight.Multiple, 0, flight.Position, 4096, 255, rotation, flight.Basis));
+        EmitCometSparks(pass, flight.Position, flight.Basis, 3, 8);
+        return flight.Age == (flight.Multiple ? 9 : 14) ? null : flight with { Age = flight.Age + 1, Position = flight.Position.Offset(flight.Step) };
+    }
+
+    private static void EmitCometSparks(PrimaryPass pass, Ff7BattleCometPoint position, Ff7BattleSearchScopeBasis basis, int count, int duration)
+    {
         Func<int> random = pass.Context!.NextCrt;
-        for (int i = 0; i < 3; i++)
+        int travel = duration - 2;
+        for (int i = 0; i < count; i++)
         {
-            int angle = i * 4096 / 3 + random() % 1365;
+            int angle = i * 4096 / count + random() % (4096 / count);
             short x = (short)(Ff7BattleSearchScopeEffect.Sine(angle) * 1000 >> 12);
             short y = (short)(WaveCosine(angle) * 1000 >> 12);
-            Ff7BattleBraverPoint offset = Ff7BattleEffectMatrix.Transform(new(x, y, (short)(random() % 1000)), flight.Basis);
-            Ff7BattleBraverPoint radial = Ff7BattleEffectMatrix.Transform(new(x, y, 0), flight.Basis);
-            Ff7BattleCometPoint start = flight.Position.Offset(new(offset.X, offset.Y, offset.Z));
-            Ff7BattleCometPoint velocity = new((short)(-radial.X / 6), (short)(-radial.Y / 6), (short)(-radial.Z / 6));
-            pass.Allocate(new Ff7BattlePrimaryCometSpark(pass.Tick, start, velocity));
+            Ff7BattleBraverPoint offset = Ff7BattleEffectMatrix.Transform(new(x, y, (short)(random() % 1000)), basis);
+            Ff7BattleBraverPoint radial = Ff7BattleEffectMatrix.Transform(new(x, y, 0), basis);
+            Ff7BattleCometPoint start = position.Offset(new(offset.X, offset.Y, offset.Z));
+            Ff7BattleCometPoint velocity = new((short)(-radial.X / travel), (short)(-radial.Y / travel), (short)(-radial.Z / travel));
+            pass.Allocate(new Ff7BattlePrimaryCometSpark(pass.Tick, start, velocity) { Owner = pass.CurrentOwner, Duration = duration });
         }
-        return flight.Age == (flight.Multiple ? 9 : 14) ? null : flight with { Age = flight.Age + 1, Position = flight.Position.Offset(flight.Step) };
     }
 
     private static Ff7BattlePrimaryCometStone? AdvanceCometStone(Ff7BattlePrimaryCometStone stone, PrimaryPass pass)

@@ -65,18 +65,58 @@ public sealed partial class Ff7BattleSession
                 _ => StartSharedEffect(action, Ff7BattleCommand.Magic, selector)
             };
         }
-        if (command.CommandId != (byte)Ff7BattleCommand.Limit)
+        if (command.CommandId != (byte)Ff7BattleCommand.Limit || action.PrimaryEffectStarted)
         {
             return action;
         }
+        ushort targets = command.TargetMask;
         return command.Argument switch
         {
             0x80 when action.Braver is null => StartPrimaryBraver(action),
             0x81 when !action.CrossSlashStarted => StartPrimaryCrossSlash(action),
+            0x82 => StartBladeBeam(action),
+            0x83 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleClimhazzard(EnsurePrimaryEffects(), command.ActorSlot, targets)),
+            0x84 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleMeteorain(EnsurePrimaryEffects(), command.ActorSlot, OrderedReactionTargets(action), PrimaryContext())),
             0x87 when action.BigShot is null => StartPrimaryBigShot(action),
+            0x88 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleGrenadeBomb(EnsurePrimaryEffects(), targets, TargetMaskCenter(targets))),
             0x89 when !action.MindblowStarted => StartPrimaryMindblow(action),
+            0x8A => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleHammerblow(EnsurePrimaryEffects(), command.ActorSlot, targets, Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType).KnockedOut)),
+            0x8B => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleSatelliteBeam(EnsurePrimaryEffects(), command.ActorSlot, targets, TargetMaskCenter(targets), (short)VisualPlacement(command.ActorSlot).Yaw)),
+            0x8C => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleUngarmax(EnsurePrimaryEffects(), command.ActorSlot, OrderedReactionTargets(action))),
+            0x8D => StartCatastrophe(action),
+            0x8E => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleHealingWind(EnsurePrimaryEffects(), command.ActorSlot, targets)),
+            0x8F => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleSealEvil(EnsurePrimaryEffects(), targets), 577),
+            0x90 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleEarthBreath(EnsurePrimaryEffects(), targets), 475),
+            0x91 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleFuryBrand(EnsurePrimaryEffects(), targets)),
+            0x92 => StartTargetEffect(action, Ff7BattlePrimaryEffects.SchedulePlanetProtector(EnsurePrimaryEffects(), targets)),
+            0x93 => StartTargetEffect(action, Ff7BattlePrimaryEffects.SchedulePulseOfLife(EnsurePrimaryEffects(), command.ActorSlot, targets)),
+            0x94 => StartGreatGospel(action),
+            0x9C => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBoostJump(EnsurePrimaryEffects(), command.ActorSlot, targets)),
+            0x9D => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleCidDragon(EnsurePrimaryEffects(), command.ActorSlot, targets)),
+            0x9E => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleHyperJump(EnsurePrimaryEffects(), command.ActorSlot, targets, PrimaryContext().NextCrt)),
+            0x9F => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDynamite(EnsurePrimaryEffects(), command.ActorSlot, targets, TargetMaskCenter(targets))),
+            0xA0 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleDragonDive(EnsurePrimaryEffects(), command.ActorSlot, OrderedReactionTargets(action), PrimaryContext())),
+            0xA1 => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBigBrawl(EnsurePrimaryEffects(), command.ActorSlot, TargetMaskCenter(targets), OrderedReactionTargets(action))),
+            0xA2 => StartHighwind(action),
             _ => action
         };
+    }
+
+    private Ff7BattleActionState StartBladeBeam(Ff7BattleActionState action)
+    {
+        ushort reflections = action.SecondaryTargets;
+        // Saves made before secondary targeting was recorded still retain the resolved damage rows.
+        if (reflections == 0 && action.PendingDamagePopups is { } hits)
+        {
+            foreach (Ff7BattleHit hit in hits)
+            {
+                if ((action.Command.TargetMask & 1 << hit.Target) == 0)
+                {
+                    reflections |= (ushort)(1 << hit.Target);
+                }
+            }
+        }
+        return StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleBladeBeam(EnsurePrimaryEffects(), action.Command.ActorSlot, action.Command.TargetMask, reflections));
     }
 
     private Ff7BattleActionState StartSharedEffect(Ff7BattleActionState action, Ff7BattleCommand bank, byte selector)

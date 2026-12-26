@@ -72,7 +72,7 @@ public sealed partial class Ff7BattleRenderer
         DrawWorldSpark(renderer, view, new(point.X, point.Y, point.Z), new(1, draw.Green / 255f, 0, 1));
     }
 
-    private static void DrawWorldSpark(ITriangleRenderer renderer, CameraView view, Vector3 position, Vector4 color)
+    private static void DrawWorldSpark(ITriangleRenderer renderer, CameraView view, Vector3 position, Vector4 color, int logicalSize = 1)
     {
         Vector3 camera = view.Transform(position);
         if (camera.Z <= 0)
@@ -80,7 +80,7 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         CameraSpaceScreenVertex projected = CameraSpaceTriangleSubmission.Project(new(camera, Vector2.Zero, color), view.Width, view.Height, view.Focal);
-        float extent = view.Height / 240f;
+        float extent = view.Height * logicalSize / 240f;
         Vector2 start = projected.Position;
         TriangleVertex a = new(start, projected.ReciprocalZ, projected.ReciprocalZ, Vector2.Zero, color);
         TriangleVertex b = a with { Position = start + new Vector2(extent, 0) };

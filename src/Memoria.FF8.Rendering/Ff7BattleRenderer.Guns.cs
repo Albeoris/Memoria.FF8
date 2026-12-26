@@ -10,6 +10,17 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer? gunSpark;
     private Ff7BattleBillboardRenderer? gunDust;
 
+    private Ff7BattleBillboardRenderer LoadDustBillboard(short y)
+    {
+        PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII dust requires its original shared effect texture.");
+        IReadOnlyList<BattleBillboardQuad>[] frames = new IReadOnlyList<BattleBillboardQuad>[8];
+        for (int i = 0; i < frames.Length; i++)
+        {
+            frames[i] = [new(0, 0, -16, y, (short)(i * 32), 160, 0x3A, 0x7A07, 31, 31)];
+        }
+        return new(frames, [texture], _ => 0, TriangleBlend.Add);
+    }
+
     private void DrawTimedBillboard(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
         switch (draw.Bank)
@@ -67,6 +78,9 @@ public sealed partial class Ff7BattleRenderer
                 break;
             case Ff7BattleBillboardBank.ColdBreath:
                 DrawColdBreathBlast(renderer, draw, view);
+                break;
+            case Ff7BattleBillboardBank.BladeBeam:
+                DrawBladeLine(renderer, view, draw.Position, draw.Frame, draw.Basis!);
                 break;
             case Ff7BattleBillboardBank.Fireball:
             case Ff7BattleBillboardBank.FireShell:
@@ -162,12 +176,7 @@ public sealed partial class Ff7BattleRenderer
         }
         void DrawDust(Ff7BattleGunDust dust)
         {
-            if (gunDust is null)
-            {
-                PcTexture texture = cureTexture ?? throw new InvalidOperationException("FFVII casing dust presentation requires its original shared effect texture.");
-                IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = Enumerable.Range(0, 8).Select(frame => (IReadOnlyList<BattleBillboardQuad>)new BattleBillboardQuad[] { new(0, 0, -16, -32, (short)(frame * 32), 160, 0x3A, 0x7A07, 31, 31) }).ToArray();
-                gunDust = new(frames, [texture], _ => 0, TriangleBlend.Add);
-            }
+            gunDust ??= LoadDustBillboard(-32);
             // These two saved scale fields are the signed X and Y diagonal entries.
             int depthOffset = -dust.MinimumScale >> 4;
             Vector3 anchor = OffsetTowardCamera(view.Transform(dust.Position.Position), -depthOffset);

@@ -179,9 +179,9 @@ public static partial class Ff7BattlePrimaryEffects
         pass.PositionedSounds.Add(new(water ? (ushort)356 : (ushort)374, target, 0x40));
     }
 
-    private static Ff7BattleBraverPoint BlastVelocity(Func<int> random, int speed = 250)
+    private static Ff7BattleBraverPoint BlastVelocity(Func<int> random, int speed = 250, int variance = 100)
     {
-        Ff7BattleBraverPoint lift = new(0, (short)(-speed - 100 + 2 * (random() % 100)), 0);
+        Ff7BattleBraverPoint lift = new(0, (short)(-speed - variance + 2 * (random() % variance)), 0);
         BattleRotationWords rotation = new((short)(random() % 800 - 400), 0, (short)(random() % 800 - 400));
         return Ff7BattleEffectMatrix.Transform(lift, Ff7BattleEffectMatrix.RotateXyz(rotation));
     }

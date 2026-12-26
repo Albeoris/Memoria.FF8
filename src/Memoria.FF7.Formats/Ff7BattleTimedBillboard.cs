@@ -27,7 +27,8 @@ public enum Ff7BattleBillboardBank
     WaveArtillery,
     DragonCannon,
     NorthernCross,
-    DarkDragonBreath
+    DarkDragonBreath,
+    BladeBeam
 }
 
 public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7BattleBraverPoint Position, int Resource, int Roll = 0) : Ff7BattleSecondaryCallback
@@ -39,6 +40,9 @@ public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7Bat
     public int FixedFrame { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public byte InitialAge { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public byte Palette { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -48,6 +52,7 @@ public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7Bat
     public int Duration => (Bank, Resource) switch
     {
         (Ff7BattleBillboardBank.DragonFang, 21 or 22) => 28,
+        (Ff7BattleBillboardBank.BladeBeam, 1) => 5 - InitialAge,
         (Ff7BattleBillboardBank.DragonFang, 23 or 24) => 14,
         (Ff7BattleBillboardBank.DarkDragonBreath, >= 18 and <= 24) => 12,
         (Ff7BattleBillboardBank.Fireball, 9 or 10 or 11) => 8,
@@ -90,6 +95,7 @@ public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7Bat
         Ff7BattleBillboardBank.BombBlast => Velocity is not null && Basis is not null && FixedFrame == 0,
         Ff7BattleBillboardBank.IcicleDrop or Ff7BattleBillboardBank.DarkDragonBreath => Velocity is not null,
         Ff7BattleBillboardBank.DiamondFlash => Velocity is not null && Palette <= 1,
+        Ff7BattleBillboardBank.BladeBeam => InitialAge is >= 1 and <= 4 && FixedFrame is >= 0 and <= 2 && Basis is not null,
         _ => true
     });
 
@@ -100,7 +106,7 @@ public sealed record Ff7BattleTimedBillboard(Ff7BattleBillboardBank Bank, Ff7Bat
     public int Frame => Bank switch
     {
         Ff7BattleBillboardBank.DragonFang when Age >= 14 => Age - 12,
-        Ff7BattleBillboardBank.BombBlast => FixedFrame,
+        Ff7BattleBillboardBank.BombBlast or Ff7BattleBillboardBank.BladeBeam => FixedFrame,
         Ff7BattleBillboardBank.IcicleDrop or Ff7BattleBillboardBank.DarkDragonBreath => 0,
         _ => Age
     };

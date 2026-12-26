@@ -21,16 +21,26 @@ public sealed partial class Ff7PcExecutableData
         Ff7PcExecutableImage image = GetNativeImage(installation);
         // Both ranks deform the same four base grids. Use the unmodified vertex bank.
         uint address = BinaryPrimitives.ReadUInt32LittleEndian(image.ReadVirtual(0x8F1CD8 + (uint)index * 4, 4));
+        return ReadEffectGrid(image, address);
+    }
+
+    public static Ff7BattleEffectGrid LoadMeteorainGrid(Ff7Installation installation)
+    {
+        return ReadEffectGrid(GetNativeImage(installation), 0x82BD88);
+    }
+
+    private static Ff7BattleEffectGrid ReadEffectGrid(Ff7PcExecutableImage image, uint address)
+    {
         int size = BinaryPrimitives.ReadInt32LittleEndian(image.ReadVirtual(address, 4));
         if (size is <= 0 or > 1024 || (size & 7) != 0)
         {
-            throw new InvalidDataException("Invalid FFVII Bio grid size.");
+            throw new InvalidDataException("Invalid FFVII effect grid size.");
         }
         ReadOnlySpan<byte> header = image.ReadVirtual(address + 4 + (uint)size, 8);
         int faces = BinaryPrimitives.ReadUInt16LittleEndian(header[4..]);
         if (BinaryPrimitives.ReadUInt16LittleEndian(header) != 0 || faces is < 1 or > 128)
         {
-            throw new InvalidDataException("Invalid FFVII Bio grid topology.");
+            throw new InvalidDataException("Invalid FFVII effect grid topology.");
         }
         ImmutableArray<Vector3> vertices = ReadEffectPositions(image.ReadVirtual(address + 4, size));
         ReadOnlySpan<byte> records = image.ReadVirtual(address + 12 + (uint)size, faces * 20);
@@ -41,7 +51,7 @@ public sealed partial class Ff7PcExecutableData
             ReadOnlySpan<byte> row = records.Slice(face * 20, 20);
             if (BinaryPrimitives.ReadUInt16LittleEndian(row[10..]) != clut)
             {
-                throw new InvalidDataException("FFVII Bio grid changed palette within a draw.");
+                throw new InvalidDataException("FFVII effect grid changed palette within a draw.");
             }
             quads.Add(new(Corner(row, 0), Corner(row, 1), Corner(row, 2), Corner(row, 3)));
         }
@@ -52,7 +62,7 @@ public sealed partial class Ff7PcExecutableData
             int offset = BinaryPrimitives.ReadUInt16LittleEndian(row[(corner * 2)..]);
             if (offset >= size || (offset & 7) != 0)
             {
-                throw new InvalidDataException("Invalid FFVII Bio vertex offset.");
+                throw new InvalidDataException("Invalid FFVII effect grid vertex offset.");
             }
             int uv = corner == 0 ? 8 : 10 + corner * 2;
             return new((ushort)(offset / 8), row[uv], row[uv + 1]);
@@ -77,6 +87,12 @@ public sealed partial class Ff7PcExecutableData
                 throw new InvalidDataException("FFVII effect vertex frames do not match the selected animation.");
             }
         }
+        return ReadSequentialVertexAnimation(image, mesh, first, frames, stride);
+    }
+
+    private static Ff7BattleVertexAnimation ReadSequentialVertexAnimation(Ff7PcExecutableImage image, PcPolygonModel mesh, uint first, int frames, int stride)
+    {
+        int bytesPerFrame = stride * 8;
         int count = mesh.Vertices.Count;
         if (mesh.Normals.Count != stride || mesh.Raw.Length < count * 4)
         {

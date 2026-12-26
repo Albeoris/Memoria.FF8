@@ -1,9 +1,21 @@
+using System.Numerics;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff7BattleRenderer
 {
+    private static TriangleVertex ProjectLineVertex(CameraView view, Vector3 point, Vector4 color)
+    {
+        CameraSpaceScreenVertex projected = CameraSpaceTriangleSubmission.Project(new(point, Vector2.Zero, color), view.Width, view.Height, view.Focal);
+        return new(projected.Position, projected.ReciprocalZ, projected.ReciprocalZ, Vector2.Zero, color);
+    }
+
+    private static Matrix4x4 CameraFacingBasis(CameraView view)
+    {
+        return new(view.Right.X, view.Right.Y, view.Right.Z, 0, -view.Up.X, -view.Up.Y, -view.Up.Z, 0, view.Forward.X, view.Forward.Y, view.Forward.Z, 0, 0, 0, 0, 1);
+    }
+
     // P state carries across groups of one mesh. A new effect starts from clean defaults.
     private readonly Ff7ModelMaterialState effectMaterial = new();
 
@@ -598,6 +610,90 @@ public sealed partial class Ff7BattleRenderer
                     break;
                 case Ff7BattlePrimarySuperNovaSunDraw superNovaSun:
                     DrawSuperNovaSun(renderer, superNovaSun, view);
+                    break;
+                case Ff7BattlePrimaryCidJumpSpriteDraw cidJumpSprite:
+                    DrawCidJumpSprite(renderer, cidJumpSprite, view);
+                    break;
+                case Ff7BattlePrimaryHealingWindDraw healingWind:
+                    DrawHealingWind(renderer, healingWind, view);
+                    break;
+                case Ff7BattlePrimaryBarretDraw barret:
+                    DrawBarret(renderer, barret, view);
+                    break;
+                case Ff7BattlePrimaryBigBrawlDraw bigBrawl:
+                    DrawBigBrawl(renderer, bigBrawl, view);
+                    break;
+                case Ff7BattlePrimarySealEvilDraw sealEvil:
+                    DrawSealEvil(renderer, sealEvil, view);
+                    break;
+                case Ff7BattlePrimaryClimhazzardSparkDraw climhazzardSpark:
+                    DrawClimhazzardSpark(renderer, climhazzardSpark, view);
+                    break;
+                case Ff7BattlePrimaryClimhazzardSegmentDraw climhazzardSegment:
+                    DrawClimhazzardSegment(renderer, climhazzardSegment, view);
+                    break;
+                case Ff7BattlePrimaryEarthBreathDraw earthBreath:
+                    DrawEarthBreath(renderer, earthBreath, view);
+                    break;
+                case Ff7BattlePrimaryDragonDiveModelDraw dragonDiveModel:
+                    DrawDragonDive(renderer, dragonDiveModel, view);
+                    break;
+                case Ff7BattlePrimaryDragonDiveSparkDraw dragonDiveSpark:
+                    DrawDragonDive(renderer, dragonDiveSpark, view);
+                    break;
+                case Ff7BattlePrimaryFuryBrandDraw furyBrand:
+                    DrawFuryBrand(renderer, furyBrand, view);
+                    break;
+                case Ff7BattlePrimaryHighwindModelDraw highwindModel:
+                    DrawHighwind(renderer, highwindModel, view);
+                    break;
+                case Ff7BattlePrimaryHighwindSpriteDraw highwindSprite:
+                    DrawHighwind(renderer, highwindSprite, view);
+                    break;
+                case Ff7BattlePrimaryPlanetProtectorDraw planetProtector:
+                    DrawPlanetProtector(renderer, planetProtector, view);
+                    break;
+                case Ff7BattlePrimaryCidDragonBodyDraw cidDragonBody:
+                    DrawCidDragon(renderer, cidDragonBody, view);
+                    break;
+                case Ff7BattlePrimaryCidDragonLightDraw cidDragonLight:
+                    DrawCidDragon(renderer, cidDragonLight, view);
+                    break;
+                case Ff7BattlePrimaryCidDragonSpriteDraw cidDragonSprite:
+                    DrawCidDragon(renderer, cidDragonSprite, view);
+                    break;
+                case Ff7BattlePrimaryBladeBeamDraw bladeBeam:
+                    DrawBladeBeam(renderer, bladeBeam, view);
+                    break;
+                case Ff7BattlePrimarySatelliteBeamDraw satelliteBeam:
+                    DrawSatelliteBeam(renderer, satelliteBeam, view);
+                    break;
+                case Ff7BattlePrimaryPulseOfLifeDraw pulseOfLife:
+                    DrawPulseOfLife(renderer, pulseOfLife, view);
+                    break;
+                case Ff7BattlePrimaryDynamiteModelDraw dynamiteModel:
+                    DrawDynamite(renderer, dynamiteModel, view);
+                    break;
+                case Ff7BattlePrimaryDynamiteFuseDraw dynamiteFuse:
+                    DrawDynamite(renderer, dynamiteFuse, view);
+                    break;
+                case Ff7BattlePrimaryDynamiteFragmentDraw dynamiteFragment:
+                    DrawDynamite(renderer, dynamiteFragment, view);
+                    break;
+                case Ff7BattlePrimaryHyperJumpModelDraw hyperJumpModel:
+                    DrawHyperJump(renderer, hyperJumpModel, view);
+                    break;
+                case Ff7BattlePrimaryHyperJumpBurstDraw hyperJumpBurst:
+                    DrawHyperJump(renderer, hyperJumpBurst, view);
+                    break;
+                case Ff7BattlePrimaryGreatGospelDraw greatGospel:
+                    DrawGreatGospel(renderer, greatGospel, view);
+                    break;
+                case Ff7BattlePrimaryMeteorainDraw meteorain:
+                    DrawMeteorain(renderer, meteorain, view);
+                    break;
+                case Ff7BattlePrimaryCatastropheDraw catastrophe:
+                    DrawCatastrophe(renderer, catastrophe, view);
                     break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);

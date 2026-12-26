@@ -11,8 +11,11 @@ public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources D
     public Lazy<Ff7BattleQuakeEmissionTables>? QuakeEmissions { get; init; }
     public Lazy<Ff7BattleIce3Tables>? Ice3Tables { get; init; }
     public Lazy<IReadOnlyList<short>>? StigmaCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? GreatGospelCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? GreatGospelAlternateCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? WhirlsandCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? TentacleCamera { get; init; }
+    public Lazy<IReadOnlyList<short>>? CatastropheCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? FinalDissolveCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? SuperNovaCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? FinalDissolveFlashes { get; init; }
@@ -40,8 +43,11 @@ public sealed partial class Ff7PcExecutableData
             LimitAnimations = LoadBattleLimitAnimations(installation),
             QuakeEmissions = new(() => LoadBattleQuakeEmissions(installation)),
             StigmaCamera = new(() => ReadSummonCamera(image, 0x7E3320, 110)),
+            GreatGospelCamera = new(() => ReadSummonCamera(image, 0x7F3558, 174)),
+            GreatGospelAlternateCamera = new(() => ReadSummonCamera(image, 0x7F3608, 174)),
             WhirlsandCamera = new(() => ReadSummonCamera(image, 0x7E2BA8, 82)),
             TentacleCamera = new(() => ReadSummonCamera(image, 0x7E2938, 84)),
+            CatastropheCamera = new(() => ReadSummonCamera(image, 0x7ED740, 188)),
             FinalDissolveCamera = new(() => ReadSummonCamera(image, 0x7E2D38, 54)),
             SuperNovaCamera = new(() => ReadSummonCamera(image, 0x7D7248, 808)),
             FinalDissolveFlashes = new(() => ReadFinalDissolveFlashes(image)),

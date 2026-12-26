@@ -54,7 +54,7 @@ public static partial class Ff7BattleSummonCamera
         (int passes, int fraction) = context.Attack switch
         {
             0x45 => (easing, 256),
-            0x61 => (Math.Abs(easing >> 8), easing & 255),
+            0x61 or 0x8D => (Math.Abs(easing >> 8), easing & 255),
             _ => (Math.Abs(easing) >> 8, (Math.Abs(easing) & 255) + 1)
         };
         for (int pass = 0; pass < passes; pass++)

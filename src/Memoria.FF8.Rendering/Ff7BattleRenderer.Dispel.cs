@@ -35,7 +35,7 @@ public sealed partial class Ff7BattleRenderer
 
         Matrix4x4 transform = draw.Basis is { } basis
             ? DispelBasis(basis, draw.Scale)
-            : Matrix4x4.CreateScale(draw.Scale / 4096f) * new Matrix4x4(view.Right.X, view.Right.Y, view.Right.Z, 0, -view.Up.X, -view.Up.Y, -view.Up.Z, 0, view.Forward.X, view.Forward.Y, view.Forward.Z, 0, 0, 0, 0, 1);
+            : Matrix4x4.CreateScale(draw.Scale / 4096f) * CameraFacingBasis(view);
         transform.Translation = draw.Position.Position;
         if (draw.Part is Ff7BattleDispelPart.BarrierShards or Ff7BattleDispelPart.CrystalShards)
         {

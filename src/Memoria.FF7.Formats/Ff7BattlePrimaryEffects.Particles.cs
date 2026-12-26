@@ -103,7 +103,9 @@ public enum Ff7BattlePrimaryFamily
     ConfuMissile,
     Peacock,
     Blaster,
-    AtomicRay
+    AtomicRay,
+    BoostJump,
+    CidDragon
 }
 
 public sealed record Ff7BattlePrimaryTargetGroup(Ff7BattlePrimaryFamily Family, ushort Targets, int Step, Ff7BattleCureKind CureKind = Ff7BattleCureKind.Cure, int NextTarget = 0, int Source = 0, byte Variant = 0) : Ff7BattlePrimaryCallback;
@@ -380,6 +382,12 @@ public static partial class Ff7BattlePrimaryEffects
                             break;
                         case Ff7BattlePrimaryFamily.AtomicRay:
                             InitializeAtomicRayTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.BoostJump:
+                            InitializeBoostJumpTarget(group, next, pass, context);
+                            break;
+                        case Ff7BattlePrimaryFamily.CidDragon:
+                            InitializeCidDragonTarget(group, next, pass, context);
                             break;
                         case Ff7BattlePrimaryFamily.Tranquilizer:
                             InitializeTranquilizerTarget(group, next, pass, context);

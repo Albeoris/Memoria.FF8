@@ -713,6 +713,7 @@ public sealed partial class Ff7BattleSession
             BeginSourceModel(active);
             BeginSoundAction();
             presentationRows = [];
+            secondaryTargets = 0;
             // Selection effects must still be able to point at a target knocked out by this action.
             Ff7BattleAiMasks initialMasks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
             BeginDamagePopupCapture(command);
@@ -742,6 +743,10 @@ public sealed partial class Ff7BattleSession
                 presentationRows = [new(strikes[0].Target, !strikes[0].Damage.Missed)];
                 strikes.RemoveRange(1, strikes.Count - 1);
             }
+            if (secondaryTargets != 0)
+            {
+                active = active with { SecondaryTargets = secondaryTargets };
+            }
             active = BeginActionPresentation(active, command, (ushort)(initialMasks.Targetable & ~initialMasks.KnockedOut));
             command = active.Command;
             Ff7BattleHit? hit = active.RemainingStrikes is not null ? capturedDamageContacts![0] : state.LastHit is { } current && current.Tick == Tick ? current : null;
@@ -762,7 +767,9 @@ public sealed partial class Ff7BattleSession
             // TODO(TD-024) Bind the remaining original effect callbacks after native asset readiness.
             AdvanceActorReactionModels(actorModelCursor, command.ActorSlot);
             actorModelCursor = command.ActorSlot + 1;
-            BattleActionPoseUpdate update = sequence.Advance(active.Pose ?? new(), effectReady: true, primaryCallbacksReady: !HasPrimaryPresentationCallbacks, linkedActorReady: LinkedModelReady(command.ActorSlot), enemy: command.ActorSlot >= 4);
+            BattleActionPoseUpdate update = active.Pose is { } held && command.CommandId == (byte)Ff7BattleCommand.Limit && command.Argument == 0x8D && IsCatastrophePosePaused(command.ActorSlot)
+                ? new(held, [])
+                : sequence.Advance(active.Pose ?? new(), effectReady: true, primaryCallbacksReady: !HasPrimaryPresentationCallbacks, linkedActorReady: LinkedModelReady(command.ActorSlot), enemy: command.ActorSlot >= 4);
             active = active with { Pose = update.State };
             PublishSourceModel(active, update.State);
             foreach (BattleActionInstruction instruction in update.Events)
@@ -1326,6 +1333,15 @@ public sealed partial class Ff7BattleSession
         random.Adopt(candidateRandom);
         if (additional == 0x14)
         {
+            // The camera and the effect use the resolved target rows, including the caster.
+            // Only the subsequent Limit charge excludes its source.
+            for (int target = 0; target < 10; target++)
+            {
+                if ((command.TargetMask & (1 << target)) != 0)
+                {
+                    presentationRows?.Add(new(target, (Actor(target).Actor.Statuses & Ff7NativeBattleStatuses.Petrify) == 0));
+                }
+            }
             foreach (Ff7BattleActorState ally in state.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty && actor.Actor.Slot != slot && !IsGuestVitalsSlot(actor.Actor.Slot)).ToArray())
             {
                 Replace(ally with { LimitGauge = byte.MaxValue });
@@ -1362,7 +1378,7 @@ public sealed partial class Ff7BattleSession
         {
             List<PresentationRow>? primaryRows = presentationRows;
             presentationRows = null;
-            ResolveSecondaryAttack(command, additional, record!.AdditionalEffectModifier);
+            secondaryTargets = ResolveSecondaryAttack(command, additional, record!.AdditionalEffectModifier);
             presentationRows = primaryRows;
         }
         QueueAddedCut(command, action.LinkedMateriaEffects);
