@@ -44,16 +44,23 @@ public sealed class BattleModelCatalog
         weaponBones = reader.IndexedConstants("btl_eqp", "InitWeapon", "wep_bone", motions.GetLength(0));
         ArenaMaterials = reader.ArenaMaterials();
         Arena = reader.ReadArenaProfiles();
+        StatusLighting = reader.ReadStatusLighting();
     }
 
     public IReadOnlyDictionary<string, string> Scenes { get; }
     public IReadOnlyDictionary<int, string> Animations { get; }
     public IReadOnlyDictionary<int, (int Group, int Material)[]> ArenaMaterials { get; }
     public ArenaProfiles Arena { get; }
+    public BattleStatusLighting StatusLighting { get; }
 
-    public int PlayerModel(int serial) => models.Resolve(party[serial]);
+    // The alternate models follow the ordinary motion rows and share their animation banks.
+    public bool HasTranceModel(int serial) => (uint)serial < party.Length - motions.GetLength(0);
 
-    public int PlayerGeometry(int serial) => models.LogicalId(party[serial]);
+    private string ModelName(int serial, bool trance) => party[serial + (trance && HasTranceModel(serial) ? motions.GetLength(0) : 0)];
+
+    public int PlayerModel(int serial, bool trance = false) => models.Resolve(ModelName(serial, trance));
+
+    public int PlayerGeometry(int serial, bool trance = false) => models.LogicalId(ModelName(serial, trance));
 
     public int WeaponBone(int serial) => weaponBones[serial];
 

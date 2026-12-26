@@ -114,10 +114,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         this.terrainClock = terrainClock ?? TimeProvider.System;
         screenVertices = compactScreenGeometry ? new GpuScreenVertex[MaximumStreamVertices] : null;
         vertices = compactScreenGeometry ? [] : new GpuVertex[MaximumStreamVertices];
-        using Stream stream = typeof(GpuTriangleRenderer).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.Triangles.mgfxo") ?? throw new InvalidOperationException("The GPU triangle effect resource is missing.");
-        using MemoryStream bytes = new();
-        stream.CopyTo(bytes);
-        effect = new Effect(device, bytes.ToArray());
+        effect = EmbeddedEffect.Load(device, "Triangles");
         device.DeviceReset += ResetDeviceResources;
         device.DeviceResetting += ResetNativePcTail;
     }
@@ -487,10 +484,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     {
         if (centreCaptureEffect is null)
         {
-            using Stream stream = typeof(GpuTriangleRenderer).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.FrameDifference.mgfxo") ?? throw new InvalidOperationException("The framebuffer centre capture effect resource is missing.");
-            using MemoryStream bytes = new();
-            stream.CopyTo(bytes);
-            centreCaptureEffect = new Effect(device, bytes.ToArray());
+            centreCaptureEffect = EmbeddedEffect.Load(device, "FrameDifference");
             centreCaptureEffect.CurrentTechnique = centreCaptureEffect.Techniques["CentreCapture"];
         }
         centreCaptureBatch ??= new SpriteBatch(device);

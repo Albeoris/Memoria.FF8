@@ -32,12 +32,26 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         {
             return null;
         }
-        FieldCamera camera = scene.Cameras[state.Camera];
         float eye = actor.EyeHeight > 0 ? actor.EyeHeight : state.AimHeight;
         Vector3 offset = dialogOffset is { } adjustment
             ? adjustment + Vector3.UnitY * (MathF.Floor(-eye * actor.Scale.Y / 64) + 50)
             : -Vector3.UnitY * eye;
-        if (!camera.TryProject(actor.Position + offset, out Vector3 projected))
+        return Project(session, scene.Cameras[state.Camera], actor.Position + offset, width, height);
+    }
+
+    public Vector2? PlayerPosition(Ff9Session session, int width, int height)
+    {
+        FieldState state = session.State;
+        if (session.Field.Background is not { } scene || !state.Actors.TryGetValue(250, out FieldActor? actor))
+        {
+            return null;
+        }
+        return Project(session, scene.Cameras[state.Camera], actor.Position, width, height);
+    }
+
+    private static Vector2? Project(Ff9Session session, FieldCamera camera, Vector3 position, int width, int height)
+    {
+        if (!camera.TryProject(position, out Vector3 projected))
         {
             return null;
         }

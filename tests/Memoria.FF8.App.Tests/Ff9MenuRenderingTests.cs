@@ -11,6 +11,42 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9MenuRenderingTests
 {
     [Fact]
+    public void SupportStoneSelectionSurvivesRestoreAndHighlightsTheEquippedSkill()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX ability resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources);
+        PartyMember member = session.Progress.Party.Members[0];
+        session.Progress.Party.Slots = [0, -1, -1, -1];
+        session.Machine.BindParty(session.Progress.Party.Slots);
+        Array.Fill(member.AbilityPoints, 255);
+        session.Progress.Party.Join(resources.Party, 0, true, 255, 255, 255);
+        session.State.Menu = new PartyMenu { Action = PartyAction.Support, Page = PartyPage.Support };
+        int[] options = session.State.Menu.Choices(resources.Party, session.Progress);
+        session.State.Menu.Cursor = Array.IndexOf(options, (int)SupportAbility.LevelUp);
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(960, 660);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
+        KeyboardInput keyboard = new();
+        Color[] first = Draw();
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Assert.True(member.HasSupport(SupportAbility.LevelUp));
+        Color[] equipped = Draw();
+        Assert.False(first.AsSpan().SequenceEqual(equipped));
+        session = Ff9Session.Restore(resources, session.Capture());
+        Assert.True(equipped.AsSpan().SequenceEqual(Draw()));
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
+    [Fact]
     public void PartySelectionUsesTheActiveAndReservePortraitsAndShowsBothCursors()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

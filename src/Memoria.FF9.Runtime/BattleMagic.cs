@@ -40,7 +40,7 @@ public sealed partial class Ff9Battle
                 return AlterStatus(target, ability) ? 0 : null;
             }
             case 12:
-                uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~(target.Monster?.PermanentStatuses ?? 0);
+                uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~target.PermanentStatuses;
                 target.Status &= ~remove;
                 return remove == 0 ? null : 0;
             case 17:
@@ -53,7 +53,7 @@ public sealed partial class Ff9Battle
                 int percent = ability.Power;
                 bool absorbed = false;
                 int defense = 0;
-                if (!ApplyElement(actor, target, ability.Element, ref percent, ref defense, ref absorbed))
+                if (!ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref absorbed))
                 {
                     return null;
                 }
@@ -250,6 +250,16 @@ public sealed partial class Ff9Battle
         return ability.Cursor is >= 3 and <= 5 && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? 0)) > 1;
     }
 
+    private static bool ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery)
+    {
+        if (actor.Supports(SupportAbility.MagicElementNull))
+        {
+            // Earth still checks the target's position even when elemental affinities are ignored.
+            return (element & 8) == 0 || !target.Has(BattleCondition.Float) && (target.Monster?.Category & 128) is null or 0;
+        }
+        return ApplyElement(actor, target, element, ref multiplier, ref defense, ref recovery);
+    }
+
     private static bool ApplyElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery)
     {
         BattleElementDefense resistance = target.Elements;
@@ -302,6 +312,10 @@ public sealed partial class Ff9Battle
             defense = 0;
         }
 
+        if (ability.Program == 10 && actor.Supports(SupportAbility.Concentrate))
+        {
+            multiplier += multiplier / 2;
+        }
         if (actor.Has(BattleCondition.Mini))
         {
             multiplier /= 2;
@@ -331,7 +345,7 @@ public sealed partial class Ff9Battle
             {
                 multiplier /= 2;
             }
-            if (!ApplyElement(actor, target, ability.Element, ref multiplier, ref defense, ref recovery))
+            if (!ApplyMagicElement(actor, target, ability.Element, ref multiplier, ref defense, ref recovery))
             {
                 return null;
             }
@@ -415,7 +429,7 @@ public sealed partial class Ff9Battle
                 target.UpdateHealth();
                 continue;
             }
-            target.Status = (target.Status & ~status.Clear) | (uint)condition;
+            target.Status = (target.Status & ~status.Clear) | target.PermanentStatuses | (uint)condition;
             StartStatusTimers(target, (uint)condition);
         }
 

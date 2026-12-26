@@ -25,6 +25,7 @@ internal sealed class BattlePerformance
     private readonly Dictionary<int, int> impacts = [];
     public BattleCommandTiming Timing { get; }
     public bool ItemSpent { get; set; }
+    public int? TranceChangeFrame { get; }
     public BattleReflection? Reflection { get; }
     public Ff9BattleEffectSequence? Sequence { get; }
     public List<Playback> Effects { get; } = [];
@@ -33,7 +34,7 @@ internal sealed class BattlePerformance
     public int? Sacrifice { get; set; }
     public int TargetsAt(int frame) => impacts.GetValueOrDefault(frame);
 
-    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection)
+    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, bool returnMagic)
     {
         Reflection = reflection;
         BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
@@ -56,7 +57,7 @@ internal sealed class BattlePerformance
                 cues = [new BattleEffectCue((int)(resources.Party.ItemEffects[item].Command >> 8 & 511), Flags: 2)];
                 break;
             case BattleActionKind.Spell:
-                BattleAttack spell = resources.Party.Abilities[action.Ability];
+                BattleAttack spell = returnMagic ? battle.Resources.Scene.Attacks[action.Ability] : resources.Party.Abilities[action.Ability];
                 cues = [new BattleEffectCue(spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask) ? spell.SecondaryVisualId : spell.VisualId, Flags: (byte)(spell.Program == 63 ? 4 : 0))];
                 break;
             default:
@@ -79,6 +80,10 @@ internal sealed class BattlePerformance
             int offset = Sequence?.Timing(i).Request ?? 0;
             Effects.Add(new Playback(start + offset, execution.Overlay, execution.TargetSlot, execution.Target, frames));
             duration = Math.Max(duration, offset + frames.Count);
+            if (action.Kind == BattleActionKind.Trance)
+            {
+                TranceChangeFrame = start + offset + (execution.TranceChangeFrame ?? throw new InvalidDataException("A trance effect ended before the model change."));
+            }
 
             if (action.Kind == BattleActionKind.ScriptSequence && battle.Resources.SequenceSignals.TryGetValue(action.Ability, out BattleSequenceSignal? signal) && signal.EffectId == cue.Id)
             {

@@ -108,13 +108,20 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         Progress.TickTimer();
-        if (State.Menu != null || State.Shop != null || State.Naming.HasValue || State.SavePrompt || State.Selection != null || CanOpenMenu())
+        if (State.Menu != null || State.Shop != null || State.Naming.HasValue || State.SavePrompt || State.Selection != null || State.QuadMist != null || CanOpenMenu())
         {
             // Field input masks gate event commands. A modal menu owns the controller until it closes.
             int pressed = controls.Buttons & ~State.LastButtons;
             MenuInput action = new(pressed);
             bool save = false;
-            if (State.Selection is { } selection)
+            if (State.QuadMist is { } cards)
+            {
+                if (!cards.Handle(pressed, Progress, resources.CardRules))
+                {
+                    State.QuadMist = null;
+                }
+            }
+            else if (State.Selection is { } selection)
             {
                 if (!selection.Handle(action, Progress.Party))
                 {
@@ -323,6 +330,7 @@ public sealed partial class Ff9Session : IEventHost
             throw new InvalidDataException("Invalid FFIX session state.");
         }
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
+        snapshot.Progress.ValidateCards(snapshot.Field, resources);
         snapshot.Field.Selection?.Validate(snapshot.Progress.Party);
         if (snapshot.Field.Naming is int slot && (uint)slot >= snapshot.Progress.Party.Members.Length ||
             snapshot.Field.NameDraft is string draft && (!snapshot.Field.Naming.HasValue || !ValidNameDraft(draft)))
@@ -404,7 +412,7 @@ public sealed partial class Ff9Session : IEventHost
             x = (int)(landing.Position.X * WorldGrid.FixedPointScale);
             z = (int)(landing.Position.Z * WorldGrid.FixedPointScale);
         }
-        if (actor.Pathing && Walkmesh is { } mesh && mesh.TryLocate(x, z, out FieldLocation location, actor.Position.Y, State.AttributeMask, IsPlayer(actor)))
+        if (actor.Pathing && Walkmesh is { } mesh && mesh.TryPlace(x, z, out FieldLocation location, State.AttributeMask, IsPlayer(actor)))
         {
             actor.Place(location.Position, location);
         }

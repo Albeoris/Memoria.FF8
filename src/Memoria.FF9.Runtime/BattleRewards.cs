@@ -71,11 +71,16 @@ public sealed class BattleRewards
         PartyMember[] eligible = units.Where(unit => !unit.Expelled).Select(unit => unit.Member).OfType<PartyMember>().Where(member => member.Hp > 0 && (member.Status & 0x45) == 0).ToArray();
         int recipients = eligible.Count(member => member.Experience < 9999999);
         int share = recipients > 0 ? Experience / recipients : 0;
+        if (units.Any(unit => unit.Member?.HasSupport(SupportAbility.Millionaire) == true))
+        {
+            Gil += Gil / 2;
+        }
         foreach (PartyMember member in eligible)
         {
             int previousExperience = member.Experience;
             int previousLevel = member.Level;
-            member.Experience = Math.Min(9999999, member.Experience + share);
+            int amount = member.HasSupport(SupportAbility.LevelUp) ? share + share / 2 : share;
+            member.Experience = Math.Min(9999999, member.Experience + amount);
             while (member.Level < catalog.Levels.Length && member.Experience >= catalog.Experience[member.Level])
             {
                 member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
@@ -102,6 +107,7 @@ public sealed class BattleRewards
     private int[] AwardAbilities(PartyMember member, PartyCatalog catalog)
     {
         List<int> mastered = [];
+        int points = member.HasSupport(SupportAbility.AbilityUp) ? 2 * AbilityPoints : AbilityPoints;
         PartyAbility[] skills = catalog.Learnable[member.MenuType];
         foreach (int item in member.Equipment)
         {
@@ -120,7 +126,7 @@ public sealed class BattleRewards
                 int index = Array.FindIndex(skills, skill => skill.Id == ability);
                 if (index >= 0 && skills[index].MaxAp > member.AbilityPoints[index])
                 {
-                    member.AbilityPoints[index] = Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + AbilityPoints);
+                    member.AbilityPoints[index] = Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + points);
                     if (member.AbilityPoints[index] == skills[index].MaxAp)
                     {
                         mastered.Add(ability);

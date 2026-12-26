@@ -38,6 +38,10 @@ public static class BattleRuntimeTests
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
         BattleProgressTests.TestInstalled(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_SUPPORT") == "1")
+        {
+            BattleSupportTests.Run(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_484") == "1")
         {
             TestOverlappingEffects(resources);

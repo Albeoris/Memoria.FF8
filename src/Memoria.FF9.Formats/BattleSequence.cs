@@ -30,62 +30,14 @@ public sealed record BattleSequenceSignal(int EffectId, int Callback, int Trigge
         return sequenceFile.U16(start + 1);
     }
 
-    public static BattleSequenceSignal Read(int effectId, ReadOnlySpan<byte> data)
+    public static BattleSequenceSignal Read(int effectId, ReadOnlyMemory<byte> data)
     {
         if (effectId != MoonlightSlash)
         {
             throw new NotSupportedException($"No script callback decoder for effect {effectId}.");
         }
 
-        return new MoonlightScript(FindOverlay(data)).ReadSignal();
-    }
-
-    private static ReadOnlySpan<byte> FindOverlay(ReadOnlySpan<byte> data)
-    {
-        const int sector = 2048;
-        if (data.Length < sector || data.U16(0) != 1)
-        {
-            throw new InvalidDataException("Expected a single group of effect data.");
-        }
-
-        int count = data.U16(4);
-        int position = 6;
-        int offset = sector;
-        for (int i = 0; i < count; i++)
-        {
-            if (position + 4 > sector)
-            {
-                throw new InvalidDataException("Truncated effect directory.");
-            }
-
-            int kind = data[position];
-            int size = data.U16(position + 2) * sector;
-            if (kind == 2 && data[position + 1] != 0)
-            {
-                if (position + 6 > sector)
-                {
-                    throw new InvalidDataException("Missing secondary effect data length.");
-                }
-
-                size += data.U16(position + 4) * sector;
-                position += 2;
-            }
-
-            if (size > data.Length - offset)
-            {
-                throw new InvalidDataException("An effect section extends beyond the resource.");
-            }
-
-            if (kind == 3)
-            {
-                return data.Slice(offset, size);
-            }
-
-            position += 4;
-            offset += size;
-        }
-
-        throw new InvalidDataException("Missing effect program.");
+        return new MoonlightScript(BattleEffectArchive.Read(data).Groups[0].Program.Span).ReadSignal();
     }
 
     // Only decode the state transitions and their script callback. No resource

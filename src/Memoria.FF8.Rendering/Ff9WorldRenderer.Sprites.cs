@@ -39,21 +39,7 @@ public sealed partial class Ff9WorldRenderer
                 image = new PixelImage(256, 256, MemoryMarshal.Cast<byte, Rgba32>(rgba.AsSpan()).ToArray());
                 spritePages.Add(key, image);
             }
-            UnityShaderPass pass = world.SpritePass(sprite.BlendRate);
-            TriangleBlend blend = pass switch
-            {
-                { Blend: "One One", BlendOperation: "RevSub" } => TriangleBlend.AlphaSubtract,
-                { Blend: "One One", BlendOperation: "Add" } => TriangleBlend.AlphaAdd,
-                { Blend: "SrcAlpha OneMinusSrcAlpha", BlendOperation: "Add" } => TriangleBlend.Alpha,
-                _ => throw new NotSupportedException($"Unsupported world sprite blend {pass.BlendOperation} {pass.Blend}.")
-            };
-            TriangleDepthComparison depth = pass.DepthTest switch
-            {
-                "LEqual" => TriangleDepthComparison.LessEqual,
-                "False" or "Always" => TriangleDepthComparison.Always,
-                _ => throw new NotSupportedException($"Unsupported world sprite depth test {pass.DepthTest}.")
-            };
-            TriangleMaterial material = new(image, blend, depth, pass.DepthWrite == "On", 0, TriangleSampler.LinearWrap);
+            TriangleMaterial material = SpriteMaterial(world.SpritePass(sprite.BlendRate)) with { Texture = image };
             Vector2 extent = definition.Size * (sprite.Id is 2 or 3 ? 8 : 2);
             SpsSprite[] frame = definition.Frames[sprite.Frame % definition.Frames.Length];
             for (int i = 0; i < frame.Length; i++)
@@ -80,5 +66,15 @@ public sealed partial class Ff9WorldRenderer
                 }
             }
         }
+    }
+
+    internal static TriangleMaterial SpriteMaterial(UnityShaderPass pass)
+    {
+        UnityRenderState state = UnityRenderState.From(pass, reciprocalDepth: false);
+        if (state.Cull)
+        {
+            throw new NotSupportedException("World sprites require a double-sided pass.");
+        }
+        return state.Material with { MinimumAlpha = 0, PremultiplyAlpha = true };
     }
 }

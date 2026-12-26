@@ -12,6 +12,7 @@ public static partial class WorldTests
     public static void Run(string? gameRoot)
     {
         TestTerrain();
+        TestRain();
         TestPackedFormats();
         TestSpriteOrientation();
         TestTitleTiming();
@@ -26,9 +27,19 @@ public static partial class WorldTests
             TestControllers(resources);
             TestScriptedCameras(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
+            TestSpecialEncounterFlags(resources);
             TestSession(resources);
             TestCavernExit(resources);
         }
+    }
+
+    private static void TestRain()
+    {
+        Vector3 center = new Vector3(30986, 101, -23243) / 32;
+        Require(WorldState.RainAt(center, 0) == 64 && WorldState.RainAt(center, 8) == 64, "world downpour maximum");
+        Require(WorldState.RainAt(center, 1) == 0, "scenario suppresses rain");
+        Require(WorldState.RainAt(center + Vector3.UnitZ * 1131 / 32, 0) == 1, "rain at inner boundary");
+        Require(WorldState.RainAt(center + Vector3.UnitY * 1132 / 32, 0) == 0, "altitude at outer boundary");
     }
 
     private static void TestTerrain()
@@ -227,11 +238,13 @@ public static partial class WorldTests
         // A separate continuation after the title exercises the distance counter and a seeded encounter.
         Ff9Session walk = Ff9Session.Restore(resources, afterTitle);
         walk.Progress.Random.State = 1685;
+        walk.Progress.RainStrength = 24;
         for (int i = 0; i < 64 && walk.Battle == null; i++)
         {
             walk.Tick(Aim(walk, 306700, -203720));
         }
         Require(walk.Battle?.Resources.Id == 358 && walk.Progress.World?.LastEncounter == 358, "world encounter selected from the current terrain");
+        Require(walk.RandomEncounter && walk.Battle?.RainStrength == 0, "dry world battle clears field precipitation");
         walk.Tick();
         Require(walk.Battle?.Resources.Scene.Monsters.Count > 0, "installed encounter initialized");
     }

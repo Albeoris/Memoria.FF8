@@ -48,6 +48,7 @@ public sealed partial class Ff9Battle
         {
             36 => 1 << current.Slot,
             37 => current.TargetMask,
+            _ when current.Reaction => current.SpellCommand,
             _ => current.Kind switch
             {
                 BattleActionKind.Attack => 1,
@@ -100,8 +101,8 @@ public sealed partial class Ff9Battle
             41 => unit.Level,
             42 => (int)(unit.ImmuneStatuses >> 24),
             43 => (int)(unit.ImmuneStatuses & 0xFFFFFF),
-            44 => (int)((unit.Monster?.PermanentStatuses ?? 0) >> 24),
-            45 => (int)((unit.Monster?.PermanentStatuses ?? 0) & 0xFFFFFF),
+            44 => (int)(unit.PermanentStatuses >> 24),
+            45 => (int)(unit.PermanentStatuses & 0xFFFFFF),
             46 => (int)(unit.Status >> 24),
             47 => (int)(unit.Status & 0xFFFFFF),
             48 => unit.Elements.Immune,
@@ -201,7 +202,7 @@ public sealed partial class Ff9Battle
                 break;
             case 61:
             case 63:
-                unit.TextureAnimations[value] = new TexturePlayback(Frame, property == 61);
+                unit.TextureAnimations[value] = new TexturePlayback(unit.TextureFrame, property == 61);
                 break;
             case 62:
                 unit.TextureAnimations.Remove(value);

@@ -92,6 +92,11 @@ public static partial class WorldTests
         Require(textures == (world.Disc == 1 ? 389 : 339), "world disc TIM images");
         WorldPack common = new(WorldImage.File(image, WorldDiscFile.CommonData));
         Require(common.Count == 67, "world common pack directory");
+        WorldEncounter[] original = WorldEncounter.ReadImage(image);
+        WorldEncounter[] completed = WorldEncounter.ReadImage(image, 1);
+        Require(completed[0] == original[0] && completed[2].Fourth == original[2].Third && completed[2].Fourth != original[2].Fourth && completed[248] == original[248], "one-based special encounter rows and excluded row zero");
+        WorldEncounter[] last = WorldEncounter.ReadImage(image, 1 << 8);
+        Require(last[2] == original[2] && last[248].Fourth == original[248].Third && last[248].Fourth != original[248].Fourth, "independent ninth encounter flag");
         WorldTextureAnimations motion = world.TextureAnimations;
         Require(motion.Scrolls.Count == 8 && motion.Frames.Count == 4 && motion.Palettes.Count == 18 && motion.Frames[0].Speed == 8 && motion.Palettes[^1].Length == 102, "pixel and palette animation records");
         for (int i = 7; i <= 40; i++)
@@ -114,6 +119,19 @@ public static partial class WorldTests
         }
         Require(faces == 2234, "packed world prop and open sea triangles");
         TestPackedGeometry(world);
+    }
+
+    private static void TestSpecialEncounterFlags(Ff9Resources resources)
+    {
+        byte[] globals = new byte[2048];
+        globals[194] = 1;
+        Ff9Session session = StartField(resources, 9002, 2411, globals);
+        Require(session.World!.SelectEncounter(new WorldTerrain(0x0034), false, 255) == 837 && session.World.SelectEncounter(new WorldTerrain(0x3e00), false, 255) == 921, "low special encounter flags");
+        session.Machine.Globals[198] = 1;
+        Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
+        Require(resumed.World!.SelectEncounter(new WorldTerrain(0x3e00), false, 255) == 785, "high encounter flag on world restore");
+        WorldResources late = resources.LoadWorld(9002, 4, specialEncounterFlags: 1);
+        Require(late.SelectEncounter(new WorldTerrain(0x0034), true, 255) == 836, "disc-four special encounter row");
     }
 
     private static int CheckTimPack(ReadOnlySpan<byte> data)

@@ -69,7 +69,7 @@ public sealed partial class Ff9Battle
                 }
             }
 
-            if (((actor.Monster?.PermanentStatuses ?? 0) & mask) != 0)
+            if ((actor.PermanentStatuses & mask) != 0)
             {
                 continue;
             }

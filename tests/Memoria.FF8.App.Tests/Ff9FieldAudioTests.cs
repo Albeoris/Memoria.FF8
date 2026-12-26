@@ -12,6 +12,59 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9FieldAudioTests
 {
     [Fact]
+    public void EncounterTablesKeepUnmappedMusicAndDistinguishTrackZero()
+    {
+        EncounterMusic table = EncounterMusic.Read("""{"40":{"22":"0"},"45":{}}"""u8.ToArray());
+        Assert.Equal(0, table.Track(40, 22));
+        Assert.Null(table.Track(45, 22));
+        Assert.Null(table.Track(40, 21));
+        Assert.Throws<InvalidDataException>(() => EncounterMusic.Read("""{"20":{"11":"2","11":"3"}}"""u8.ToArray()));
+    }
+
+    [Fact]
+    public void InstalledEncounterAudioResolvesBothTablesAndThreeEntryCues()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        EncounterMusic field = resources.ReadEncounterMusic(false);
+        EncounterMusic world = resources.ReadEncounterMusic(true);
+        Assert.Equal(486, field.Count);
+        Assert.Equal(3562, world.Count);
+        Assert.Equal(0, field.Track(50, 336));
+        Assert.Equal(35, field.Track(707, 326));
+        Assert.Equal(0, world.Track(9000, 5));
+        Assert.Null(field.Track(51, 336));
+        foreach (int id in new[] { 634, 635, 636 })
+        {
+            Assert.NotNull(resources.FindAudio(Ff9SoundBank.Effect, id));
+        }
+    }
+
+    [Fact]
+    public async Task ContinuingTheSameTrackSuspendsEffectsWithoutRestartingTheMusic()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio audio = new(output, Resolve, Decode, Fail);
+        audio.Dispatch(new FieldSound(0, 0, 0, 0, 0));
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+        Assert.Equal(0, audio.MusicId);
+        audio.Update(TimeSpan.Zero, true);
+        audio.Dispatch(new FieldSound(0xd080, 7, 0, 128, 127));
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Update(TimeSpan.Zero, false, pauseEffects: true);
+        Assert.Equal((4000, 4000), Read(mixer));
+        audio.Update(TimeSpan.Zero, true, pauseEffects: true);
+        Assert.Equal((0, 0), Read(mixer));
+        audio.Update(TimeSpan.Zero, false, pauseEffects: true);
+        Assert.Equal((5000, 5000), Read(mixer));
+        audio.Dispatch(new FieldSound(0x0800, 0, 0, 0, 0));
+        Assert.Null(audio.MusicId);
+        Assert.Equal((3000, 3000), await FirstFrame(audio, mixer));
+    }
+
+    [Fact]
     public void AkbRangesIncludeOnlyTheEmbeddedVorbisStream()
     {
         byte[] source = new byte[AkbAudio.PayloadOffset + 64];

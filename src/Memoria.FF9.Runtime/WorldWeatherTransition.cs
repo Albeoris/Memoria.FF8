@@ -14,6 +14,18 @@ public sealed partial class WorldState
     public Vector2 CloudOffset { get; set; }
     public bool HasMist => Scenario is < 5990 or > 11090;
 
+    public static int RainAt(Vector3 position, byte storyFlags)
+    {
+        if (storyFlags is not (0 or 8))
+        {
+            return 0;
+        }
+
+        Vector3 offset = position * 32 - new Vector3(30986, 101, -23243);
+        int intensity = 1148 - (int)offset.Length();
+        return intensity > 16 ? Math.Min(1024, intensity) >> 4 : 0;
+    }
+
     internal void ValidateWeather()
     {
         if (WeatherTarget is < 0 or > 3 || WeatherProgress is < 0 or > 4096 || WeatherRate is < 0 or > 4096 || !float.IsFinite(WeatherSource.LengthSquared()) || !float.IsFinite(CloudOffset.LengthSquared()))

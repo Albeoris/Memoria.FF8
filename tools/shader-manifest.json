@@ -39,6 +39,22 @@
       "outputSha256": "59b5a164c232fc7d94287d68c27b529981683ce80aaec962a597a774634239eb"
     },
     {
+      "source": "src/Memoria.FF8.App/Shaders/SceneFeedback.fx",
+      "sourceSha256": "9530203dededeb191949748b3a18458497d9972f65580ec4b339f3b7281b6d55",
+      "profile": "DirectX_12",
+      "defines": "",
+      "output": "src/Memoria.FF8.App/Shaders/SceneFeedback.dx12.mgfxo",
+      "outputSha256": "8bb58c83a48989a49f9d692ed1f857969e7a9423c408adb49a5dc664d16ebb1b"
+    },
+    {
+      "source": "src/Memoria.FF8.App/Shaders/SceneFeedback.fx",
+      "sourceSha256": "9530203dededeb191949748b3a18458497d9972f65580ec4b339f3b7281b6d55",
+      "profile": "Vulkan",
+      "defines": "",
+      "output": "src/Memoria.FF8.App/Shaders/SceneFeedback.vulkan.mgfxo",
+      "outputSha256": "018f00414d3e7ec841b221773072d3ef3d6a94c1d021c5bb477c22c9409554de"
+    },
+    {
       "source": "src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx",
       "sourceSha256": "ab3daae44d0578fe343e76bca6e2ed439505ca1e802af5f972f7f2d68f8fcf22",
       "profile": "DirectX_12",

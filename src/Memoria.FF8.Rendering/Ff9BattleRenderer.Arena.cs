@@ -176,8 +176,9 @@ public sealed partial class Ff9BattleRenderer
         }
         Vector3 position = (pose.Transforms[joint] * pose.World).Translation;
         position.Y = 2.5f;
-        int rx = plate.Width * 16 / 224;
-        int rz = plate.Depth * 16 / 192;
+        int divisor = unit.Has(BattleCondition.Mini) ? 2 : 1;
+        int rx = plate.Width / divisor * 16 / 224;
+        int rz = plate.Depth / divisor * 16 / 192;
         Matrix4x4 camera = Matrix4x4.CreateScale(rx * 14, 1, rz * 12) * Matrix4x4.CreateTranslation(position) * view.Camera;
         shadow ??= UnityTextureCache.Decode(resources.ReadShadowPlate());
         bool dissolving = unit.Knockout?.FadeRate != null;

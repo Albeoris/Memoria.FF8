@@ -29,10 +29,12 @@ public sealed partial class Ff9BattleRenderer
         Pose pose = Resolve(battle, unit);
         UnityModel model = pose.Model;
         Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
+        ProjectCountdown(view, unit, pose, effect);
         UnityRenderState? state = unit.SequenceFade.HasValue || unit.Knockout?.FadeRate != null || effect?.Translucent == true ? SequenceBlend : null;
-        Vector3 light = (environment.Light + (effect?.ColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
-        int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId) : unit.Monster!.ModelId;
-        textures.Animate(unit.Slot, geometry, model, battle.Frame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
+        Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + victoryFrame.GetValueOrDefault());
+        Vector3 light = (actorLight + (effect?.ColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
+        int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId, unit.TranceModel) : unit.Monster!.ModelId;
+        textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
         if (!pose.Hidden && unit.ShadowVisible)
         {
             DrawShadow(renderer, view, unit, pose);
@@ -51,7 +53,7 @@ public sealed partial class Ff9BattleRenderer
                 min = Vector3.Min(min, part.Vertices[i]);
                 max = Vector3.Max(max, part.Vertices[i]);
             }
-            if (!pose.Hidden)
+            if (!pose.Hidden && (unit.VanishedMeshes == 0 || Visible(model, part.NodeIndex, unit.VanishedMeshes)))
             {
                 DrawMesh(renderer, view, part, camera, light, state: state);
             }
@@ -66,7 +68,7 @@ public sealed partial class Ff9BattleRenderer
                 weapons.Add(name, weapon = resources.ReadWeapon(name).Pose());
             }
             Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
-            Vector3 weaponLight = (environment.Light + (effect?.WeaponColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
+            Vector3 weaponLight = (actorLight + (effect?.WeaponColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
             UnityRenderState? weaponState = unit.SequenceFade.HasValue || effect?.WeaponTranslucent == true ? SequenceBlend : null;
             foreach (UnityModelPart part in weapon)
             {
@@ -95,13 +97,14 @@ public sealed partial class Ff9BattleRenderer
         }
         else
         {
-            Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, battle.Resources.Scene.Patterns[battle.PatternIndex]);
+            Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, battle.Resources.Scene.Patterns[battle.PatternIndex], Math.Max(0, battle.Frame - 1));
             world = Ff9BattleEffectRig.World(unit, position, effect?.Heading ?? unit.Heading, effect?.Scale);
         }
 
         int motion = effect?.Motion ?? StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
-        float seconds = (battle.Frame + openingFrame + victoryFrame.GetValueOrDefault()) / (float)Ff9Session.FieldTicksPerSecond;
+        int tick = unit.AnimationFrame + (unit.StartsPaused ? 0 : openingFrame) + (unit.MotionPaused ? 0 : victoryFrame.GetValueOrDefault());
+        float seconds = tick / (float)Ff9Session.FieldTicksPerSecond;
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : clip.DurationSeconds > 0 ? seconds % clip.DurationSeconds : 0;
         float intensity = 1;
         if (victoryFrame is int elapsedTicks)
@@ -157,7 +160,7 @@ public sealed partial class Ff9BattleRenderer
         {
             return 13;
         }
-        return (unit.Status & (1 << 9)) != 0 ? 1 : unit.StandAnimation;
+        return Ff9BattlePose.DefaultIdle(unit);
     }
 
     private static bool Visible(UnityModel model, int index, int hiddenMeshes)

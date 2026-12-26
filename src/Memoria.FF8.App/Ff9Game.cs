@@ -127,8 +127,7 @@ internal sealed class Ff9Game : GamePresentationHost
         }
 
         bool suspended = session.GameOver || paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
-        fieldAudio?.Update(gameTime.ElapsedGameTime, suspended || scene.ShowingResult || session.Battle != null);
-        scene.UpdateBattleAudio(session.Battle, gameTime.ElapsedGameTime, suspended);
+        scene.UpdateAudio(session, fieldAudio, gameTime.ElapsedGameTime, suspended);
         if (!scene.ShowingResult)
         {
             scene.UpdateMovie(session, suspended);
@@ -190,6 +189,12 @@ internal sealed class Ff9Game : GamePresentationHost
             FieldInput input = automatic?.NextInput() ?? controls.Take();
             Ff9Battle? previous = session.Battle;
             session.Tick(input);
+            if (previous == null && session.Battle != null)
+            {
+                scene.BeginBattleEntry(session);
+                controls.Clear();
+                continue;
+            }
             if (automatic == null && session.State.Naming.HasValue)
             {
                 controls.Clear();

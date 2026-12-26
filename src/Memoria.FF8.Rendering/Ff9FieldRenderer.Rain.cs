@@ -6,7 +6,9 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private static void DrawRain(ITriangleRenderer renderer, FieldState state, View view)
+    private readonly Ff9Rain rainShader = new(resources);
+
+    private void DrawRain(ITriangleRenderer renderer, FieldState state, View view)
     {
         if (state.Rain is not { Strength: > 0, Speed: > 0 } rain)
         {
@@ -17,7 +19,7 @@ public sealed partial class Ff9FieldRenderer
         Matrix4x4 rotation = view.Camera.WorldToCamera;
         rotation.Translation = Vector3.Zero;
         FieldCamera camera = view.Camera with { WorldToCamera = rotation };
-        TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.Always, false) { ClipRectangle = view.Clip };
+        TriangleMaterial material = rainShader.Material with { ClipRectangle = view.Clip };
         float step = rain.Speed * 24;
         Vector3 segment = new(0, step, 0);
         Vector4 endColor = new(0, 0, 0, 1);
@@ -29,8 +31,7 @@ public sealed partial class Ff9FieldRenderer
                 continue;
             }
 
-            float brightness = Math.Max(0, 240 - ((int)start.Z >> 6)) / 255f;
-            Vector4 peak = new(brightness, brightness, brightness, 1);
+            Vector4 peak = Ff9Rain.Peak((int)start.Z);
             Vector2 a = view.Screen(new Vector2(start.X, start.Y));
             Vector2 b = view.Screen(new Vector2(middle.X, middle.Y));
             Vector2 c = view.Screen(new Vector2(end.X, end.Y));

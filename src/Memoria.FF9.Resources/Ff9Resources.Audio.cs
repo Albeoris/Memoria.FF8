@@ -21,6 +21,21 @@ public sealed partial class Ff9Resources
 {
     private readonly Dictionary<Ff9SoundBank, Dictionary<int, string>> soundNames = [];
     private readonly Dictionary<(Ff9SoundBank Bank, int Id), Ff9AudioSource> audioSources = [];
+    private EncounterMusic? fieldMusic;
+    private EncounterMusic? worldMusic;
+
+    public EncounterMusic ReadEncounterMusic(bool world)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ref EncounterMusic? table = ref (world ? ref worldMusic : ref fieldMusic);
+        if (table == null)
+        {
+            UnityArchive embedded = Archive(Path.Combine(data, "resources.assets"));
+            string key = world ? "wldbtlencount" : "btlencount";
+            table = EncounterMusic.Read(ReadBytes(embedded, $"embeddedasset/manifest/sounds/{key}bgmmetadata.txt"));
+        }
+        return table;
+    }
 
     public Ff9AudioSource? MovieAudio(int movieId)
     {

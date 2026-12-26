@@ -10,7 +10,8 @@ public enum PartyPage
     Equipment,
     Inventory,
     Target,
-    Status
+    Status,
+    Support
 }
 
 public enum PartyAction
@@ -18,7 +19,8 @@ public enum PartyAction
     Equipment,
     Item,
     Status,
-    Row
+    Row,
+    Support
 }
 
 internal readonly record struct MenuInput(int Buttons)
@@ -53,6 +55,10 @@ public sealed class PartyMenu
         }
 
         PartyMember member = Members(progress)[Character];
+        if (Action == PartyAction.Support)
+        {
+            return member.Abilities.Where(id => id >= catalog.Abilities.Length).Select(id => id - catalog.Abilities.Length).ToArray();
+        }
         int type = PartyMember.EquipmentTypes[Slot];
         int equip = 0x800 >> member.CharacterId;
         int previous = member.Equipment[Slot];
@@ -79,10 +85,11 @@ public sealed class PartyMenu
             PartyPage.Gear or PartyPage.Equipment => Action == PartyAction.Equipment,
             PartyPage.Inventory or PartyPage.Target => Action == PartyAction.Item,
             PartyPage.Status => Action == PartyAction.Status,
+            PartyPage.Support => Action == PartyAction.Support,
             PartyPage.Character => Action != PartyAction.Item,
             _ => true
         };
-        if (!valid || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target && Cursor >= Choices(catalog, progress).Length))
+        if (!valid || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target or PartyPage.Support && Cursor >= Choices(catalog, progress).Length))
         {
             throw new InvalidDataException("Invalid party menu page.");
         }
@@ -98,7 +105,7 @@ public sealed class PartyMenu
             }
             Page = Page switch
             {
-                PartyPage.Gear or PartyPage.Status => PartyPage.Character,
+                PartyPage.Gear or PartyPage.Status or PartyPage.Support => PartyPage.Character,
                 PartyPage.Equipment => PartyPage.Gear,
                 PartyPage.Target => PartyPage.Inventory,
                 _ => PartyPage.Main
@@ -110,7 +117,7 @@ public sealed class PartyMenu
         switch (Page)
         {
             case PartyPage.Main:
-                Action = (PartyAction)input.Move((int)Action, (int)PartyAction.Row + 1);
+                Action = (PartyAction)input.Move((int)Action, (int)PartyAction.Support + 1);
                 if (input.Confirm && (Action != PartyAction.Item || Choices(catalog, progress).Length > 0))
                 {
                     Character = 0;
@@ -127,6 +134,15 @@ public sealed class PartyMenu
                         members[Character].Row ^= 1;
                         break;
                     }
+                    if (Action == PartyAction.Support)
+                    {
+                        if (Choices(catalog, progress).Length > 0)
+                        {
+                            Page = PartyPage.Support;
+                            Cursor = 0;
+                        }
+                        break;
+                    }
                     Slot = 0;
                     Page = Action == PartyAction.Status ? PartyPage.Status : PartyPage.Gear;
                 }
@@ -134,6 +150,16 @@ public sealed class PartyMenu
             case PartyPage.Status:
                 Character = input.Move(Character, members.Length);
                 break;
+            case PartyPage.Support:
+            {
+                int[] options = Choices(catalog, progress);
+                Cursor = input.Move(Cursor, options.Length);
+                if (input.Confirm)
+                {
+                    members[Character].ToggleSupport(catalog, (SupportAbility)options[Cursor]);
+                }
+                break;
+            }
             case PartyPage.Gear:
                 Slot = input.Move(Slot, PartyMember.EquipmentTypes.Length);
                 if (input.Confirm && Choices(catalog, progress).Length > 0)

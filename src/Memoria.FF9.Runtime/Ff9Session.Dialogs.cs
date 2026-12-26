@@ -6,6 +6,11 @@ namespace Memoria.FF9.Runtime;
 public sealed record DialogWait(int Actor, int Level, int Window);
 public sealed class DialogState
 {
+    private const int BaseDepth = 68;
+    private const int RaiseDistance = 22;
+    private const int InterfaceWindow = 9;
+
+    public int RaiseOffset { get; set; }
     public int Owner { get; set; }
     public int Page { get; set; }
     public int? Step { get; set; }
@@ -19,6 +24,19 @@ public sealed class DialogState
     public int Selection { get; set; }
     public int Timer { get; set; }
     public int ChoiceMask { get; set; } = -1;
+
+    internal int DrawDepth(int window)
+    {
+        return window == InterfaceWindow ? BaseDepth + RaiseDistance + 2 : BaseDepth - window * 2 + RaiseOffset;
+    }
+
+    internal void Raise(int window)
+    {
+        if (DrawDepth(window) < BaseDepth + RaiseDistance)
+        {
+            RaiseOffset += RaiseDistance;
+        }
+    }
 
     public bool Available(int index)
     {
@@ -36,6 +54,14 @@ public sealed class DialogState
             }
         }
         throw new InvalidDataException($"No available choice in message {TextId}.");
+    }
+}
+
+public sealed partial class FieldState
+{
+    public IEnumerable<DialogState> DialogsInDrawOrder()
+    {
+        return Dialogs.OrderBy(pair => pair.Value.DrawDepth(pair.Key)).Select(pair => pair.Value);
     }
 }
 

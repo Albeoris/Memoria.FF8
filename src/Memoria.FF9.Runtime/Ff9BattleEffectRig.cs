@@ -26,9 +26,9 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
         return clip;
     }
 
-    public UnityModel Model(BattleUnit unit)
+    public UnityModel Model(BattleUnit unit, bool? tranceModel = null)
     {
-        int id = unit.Member is { } member ? resources.Catalog.BattleModels.PlayerModel(member.SerialId) : resources.Catalog.Geometry.Resolve(unit.Monster!.ModelId);
+        int id = unit.Member is { } member ? resources.Catalog.BattleModels.PlayerModel(member.SerialId, tranceModel ?? unit.TranceModel) : resources.Catalog.Geometry.Resolve(unit.Monster!.ModelId);
         if (!models.TryGetValue(id, out UnityModel? model))
         {
             model = resources.ReadModel(id);
@@ -40,12 +40,12 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
     public static Matrix4x4 World(BattleUnit unit, Vector3 position, float heading, int? scale = null)
     {
         position.Y = -position.Y;
-        return Matrix4x4.CreateScale((scale ?? unit.Scale) / 4096f) * Matrix4x4.CreateRotationZ(MathF.PI) * Matrix4x4.CreateRotationY(heading * MathF.PI / 180) * Matrix4x4.CreateTranslation(position);
+        return Matrix4x4.CreateScale(Ff9BattlePose.Scale(unit, scale) / 4096f) * Matrix4x4.CreateRotationZ(MathF.PI) * Matrix4x4.CreateRotationY(heading * MathF.PI / 180) * Matrix4x4.CreateTranslation(position);
     }
 
-    public Vector3 Joint(BattleUnit unit, Ff9BattleEffectPose pose, int bone)
+    public Vector3 Joint(BattleUnit unit, Ff9BattleEffectPose pose, int bone, bool? tranceModel = null)
     {
-        UnityModel model = Model(unit);
+        UnityModel model = Model(unit, tranceModel);
         int node = model.FindNode("bone" + bone.ToString("D3", CultureInfo.InvariantCulture));
         if (node < 0)
         {

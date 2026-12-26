@@ -74,6 +74,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         Load(battle);
         victoryFrame = victory;
         actors.Clear();
+        countdowns.Clear();
         Array.Fill(centers, new Vector2(width * 0.5f, height * 0.5f));
         ScreenFade? wipe = null;
         const int fadeTicks = Ff9BattleEffectNative.WipeFrames;

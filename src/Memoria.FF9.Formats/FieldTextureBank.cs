@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Memoria.FF9.Formats;
 
-/// <summary>Texture and palette uploads stored in a field's TCB file.</summary>
+/// <summary>Texture and palette uploads from a TCB table shared by fields, the world and effects.</summary>
 public sealed class FieldTextureBank
 {
     private const int Width = 1024;
@@ -10,6 +10,16 @@ public sealed class FieldTextureBank
     private readonly ushort[] memory = new ushort[Width * Height];
 
     public static FieldTextureBank Parse(ReadOnlySpan<byte> data)
+    {
+        return Parse(data, null);
+    }
+
+    internal static FieldTextureBank FromEffect(IReadOnlyList<BattleEffectSection> sections)
+    {
+        return Parse(sections[0].Primary.Span, sections);
+    }
+
+    private static FieldTextureBank Parse(ReadOnlySpan<byte> data, IReadOnlyList<BattleEffectSection>? sections)
     {
         FieldTextureBank bank = new();
         int second = Offset(data, 0);
@@ -22,11 +32,53 @@ public sealed class FieldTextureBank
 
         next = Offset(data, second);
         count = Offset(data, second + 4);
+        if (sections != null)
+        {
+            bank.UploadEffectPages(data, sections, second + 8, count, next);
+            return bank;
+        }
         for (int i = 0; i < count; i++)
         {
             next = bank.Upload(data, second + 8 + i * 8, next);
         }
         return bank;
+    }
+
+    private void UploadEffectPages(ReadOnlySpan<byte> table, IReadOnlyList<BattleEffectSection> sections, int header, int count, int cursor)
+    {
+        // Pages are split into 128-line transfers. A later sector can resume halfway
+        // through a rectangle, skipping the unused tail of the preceding sector.
+        const int lines = 128;
+        const int words = 64;
+        int half = 0;
+        foreach (BattleEffectSection section in sections)
+        {
+            if (section.Kind is not (BattleEffectSectionKind.Textures or BattleEffectSectionKind.TextureContinuation))
+            {
+                continue;
+            }
+            ReadOnlySpan<byte> source = section.Primary.Span;
+            for (int i = 0; i < section.Flags; i++)
+            {
+                if (count <= 0 || header > table.Length - 8 || table.U16(header + 4) != words || table.U16(header + 6) is not (128 or 256))
+                {
+                    throw new InvalidDataException("Invalid effect texture transfer.");
+                }
+                cursor = Upload(source, cursor, table.U16(header), table.U16(header + 2) + half, words, lines);
+                half += lines;
+                if (half == table.U16(header + 6))
+                {
+                    half = 0;
+                    header += 8;
+                    count--;
+                }
+            }
+            cursor = 0;
+        }
+        if (count != 0)
+        {
+            throw new InvalidDataException("Incomplete effect texture bank.");
+        }
     }
 
     private static int Offset(ReadOnlySpan<byte> data, int position)
@@ -54,6 +106,11 @@ public sealed class FieldTextureBank
         int y = BinaryPrimitives.ReadUInt16LittleEndian(data[(header + 2)..]);
         int width = BinaryPrimitives.ReadUInt16LittleEndian(data[(header + 4)..]);
         int height = BinaryPrimitives.ReadUInt16LittleEndian(data[(header + 6)..]);
+        return Upload(data, cursor, x, y, width, height);
+    }
+
+    private int Upload(ReadOnlySpan<byte> data, int cursor, int x, int y, int width, int height)
+    {
         if (x + width > Width || y + height > Height || cursor > data.Length - width * height * 2)
         {
             throw new InvalidDataException("Invalid field texture upload.");

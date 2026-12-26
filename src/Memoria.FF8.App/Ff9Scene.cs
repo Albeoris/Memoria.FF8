@@ -20,6 +20,7 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly Ff9FieldRenderer field;
     private readonly Ff9WorldRenderer world;
     private readonly Ff9BattleRenderer combat;
+    private Ff9BattleSwirl? battleEntry;
     private readonly GpuTriangleRenderer triangles;
     private readonly SpriteBatch batch;
     private readonly SystemTextRenderer text;
@@ -56,9 +57,31 @@ internal sealed partial class Ff9Scene : IDisposable
 
     public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
 
+    public void BeginBattleEntry(Ff9Session session)
+    {
+        battleEntry?.Dispose();
+        battleEntry = new Ff9BattleSwirl(session.RandomEncounter, session.World != null, session.State.Dialogs.Count != 0, Random.Shared.Next(2) == 1);
+        renderedTick = -1;
+    }
+
     public bool AdvanceBattleOpening(Ff9Battle battle)
     {
         PrepareBattleAudio(battle);
+        if (battleEntry != null)
+        {
+            battleEntry.Advance();
+            if (battleEntry.SoundDue)
+            {
+                battleAudio?.PlayEncounter();
+            }
+            if (!battleEntry.Complete)
+            {
+                return true;
+            }
+            battleEntry.Dispose();
+            battleEntry = null;
+            renderedTick = -1;
+        }
         if (!combat.AdvanceOpening(battle))
         {
             return false;
@@ -158,8 +181,13 @@ internal sealed partial class Ff9Scene : IDisposable
             return;
         }
 
-        bool showMovie = !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
-        bool showMap = !session.GameOver && !showMovie && (ShowingResult || session.Battle != null || session.Field.Background != null || session.World != null);
+        bool cards = session.State.QuadMist != null;
+        if (!cards && cardFrames != null)
+        {
+            DisposeQuadMist();
+        }
+        bool showMovie = !cards && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
+        bool showMap = !cards && !session.GameOver && !showMovie && (ShowingResult || session.Battle != null || session.Field.Background != null || session.World != null);
         bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.Track.CameraAt(movie.MediaFrame) != null;
         if (composite && (renderedMovieFrame != movie!.MediaFrame || session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
@@ -174,7 +202,7 @@ internal sealed partial class Ff9Scene : IDisposable
             {
                 combat.Draw(triangles, result, bounds.Width, bounds.Height, resultTicks);
             }
-            else if (session.Battle is { } battle)
+            else if (battleEntry == null && session.Battle is { } battle)
             {
                 combat.Draw(triangles, battle, bounds.Width, bounds.Height);
             }
@@ -190,12 +218,22 @@ internal sealed partial class Ff9Scene : IDisposable
             renderedBounds = bounds;
         }
 
+        Texture2D? entry = null;
+        if (battleEntry != null)
+        {
+            System.Numerics.Vector2? anchor = session.World != null ? world.PlayerPosition : field.PlayerPosition(session, bounds.Width, bounds.Height);
+            entry = battleEntry.Image(device, batch, triangles.Target, anchor);
+        }
         device.Clear(Color.Black);
         text.BeginFrame();
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
         try
         {
-            if (composite)
+            if (entry != null)
+            {
+                batch.Draw(entry, Ff9BattleSwirl.Fit(bounds), Color.White);
+            }
+            else if (composite)
             {
                 batch.Draw(triangles.Target, bounds, Color.White);
             }
@@ -231,12 +269,14 @@ internal sealed partial class Ff9Scene : IDisposable
         CloseMovie();
         DisposeBattleAudio();
         DisposeNaming();
+        battleEntry?.Dispose();
         combat.Dispose();
         windows.Dispose();
         general.Dispose();
         icons?.Dispose();
         faces?.Dispose();
         DisposeWorldInterface();
+        DisposeQuadMist();
         text.Dispose();
         batch.Dispose();
         triangles.Dispose();

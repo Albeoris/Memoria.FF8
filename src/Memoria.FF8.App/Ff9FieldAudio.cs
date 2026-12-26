@@ -23,6 +23,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     private int streamVolume = 127;
     private double time;
     private bool suspended;
+    private bool effectsPaused;
 
     private readonly record struct Key(Ff9SoundBank Bank, int Id);
 
@@ -74,11 +75,14 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         return FormattableString.Invariant($"subfile,,start,{source.Offset},end,{end},,:file:{source.Path}");
     }
 
-    public void Update(TimeSpan elapsed, bool pause)
+    public int? MusicId => channels.Find(channel => channel.Key.Bank == Ff9SoundBank.Music && !channel.Held)?.Key.Id;
+
+    public void Update(TimeSpan elapsed, bool pause, bool pauseEffects = false)
     {
-        if (suspended != pause)
+        if (suspended != pause || effectsPaused != pauseEffects)
         {
             suspended = pause;
+            effectsPaused = pauseEffects;
             foreach (Channel channel in channels)
             {
                 UpdatePause(channel);
@@ -94,7 +98,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         for (int i = channels.Count - 1; i >= 0; i--)
         {
             Channel channel = channels[i];
-            if (channel.FadingOut && time >= channel.Volume.End || !suspended && !channel.Held && channel.Voice is { IsPlaying: false })
+            if (channel.FadingOut && time >= channel.Volume.End || !Paused(channel) && channel.Voice is { IsPlaying: false })
             {
                 Remove(i);
             }
@@ -216,7 +220,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         SetVolume(channel);
         SetPan(channel);
         SetPitch(channel);
-        channel.Voice.Play(sample.Loop, sample.LoopStart, startPaused: suspended || channel.Held);
+        channel.Voice.Play(sample.Loop, sample.LoopStart, startPaused: Paused(channel));
     }
 
     private void SetVolume(Channel channel)
@@ -240,9 +244,14 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         channel.Voice?.FrequencyRatio(1 + 2 * Math.Clamp(channel.Pitch, -127, 255) / 255d);
     }
 
+    private bool Paused(Channel channel)
+    {
+        return suspended || channel.Held || effectsPaused && channel.Key.Bank != Ff9SoundBank.Music;
+    }
+
     private void UpdatePause(Channel channel)
     {
-        if (suspended || channel.Held)
+        if (Paused(channel))
         {
             channel.Voice?.Pause();
         }

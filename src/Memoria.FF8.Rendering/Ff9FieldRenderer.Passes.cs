@@ -15,7 +15,8 @@ public sealed partial class Ff9FieldRenderer
         public readonly UnityRenderState[] Sprite = new UnityRenderState[5];
         public readonly UnityRenderState MaskedActor;
         public readonly UnityRenderState Shadow;
-        public readonly int[] Queues;
+        public readonly record struct Layer(int Queue, bool Actors, bool Sprites);
+        public readonly Layer[] Layers;
 
         public FieldPasses(Ff9Resources resources)
         {
@@ -36,7 +37,7 @@ public sealed partial class Ff9FieldRenderer
             }
             MaskedActor = Pass("FieldMapActorMBGMask", TriangleSampler.LinearWrap, 0.1f);
             Shadow = Pass("FieldMapActorShadow", TriangleSampler.LinearClamp, 0, 0.01f);
-            Queues = queues.ToArray();
+            Layers = queues.Select(queue => new Layer(queue, MaskedActor.Queue == queue || Actor.Any(pass => pass.Queue == queue), Sprite.Any(pass => pass.Queue == queue))).ToArray();
 
             UnityRenderState Pass(string name, TriangleSampler sampler, float alpha, float minimumColor = 0, bool halfAlpha = false)
             {
@@ -60,13 +61,17 @@ public sealed partial class Ff9FieldRenderer
         poses.Clear();
         shadows.Clear();
         int tile = 0;
-        foreach (int queue in passes.Queues)
+        foreach (FieldPasses.Layer layer in passes.Layers)
         {
+            int queue = layer.Queue;
             if (!movie && tile < tiles.Count && tiles[tile].Queue == queue)
             {
                 DrawTiles(target, view, atlas!, queue, ref tile);
             }
-            DrawActors(target, state, scene, view, queue, masked);
+            if (layer.Actors)
+            {
+                DrawActors(target, state, scene, view, queue, masked);
+            }
             if (passes.Shadow.Queue == queue)
             {
                 foreach (var shadow in shadows)
@@ -74,7 +79,10 @@ public sealed partial class Ff9FieldRenderer
                     DrawShadow(target, view, scene.DepthShift, shadow.Actor, shadow.Pose, shadow.Light);
                 }
             }
-            DrawSprites(target, state, scene.DepthShift, view, queue);
+            if (layer.Sprites)
+            {
+                DrawSprites(target, state, scene.DepthShift, view, queue);
+            }
         }
     }
 }

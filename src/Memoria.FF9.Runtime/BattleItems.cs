@@ -67,7 +67,7 @@ public sealed partial class Ff9Battle
                 miss = !target.Alive;
                 if (!miss)
                 {
-                    int amount = target.Has(BattleCondition.Petrify) ? 0 : Math.Min(9999, 15 * item.Power);
+                    int amount = target.Has(BattleCondition.Petrify) ? 0 : Math.Min(9999, (Unit(command.Slot).Supports(SupportAbility.Chemist) ? 30 : 15) * item.Power);
                     int damage = undead ? amount : -amount;
                     if (item.Program == 69)
                     {
@@ -135,7 +135,7 @@ public sealed partial class Ff9Battle
                 break;
             case 62:
             case 73:
-                uint remove = target.Status & item.Status & ~(target.Monster?.PermanentStatuses ?? 0);
+                uint remove = target.Status & item.Status & ~target.PermanentStatuses;
                 target.Status &= ~remove;
                 miss = remove == 0;
                 break;

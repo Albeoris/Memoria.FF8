@@ -7,17 +7,35 @@ namespace Memoria.FF9.Runtime;
 internal static class Ff9BattlePose
 {
     // Actor coordinates in the battle command and effect streams use positive Y down.
-    public static Vector3 Origin(BattleUnit unit, int players, BattlePattern pattern)
+    public static Vector3 Origin(BattleUnit unit, int players, BattlePattern pattern, int frame)
     {
         if (unit.IsPlayer)
         {
             const int spacing = 632;
-            int x = (players - 1) * spacing / 2 - unit.Slot * spacing;
-            int z = unit.Row == 0 ? -1960 : -1560;
-            return new Vector3(x, (unit.Status & (1 << 21)) == 0 ? 0 : 200, z);
+            BattleUnit line = unit.CoveredAlly ?? unit;
+            int x = (players - 1) * spacing / 2 - line.Slot * spacing;
+            int z = (line.Row == 0 ? -1960 : -1560) - (unit.Covered ? 400 : 0);
+            return new Vector3(x, unit.Has(BattleCondition.Float) ? FloatY(frame) : 0, z);
         }
         BattleSpawn spawn = pattern.Spawns[unit.Slot - 4];
-        return new Vector3(spawn.X, spawn.Y, spawn.Z);
+        return new Vector3(spawn.X, unit.Has(BattleCondition.Float) ? FloatY(frame) : spawn.Y, spawn.Z);
+    }
+
+    public static int FloatY(int frame) => -200 - (int)(30 * MathF.Sin((frame & 15) * (MathF.Tau / 16)));
+
+    public static int Scale(BattleUnit unit, int? scale) => (scale ?? unit.Scale) / (unit.Has(BattleCondition.Mini) ? 2 : 1);
+
+    public static int DefaultIdle(BattleUnit unit)
+    {
+        if (unit.CoveredAlly != null)
+        {
+            return 15;
+        }
+        if (unit.IsPlayer && unit.Has(BattleCondition.Venom | BattleCondition.LowHp | BattleCondition.Poison | BattleCondition.Sleep))
+        {
+            return 1;
+        }
+        return unit.StandAnimation;
     }
 
     public static int Motion(Ff9Resources resources, BattleUnit unit, int motion)

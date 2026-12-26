@@ -26,7 +26,7 @@ public readonly record struct WorldEncounter(ushort First, ushort Second, ushort
         return roll < thresholds[index + 2] ? Third : Fourth;
     }
 
-    public static WorldEncounter[] ReadImage(ReadOnlySpan<byte> image)
+    public static WorldEncounter[] ReadImage(ReadOnlySpan<byte> image, ushort specialFlags = 0)
     {
         const int rowSize = 10;
         const int rowCount = 355;
@@ -40,6 +40,30 @@ public readonly record struct WorldEncounter(ushort First, ushort Second, ushort
         {
             ReadOnlySpan<byte> row = rows.Slice(i * rowSize, rowSize);
             encounters[i] = new WorldEncounter(BinaryPrimitives.ReadUInt16LittleEndian(row), BinaryPrimitives.ReadUInt16LittleEndian(row[2..]), BinaryPrimitives.ReadUInt16LittleEndian(row[4..]), BinaryPrimitives.ReadUInt16LittleEndian(row[6..]), row[8], row[9]);
+        }
+        const int groupCount = 9;
+        const int slots = 12;
+        ReadOnlySpan<byte> special = WorldImage.Section(image, 4);
+        if (special.Length != groupCount * slots * 2)
+        {
+            throw new InvalidDataException("Invalid world special encounter table.");
+        }
+        for (int group = 0; group < groupCount; group++)
+        {
+            if ((specialFlags & 1 << group) == 0)
+            {
+                continue;
+            }
+            for (int slot = 0; slot < slots; slot++)
+            {
+                int offset = (group * slots + slot) * 2;
+                int index = BinaryPrimitives.ReadUInt16LittleEndian(special[offset..]) - 1;
+                // The player excludes row zero as well as indices outside the scene table.
+                if (index > 0 && index < encounters.Length)
+                {
+                    encounters[index] = encounters[index] with { Fourth = encounters[index].Third };
+                }
+            }
         }
         return encounters;
     }

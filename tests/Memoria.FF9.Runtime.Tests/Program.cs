@@ -12,6 +12,7 @@ FieldTests.Run(root);
 WorldTests.Run(root);
 ModelTests.Run(root);
 PartyTests.Run(root);
+QuadMistTests.Run(root);
 ShopTests.Run(root);
 BattleTests.Run(root);
 BattleRuntimeTests.Run(root);

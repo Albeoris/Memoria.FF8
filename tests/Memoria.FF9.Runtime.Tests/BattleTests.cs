@@ -9,9 +9,56 @@ public static class BattleTests
     public static void Run(string? gameRoot)
     {
         TestSceneLayout();
+        TestEffectDirectory();
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);
+        }
+    }
+
+    private static void TestEffectDirectory()
+    {
+        const int sector = 2048;
+        byte[] file = new byte[sector * 19];
+        ushort[] header = [1, 0, 3, 0x100, 9, 0x101, 8, 3, 1];
+        for (int i = 0; i < header.Length; i++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(i * 2), header[i]);
+        }
+        file[1024] = 1;
+        file[1025] = 23;
+        file[sector] = 12;
+        file[sector + 4] = 28;
+        file[sector + 12] = 28;
+        file[sector + 16] = 1;
+        file[sector + 24] = 64;
+        file[sector + 27] = 1;
+        file[sector + 28] = 31;
+        file[sector + 28 + 16384] = 31;
+        file[10 * sector + 1] = 124;
+        file[18 * sector] = 65;
+        BattleEffectArchive effect = BattleEffectArchive.Read(file);
+        Require(effect.Instructions.Single() == new BattleEffectInstruction(1, 23, 0), "three-byte effect sequence");
+        BattleEffectGroup group = effect.Groups.Single();
+        Require(group.Program.Length == sector && group.Program.Span[0] == 65, "effect program boundary");
+        byte[] page = group.ReadTextureBank().DecodeRgba32(256, 0);
+        int next = 128 * 256 * 4;
+        Require(page[0] == 248 && page[next] == 0 && page[next + 2] == 248, "a texture continuation skips the previous transfer's padding");
+        RejectArchive(file.AsMemory(0, file.Length - sector));
+        file.AsSpan(1024, 1024).Fill(1);
+        RejectArchive(file);
+
+        static void RejectArchive(ReadOnlyMemory<byte> data)
+        {
+            try
+            {
+                BattleEffectArchive.Read(data);
+            }
+            catch (InvalidDataException)
+            {
+                return;
+            }
+            throw new InvalidOperationException("Accepted an invalid effect archive.");
         }
     }
 

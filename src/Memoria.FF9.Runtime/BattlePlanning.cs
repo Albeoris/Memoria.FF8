@@ -42,10 +42,15 @@ public sealed partial class Ff9Battle
         if (healingSpell)
         {
             BattleUnit[] allies = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable).ToArray();
-            BattleUnit[] hurt = allies.Where(unit => unit.Hp < unit.MaxHp && !unit.Has(BattleCondition.Petrify | BattleCondition.Zombie | BattleCondition.Reflect) && !RestorativePending(unit)).OrderBy(unit => (double)unit.Hp / unit.MaxHp).ToArray();
+            BattleCondition avoid = BattleCondition.Petrify | BattleCondition.Zombie;
+            if (!actor.Supports(SupportAbility.ReflectNull))
+            {
+                avoid |= BattleCondition.Reflect;
+            }
+            BattleUnit[] hurt = allies.Where(unit => unit.Hp < unit.MaxHp && !unit.Has(avoid) && !RestorativePending(unit)).OrderBy(unit => (double)unit.Hp / unit.MaxHp).ToArray();
             if (hurt.Length > 0 && (hurt.Length > 1 || hurt[0].Hp * 3 <= hurt[0].MaxHp * 2))
             {
-                bool split = hurt.Length > 1 && !allies.Any(unit => unit.Has(BattleCondition.Zombie | BattleCondition.Reflect));
+                bool split = hurt.Length > 1 && !allies.Any(unit => unit.Has(avoid));
                 return Aim(hurt[0].Slot, 1, split);
             }
         }
@@ -245,7 +250,7 @@ public sealed partial class Ff9Battle
             // Compare only damage still needed to defeat this target. When
             // both spells finish it, keep the extra MP for the next turn.
             int amount = ExpectedDamage(actor, enemy, ability);
-            if (amount > damage || amount == damage && best >= 0 && choice.Cost < _catalog.Abilities[best].MpCost)
+            if (amount > damage || amount == damage && best >= 0 && choice.Cost < actor.SpellCost(_catalog.Abilities[best]))
             {
                 damage = amount;
                 best = choice.Ability;
@@ -258,7 +263,7 @@ public sealed partial class Ff9Battle
     // and must not consume any numbers from the battle random stream.
     private static int ExpectedDamage(BattleUnit actor, BattleUnit enemy, BattleAttack? ability)
     {
-        if (ability != null && Reflects(enemy, ability))
+        if (ability != null && !actor.Supports(SupportAbility.ReflectNull) && Reflects(enemy, ability))
         {
             return 0;
         }
@@ -277,13 +282,27 @@ public sealed partial class Ff9Battle
         {
             multiplier /= 2;
         }
-        if (ability == null && (weapon.Category & 3) == 1 && Math.Abs(actor.Row - enemy.Row) > 1)
+        if (ability == null)
+        {
+            if (actor.Supports(SupportAbility.Healer) && !IsUndead(enemy))
+            {
+                return 0;
+            }
+            multiplier = actor.WeaponPowerMultiplier(enemy, multiplier);
+        }
+        if (ability == null && enemy.Heading == 180)
+        {
+            // A regular strike faces the opponent before its damage is evaluated.
+            multiplier += multiplier / 2;
+        }
+        if (ability == null && (weapon.Category & 3) == 1 && !actor.Supports(SupportAbility.LongReach) && Math.Abs(actor.Row - enemy.Row) > 1)
         {
             multiplier /= 2;
         }
         int element = ability?.Program is 9 or 63 ? ability.Element : weapon.Element;
         bool absorbed = false;
-        if (!ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) || absorbed)
+        bool hits = magic ? ApplyMagicElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) : ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed);
+        if (!hits || absorbed)
         {
             return 0;
         }

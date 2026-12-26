@@ -6,7 +6,7 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff9BattleRenderer
 {
     private readonly GameplayRandom rainRandom = new();
-    private UnityRenderState? rainPass;
+    private readonly Ff9Rain rainShader = new(resources);
 
     private void DrawRain(ITriangleRenderer renderer, View view, Ff9Battle battle, int sceneFrame)
     {
@@ -18,9 +18,9 @@ public sealed partial class Ff9BattleRenderer
 
         // Repeated draws of a paused frame must use the same drops without advancing combat RNG.
         rainRandom.State = ((ulong)battle.Resources.Id << 32) | (uint)sceneFrame;
-        UnityRenderState pass = rainPass ??= UnityRenderState.From(resources.ReadShaderPass("SPS/SPSRain"));
-        Vector4 topColor = new Vector4(25, 25, 50, 255) / 255;
-        Vector4 bottomColor = new Vector4(80, 80, 130, 255) / 255;
+        TriangleMaterial material = rainShader.Material;
+        Vector4 topColor = Ff9Rain.Color(25, 25, 50);
+        Vector4 bottomColor = Ff9Rain.Color(80, 80, 130);
         for (int i = 0; i < count; i++)
         {
             int x = Horizontal();
@@ -39,8 +39,8 @@ public sealed partial class Ff9BattleRenderer
             CameraSpaceVertex b = Vertex(bottom + halfWidth, bottomColor);
             CameraSpaceVertex c = Vertex(top + halfWidth, topColor);
             CameraSpaceVertex d = Vertex(top - halfWidth, topColor);
-            CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, pass.Material, cull: pass.Cull);
-            CameraSpaceTriangleSubmission.Draw(renderer, a, c, d, view.Width, view.Height, view.Focal, pass.Material, cull: pass.Cull);
+            CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, view.Width, view.Height, view.Focal, material, cull: false);
+            CameraSpaceTriangleSubmission.Draw(renderer, a, c, d, view.Width, view.Height, view.Focal, material, cull: false);
         }
 
         int Sample() => rainRandom.Range(8190) - 4095;

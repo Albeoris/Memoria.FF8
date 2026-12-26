@@ -14,7 +14,45 @@ public static class PartyTests
             TestInstalled(resources.Party);
             PartyStateTests.Run(resources);
             TestMenu(resources);
+            TestSupport(resources);
             TestMessages(resources);
+        }
+    }
+
+    private static void TestSupport(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        PartyCatalog catalog = resources.Party;
+        game.Progress.Party.Slots = [3, -1, -1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        PartyMember member = game.Progress.Party.Members[3];
+        member.Level = 30;
+        Learn(SupportAbility.Hp10);
+        Learn(SupportAbility.Hp20);
+        game.Progress.Party.Join(catalog, 3, true, 255, 255, 255);
+        member.Hp = member.MaxHp;
+        int hp = member.MaxHp;
+        int stones = member.Capacity;
+        Require(member.ToggleSupport(catalog, SupportAbility.Hp10), "equip HP support");
+        Require(member.ToggleSupport(catalog, SupportAbility.Hp20), "equip second HP support");
+        int first = hp + hp / 10;
+        Require(member.MaxHp == first + first / 5 && member.Hp == hp && member.Capacity == stones - 12, "stacked limits preserve health and charge both costs");
+        Require(!member.ToggleSupport(catalog, SupportAbility.Mp20), "reject unavailable ability");
+        game.State.Menu = new PartyMenu { Action = PartyAction.Support, Page = PartyPage.Support };
+        int cursor = Array.IndexOf(game.State.Menu.Choices(catalog, game.Progress), (int)SupportAbility.Hp20);
+        game.State.Menu.Cursor = cursor;
+        game = Ff9Session.Restore(resources, game.Capture());
+        member = game.Progress.Party.Members[3];
+        Require(member.HasSupport(SupportAbility.Hp20) && game.State.Menu?.Cursor == cursor, "restore equipped support and selection");
+        member.Hp = member.MaxHp;
+        game.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(member.MaxHp == first && member.Hp == first && member.Capacity == stones - 4, "unequip clamps health and returns stones");
+
+        void Learn(SupportAbility ability)
+        {
+            PartyAbility[] skills = catalog.Learnable[member.MenuType];
+            int i = Array.FindIndex(skills, row => row.Id == catalog.Abilities.Length + (int)ability);
+            member.AbilityPoints[i] = skills[i].MaxAp;
         }
     }
 

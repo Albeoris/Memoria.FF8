@@ -15,6 +15,7 @@ internal static class SessionTests
         TestMovingFloor();
         TestOverlayMovement();
         TestScriptedCorner();
+        TestActorPlacement();
         TestFieldEncounters();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
         Require(messages.Count == 3 && FieldMessages.PlainText(messages[1]) == "B" && FieldMessages.PlainText(messages[4]) == "C", "sparse message offsets");
@@ -24,6 +25,7 @@ internal static class SessionTests
         }
 
         using Ff9Resources resources = new(gameRoot);
+        TestSceneTransition(resources);
         TestScriptMenus(resources);
         TestPartySelection(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
@@ -108,7 +110,9 @@ internal static class SessionTests
         Require(tower.State.Contact == stairs.State.Contact, "pressure against a character survives saving on the stairs");
         AdvanceUntil(tower, state => state.Map == 165, 1100);
         AdvanceUntil(tower, state => state.Map == 56, 11000);
-        AdvanceUntil(tower, state => state.Map == 66, 5000);
+        AdvanceUntil(tower, state => state.Map == 57 && state.UserControl, 650);
+        Require(tower.State.Actors[tower.Machine.ControlId].Position.Y == -545, "the stage entrance places Zidane on the upper walkway above the lower interaction");
+        AdvanceUntil(tower, state => state.Map == 66, 4350);
         AdvanceUntil(tower, state => state.Actors.TryGetValue(2, out FieldActor? actor) && actor.Animation is { Automatic: true, Frame: > 0 and < 13 }, 256);
         Ff9Session stage = Ff9Session.Restore(resources, tower.Capture());
         Require(stage.State.Actors[2].Animation.Frame == tower.State.Actors[2].Animation.Frame, "idle playback is part of script state");
@@ -169,6 +173,43 @@ internal static class SessionTests
         Require(diagonal.WithOffsetScroll(false, 128, 2, true, 12).Offset(overlay, Vector2.Zero, 15) == Vector2.Zero, "disabling diagonal motion stops the scroll");
         Vector4 clip = window.Clip(new Vector2(10, -5), 2, new Vector4(0, 0, 320, 224));
         Require(clip == new Vector4(50, 15, 320, 224), "scroll window is clipped to the rendered viewport");
+    }
+
+    private static void TestSceneTransition(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources);
+        MovementTests.Commands(session, [0xd8, 0, 7, 42, 0x26, 0, 12, 4]).Tick();
+        Require(session.State.Rain == new FieldRain(7, 42, 0) && session.Progress.RainStrength == 7 && session.State.Actors[0].Speed == 12, "field rain consumes both byte operands and continues");
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.State.Rain == new FieldRain(7, 42, 0) && session.Progress.RainStrength == 7, "the current rain and encounter strength survive restoration");
+
+        var change = MovementTests.Commands(session, [0xac, 0, 50, 0xc0, 0x26, 0, 33, 4]);
+        change.Tick();
+        Require(session.Progress.DiscIndex == 3 && session.State.Actors[0].Speed == 12, "disc request extracts the high bits and yields its event");
+        session.Tick();
+        Require(session.State.Map == 50 && session.State.Frame == 0 && session.State.Rain == null, "the disc change loads the low fourteen-bit field at the end of the tick");
+        Ff9Session restored = Ff9Session.Restore(resources, session.Capture());
+        restored.Tick();
+        Require(restored.Progress.DiscIndex == 3 && restored.State.Map == 50 && restored.State.Frame == 1, "the first tick in the destination runs after restoring a disc change");
+
+        MovementTests.Commands(restored, [0xe4, 0, 0, 1, 0x80, 0xff, 0x35, 0, 1, 0x26, 0, 27, 4]).Tick();
+        restored = Ff9Session.Restore(resources, restored.Capture());
+        Require(restored.State.OverlayMotions[0] is { DeltaX: 53, DeltaY: -128, OffsetAlongX: true, StartFrame: 1 } && restored.State.Actors[0].Speed == 27, "a signed vertical scroll and horizontal offset survive restoration");
+    }
+
+    private static void TestActorPlacement()
+    {
+        Vector3[] vertices = [new(0, -30, 0), new(128, -30, 0), new(0, -30, 128), new(0, -10, 0), new(128, -100, 0), new(0, -100, 128)];
+        FieldTriangle[] triangles =
+        [
+            new(1, 0, 0, -1, new(0, 1, 2), default, new(-1, -1, -1), default, 0),
+            new(1, 0, 1, -1, new(3, 4, 5), default, new(-1, -1, -1), default, 0)
+        ];
+        FieldWalkmesh mesh = new(default, default, vertices, triangles, [new FieldFloor(1, default, [0]), new FieldFloor(1, default, [1])], [], [], []);
+        Require(mesh.TryLocate(8, 8, out FieldLocation location, -30) && location.FloorIndex == 0, "ordinary queries preserve their requested elevation");
+        Require(mesh.TryPlace(8, 8, out FieldLocation placed) && placed.FloorIndex == 1 && placed.Position.Y == -21.25f, "a scripted placement selects the highest triangle center and then interpolates the feet");
+        triangles[1] = triangles[1] with { Flags = 0 };
+        Require(mesh.TryPlace(8, 8, out placed) && placed.FloorIndex == 0, "a disabled upper triangle cannot receive a scripted actor");
     }
 
     private static void TestScriptedCorner()
@@ -357,10 +398,17 @@ internal static class SessionTests
         game.Tick(new FieldInput(Ff9Session.MenuButton));
         Require(game.State.Menu != null && game.State.Dialogs.ContainsKey(window), "open menu with non-modal text");
 
-        game = Ff9Session.Restore(resources, visible);
+        game = Ff9Session.Restore(resources, ready);
+        game.State.MenuEnabled = true;
         game.State.Dialogs[window] = new DialogState { TextId = 67, Step = 0, WaitTicks = 2 };
         game.State.Signal = 0;
+        MovementTests.Commands(game, [0x8e, 0x26, 0, 23, 4]).Tick();
+        Require(game.State.Dialogs.TryGetValue(window, out var raised) && raised.WaitTicks == 2 && game.State.Actors[0].Speed == 23, "raise windows consumes no arguments, preserves the wait and continues");
+        game.State.DialogWaits.Add(new DialogWait(0, 0, window));
+        game.State.Dialogs[0] = new DialogState { TextId = 130, Timer = 10 };
+        game.State.Dialogs[9] = new DialogState { TextId = 130, Timer = 10 };
         game = Ff9Session.Restore(resources, game.Capture());
+        Require(game.State.DialogsInDrawOrder().SequenceEqual([game.State.Dialogs[0], game.State.Dialogs[window], game.State.Dialogs[9]]), "raised text draws over new field windows and under the interface after loading");
         game.Tick(new FieldInput(Ff9Session.MenuButton, 0, 1));
         Require(game.State.Menu == null && game.State.Actors[game.Machine.ControlId].Position == start && game.State.Signal == 0, "modal wait blocks movement and menu on restore");
         game.Tick();

@@ -61,6 +61,12 @@ public sealed partial class Ff9Battle
             }
 
             KnockoutTrack? track = _knockouts[unit.Slot];
+            if (unit.IsPlayer && !unit.Alive && unit.Has(BattleCondition.AutoLife) && track is { Down: true } && Frame >= track.End && Performance == null)
+            {
+                unit.Status &= ~(uint)BattleCondition.AutoLife;
+                unit.Hp = 1;
+                unit.UpdateHealth();
+            }
             if (unit.Alive && track?.Down == true)
             {
                 track = null;

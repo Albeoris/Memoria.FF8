@@ -9,11 +9,16 @@ internal static class Ff9AutoPlayRoute
     {
         int id = session.Machine.ControlId;
         int? tag = session.Machine.Find(id)?.Tag;
-        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) or (504, 2910 or 2915, 11) && !session.State.Actors[id].Pathing)
+        if (session.State.Map == 767 && scenario == 3880 && session.State.Signal == 2 && session.Machine.MapVariables[0x18] == 8)
+        {
+            // The scene waits for a new button edge after the last line disappears.
+            return (session.State.LastButtons & Ff9Session.ConfirmButton) == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default(FieldInput);
+        }
+        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) or (504, 2910 or 2915, 11) or (914, 4470, 31) or (1006, 4660, 12 or 13) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x10, 0, 1);
         }
-        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) && !session.State.Actors[id].Pathing)
+        if ((session.State.Map, scenario, tag) is (207, 2060, 50) or (404, 2700, 13) or (916, 4442, 15) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x40, 0, -1);
         }
@@ -313,6 +318,11 @@ internal static class Ff9AutoPlayRoute
             // Walk around the southern edge of the marsh before heading north.
             return world.Steer(242176 - position.X, -243712 - position.Z);
         }
+        if (field.Map == 9000 && scenario == 4600 && position.Z > -196700)
+        {
+            // Clear the mountains south of Burmecia before turning west.
+            return world.Steer(243500 - position.X, -197500 - position.Z);
+        }
         (int X, int Z, int Tag) goal = (field.Map, scenario) switch
         {
             (9000, 2411) => (306700, -203720, 0x9895),
@@ -320,6 +330,8 @@ internal static class Ff9AutoPlayRoute
             (9000, 3700) when !session.Progress.Party.Contains(5) => (239319, -241340, 0x9d75),
             (9000, 3700) => (250880, -225024, 0x9b79),
             (9000, 3760) => (247064, -183102, 0x9679),
+            (9002, 4390) => (326089, -243870, 0x9d9d),
+            (9000, 4600) => (231307, -199773, 0x9871),
             _ => default
         };
         if (goal.Tag == 0)
@@ -368,6 +380,7 @@ internal static class Ff9AutoPlayRoute
             (614, 3165 or 3700) when field.Actors.GetValueOrDefault(13)?.Position.Y < 0 => new Vector3(3300, 0, 287),
             (751, 3800) when field.Actors[session.Machine.ControlId].Position.Z < 4250 => new Vector3(-1000, 5, 4450),
             (752, 3820) when field.Actors[session.Machine.ControlId].Position.Z < 3500 => new Vector3(1750, 0, 3840),
+            (759, 3880) when field.Actors[session.Machine.ControlId].Position.Y > -850 => new Vector3(1730, -919, 2500),
             (762, 3880) when field.Actors[session.Machine.ControlId].Position.Z < 0 => new Vector3(-1780, -781, 400),
             (813, 3760) => new Vector3(385, -600, -600),
             _ => null
@@ -385,6 +398,7 @@ internal static class Ff9AutoPlayRoute
             (51, 1410) => "12/2",
             (54, 1400 or 1410) => "4/3",
             (55, 1400 or 1410) => "7/2",
+            (57, 1500) => "7/2",
             (100, 1000) => "15/2",
             (101, 1000) => "16/2",
             (102, 1000) => "8/2",
@@ -562,7 +576,7 @@ internal static class Ff9AutoPlayRoute
             (753, 3850 or 3860) => "16/2",
             (758, 3870) => "9/2",
             (759, 3870) => "13/2",
-            (759, 3880) => "11/2",
+            (759, 3880) => "12/2",
             (761 or 762, 3880) => "7/2",
             (763, 3880) => "11/2",
             (800, 3740) => "6/2",
@@ -573,6 +587,55 @@ internal static class Ff9AutoPlayRoute
             (801, 3750) => "15/2",
             (801, 3760) => "18/2",
             (802, 3760) => "2/3",
+            (803, 4230) => "5/2",
+            (804, 4230) => "4/2",
+            (805, 4230) when position.X < 0 => "3/2",
+            (805 or 808, 4230) => "2/2",
+            (807, 4230) => "8/2",
+            (807, 4390) => "7/2",
+            (809, 4210) => "11/2",
+            (810, 4160) => "9/3",
+            (810, 4170) => "11/2",
+            (810, 4210) => "12/2",
+            (908, 4400) => "13/2",
+            (912, 4400) => "12/2",
+            (904, 4420) => "10/2",
+            (906, 4430) => "5/2",
+            (906, 4435) => "6/2",
+            (904, 4435) => "9/2",
+            (912, 4435) => "10/2",
+            (900, 4435) => "17/3",
+            (916, 4442) when position.Y < -1600 => "5/2",
+            (916, 4442) => "3/3",
+            (900, 4450) => "9/2",
+            (912, 4450) => "11/2",
+            (908, 4450) => "12/2",
+            (905, 4450 or 4455) => "10/2",
+            (913, 4450 or 4455) => "4/2",
+            (914, 4455) => "7/2",
+            (914, 4460) => "5/3",
+            (914, 4470) => "10/3",
+            (950, 4500) => "8/2",
+            (951, 4500) => "7/3",
+            (951, 4510) => "4/2",
+            (950, 4510) => "7/2",
+            (952, 4510) => "8/2",
+            (953, 4515) => "5/3",
+            (953, 4520) => "4/2",
+            (952, 4520) => "9/3",
+            (1001, 4660) => "4/2",
+            (1002, 4660) => FlagSet(0x0f16) ? "5/2" : "4/3",
+            (1003, 4660) => "4/2",
+            (1004, 4660) => "4/2",
+            (1006, 4660) when !FlagSet(0x0f17) => "5/2",
+            (1006, 4660) when position is { X: < 200, Y: > 1400 and < 1700 } => "8/3",
+            (1006, 4660) when position is { X: < 200, Y: > 700 and < 1150 } => "4/2",
+            (1006, 4660) => "9/3",
+            (1007, 4660) => FlagSet(0x0f17) ? "4/2" : "2/3",
+            (1005, 4660) => "5/2",
+            (1008, 4660) => "10/2",
+            (1009, 4660) => "3/2",
+            (1010, 4660) => "3/2",
             (615, 3140) => "5/2",
             _ => null
         };

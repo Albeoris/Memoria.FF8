@@ -19,6 +19,7 @@ internal enum BattleCondition : uint
     Confuse = 1 << 10,
     Berserk = 1 << 11,
     Stop = 1 << 12,
+    AutoLife = 1 << 13,
     Trance = 1 << 14,
     Defend = 1 << 15,
     Poison = 1 << 16,
@@ -44,25 +45,30 @@ public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical
     public int? MpDamage { get; init; }
 }
 
-public sealed class BattleUnit
+public sealed partial class BattleUnit
 {
     private readonly uint clearOnDeath;
 
     internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge)
     {
         Slot = slot;
-        clearOnDeath = catalog.Statuses[8].Clear;
         Position = position;
         Member = member;
+        (PermanentStatuses, ImmuneStatuses) = SupportStatuses();
+        clearOnDeath = catalog.Statuses[8].Clear & ~PermanentStatuses;
         Row = backAttack ? member.Row ^ 1 : member.Row;
-        Heading = 180;
+        Heading = backAttack ? 0 : 180;
         Level = member.Level;
         MaxHp = member.MaxHp;
         MaxMp = member.MaxMp;
         Hp = member.Hp;
         EnteredAlive = Hp > 0;
         Mp = member.Mp;
-        Status = (uint)member.Status;
+        Status = (uint)member.Status | PermanentStatuses;
+        if (Supports(SupportAbility.AutoLife))
+        {
+            Status |= (uint)BattleCondition.AutoLife;
+        }
         GaugeEnabled = gauge;
         Trance = gauge ? member.Trance : 0;
         Elements = new BattleElementDefense(0, 0, 0, 0);
@@ -88,20 +94,22 @@ public sealed class BattleUnit
 
         Weapon = catalog.Weapons[member.Equipment[0]];
         UpdateHealth();
+        StartsPaused = MotionPaused;
     }
 
-    internal BattleUnit(int slot, BattleSpawn spawn, BattleMonster monster, PartyCatalog catalog)
+    internal BattleUnit(int slot, BattleSpawn spawn, BattleMonster monster, PartyCatalog catalog, bool preemptive)
     {
         Slot = slot;
         clearOnDeath = catalog.Statuses[8].Clear & ~monster.PermanentStatuses;
         Position = slot;
-        Heading = (spawn.Rotation & 4095) % 360;
+        Heading = ((spawn.Rotation + (preemptive ? 180 : 0)) & 4095) % 360;
         Monster = monster;
         Row = 2;
         Level = monster.Level;
         MaxHp = Hp = monster.MaxHp;
         MaxMp = Mp = monster.MaxMp;
-        Status = monster.InitialStatuses | monster.PermanentStatuses;
+        PermanentStatuses = monster.PermanentStatuses;
+        Status = monster.InitialStatuses | PermanentStatuses;
         Elements = monster.Elements;
         ImmuneStatuses = monster.ImmuneStatuses;
         Dexterity = monster.Dexterity;
@@ -116,11 +124,13 @@ public sealed class BattleUnit
         HiddenMeshes = monster.Meshes[0];
         TargetBone = monster.CameraBones[3];
         UpdateHealth();
+        StartsPaused = MotionPaused;
     }
 
     public int Slot { get; }
     public int Position { get; }
-    public int Heading { get; }
+    public int Heading { get; private set; }
+    internal void FaceOpponent() => Heading = IsPlayer ? 180 : 0;
     public int Mask => 1 << Slot;
     public PartyMember? Member { get; }
     public BattleMonster? Monster { get; }
@@ -136,9 +146,11 @@ public sealed class BattleUnit
     public uint Status { get; internal set; }
     public bool GaugeEnabled { get; }
     public int Trance { get; internal set; }
+    public bool TranceModel { get; internal set; }
     public BattleElementDefense Elements { get; internal set; }
     public int ElementBoost { get; }
     public uint ImmuneStatuses { get; }
+    public uint PermanentStatuses { get; }
     internal int[] StatusTime { get; } = new int[32];
     internal int[] PulseTime { get; } = new int[32];
     public int Dexterity { get; }
@@ -153,6 +165,12 @@ public sealed class BattleUnit
     public int Atb { get; internal set; }
     public bool Targetable { get; internal set; }
     public BattleImpact? LastImpact { get; internal set; }
+
+    internal bool MotionPaused => Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop | BattleCondition.Freeze);
+    internal bool StartsPaused { get; }
+    internal int AnimationFrame { get; set; }
+    internal int TextureFrame { get; set; }
+    internal int VanishedMeshes => Has(BattleCondition.Vanish) ? Monster?.Meshes[1] ?? ushort.MaxValue : 0;
 
     public bool Hidden { get; internal set; }
     public bool ShadowVisible { get; internal set; } = true;
@@ -170,6 +188,9 @@ public sealed class BattleUnit
     public BattleKnockoutPose? Knockout { get; internal set; }
     internal bool FellFromLowHp { get; private set; }
     public bool Alive => Hp > 0 && !Has(BattleCondition.Death);
+    internal bool CanReact => Active && Alive && IsPlayer && !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop | BattleCondition.Freeze | BattleCondition.Jump);
+    internal BattleUnit? CoveredAlly { get; set; }
+    internal bool Covered { get; set; }
     public bool CanAct => Charging && !Has(BattleCondition.Venom | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Charging => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Stop | BattleCondition.Jump);
     internal bool CanFight => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop);

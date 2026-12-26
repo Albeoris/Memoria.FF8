@@ -118,7 +118,8 @@ public sealed partial class Ff9Session
             state.FormFlags = globals[101];
             state.Control = globals[190];
         }
-        World = resources.LoadWorld(map, state.Scenario >= 11090 ? 4 : 1, state.Scenario, state.FormFlags.Value);
+        ushort specialEncounterFlags = (ushort)(globals[194] | globals[198] << 8);
+        World = resources.LoadWorld(map, state.Scenario >= 11090 ? 4 : 1, state.Scenario, state.FormFlags.Value, specialEncounterFlags);
         state.ValidateMotion(World);
         state.ValidateSprites(World);
         state.ValidateWeather();
@@ -145,7 +146,7 @@ public sealed partial class Ff9Session
     {
         WorldState state = Progress.World!;
         UpdateWorldSprites(world, state);
-        state.AdvanceWeather(world, Machine.ControlId == 0 ? null : ConvertWorldAxes(Actor(Machine.ControlId).Position) / WorldGrid.FixedPointScale);
+        state.AdvanceWeather(world, WorldPlayer);
         WorldMotionProfile profile = world.Controllers[state.Control];
         // The script reads encounter eligibility from the previous movement sample.
         worldEncounterEnabled = controlled && profile.Encounters && state.Moved && state.TitlePhase(State.Frame) == 3 && WorldPosition?.Terrain.Topography != 52;
@@ -188,6 +189,12 @@ public sealed partial class Ff9Session
         return distance;
     }
 
+    public Vector3? WorldPlayer => World != null && Machine.ControlId != 0 && State.Actors.TryGetValue(Machine.ControlId, out FieldActor? actor)
+        ? ConvertWorldAxes(actor.Position) / WorldGrid.FixedPointScale
+        : null;
+
+    public int WorldRainStrength => WorldPlayer is Vector3 position ? WorldState.RainAt(position, Machine.Globals[102]) : 0;
+
     private void CheckWorldEncounter(WorldResources world, float distance)
     {
         WorldState state = Progress.World!;
@@ -213,10 +220,7 @@ public sealed partial class Ff9Session
         state.LastEncounter = scene;
         if (scene != 0)
         {
-            Progress.LastBattle = scene;
-            Progress.BattleFlags = 0;
-            Progress.BattleOptions = 0;
-            Battle = new Ff9Battle(resources.LoadBattle(scene), Progress, resources.Party, Machine.Globals);
+            StartFieldBattle(scene, 0, random: true);
         }
     }
 

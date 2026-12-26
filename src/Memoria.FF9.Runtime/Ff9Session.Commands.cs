@@ -20,6 +20,12 @@ public sealed partial class Ff9Session
         FieldActor owner = Actor(actor.Id);
         switch (opcode)
         {
+            case 0xae:
+                State.QuadMist = QuadMistMatch.Open(Progress, resources.CardRules, (ushort)args.UInt16());
+                return EventResult.Stop;
+            case 0xaf:
+                Progress.ClearCards();
+                break;
             case 0xb7:
             case 0xb8:
                 if (World != null)
@@ -58,6 +64,14 @@ public sealed partial class Ff9Session
             case 0x28:
                 DispatchMovie(args.Byte(), args.UInt16(), args.Byte());
                 break;
+            case 0xac:
+            {
+                // A disc request yields its owner and changes field at the end of the tick.
+                int destination = args.UInt16();
+                Progress.DiscIndex = destination >> 14;
+                nextMap = destination & 0x3fff;
+                return EventResult.Yield;
+            }
             case 0x2b:
                 nextMap = args.UInt16();
                 return EventResult.Stop;
@@ -300,7 +314,10 @@ public sealed partial class Ff9Session
                 WaitForDialog(actor, args.Byte());
                 return EventResult.Yield;
             case 0x8e:
-                State.Dialogs.Clear();
+                foreach ((int window, DialogState dialog) in State.Dialogs)
+                {
+                    dialog.Raise(window);
+                }
                 break;
             case 0x23:
                 return Walk(owner, args.Int16(), args.Int16());

@@ -51,6 +51,8 @@ public sealed class FieldEncounterState
 
 public sealed partial class Ff9Session
 {
+    public bool RandomEncounter { get; private set; }
+
     private void CheckFieldEncounter(float distance)
     {
         FieldEncounterState encounters = State.Encounters;
@@ -67,12 +69,17 @@ public sealed partial class Ff9Session
         Progress.LastFieldEncounter = scene;
         if (scene != 0)
         {
-            StartFieldBattle(scene, 0);
+            StartFieldBattle(scene, 0, random: true);
         }
     }
 
-    private void StartFieldBattle(int encounter, int options)
+    private void StartFieldBattle(int encounter, int options, bool random = false)
     {
+        RandomEncounter = random;
+        if (World != null)
+        {
+            Progress.RainStrength = WorldRainStrength >> 4;
+        }
         Progress.BattleOptions = options;
         Progress.BattleFlags = encounter & 0x8000;
         Progress.LastBattle = encounter & 0x7fff;

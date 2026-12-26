@@ -111,7 +111,8 @@ internal sealed partial class Ff9BattleEffectNative
     private sealed class Actor
     {
         private readonly Ff9BattleEffectRig rig;
-        private readonly Vector3 origin;
+        private Vector3 origin;
+        private int frame;
         private int motion;
         private int motionFrame;
         private bool hidden;
@@ -127,16 +128,18 @@ internal sealed partial class Ff9BattleEffectNative
         public Vector3 Position { get; private set; }
         public int Radius => Unit.Monster?.Radius ?? 256;
         public bool Modified { get; private set; }
+        public bool? TranceModel { get; set; }
         public Ff9BattleEffectPose? SequencePose { get; set; }
 
-        public Actor(Ff9BattleEffectRig rig, BattleUnit unit, int players, BattlePattern pattern)
+        public Actor(Ff9BattleEffectRig rig, BattleUnit unit, int players, BattlePattern pattern, int frame)
         {
+            this.frame = frame;
             this.rig = rig;
             Unit = unit;
-            motion = unit.StandAnimation;
+            motion = Ff9BattlePose.DefaultIdle(unit);
             hidden = unit.Hidden;
             hiddenMeshes = unit.HiddenMeshes;
-            origin = Ff9BattlePose.Origin(unit, players, pattern);
+            origin = Ff9BattlePose.Origin(unit, players, pattern, frame);
             Position = origin;
         }
 
@@ -158,12 +161,20 @@ internal sealed partial class Ff9BattleEffectNative
 
         public void Advance()
         {
-            motionFrame++;
+            if (!Unit.MotionPaused)
+            {
+                motionFrame++;
+            }
+            if (Unit.Has(BattleCondition.Float))
+            {
+                origin.Y = Ff9BattlePose.FloatY(++frame);
+                Position = Position with { Y = origin.Y };
+            }
         }
 
         public Vector3 Joint(int bone)
         {
-            return rig.Joint(Unit, SequencePose ?? Pose(), bone);
+            return rig.Joint(Unit, SequencePose ?? Pose(), bone, TranceModel);
         }
 
         public int Handle(int operation, int a, int b, int c, nint address)
@@ -190,7 +201,7 @@ internal sealed partial class Ff9BattleEffectNative
                     };
                     break;
                 case 5:
-                    int scale = SequencePose?.Scale ?? Unit.Scale;
+                    int scale = Ff9BattlePose.Scale(Unit, SequencePose?.Scale);
                     Marshal.WriteInt32(address, scale);
                     Marshal.WriteInt32(address, 4, scale);
                     Marshal.WriteInt32(address, 8, scale);
@@ -203,7 +214,7 @@ internal sealed partial class Ff9BattleEffectNative
                     motionFrame = a;
                     break;
                 case 12:
-                    motion = a;
+                    motion = a == -1 ? Ff9BattlePose.DefaultIdle(Unit) : (byte)a;
                     motionFrame = 0;
                     break;
                 case 14 when a == 0:
@@ -248,7 +259,7 @@ internal sealed partial class Ff9BattleEffectNative
                     }
                     break;
                 case 26:
-                    return rig.Model(Unit).Nodes.Count(node => node.ParentIndex == 0 && node.Name.Contains("mesh", StringComparison.Ordinal));
+                    return rig.Model(Unit, TranceModel).Nodes.Count(node => node.ParentIndex == 0 && node.Name.Contains("mesh", StringComparison.Ordinal));
                 case 27:
                     color = Vector3.Zero;
                     weaponColor = Vector3.Zero;

@@ -12,7 +12,7 @@ From the product root on Windows, regenerate every supported variant:
 pwsh -File tools/Update-Shaders.ps1
 ```
 
-This restores `dotnet-mgfxc` 3.8.5.1 from `.config/dotnet-tools.json`, compiles `Triangles.fx`, `FrameDifference.fx`, `TitleScene.fx` and `MeteorScene.fx` for `DirectX_12` and `Vulkan`, and records source hashes, output hashes, profiles and compiler version in [shader-manifest.json](../../tools/shader-manifest.json). Source hashes use UTF-8 without a BOM and normalized LF line endings so checkout conventions do not invalidate them; output hashes cover the exact binary bytes. Commit the sources, eight artifacts and manifest together. Outputs contain no debug information or generation timestamps. Repeating generation with unchanged inputs produces the same artifact hashes.
+This restores `dotnet-mgfxc` 3.8.5.1 from `.config/dotnet-tools.json`, compiles `Triangles.fx`, `FrameDifference.fx`, `SceneFeedback.fx`, `TitleScene.fx` and `MeteorScene.fx` for `DirectX_12` and `Vulkan`, and records source hashes, output hashes, profiles and compiler version in [shader-manifest.json](../../tools/shader-manifest.json). Source hashes use UTF-8 without a BOM and normalized LF line endings so checkout conventions do not invalidate them; output hashes cover the exact binary bytes. Commit the sources, ten artifacts and manifest together. Outputs contain no debug information or generation timestamps. Repeating generation with unchanged inputs produces the same artifact hashes.
 
 The `.dx12.mgfxo` and `.vulkan.mgfxo` files contain the Direct3D 12 and Vulkan variants. Each host embeds its own variant under the existing logical resource name. Runtime packages consume committed blobs and require no compiler or graphics SDK.
 
@@ -26,7 +26,7 @@ pwsh -File tools/Update-Shaders.ps1 -Check
 
 Validation checks the complete required inventory, the pinned compiler identity, source and artifact hashes, and the MGFX binary header's backend profile. It fails if a source or compiled payload changes without regeneration, or a payload from another backend is substituted. It does not require a graphics device or run gameplay tests. Compilation and hash validation do not establish visual equivalence; exercise each host's renderer separately.
 
-`pwsh -File tools/Test-Shaders.ps1` exercises validation with isolated temporary fixtures, including changed sources, missing profiles, compiler drift, line ending changes and a Direct3D 12 payload substituted for Vulkan. On Windows after tool restore, add `-Compile` to check that all eight artifacts reproduce byte-for-byte from a different source directory.
+`pwsh -File tools/Test-Shaders.ps1` exercises validation with isolated temporary fixtures, including changed sources, missing profiles, compiler drift, line ending changes and a Direct3D 12 payload substituted for Vulkan. On Windows after tool restore, add `-Compile` to check that all ten artifacts reproduce byte-for-byte from a different source directory.
 
 After publishing each Windows host, the distribution checker validates the actual shipped resources without loading MonoGame or creating a graphics device:
 

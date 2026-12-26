@@ -36,6 +36,7 @@ internal sealed partial class Ff9BattleEffectNative
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
     public int SignalFrame { get; private set; } = -1;
     public int StartFrame { get; private set; }
+    public int? TranceChangeFrame { get; private set; }
     public Vector3 Target { get; }
     public int TargetSlot { get; }
     public bool Overlay { get; private set; }
@@ -47,7 +48,7 @@ internal sealed partial class Ff9BattleEffectNative
         int players = battle.Units.Count(unit => unit.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
         rig ??= new Ff9BattleEffectRig(resources);
-        actors = battle.Units.ToDictionary(unit => unit.Mask, unit => new Actor(rig, unit, players, formation));
+        actors = battle.Units.ToDictionary(unit => unit.Mask, unit => new Actor(rig, unit, players, formation, battle.Frame));
     }
 
     public Ff9BattleEffectNative(Ff9Resources resources, Ff9BattleEffectRig rig, Ff9Battle battle, BattleAction action, BattleEffectCue cue, int reflectors = 0) : this(resources, battle, rig)
@@ -143,6 +144,13 @@ internal sealed partial class Ff9BattleEffectNative
                     return frames;
                 }
 
+                // The native frame index is independent of request and loading ticks.
+                if (action?.Kind == BattleActionKind.Trance && counter == 75 && TranceChangeFrame == null)
+                {
+                    TranceChangeFrame = frames.Count;
+                    Actor actor = actors[1 << action.Slot];
+                    actor.TranceModel = actor.Unit.Has(BattleCondition.Trance);
+                }
                 if (StartFrame == 0 && send(8) != 0)
                 {
                     sequence?.Ready(index, frames.Count + 1);
@@ -305,8 +313,10 @@ internal sealed partial class Ff9BattleEffectNative
                     return 0;
                 case 121:
                     return battle.ActiveMask & 15;
+                case 122:
+                    return (int)battle.StartType;
                 case 123:
-                    return actors.Values.Count(actor => actor.Unit.IsPlayer == (a == 0) && actor.Unit.Alive);
+                    return actors.Values.Count(actor => actor.Unit.IsPlayer && actor.Unit.Active && actor.Unit.Alive && !actor.Unit.Has(BattleCondition.Jump));
                 case 124:
                     return cameraNumber;
                 case 125:

@@ -20,6 +20,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
     private int shadowModel;
     private readonly CameraSpaceMesh cameraMesh = new();
     public Vector2? PromptAnchor { get; private set; }
+    public Vector2? PlayerPosition { get; private set; }
 
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
     {
@@ -63,6 +64,11 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         DrawTerrain(target, world, session.State.Frame, view);
         DrawActors(target, session, view);
         DrawSprites(target, world, state, view);
+        int strength = session.WorldRainStrength;
+        if (strength > 0 && session.WorldPlayer is Vector3 player)
+        {
+            DrawRain(target, view, player, strength, session.State.Frame);
+        }
     }
 
     private static Vector3 WorldPosition(FieldActor actor)
@@ -111,6 +117,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
     private void DrawActors(ITriangleRenderer target, Ff9Session session, View view)
     {
         PromptAnchor = null;
+        PlayerPosition = null;
         poses.Clear();
         foreach ((int id, FieldActor actor) in session.State.Actors)
         {
@@ -137,6 +144,11 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             Matrix4x4 transform = pose.Root * view.Transform;
             if (session.Machine.ControlId == id)
             {
+                Vector3 ground = Vector3.Transform(position, view.Transform);
+                if (ground.Z >= 1)
+                {
+                    PlayerPosition = view.Project(new CameraSpaceVertex(ground, Vector2.Zero)).Position;
+                }
                 Vector3 top = position;
                 foreach (Matrix4x4 joint in pose.Bones)
                 {

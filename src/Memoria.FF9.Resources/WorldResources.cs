@@ -33,7 +33,7 @@ public sealed partial class Ff9Resources
     }
 
     /// <summary>Loads the map index and localized world event. Geometry is resolved on first access per block.</summary>
-    public WorldResources LoadWorld(int eventId = 9000, int disc = 1, int scenario = 0, byte formFlags = 0)
+    public WorldResources LoadWorld(int eventId = 9000, int disc = 1, int scenario = 0, byte formFlags = 0, ushort specialEncounterFlags = 0)
     {
         if (disc is not (1 or 4))
         {
@@ -49,7 +49,7 @@ public sealed partial class Ff9Resources
         byte[] areas = ReadBytes(embedded, $"embeddedasset/text/{Language}/etc/worldloc.mes");
         string[] names = Encoding.UTF8.GetString(areas).Split("[ENDN]", StringSplitOptions.None);
         worldTables ??= ReadWorldTables();
-        return new WorldResources(Bundle(3), embedded, disc, eventId, ReadEvent("world", eventId), FieldMessages.Parse(text), names, worldTables, scenario, formFlags);
+        return new WorldResources(Bundle(3), embedded, disc, eventId, ReadEvent("world", eventId), FieldMessages.Parse(text), names, worldTables, scenario, formFlags, specialEncounterFlags);
     }
 
     private WorldTables ReadWorldTables()
@@ -125,7 +125,7 @@ public sealed partial class WorldResources
     public IReadOnlyList<int> Zones { get; }
     public IReadOnlyList<byte> Map => map;
 
-    internal WorldResources(UnityArchive archive, UnityArchive embedded, int disc, int eventId, byte[] script, IReadOnlyDictionary<int, string> messages, string[] names, WorldTables tables, int scenario, byte formFlags)
+    internal WorldResources(UnityArchive archive, UnityArchive embedded, int disc, int eventId, byte[] script, IReadOnlyDictionary<int, string> messages, string[] names, WorldTables tables, int scenario, byte formFlags, ushort specialEncounterFlags)
     {
         this.archive = archive;
         this.embedded = embedded;
@@ -143,8 +143,8 @@ public sealed partial class WorldResources
         }
         AreaNames = Array.AsReadOnly(names[..tables.Zones.Length]);
         Zones = Array.AsReadOnly(tables.Zones);
-        byte[] image = ReadDiscImage();
-        encounters = WorldEncounter.ReadImage(image);
+        byte[] image = ReadDiscImage(mirror: true);
+        encounters = WorldEncounter.ReadImage(image, specialEncounterFlags);
         Emitters = WorldEmitter.ReadImage(image);
         TextureAnimations = WorldTextureAnimations.ReadImage(image);
         ModelIndex = new WorldModelIndex(ReadDiscFile(WorldDiscFile.HorizontalIndex), vertical: false);

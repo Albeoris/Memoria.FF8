@@ -9,6 +9,7 @@ $compilerVersion = '3.8.5.1'
 $sources = @(
     'src/Memoria.FF8.App/Shaders/Triangles.fx',
     'src/Memoria.FF8.App/Shaders/FrameDifference.fx',
+    'src/Memoria.FF8.App/Shaders/SceneFeedback.fx',
     'src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx',
     'src/Memoria.FF8.TitleScene/Shaders/MeteorScene.fx'
 )

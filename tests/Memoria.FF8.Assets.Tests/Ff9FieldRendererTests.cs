@@ -11,6 +11,56 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class Ff9FieldRendererTests
 {
     [Fact]
+    public void WorldRainKeepsTheCameraAndFrameStableAndPremultipliesAfterInterpolation()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        Vector3 player = new Vector3(30986, 101, -23243) / 32;
+        Memoria.FF9.Runtime.WorldCamera camera = new(player + new Vector3(0, 7, 12), player, 45, 50, 140, resources.LoadWorld().Weather[0]);
+        Ff9WorldRenderer.View view = new(camera, 640, 448);
+        Ff9WorldRenderer renderer = new(resources);
+        Capture capture = new();
+        int strength = WorldState.RainAt(player, 0);
+        renderer.DrawRain(capture, view, player, strength, 10);
+        var first = capture.Triangles.ToArray();
+        Assert.NotEmpty(first);
+        Assert.Contains(first, vertex => vertex.Vertex.Color.W == 0);
+        Assert.Contains(first, vertex => vertex.Vertex.Color.X is > 0 and < 0.25f);
+        Assert.All(first, vertex =>
+        {
+            Assert.True(vertex.Material.PremultiplyAlpha);
+            Assert.Equal(TriangleBlend.Add, vertex.Material.Blend);
+            Assert.Equal(TriangleDepthComparison.Always, vertex.Material.DepthComparison);
+        });
+        capture.Triangles.Clear();
+        renderer.DrawRain(capture, view, player, strength, 10);
+        Assert.Equal(first, capture.Triangles);
+        capture.Triangles.Clear();
+        renderer.DrawRain(capture, view, player, strength, 11);
+        Assert.NotEqual(first, capture.Triangles);
+    }
+
+    [Fact]
+    public void WorldSpritesUsePremultipliedSamplesIncludingTheNonAbrPass()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX shader resources.");
+        using Ff9Resources resources = new(path);
+        WorldResources world = resources.LoadWorld();
+        TriangleMaterial[] modes = Enumerable.Range(0, 5).Select(index => Ff9WorldRenderer.SpriteMaterial(world.SpritePass(index))).ToArray();
+        Assert.All(modes, mode =>
+        {
+            Assert.True(mode.PremultiplyAlpha);
+            Assert.False(mode.DepthWrite);
+            Assert.Equal(0, mode.MinimumAlpha);
+        });
+        Assert.Equal([TriangleBlend.Alpha, TriangleBlend.Add, TriangleBlend.Subtract, TriangleBlend.Add, TriangleBlend.PremultipliedAlpha], modes.Select(mode => mode.Blend));
+        Assert.All(modes[..4], mode => Assert.Equal(TriangleDepthComparison.LessEqual, mode.DepthComparison));
+        Assert.Equal(TriangleDepthComparison.Always, modes[4].DepthComparison);
+    }
+
+    [Fact]
     public void InstalledLayerPassesKeepTheirOwnQueueBlendAndDepthState()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

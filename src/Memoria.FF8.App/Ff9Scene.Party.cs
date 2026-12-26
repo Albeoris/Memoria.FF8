@@ -73,7 +73,39 @@ internal sealed partial class Ff9Scene
         text.DrawLineClipped(batch, funds, size, new Vector2(right.Left + margin * 2, footer.Top + margin), Accent, footer);
 
         bool browsing = menu.Page is PartyPage.Inventory or PartyPage.Target or PartyPage.Equipment;
-        if (browsing)
+        if (menu.Page == PartyPage.Support)
+        {
+            int[] skills = menu.Choices(resources.Party, progress);
+            int selected = skills[menu.Cursor];
+            hint = FieldMessages.PlainText(resources.SupportHelp.ElementAtOrDefault(selected) ?? resources.SupportNames[selected]);
+            Panel(left, margin);
+            Portrait(left, member, false);
+            int top = left.Top + row * 4;
+            int count = Math.Max(1, (left.Bottom - top - margin) / row);
+            int first = Math.Clamp(menu.Cursor - count / 2, 0, Math.Max(0, skills.Length - count));
+            for (int i = first; i < Math.Min(skills.Length, first + count); i++)
+            {
+                int id = skills[i];
+                int cost = resources.Party.Support[id].Cost;
+                bool enabled = member.HasSupport((SupportAbility)id);
+                bool active = menu.Cursor == i;
+                int y = top + row * (i - first);
+                Color color = !enabled && cost > member.Capacity ? Color.Gray : active ? Accent : Color.White;
+                if (active)
+                {
+                    general.Draw(batch, "cursor_hand_choice", new Rectangle(left.Left - margin, y, 3 * margin, 2 * margin));
+                }
+                IconSheet().Draw(batch, enabled ? "skill_stone_on" : "skill_stone_off", new Rectangle(left.Left + 2 * margin, y, row, row));
+                string label = FieldMessages.PlainText(resources.SupportNames[id]);
+                text.DrawLineClipped(batch, label, size, new Vector2(left.Left + 3 * margin + row, y), color, left);
+                text.DrawLineClipped(batch, cost.ToString(), size, new Vector2(left.Right - row * 2, y), color, left);
+            }
+            Row(right, 0, "Support", true);
+            Row(right, 2, $"Stones   {member.Capacity}/{member.MaxCapacity}", false, 0.9f);
+            Row(right, 4, member.HasSupport((SupportAbility)selected) ? $"{confirm}  Disable" : $"{confirm}  Enable", false, 0.8f);
+            Row(right, 5, $"{cancel}  Back", false, 0.8f);
+        }
+        else if (browsing)
         {
             int[] options = menu.Choices(resources.Party, progress);
             int count = Math.Max(1, (right.Height - margin * 2) / row);
@@ -100,6 +132,10 @@ internal sealed partial class Ff9Scene
         Rectangle help = new(footer.Left + margin, footer.Top + margin / 2, left.Width - 2 * margin, footer.Height - margin);
         text.DrawWrappedClipped(batch, hint, size * 0.8f, new Vector2(help.Left, help.Top), help.Width, Color.White, help);
 
+        if (menu.Page == PartyPage.Support)
+        {
+            return;
+        }
         if (menu.Page is PartyPage.Gear or PartyPage.Equipment or PartyPage.Status)
         {
             Panel(left, margin);

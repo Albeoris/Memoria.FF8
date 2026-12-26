@@ -15,6 +15,11 @@ internal sealed partial class Ff9Scene
         int margin = Math.Max(4, (int)(6 * scale));
         string confirm = keyboard.BindingHint(ControlAction.Confirm);
         string cancel = keyboard.BindingHint(ControlAction.Cancel);
+        if (battleEntry != null)
+        {
+            DrawStatus(session, keyboard, bounds, paused, false, margin, size);
+            return;
+        }
         if (session.GameOver)
         {
             DrawPanel("Game Over", bounds, bounds.Center.Y + margin * 2, margin, size * 1.5f, Color.White);
@@ -28,6 +33,10 @@ internal sealed partial class Ff9Scene
         else if (session.Battle is { } battle)
         {
             DrawBattle(session, battle, keyboard, bounds, size, margin, confirm, cancel);
+        }
+        else if (session.State.QuadMist is { } cards)
+        {
+            DrawQuadMist(cards, session.Progress, keyboard, bounds, confirm, cancel);
         }
         else if (session.State.Selection is { } selection)
         {
@@ -60,7 +69,7 @@ internal sealed partial class Ff9Scene
                 bottom = DrawPanel($"Keep the default name    {confirm}", bounds, bottom, margin, size, Color.White);
             }
 
-            foreach (DialogState dialog in session.State.Dialogs.Values)
+            foreach (DialogState dialog in session.State.DialogsInDrawOrder())
             {
                 DialogPage page = session.Field.Page(dialog.TextId, dialog.Page);
                 string source = dialog.Step is int step ? page.Source[..page.Steps[step].VisibleLength] : page.Source;
@@ -78,6 +87,11 @@ internal sealed partial class Ff9Scene
             }
         }
 
+        DrawStatus(session, keyboard, bounds, paused, automatic, margin, size);
+    }
+
+    private void DrawStatus(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic, int margin, float size)
+    {
         string? status = paused ? $"Paused    {keyboard.BindingHint(ControlAction.Pause)}  Resume" : notice;
         if (automatic && session.Battle != null && !combat.Opening && status == null)
         {
@@ -129,6 +143,7 @@ internal sealed partial class Ff9Scene
         }
 
         int gap = margin;
+        DrawCountdown(bounds, size);
         DrawImpacts(battle, bounds, size);
         int row = (int)Math.Ceiling(size * 1.45f);
         int width = (bounds.Width - 3 * margin) / 2;

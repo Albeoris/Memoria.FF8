@@ -23,9 +23,15 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    public void UpdateBattleAudio(Ff9Battle? battle, TimeSpan elapsed, bool pause)
+    public void UpdateAudio(Ff9Session session, Ff9FieldAudio? fieldAudio, TimeSpan elapsed, bool pause)
     {
-        PrepareBattleAudio(battle);
+        PrepareBattleAudio(session.Battle);
+        if (battleAudio is { MusicSelected: false } && battleEntry is not { MusicDue: false })
+        {
+            int? track = resources.ReadEncounterMusic(session.World != null).Track(session.State.Map, battleAudio.Battle.Resources.Id);
+            battleAudio.StartMusic(track, fieldAudio?.MusicId);
+        }
+        fieldAudio?.Update(elapsed, pause || ShowingResult || battleAudio is { ReplacesMusic: true }, pauseEffects: battleAudio is { MusicSelected: true });
         battleAudio?.Update(elapsed, pause);
     }
 
@@ -41,6 +47,18 @@ internal sealed class Ff9BattleAudio : IDisposable
     private readonly Ff9FieldAudio voices;
 
     public Ff9Battle Battle { get; }
+    public bool MusicSelected { get; private set; }
+    public bool ReplacesMusic { get; private set; }
+
+    public void StartMusic(int? track, int? current)
+    {
+        MusicSelected = true;
+        if (track.HasValue && track != current)
+        {
+            ReplacesMusic = true;
+            voices.Dispatch(new FieldSound(0, track.Value, 0, 0, 0));
+        }
+    }
 
     public Ff9BattleAudio(Ff9Battle battle, PcmAudioOutput output, string tools, Action<Exception> report)
     {
@@ -52,6 +70,14 @@ internal sealed class Ff9BattleAudio : IDisposable
     public void Update(TimeSpan elapsed, bool pause)
     {
         voices.Update(elapsed, pause);
+    }
+
+    public void PlayEncounter()
+    {
+        for (int id = 636; id >= 634; id--)
+        {
+            voices.Dispatch(new FieldSound(0xd000, id, 0, 128, 127));
+        }
     }
 
     public void Dispose()

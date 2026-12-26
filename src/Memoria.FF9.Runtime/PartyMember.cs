@@ -36,12 +36,55 @@ public sealed class PartyMember
     public int[] Commands { get; set; } = [];
     public int[] Abilities { get; set; } = [];
     public int[] AbilityPoints { get; set; } = [];
+    public ulong EquippedSupport { get; set; }
     public int BaseCharacterId { get; set; }
     public ushort DexterityGrowth { get; set; }
     public ushort StrengthGrowth { get; set; }
     public ushort MagicGrowth { get; set; }
     public ushort SpiritGrowth { get; set; }
     public ushort CapacityGrowth { get; set; }
+
+    public bool HasSupport(SupportAbility ability)
+    {
+        return (uint)ability < 64 && (EquippedSupport & (1UL << (int)ability)) != 0;
+    }
+
+    public bool ToggleSupport(PartyCatalog catalog, SupportAbility ability)
+    {
+        int index = (int)ability;
+        if ((uint)index >= catalog.Support.Length || !Abilities.Contains(catalog.Abilities.Length + index))
+        {
+            return false;
+        }
+        int cost = catalog.Support[index].Cost;
+        if (!HasSupport(ability) && cost > Capacity)
+        {
+            return false;
+        }
+        EquippedSupport ^= 1UL << index;
+        Capacity += HasSupport(ability) ? -cost : cost;
+        UpdateLimits(catalog, false);
+        return true;
+    }
+
+    private (ulong Equipped, int Free) ResolveSupport(PartyCatalog catalog)
+    {
+        int free = MaxCapacity;
+        ulong accepted = 0;
+        ulong pending = EquippedSupport;
+        while (pending != 0)
+        {
+            int index = System.Numerics.BitOperations.TrailingZeroCount(pending);
+            int cost = catalog.Support[index].Cost;
+            if (cost <= free && Abilities.Contains(catalog.Abilities.Length + index))
+            {
+                accepted |= 1UL << index;
+                free -= cost;
+            }
+            pending &= pending - 1;
+        }
+        return (accepted, free);
+    }
 
     internal void Validate(PartyCatalog catalog)
     {
@@ -87,6 +130,10 @@ public sealed class PartyMember
         {
             throw new InvalidDataException($"Invalid ability progress or base character for party member {Slot}.");
         }
+        if (EquippedSupport != 0 && ResolveSupport(catalog) != (EquippedSupport, Capacity))
+        {
+            throw new InvalidDataException($"Invalid equipped support abilities for party member {Slot}.");
+        }
     }
 
     internal void LevelUp(PartyCatalog catalog, int scenario)
@@ -126,20 +173,13 @@ public sealed class PartyMember
             BaseCharacterId = CharacterId;
         }
         PartyBaseStats stats = catalog.BaseStats[BaseCharacterId];
-        PartyLevel growth = catalog.Levels[Level - 1];
         Dexterity = stats.Dexterity + Level / 10 + DexterityGrowth / 32;
-        Strength = stats.Strength + Level * 3 / 10 + StrengthGrowth / 32;
-        Magic = stats.Magic + Level * 3 / 10 + MagicGrowth / 32;
+        Strength = BasePower(stats.Strength, StrengthGrowth);
+        Magic = BasePower(stats.Magic, MagicGrowth);
         Spirit = stats.Spirit + Level * 3 / 20 + SpiritGrowth / 32;
         if (rebuild)
         {
-            int used = MaxCapacity - Capacity;
             MaxCapacity = Math.Min(99, stats.Capacity + Level * 4 / 10 + CapacityGrowth / 32);
-            Capacity = Math.Max(0, MaxCapacity - used);
-            MaxHp = Math.Min(9999, growth.HpFactor * Math.Min(Strength, catalog.StatLimits[1]) / 50);
-            MaxMp = Math.Min(999, growth.MpFactor * Math.Min(Magic, catalog.StatLimits[2]) / 100);
-            Hp = initialize ? MaxHp : Math.Min(Hp, MaxHp);
-            Mp = initialize ? MaxMp : Math.Min(Mp, MaxMp);
         }
         int weapon = Equipment[0];
         Attack = weapon == 255 ? 0 : catalog.Weapons[weapon].Power;
@@ -179,6 +219,8 @@ public sealed class PartyMember
         Abilities = MenuType < catalog.Learnable.Length
             ? catalog.Learnable[MenuType].Where((row, i) => row.Id != 0 && (abilities.Contains(row.Id) || row.MaxAp > 0 && AbilityPoints[i] >= row.MaxAp)).Select(row => row.Id).ToArray()
             : [];
+        (EquippedSupport, Capacity) = ResolveSupport(catalog);
+        UpdateLimits(catalog, initialize);
         int shape = catalog.Items[weapon].Shape;
         SerialId = catalog.SlotCharacters[Slot][(Category >> 4) & 1] switch
         {
@@ -190,5 +232,28 @@ public sealed class PartyMember
             10 when scenario is >= 1500 and < 1600 => 17,
             _ => catalog.Profiles[Slot].SerialId
         };
+    }
+
+    private int BasePower(int value, int growth) => value + Level * 3 / 10 + growth / 32;
+
+    private void UpdateLimits(PartyCatalog catalog, bool initialize)
+    {
+        PartyBaseStats stats = catalog.BaseStats[BaseCharacterId];
+        PartyLevel growth = catalog.Levels[Level - 1];
+        int strength = Math.Min(BasePower(stats.Strength, StrengthGrowth), catalog.StatLimits[1]);
+        int magic = Math.Min(BasePower(stats.Magic, MagicGrowth), catalog.StatLimits[2]);
+        MaxHp = Math.Min(9999, Increase(growth.HpFactor * strength / 50, SupportAbility.Hp10, SupportAbility.Hp20));
+        MaxMp = Math.Min(999, Increase(growth.MpFactor * magic / 100, SupportAbility.Mp10, SupportAbility.Mp20));
+        Hp = initialize ? MaxHp : Math.Min(Hp, MaxHp);
+        Mp = initialize ? MaxMp : Math.Min(Mp, MaxMp);
+
+        int Increase(int value, SupportAbility ten, SupportAbility twenty)
+        {
+            if (HasSupport(ten))
+            {
+                value += value / 10;
+            }
+            return HasSupport(twenty) ? value + value / 5 : value;
+        }
     }
 }

@@ -26,6 +26,7 @@
     <EmbeddedResource Include="Artwork/WeaponIcons.dds" LogicalName="Memoria.FF8.Artwork.WeaponIcons.dds" />
     <EmbeddedResource Include="Shaders/Triangles.vulkan.mgfxo" LogicalName="Memoria.FF8.Shaders.Triangles.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
     <EmbeddedResource Include="Shaders/FrameDifference.vulkan.mgfxo" LogicalName="Memoria.FF8.Shaders.FrameDifference.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
+    <EmbeddedResource Include="Shaders/SceneFeedback.vulkan.mgfxo" LogicalName="Memoria.FF8.Shaders.SceneFeedback.mgfxo" Condition="'$(MemoriaGraphicsBackend)' == 'Vulkan'" />
     <ProjectReference Include="../Memoria.FF8.Mods/Memoria.FF8.Mods.csproj" />
     <Using Include="System.IO" />
     <PackageReference Include="MonoGame.Framework.Native" />
@@ -57,6 +58,7 @@
   <ItemGroup Condition="'$(MemoriaGraphicsBackend)' == 'Direct3D12'">
     <EmbeddedResource Include="Shaders/Triangles.dx12.mgfxo" LogicalName="Memoria.FF8.Shaders.Triangles.mgfxo" />
     <EmbeddedResource Include="Shaders/FrameDifference.dx12.mgfxo" LogicalName="Memoria.FF8.Shaders.FrameDifference.mgfxo" />
+    <EmbeddedResource Include="Shaders/SceneFeedback.dx12.mgfxo" LogicalName="Memoria.FF8.Shaders.SceneFeedback.mgfxo" />
   </ItemGroup>
   <!-- The Windows hosts ship the native libraries without their separate package symbols. -->
   <Target Name="ExcludeWindowsGameHostNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(RuntimeIdentifier)' == 'win-x64'">

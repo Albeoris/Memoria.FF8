@@ -241,6 +241,7 @@ public sealed partial class GameProgress
     public int LastFieldEncounter { get; set; }
     public int BattleResult { get; set; }
     public int RainStrength { get; set; }
+    public int DiscIndex { get; set; }
     public GameplayRandom Random { get; set; } = new();
     public Dictionary<int, string> Names { get; set; } = [];
     public PartyState Party { get; set; } = new();

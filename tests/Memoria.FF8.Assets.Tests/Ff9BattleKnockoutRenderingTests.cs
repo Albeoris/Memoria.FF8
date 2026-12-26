@@ -166,6 +166,7 @@ public sealed class Ff9BattleKnockoutRenderingTests
         }
         Assert.NotEmpty(sink.Rain);
         TriangleVertex[] first = [.. sink.Rain];
+        Assert.Equal(130 / (4 * 255f), first.Max(vertex => vertex.Color.Z), 6);
         renderer.Draw(sink, battle, 640, 440);
         Assert.Equal(first, sink.Rain);
         progress.RainStrength = 31;

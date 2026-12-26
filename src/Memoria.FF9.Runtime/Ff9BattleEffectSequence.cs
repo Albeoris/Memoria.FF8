@@ -42,13 +42,13 @@ internal sealed class Ff9BattleEffectSequence
         unit = battle.Units.First(actor => actor.Slot == action.Slot);
         int players = battle.Units.Count(actor => actor.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
-        origin = Ff9BattlePose.Origin(unit, players, formation);
+        origin = Ff9BattlePose.Origin(unit, players, formation, battle.Frame);
         int count = 0;
         foreach (BattleUnit actor in battle.Units)
         {
             if ((action.TargetMask & actor.Mask) != 0)
             {
-                target += Ff9BattlePose.Origin(actor, players, formation);
+                target += Ff9BattlePose.Origin(actor, players, formation, battle.Frame);
                 count++;
             }
         }

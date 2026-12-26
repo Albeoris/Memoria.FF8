@@ -4,6 +4,13 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
+public enum BattleStartType : byte
+{
+    BackAttack,
+    Preemptive,
+    Normal
+}
+
 /// <summary>Logical battle clock, command queue and event interpreter for one installed formation.</summary>
 public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 {
@@ -34,7 +41,11 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private bool _initialized;
     private int _messageDuration;
 
-    private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int SpellCommand = 0);
+    private readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int SpellCommand = 0)
+    {
+        public bool Reaction => SpellCommand is 49 or 50 or 51;
+        public bool ReturnMagic => SpellCommand == 50;
+    }
 
     public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null)
     {
@@ -55,11 +66,14 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         PatternIndex = ChoosePattern(resources.Scene.Patterns);
         bool ambush = flags.HasFlag(BattleSceneFlags.BackAttack);
         bool preemptive = false;
-        if (Phase == ActivePhase && !ambush)
+        if (Phase == ActivePhase)
         {
-            ambush = _random.Byte() < 24;
-            preemptive = _random.Byte() < 16;
+            // A back attack consumes the first roll and skips the pre-emptive check.
+            int chance = PartyHas(SupportAbility.Alert) ? 0 : ambush ? byte.MaxValue : 24;
+            ambush = _random.Byte() < chance;
+            preemptive = !ambush && _random.Byte() < (PartyHas(SupportAbility.Initiative) ? 85 : 16);
         }
+        StartType = ambush ? BattleStartType.BackAttack : preemptive ? BattleStartType.Preemptive : BattleStartType.Normal;
 
         BattlePattern formation = resources.Scene.Patterns[PatternIndex];
         Rewards.AbilityPoints = checked((int)formation.AbilityPoints);
@@ -99,7 +113,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         for (int i = 0; i < formation.Spawns.Count; i++)
         {
             BattleSpawn spawn = formation.Spawns[i];
-            _slots[i + 4] = new BattleUnit(i + 4, spawn, resources.Scene.Monsters[spawn.MonsterIndex], catalog);
+            _slots[i + 4] = new BattleUnit(i + 4, spawn, resources.Scene.Monsters[spawn.MonsterIndex], catalog, preemptive);
         }
 
         Units = Array.AsReadOnly(_slots.OfType<BattleUnit>().ToArray());
@@ -128,8 +142,14 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
     }
 
+    private bool PartyHas(SupportAbility ability)
+    {
+        return _progress.Party.Slots.Any(slot => (uint)slot < _progress.Party.Members.Length && _progress.Party.Members[slot].HasSupport(ability));
+    }
+
     public BattleResources Resources { get; }
     public int PatternIndex { get; }
+    public BattleStartType StartType { get; }
     public BattleRewards Rewards { get; } = new();
     public int Camera { get; private set; }
     internal Ff9BattleEffectRig Rig { get; }
@@ -205,12 +225,23 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         TickSequence();
         TickCamera();
 
-        if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && unit.CanFight))
+        if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && (unit.CanFight || unit.Active && !unit.Alive && unit.Has(BattleCondition.AutoLife))))
         {
             Phase = DefeatPhase;
         }
 
         _machine.Tick();
+        foreach (BattleUnit unit in Units)
+        {
+            if (!unit.MotionPaused)
+            {
+                unit.AnimationFrame++;
+            }
+            if (!unit.Has(BattleCondition.Petrify))
+            {
+                unit.TextureFrame++;
+            }
+        }
         TickKnockouts();
         if (!_initialized)
         {
@@ -318,6 +349,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         CancelCommands();
         foreach (BattleUnit unit in Units)
         {
+            if (VictoryPose && unit.IsPlayer && unit.CanFight)
+            {
+                unit.FaceOpponent();
+            }
             unit.Commit();
         }
 

@@ -46,6 +46,11 @@ public sealed class Ff9AutoPlayController
             return session.Battle.AutoPlayInput();
         }
         FieldState field = session.State;
+        if (field.QuadMist is { } cards)
+        {
+            int button = cards.NextButton(session.Progress);
+            return (field.LastButtons & button) == 0 ? new FieldInput(button) : default;
+        }
         if (field.Selection is { } selection)
         {
             int button = selection.NextButton(session.Progress.Party);
@@ -116,7 +121,7 @@ public sealed class Ff9AutoPlayController
             {
                 return new FieldInput(hint.PromptButton);
             }
-            bool prompted = field.Bubble.HasValue || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && dialog.Flags == 0);
+            bool prompted = field.Bubble.HasValue || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && (dialog.Flags == 0 || dialog.RaiseOffset != 0 && dialog.WaitTicks == 0));
             return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (prompted ? confirm : default);
         }
 

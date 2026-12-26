@@ -55,7 +55,7 @@ public sealed partial class Ff9WorldRenderer
         Submit(target, view, transform, plane.Vertices, plane.Uvs, plane.Indices, textures.Get(world.Shadow), false, tint, 0, Vector2.One, Vector2.Zero, depthWrite: false, radial: true);
     }
 
-    private readonly struct View
+    internal readonly struct View
     {
         public readonly Vector3 Eye;
         public readonly Matrix4x4 Transform;
