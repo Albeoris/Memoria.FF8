@@ -6,6 +6,7 @@ namespace Memoria.FF9.Resources;
 public sealed record FieldResources(int Id, string Name, byte[] Script, string? BackgroundId, FieldBackground? Background, FieldWalkmesh? Walkmesh, IReadOnlyDictionary<int, string> Messages);
 public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, IReadOnlyDictionary<int, string> Messages)
 {
+    public required Ff9Resources Assets { get; init; }
     public IReadOnlyDictionary<int, BattleSequenceSignal> SequenceSignals { get; init; } = new Dictionary<int, BattleSequenceSignal>();
 }
 
@@ -107,11 +108,18 @@ public sealed partial class Ff9Resources : IDisposable
             signals.Add(i, BattleSequenceSignal.Read(effect, program));
         }
 
-        return new BattleResources(id, script, scene, FieldMessages.Parse(text)) { SequenceSignals = signals };
+        return new BattleResources(id, script, scene, FieldMessages.Parse(text)) { Assets = this, SequenceSignals = signals };
+    }
+
+    public IEnumerable<int> BattleIds => BattleIndex().Keys;
+
+    private string BattleName(int id)
+    {
+        return BattleIndex().TryGetValue(id, out string? name) ? name : throw new InvalidDataException($"Unknown battle scene {id}.");
     }
 
     // The formation number is stored in the sequence filename, independent of the event database key.
-    private string BattleName(int id)
+    private Dictionary<int, string> BattleIndex()
     {
         const string prefix = "assets/resources/battlemap/battlescene/";
         const string suffix = ".raw17.bytes";
@@ -132,7 +140,7 @@ public sealed partial class Ff9Resources : IDisposable
             }
             battleScenes = scenes;
         }
-        return battleScenes.TryGetValue(id, out string? name) ? name : throw new InvalidDataException($"Unknown battle scene {id}.");
+        return battleScenes;
     }
 
     public byte[] ReadEvent(string category, int id)
@@ -249,6 +257,8 @@ public sealed partial class Ff9Resources : IDisposable
 
     public void Dispose()
     {
+        uiFiles?.Dispose();
+        atlases.Clear();
         foreach (UnityArchive archive in archives.Values)
         {
             archive.Dispose();

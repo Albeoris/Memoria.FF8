@@ -10,9 +10,10 @@ public sealed partial class GameProgress
     public WorldState? World { get; set; }
 }
 
-public sealed class WorldState
+public sealed partial class WorldState
 {
     public ushort Scenario { get; set; }
+    public byte? FormFlags { get; set; }
     public Dictionary<int, int> Parameters { get; set; } = [];
     public int Clock { get; set; } = Ff9Session.FieldTicksPerSecond - Ff9Session.WorldTicksPerSecond;
     public int PendingButtons { get; set; }
@@ -79,7 +80,7 @@ public sealed partial class Ff9Session
             }
 
             Vector3 position = actor.Position / WorldGrid.FixedPointScale;
-            return World.TryProject(position.X, position.Z, out WorldLocation location) ? location : null;
+            return World.TryProject(position.X, position.Z, out WorldLocation location, flying: World.Controllers[Progress.World!.Control].Flying) ? location : null;
         }
     }
 
@@ -100,7 +101,14 @@ public sealed partial class Ff9Session
         {
             throw new InvalidDataException("Invalid saved world state.");
         }
-        World = resources.LoadWorld(map, state.Scenario >= 11090 ? 4 : 1);
+        if (!state.FormFlags.HasValue)
+        {
+            state.FormFlags = globals[101];
+            state.Control = globals[190];
+        }
+        World = resources.LoadWorld(map, state.Scenario >= 11090 ? 4 : 1, state.Scenario, state.FormFlags.Value);
+        state.ValidateMotion(World);
+        state.ValidateSprites(World);
         return new FieldResources(map, resources.Catalog.Events[map], World.Script, null, null, null, World.Messages);
     }
 
@@ -122,8 +130,10 @@ public sealed partial class Ff9Session
     private float UpdateWorld(WorldResources world, bool controlled)
     {
         WorldState state = Progress.World!;
+        UpdateWorldSprites(world, state);
+        WorldMotionProfile profile = world.Controllers[state.Control];
         // The script reads encounter eligibility from the previous movement sample.
-        worldEncounterEnabled = controlled && state.Moved && state.TitlePhase(State.Frame) == 3 && WorldPosition?.Terrain.Topography != 52;
+        worldEncounterEnabled = controlled && profile.Encounters && state.Moved && state.TitlePhase(State.Frame) == 3 && WorldPosition?.Terrain.Topography != 52;
         state.Moved = false;
         if (State.Frame < WorldStartupFrames || Machine.ControlId == 0)
         {
@@ -132,18 +142,19 @@ public sealed partial class Ff9Session
 
         FieldActor actor = Actor(Machine.ControlId);
         float distance = 0;
-        if (controlled && (input.X != 0 || input.Z != 0))
+        if (controlled && profile.Kind != WorldMotionKind.Script && WorldPosition is WorldLocation start)
         {
-            if (actor.Index != 1)
+            Vector3 position = actor.Position;
+            int floor = actor.Floor;
+            int triangle = actor.Triangle;
+            bool moved = MoveWorld(world, state, profile, actor, start, out float travelled);
+            if (WorldContact(actor, position))
             {
-                throw new NotSupportedException($"Unsupported world movement controller {actor.Index}.");
+                actor.Position = position;
+                actor.Floor = floor;
+                actor.Triangle = triangle;
             }
-
-            Vector2 direction = Vector2.Normalize(new Vector2(input.X, input.Z));
-            int facing = actor.Direction * 16 + actor.WalkRemainder;
-            int turn = SignedAngle(Angle(direction.X, direction.Y) - facing);
-            SetFacing(actor, facing + (int)Math.Round(turn / 3.0));
-            if (TryWorldStep(world, actor, direction, out float travelled))
+            else if (moved)
             {
                 state.Moved = true;
                 Progress.Steps++;
@@ -159,39 +170,6 @@ public sealed partial class Ff9Session
             location.RequestEvent(Machine);
         }
         return distance;
-    }
-
-    private static bool TryWorldStep(WorldResources world, FieldActor actor, Vector2 direction, out float travelled)
-    {
-        // Probe straight ahead, then alternate left and right in 1/32-turn increments.
-        const float step = 112f / WorldGrid.FixedPointScale;
-        Vector3 start = actor.Position / WorldGrid.FixedPointScale;
-        for (int probe = 0; probe < 15; probe++)
-        {
-            int offset = (probe + 1) / 2 * (probe % 2 == 0 ? -1 : 1);
-            float angle = offset * MathF.Tau / 32;
-            float dx = direction.X * MathF.Cos(angle) + direction.Y * MathF.Sin(angle);
-            float dz = direction.Y * MathF.Cos(angle) - direction.X * MathF.Sin(angle);
-            if (!world.TryProject(start.X + step * dx, start.Z + step * dz, out WorldLocation probeHit) || !probeHit.Terrain.Walkable)
-            {
-                continue;
-            }
-
-            // Repeat the probe with the horizontal component shortened on slopes.
-            float dy = probeHit.Position.Y + start.Y;
-            float stride = step * step / MathF.Sqrt(step * step + dy * dy);
-            if (world.TryProject(start.X + stride * dx, start.Z + stride * dz, out WorldLocation hit) && hit.Terrain.Walkable)
-            {
-                dy = hit.Position.Y + start.Y;
-                travelled = MathF.Sqrt(stride * stride + dy * dy) * WorldGrid.FixedPointScale;
-                actor.Position = new Vector3(hit.Position.X, -hit.Position.Y, hit.Position.Z) * WorldGrid.FixedPointScale;
-                actor.Triangle = hit.Triangle;
-                actor.Floor = hit.Layer;
-                return true;
-            }
-        }
-        travelled = 0;
-        return false;
     }
 
     private void CheckWorldEncounter(WorldResources world, float distance)
@@ -231,24 +209,78 @@ public sealed partial class Ff9Session
         Dictionary<int, int> parameters = Progress.World!.Parameters;
         switch (index)
         {
+            case 1:
+            case 31:
+                Progress.World.ChangeController(World!, Machine.Globals[190]);
+                break;
+            case >= 20 and <= 23:
+                DispatchWorldSound(index, parameters.GetValueOrDefault(16), parameters.GetValueOrDefault(17), parameters.GetValueOrDefault(18));
+                break;
+            case 24:
+                Sound?.Invoke(new FieldSound(0x8601, 0, parameters.GetValueOrDefault(18), (byte)parameters.GetValueOrDefault(17), 0));
+                break;
+            case 10:
+                Progress.World.RegisterSprite(value);
+                break;
+            case 29:
+                RefreshWorldSurfaces();
+                break;
+            case 30:
+                Progress.World.CameraTransition = true;
+                Progress.World.ResetSpeed();
+                break;
+            case 37:
+                Progress.World.ResetSpeed();
+                break;
+            case >= 6 and <= 9:
+                parameters[index + 10] = value;
+                break;
             case 0:
             case 2:
             case 4:
+            case 5:
             case 11:
             case >= 15 and <= 19:
             case 26:
             case 32:
-            case 33:
                 parameters[index] = value;
                 break;
+            case 33:
+                Sound?.Invoke(new FieldSound(0x8601, 0, value, 0, 0));
+                parameters[index] = value;
+                break;
+            case 3:
             case 41:
-                // This selector is sent during transitions but lies outside the player's dispatch table.
+                // The player has no action for 3 or selectors outside its dispatch table.
                 break;
             case 14:
                 parameters[16] = value;
                 break;
             default:
                 throw new NotSupportedException($"Unsupported world parameter {index} = {value}.");
+        }
+    }
+
+    private void DispatchWorldSound(int command, int selector, int value, int duration)
+    {
+        if (!World!.Sounds.TryGetValue(selector, out WorldSound? sound))
+        {
+            return;
+        }
+
+        int attributes = sound.Attributes;
+        foreach (int id in sound.Ids)
+        {
+            FieldSound request = command switch
+            {
+                20 => new FieldSound(0xd000, id, attributes, (byte)value, 127),
+                21 => new FieldSound(0x9201, id, attributes, (byte)value, 0),
+                22 => new FieldSound(0xd301, id, attributes, (ushort)duration, (byte)value),
+                23 => new FieldSound(0x5100, id, attributes, 0, 0),
+                _ => throw new ArgumentOutOfRangeException(nameof(command))
+            };
+            Sound?.Invoke(request);
+            attributes >>= 1;
         }
     }
 
@@ -262,13 +294,22 @@ public sealed partial class Ff9Session
             case 193:
                 return WorldPosition?.Terrain.Topography ?? 0;
             case 194:
-                return WorldPosition is WorldLocation hit ? -(int)(hit.Position.Y * WorldGrid.FixedPointScale) : -1;
+            {
+                if (WorldPosition is not WorldLocation hit)
+                {
+                    return -1;
+                }
+                int offset = Progress.World.Control == 6 ? -300 : world.SurfaceOffset(Actor(Machine.ControlId).Index, hit.Terrain);
+                return -(int)(hit.Position.Y * WorldGrid.FixedPointScale + offset);
+            }
             case 195:
                 return parameters.GetValueOrDefault(16);
             case 196:
                 return -parameters.GetValueOrDefault(17);
             case 197:
                 return parameters.GetValueOrDefault(18);
+            case 199:
+                return Progress.World.CameraYaw >> 4;
             case 200:
                 return 0;
             case 201:
@@ -277,14 +318,28 @@ public sealed partial class Ff9Session
                 return -(int)Actor(Machine.ControlId).Position.Y;
             case 203:
                 return (int)Actor(Machine.ControlId).Position.Z;
+            case 204:
+                return WorldPosition is WorldLocation position ? (int)world.DistanceToEva(position.Position) : 0;
             case 205:
             {
                 int roll = Progress.Random.Byte() << 8 | Progress.Random.Byte();
                 int rate = (ushort)parameters.GetValueOrDefault(26);
                 return State.Frame > 400 && worldEncounterEnabled && WorldPosition?.Terrain.Topography is >= 36 and <= 38 && roll % (rate + 1) == 1 ? 1 : 0;
             }
+            case 206:
+            case 211:
+                return -1;
             case 207:
                 return world.Zones[WorldPosition?.Terrain.AreaId ?? 0];
+            case 208:
+            {
+                FieldActor? moogle = State.Actors.Values.FirstOrDefault(actor => actor.Index == 11);
+                if (moogle != null && world.TryProject(moogle.Position.X / WorldGrid.FixedPointScale, moogle.Position.Z / WorldGrid.FixedPointScale, out WorldLocation surface))
+                {
+                    return world.SurfaceOffset(11, surface.Terrain);
+                }
+                return 0;
+            }
             case 209:
                 return State.Frame >= WorldStartupFrames ? 1 : 0;
             case 210:

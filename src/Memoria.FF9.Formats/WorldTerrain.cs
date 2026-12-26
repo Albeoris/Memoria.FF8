@@ -9,9 +9,6 @@ public readonly record struct WorldTerrain(ushort Code)
     public int AreaId => Code >> 8 & 63;
     public int Topography => Code >> 2 & 63;
     public int Flags => Code & 3;
-
-    // The human controller tests the topography bit in a pair of 32-bit movement masks.
-    public bool Walkable => (0x0010667FD8FF3CFFUL & (1UL << Topography)) != 0;
 }
 
 /// <summary>Absolute world coordinates in Unity units. X increases east and Z decreases south.</summary>
@@ -96,7 +93,7 @@ public sealed class WorldMesh
     }
 
     /// <summary>Returns the first downward ray hit in stored order. Actor placement also tests surfaces excluded from ordinary movement.</summary>
-    public bool TryProject(float x, float z, out int triangle, out float height, bool verifyPlacement = false)
+    public bool TryProject(float x, float z, out int triangle, out float height, bool verifyPlacement = false, bool flying = false)
     {
         if (!float.IsFinite(x) || !float.IsFinite(z))
         {
@@ -137,7 +134,7 @@ public sealed class WorldMesh
                 continue;
             }
             // This volume blocks the rest of its mesh for non-flying controllers.
-            if (Terrain[i].Code == 12782)
+            if (!flying && Terrain[i].Code == 12782)
             {
                 break;
             }

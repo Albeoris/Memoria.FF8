@@ -37,6 +37,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null)
     {
         Resources = resources;
+        Rig = new Ff9BattleEffectRig(resources.Assets);
         _progress = progress;
         _catalog = catalog;
         _program = EventProgram.Parse(resources.Script);
@@ -82,7 +83,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 throw new InvalidDataException($"Missing party member {member}.");
             }
 
-            _slots[nextSlot] = new BattleUnit(nextSlot, i, progress.Party.Members[member], catalog, ambush);
+            PartyMember player = progress.Party.Members[member];
+            bool gauge = globals[16] != 0 && (player.Category & 16) == 0 && (player.Slot != 2 || globals[17] == 0);
+            _slots[nextSlot] = new BattleUnit(nextSlot, i, player, catalog, ambush, gauge);
             nextSlot++;
         }
 
@@ -102,6 +105,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         // The enemy formation consumes its initial gauge rolls before the party.
         foreach (BattleUnit unit in Units.OrderBy(unit => unit.IsPlayer))
         {
+            StartStatusTimers(unit, unit.Status);
             if (unit.MaxAtb <= 0)
             {
                 throw new InvalidDataException($"Invalid ATB capacity in slot {unit.Slot}.");
@@ -126,8 +130,12 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     public int PatternIndex { get; }
     public BattleRewards Rewards { get; } = new();
     public int Camera { get; private set; }
-    public bool SequencePlaying => _sequence != null || _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence);
+    internal Ff9BattleEffectRig Rig { get; }
+    internal BattlePerformance? Performance { get; private set; }
+    public BattleCommandTiming? CurrentTiming => Performance?.Timing;
+    public bool SequencePlaying => _sequence != null || CurrentTiming?.Kind == BattleActionKind.ScriptSequence || _commands.Any(command => command.Kind == BattleActionKind.ScriptSequence);
     public string? BattleMessage { get; private set; }
+    public int? ScannedSlot { get; private set; }
     public Dictionary<int, int> MessageValues { get; } = [];
     public IReadOnlyList<BattleUnit> Units { get; }
     public IReadOnlyList<BattleAction> Actions { get; }
@@ -169,6 +177,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         if (_messageDuration > 0 && --_messageDuration == 0)
         {
             BattleMessage = null;
+            ScannedSlot = null;
         }
 
         int pressed = input.Buttons & ~_previousButtons;
@@ -188,12 +197,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _previousButtons = input.Buttons;
         _previousX = Math.Sign(input.X);
 
-        _currentCommand = null;
-        if (_sequence == null && _commands.TryDequeue(out Command command))
-        {
-            Resolve(command);
-        }
-
+        TickCommand();
         TickSequence();
 
         if (Phase == ActivePhase && !Units.Any(unit => unit.IsPlayer && unit.CanFight))
@@ -220,17 +224,20 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             return;
         }
 
-        if (!_inResult && _pendingResult is int result)
+        if (Performance == null && !_inResult && _pendingResult is int result)
         {
             StartResult(result);
         }
-        else if (Phase == DefeatPhase)
+        else if (Performance == null && Phase == DefeatPhase)
         {
             StartResult(Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoGameOver) ? 3 : 6);
         }
         else if (Phase == ActivePhase)
         {
-            CheckDefeatedEnemies();
+            if (Performance == null)
+            {
+                CheckDefeatedEnemies();
+            }
             if (Phase == ActivePhase)
             {
                 AdvanceGauges();
@@ -344,10 +351,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         foreach (BattleUnit unit in Units)
         {
             int rate = unit.Has(BattleCondition.Haste) ? NormalAtbRate * 3 / 2 : unit.Has(BattleCondition.Slow) ? NormalAtbRate * 2 / 3 : NormalAtbRate;
-            if (unit.Has(BattleCondition.Sleep) && unit.Charging && (unit.SleepTime -= rate) < 0)
-            {
-                unit.Status &= ~(uint)BattleCondition.Sleep;
-            }
+            TickStatuses(unit, rate);
 
             if (!unit.Charging || unit.Queued)
             {
@@ -413,7 +417,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         {
             int ability = SelectedAction switch
             {
-                BattleActionKind.Item => FindPotion(),
+                BattleActionKind.Item => FindRestorative(Unit(SelectedTarget)),
                 BattleActionKind.Spell => FindSpell(unit),
                 _ => _catalog.Commands[1].Ability
             };
@@ -436,7 +440,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private bool IsSelectable(BattleUnit candidate)
     {
-        return SelectedAction == BattleActionKind.Item ? candidate.Active && candidate.Targetable && candidate.Alive : IsEnemyTarget(candidate);
+        return SelectedAction == BattleActionKind.Item ? candidate.Active && candidate.Targetable && FindRestorative(candidate) >= 0 : IsEnemyTarget(candidate);
     }
 
     private static bool IsEnemyTarget(BattleUnit candidate)

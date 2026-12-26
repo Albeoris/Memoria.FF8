@@ -1,0 +1,142 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.Unity.Formats;
+
+namespace Memoria.FF9.Runtime.Tests;
+
+public static partial class WorldTests
+{
+    private static void TestMaterials(Dictionary<string, WorldMaterial> materials)
+    {
+        Require(materials.Count == 17 && materials["Terrain"] is { Shader: "WorldMap/Terrain", Detail.Width: 512 }, "world material and detail texture bindings");
+        Require(materials["Object"].TextureAt(0).Width == 1024 && materials["Stream"].OffsetAt(5).Y > 0 && materials["Falls"].OffsetAt(5).Y == 0.25f, "atlas and scrolling textures");
+        WorldMaterial sea = materials["Sea1"];
+        Require(sea.TextureAt(0) == sea.TextureAt(4) && sea.TextureAt(5) != sea.TextureAt(0) && sea.TextureAt(30) == sea.TextureAt(0), "animated sea period");
+        Require(materials["Beach1"].TextureAt(0).Name.EndsWith("_0", StringComparison.Ordinal) && materials["Beach2"].TextureAt(0).Name.EndsWith("_2", StringComparison.Ordinal), "beach phase");
+        foreach (WorldMaterial material in materials.Values.Where(m => m.Name.StartsWith("Volcano", StringComparison.Ordinal)))
+        {
+            UnityTexture2D first = material.TextureAt(0);
+            Require(!first.Data.AsSpan().SequenceEqual(material.TextureAt(3).Data) && material.TextureAt(material.FrameCount * 2) == first, $"animated palette {material.Name}");
+        }
+    }
+
+    private static void TestProfiles(Ff9Resources resources, WorldResources first)
+    {
+        Require(first.Controllers.Count == 12 && first.Actors.Count == 22 && first.Controllers[0] is { Speed: 112, Encounters: true }, "world motion descriptors");
+        Require(first.Controllers[7] is { Kind: WorldMotionKind.Ship, Speed: 240 } && first.Controllers[8] is { Kind: WorldMotionKind.Air, Flying: true, Speed: 500 }, "ship and aircraft descriptors");
+        WorldTerrain sea = new(57 << 2);
+        Require(!first.Controllers[0].Supports(sea) && first.Controllers[7].Supports(sea) && first.SurfaceOffset(8, sea) == -180, "ship placement");
+        Require(first.Sounds.Count == 28 && first.Sounds[20].Ids.Count == 2 && first.Sounds[39].Attributes == 0x800000, "world sound selectors");
+        Require(first.Cameras.Select(0, 0, 864, 0).Height < first.Cameras.Select(0, 0, 864, 1).Height, "camera pose blend");
+        Require(first.WeatherAt(new Vector3(1291, 0, -928), 4) == first.Weather[2] && first.WeatherAt(new Vector3(500, 0, -790), 4) == first.Weather[1], "regional sky and fog");
+        Require(first.Shadow.Width == 64 && first.Clouds.Height == 512, "world atmosphere and shadow resources");
+        int populated = 0;
+        for (int id = 0; id < 40; id++)
+        {
+            FieldSps sprite = first.Sprite(id);
+            byte[] pixels = first.SpriteTextures.DecodeRgba32(sprite.TexturePage, sprite.Palette);
+            Require(sprite.Frames.Length > 0 && pixels.Length == 256 * 256 * 4, $"world sprite and palette {id}");
+            if (pixels.AsSpan().ContainsAnyExcept((byte)0))
+            {
+                populated++;
+            }
+        }
+        // The world TCB uploads eleven palettes. Eight sequences select addresses outside those uploads.
+        Require(populated == 32, "world sprite palettes supplied by the world bank");
+        HashSet<string> colors = [];
+        for (int index = 3; index <= 7; index++)
+        {
+            for (int mesh = 0; mesh < 3; mesh++)
+            {
+                UnityTexture2D texture = first.ChocoboTexture(index, mesh);
+                Require(texture.Width == 64 && texture.Height == 64, "mount mesh texture");
+                if (mesh == 0)
+                {
+                    colors.Add(Convert.ToHexString(texture.Data.AsSpan(0, 64)));
+                }
+            }
+        }
+        Require(colors.Count == 5, "distinct mount forms");
+
+        Require(first.AlteredBlocks.Count == 0, "initial block forms");
+        foreach ((int scenario, int count) in new (int, int)[] { (2990, 2), (4990, 4), (5598, 8), (6200, 11), (6990, 9), (8800, 13), (10600, 18), (10700, 13) })
+        {
+            WorldResources world = resources.LoadWorld(9000, 1, scenario);
+            Require(world.AlteredBlocks.Count == count, $"story block forms at {scenario}");
+            foreach (int blockIndex in world.AlteredBlocks)
+            {
+                WorldBlock block = world.Block(blockIndex % WorldGrid.Columns, blockIndex / WorldGrid.Columns);
+                Require(block.Switchable && ReferenceEquals(world.Layers(block), block.SecondForm), "shared render and traversal block choice");
+            }
+        }
+        WorldResources fourth = resources.LoadWorld(9000, 4, 11090, 0xc0);
+        Require(fourth.AlteredBlocks.SetEquals([0, 352, 417, 40, 109, 134]) && fourth.WeatherAt(new Vector3(766, 0, -320), 4) == fourth.Weather[3], "fourth disc changes");
+    }
+
+    private static void TestSpriteRestore(Ff9Resources resources, byte[] ready)
+    {
+        Ff9Session session = Ff9Session.Restore(resources, ready);
+        WorldState state = session.Progress.World!;
+        state.Parameters[16] = 311341;
+        state.Parameters[17] = -864;
+        state.Parameters[18] = -191812;
+        state.RegisterSprite(2);
+        Advance(session, game => game.Progress.World!.Sprites[0].Age == 5, 10);
+        WorldSprite sprite = state.Sprites.Single();
+        Require(sprite.Position.Y > 864f / 256 && sprite.Scale == 8000 && sprite.Frame == 1, "world smoke motion and timing");
+        Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
+        for (int i = 0; i < 110; i++)
+        {
+            session.Tick();
+            resumed.Tick();
+        }
+        Require(state.Sprites.Count == 0 && session.Capture().AsSpan().SequenceEqual(resumed.Capture()), "world sprite expiry and random state after restoration");
+    }
+
+    private static void TestControllers(Ff9Resources resources)
+    {
+        // Use the short alternate-character world script to isolate each controller from boarding quests.
+        for (byte profile = 1; profile <= 9; profile++)
+        {
+            byte[] globals = new byte[2048];
+            globals[190] = profile;
+            BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(64), 311341);
+            BinaryPrimitives.WriteInt16LittleEndian(globals.AsSpan(67), -864);
+            BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(69), -191812);
+            globals[72] = 28;
+            Ff9Session session = StartField(resources, 9002, 2540, globals);
+            Advance(session, game => game.State.Frame >= 10, 20);
+            Require(session.State.UserControl && session.Progress.World?.Control == profile, "world controller selection");
+            FieldActor actor = session.State.Actors[session.Machine.ControlId];
+            actor.Index = profile <= 5 ? profile + 2 : profile + 1;
+            actor.Direction = 0;
+            actor.Position = profile == 7 ? new Vector3(1056 * 256, 180, -32 * 256) : new Vector3(1200 * 256, -1030, -759 * 256);
+            Vector3 origin = actor.Position;
+            for (int i = 0; i < 6; i++)
+            {
+                session.Tick(profile >= 6 ? new FieldInput(Ff9Session.ConfirmButton, 1, -1) : new FieldInput(0, 0, 1));
+            }
+            WorldState state = session.Progress.World!;
+            Require(state.Moved && actor.Position.Z < origin.Z, $"travel with controller {profile}");
+            if (profile is 6 or 8 or 9)
+            {
+                Require(state.Bank > 0 && state.VerticalSpeed > 0 && actor.Position.Y < origin.Y, "bank and climb");
+            }
+            if (profile == 7)
+            {
+                Require(actor.Position.Y == 180 && state.ForwardSpeed > 0 && state.VerticalSpeed == 0, "ship waterline");
+            }
+
+            Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
+            float speed = state.ForwardSpeed;
+            for (int i = 0; i < 2; i++)
+            {
+                session.Tick();
+                resumed.Tick();
+            }
+            Require((profile < 6 || state.ForwardSpeed < speed) && session.Capture().AsSpan().SequenceEqual(resumed.Capture()), "vehicle inertia after restore");
+        }
+    }
+}

@@ -64,7 +64,7 @@ public sealed class BattleRewards
             throw new InvalidOperationException("The battle rewards have already been applied.");
         }
 
-        PartyMember[] eligible = units.Select(unit => unit.Member).OfType<PartyMember>().Where(member => member.Hp > 0 && (member.Status & 0x45) == 0).ToArray();
+        PartyMember[] eligible = units.Where(unit => !unit.Expelled).Select(unit => unit.Member).OfType<PartyMember>().Where(member => member.Hp > 0 && (member.Status & 0x45) == 0).ToArray();
         int recipients = eligible.Count(member => member.Experience < 9999999);
         int share = recipients > 0 ? Experience / recipients : 0;
         foreach (PartyMember member in eligible)

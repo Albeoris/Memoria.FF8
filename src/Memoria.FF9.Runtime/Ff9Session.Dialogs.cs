@@ -37,19 +37,19 @@ public sealed class DialogState
 
 public sealed partial class Ff9Session
 {
+    public const int SelectButton = 1;
     public const int ConfirmButton = 0x20000;
     public const int CancelButton = 0x10000;
     public const int MenuButton = 0x1000000;
     public const int SpecialButton = 0x80000;
 
-    private void OpenDialog(int window, int flags, int textId, EventObject owner)
+    private void OpenDialog(int window, int flags, int textId, int speaker)
     {
         if (!Field.Messages.TryGetValue(textId, out string? text))
         {
             throw new InvalidDataException($"Missing field message {textId} on map {Field.Id}.");
         }
-        DialogState dialog = new() { Owner = owner.Id, TextId = textId, Flags = flags };
-        int buttonCount = 0;
+        DialogState dialog = new() { Owner = speaker, TextId = textId, Flags = flags, PromptButton = ReadPromptButton(text) };
         int initial = (flags & 1) != 0 ? State.Choice : State.InitialChoice;
         if ((flags & 1) == 0)
         {
@@ -66,10 +66,6 @@ public sealed partial class Ff9Session
             string[] tag = part[..end].Split('=', ',');
             switch (tag[0])
             {
-                case "DBTN":
-                    buttonCount++;
-                    dialog.PromptButton = buttonCount == 1 ? ButtonFor(tag[1]) : 0;
-                    break;
                 case "TIME":
                     dialog.Timer = Number(tag[1]);
                     break;
@@ -94,10 +90,28 @@ public sealed partial class Ff9Session
         static int Number(string value) => int.Parse(value, CultureInfo.InvariantCulture);
     }
 
+    private static int ReadPromptButton(string message)
+    {
+        const string prefix = "[DBTN=";
+        int offset = message.IndexOf(prefix, StringComparison.Ordinal);
+        if (offset < 0)
+        {
+            return 0;
+        }
+        offset += prefix.Length;
+        int end = message.IndexOf(']', offset);
+        if (end < 0 || message.IndexOf(prefix, end, StringComparison.Ordinal) >= 0)
+        {
+            return 0;
+        }
+        return ButtonFor(message[offset..end]);
+    }
+
     private static int ButtonFor(string name)
     {
         return name switch
         {
+            "SELECT" => SelectButton,
             "UP" => 0x10,
             "RIGHT" => 0x20,
             "DOWN" => 0x40,

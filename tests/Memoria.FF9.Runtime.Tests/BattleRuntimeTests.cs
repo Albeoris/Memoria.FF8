@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -9,6 +10,7 @@ public static class BattleRuntimeTests
     public static void Run(string? gameRoot)
     {
         TestSavedRandom();
+        TestVisualDirectory();
         BattleProgressTests.TestSelectors();
         if (gameRoot == null)
         {
@@ -19,15 +21,96 @@ public static class BattleRuntimeTests
         BattleResources opening = resources.LoadBattle(336);
         TestSlotsAndGauges(opening, resources.Party);
         TestPhysicalTargets(opening, resources.Party);
+        TestRevival(opening, resources.Party);
+        TestBlindRecovery(opening, resources.Party);
         TestOpening(opening, resources.Party);
         TestControls(opening, resources.Party);
         TestResultMessage(opening, resources.Party);
         TestDefeat(opening, resources.Party);
         BattleProgressTests.TestInstalled(resources);
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_484") == "1")
+        {
+            TestOverlappingEffects(resources);
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_167") == "1")
+        {
+            TestEnemyProgram(resources, 1, 100, 7, 1620);
+            TestEnemyProgram(resources, 2, 8, 1, 1035);
+            TestEnemyProgram(resources, 4, 18, 7, 2625);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_418") == "1")
         {
             BattleSignalTests.Run(gameRoot);
         }
+    }
+
+    private static void TestVisualDirectory()
+    {
+        byte[] directory = [4, 0, 0, 0, 1, 0, 0, 0, 7, 0, 0];
+        byte[] program = [6, 12, 1, 3, 4, 1, 3, 8, 37, 1, 2, 0, 7, 0, 8, 0, 9, 10, 2, 11, 0];
+        BattleVisualSequence sequence = BattleVisualSequence.Read([.. directory, .. program], 0);
+        Require(sequence.Effects.SequenceEqual([new BattleEffectCue(268, 3, Delay: 5), new BattleEffectCue(293, 2, 7, 8)]), "independent delayed and loaded battle effects");
+        Require(sequence.Steps.Where(step => step.Operation == BattleVisualOperation.Effect).Select(step => step.Value).SequenceEqual([0, 1]), "sequence indexes both effects");
+        Require(sequence.Steps.Skip(3).Select(step => step.Operation).SequenceEqual([BattleVisualOperation.WaitLoaded, BattleVisualOperation.Start, BattleVisualOperation.Calculate, BattleVisualOperation.Finish, BattleVisualOperation.WaitAnimation]), "loaded effect, calculation and recovery instructions retain their order");
+        directory[8] = 0;
+        Require(BattleVisualSequence.Read(directory, 0).Effects.Count == 0, "missing sequence slot is empty");
+    }
+
+    private static void TestOverlappingEffects(Ff9Resources resources)
+    {
+        BattleVisualSequence script = BattleVisualSequence.Read(resources.BattleSequence(104).Span, 0);
+        Require(script.Effects.Select(cue => cue.Id).SequenceEqual([484, 484, 484]), "three resident effect requests in the attack");
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        PartyMember target = progress.Party.Members[1];
+        target.MaxHp = 3000;
+        target.Hp = target.MaxHp;
+        Ff9Battle battle = new(resources.LoadBattle(104), progress, resources.Party, new byte[2048], 1);
+        while (battle.CurrentTiming == null && battle.Frame < 100)
+        {
+            battle.Tick();
+        }
+        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException("The attacker did not start.");
+        Require(timing is { Kind: BattleActionKind.EnemyCommand, Slot: 4, TargetMask: 2, Ability: 0 }, "the first attacker targets Vivi");
+        Require(timing.Impact - timing.Start == 37 && timing.End - timing.Start == 59, "only the third effect carries the impact, with recovery after the hit");
+        while (battle.Frame <= timing.Impact)
+        {
+            Require(battle.Actions.Count == 0 && battle.Units[1].Hp == target.MaxHp, "windup leaves target health unchanged");
+            battle.Tick();
+        }
+        BattleAction hit = battle.Actions.Single();
+        Require(hit.Frame == timing.Impact && hit.Damage > 0 && battle.Units[1].Hp == target.MaxHp - hit.Damage, "impact delivers damage on its own frame");
+        Require(battle.Units[1].LastImpact is { } display && display.Frame == hit.Frame && display.Damage == hit.Damage && display.Critical == hit.Critical, "target feedback shares the actual command impact");
+        while (battle.Frame < timing.End)
+        {
+            battle.Tick();
+            Require(battle.CurrentTiming == timing && battle.Actions.Count == 1, "overlapping effects do not double the hit or release the command early");
+        }
+        battle.Tick();
+        Require(battle.CurrentTiming is { Slot: 5 } next && next.Start == timing.End, "second attacker waits for recovery");
+    }
+
+    private static void TestEnemyProgram(Ff9Resources resources, int seed, int program, int mask, int damage)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        foreach (PartyMember member in progress.Party.Members.Take(3))
+        {
+            member.MaxHp = 3000;
+            member.Hp = member.MaxHp;
+        }
+
+        Ff9Battle battle = new(resources.LoadBattle(167), progress, resources.Party, new byte[2048], seed);
+        while (battle.Actions.Count == 0 && battle.Frame < 400)
+        {
+            battle.Tick();
+        }
+        BattleAction action = battle.Actions.Single();
+        Require(action.Kind == BattleActionKind.EnemyCommand && action.Program == program && action.TargetMask == mask, "AI selected the expected attack and targets");
+        Require(action.Damage == damage && battle.Units.Where(unit => unit.IsPlayer).Sum(unit => unit.MaxHp - unit.Hp) == damage, "program delivers the expected damage across the indicated targets");
+        Require(action.Frame == battle.CurrentTiming?.Impact, "program and effect share one impact");
     }
 
     private static void TestSavedRandom()
@@ -63,6 +146,40 @@ public static class BattleRuntimeTests
         Require(progress.Random.State == expected.State, "battle continues the same random stream as field events");
         Complete(battle);
         Require(progress.Party.Members[7].Hp == battle.Units[1].Hp, "packed slot returns health to its original owner");
+    }
+
+    private static void TestRevival(BattleResources resources, PartyCatalog catalog)
+    {
+        GameProgress progress = OpeningParty(catalog);
+        int stock = progress.ItemCount(240);
+        Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 1);
+        IBattleEventHost host = battle;
+        host.WriteMember(2, 36, 0);
+        Require(!battle.Units[2].Alive, "scripted knockout");
+        while (battle.Actions.Count == 0 && battle.Frame < 400)
+        {
+            Require(progress.ItemCount(240) == stock && !battle.Units[2].Alive, "restorative is reserved until impact");
+            battle.Tick(battle.AutoPlayInput());
+        }
+        BattleAction item = battle.Actions.Single();
+        Require(item is { Kind: BattleActionKind.Item, TargetMask: 4, Program: 72, Damage: >= -10 and <= -1 }, "revival item targets the fallen party member");
+        Require(battle.Units[2].Alive && battle.Units[2].Hp == -item.Damage && progress.ItemCount(240) == stock - 1, "revival restores health and consumes one item");
+    }
+
+    private static void TestBlindRecovery(BattleResources resources, PartyCatalog catalog)
+    {
+        GameProgress progress = OpeningParty(catalog);
+        progress.Party.Members[0].Status = 16;
+        progress.AddItem(244, 1);
+        int stock = progress.ItemCount(244);
+        Ff9Battle battle = new(resources, progress, catalog, new byte[2048], seed: 1);
+        int hp = battle.Units[0].Hp;
+        for (int tick = 0; tick < 400 && (battle.Units[0].Status & 16) != 0; tick++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(battle.Actions.LastOrDefault() is { Kind: BattleActionKind.Item, Program: 73, TargetMask: 1 }, "blinded attacker selects a dedicated curative");
+        Require((battle.Units[0].Status & 16) == 0 && battle.Units[0].Hp == hp && progress.ItemCount(244) == stock - 1, "blind recovery clears only the ailment");
     }
 
     private static void TestPhysicalTargets(BattleResources resources, PartyCatalog catalog)

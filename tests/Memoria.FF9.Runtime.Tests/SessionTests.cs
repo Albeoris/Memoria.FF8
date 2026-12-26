@@ -8,6 +8,8 @@ internal static class SessionTests
     internal static void Run(string? gameRoot)
     {
         TestInventory();
+        TestContact();
+        TestFieldEncounters();
         IReadOnlyDictionary<int, string> messages = FieldMessages.Parse("[STRT=1,1]A[STRT=2,1]B[ENDN][TXID=4][STRT=3,1]C[ENDN]"u8);
         Require(messages.Count == 3 && FieldMessages.PlainText(messages[1]) == "B" && FieldMessages.PlainText(messages[4]) == "C", "sparse message offsets");
         if (gameRoot == null)
@@ -19,6 +21,7 @@ internal static class SessionTests
         BattleResources battle = resources.LoadBattle(336);
         Require(battle.Scene.Monsters.Count == 3 && battle.Scene.Monsters[0].MaxHp == 10188 && battle.Messages.ContainsKey(19), "formation, script and message bank use the same scene");
         Ff9Session game = Ff9Session.NewGame(resources);
+        TestGameOver(resources, game.Capture());
         AdvanceUntil(game, state => state.Movie is { Playing: true, Frame: > 1 }, 256);
         Ff9Session resumed = Ff9Session.Restore(resources, game.Capture());
         game.Tick();
@@ -68,6 +71,71 @@ internal static class SessionTests
         int purse = duel.Progress.Gil;
         AdvanceUntil(duel, state => state.Map == 150, 5000);
         Require(duel.Progress.Gil == purse + 10000, "duel reward from reacting to the displayed button prompts");
+        AdvanceUntil(duel, state => state.Map == 153 && state.UserControl && duel.Machine.ControlId == 32, 14000);
+        AdvanceUntil(duel, state => state.Map == 154 && state.UserControl, 2200);
+        Ff9Session stairs = Ff9Session.Restore(resources, duel.Capture());
+        AdvanceUntil(stairs, state => state.Map == 158, 1800);
+        AdvanceUntil(stairs, state => state.Map == 164 && state.Contact.Timer > 0, 2500);
+        Ff9Session tower = Ff9Session.Restore(resources, stairs.Capture());
+        Require(tower.State.Contact == stairs.State.Contact, "pressure against a character survives saving on the stairs");
+        AdvanceUntil(tower, state => state.Map == 165, 1100);
+        AdvanceUntil(tower, state => state.Map == 56, 11000);
+        AdvanceUntil(tower, state => state.Map == 66, 5000);
+        AdvanceUntil(tower, state => state.Actors.TryGetValue(2, out FieldActor? actor) && actor.Animation is { Automatic: true, Frame: > 0 and < 13 }, 256);
+        Ff9Session stage = Ff9Session.Restore(resources, tower.Capture());
+        Require(stage.State.Actors[2].Animation.Frame == tower.State.Actors[2].Animation.Frame, "idle playback is part of script state");
+        AdvanceUntil(stage, state => state.Map == 68, 2500);
+        AdvanceUntil(stage, _ => stage.Battle?.Resources.Id == 335, 2500);
+        Require(stage.Progress.Party.Find(2)?.AbilityPoints.Count(ap => ap > 0) == 5, "the field granted five mastered abilities to the party member");
+        AdvanceUntil(stage, state => state.Map == 206 && state.Dialogs.Values.Any(dialog => dialog.PromptButton == Ff9Session.SelectButton), 16000);
+        Ff9Session forest = Ff9Session.Restore(resources, stage.Capture());
+        AdvanceUntil(forest, state => state.Map == 251, 300);
+        AdvanceUntil(forest, state => state.Map == 250, 1400);
+        AdvanceUntil(forest, state => state.Encounters.Rate > 0, 100);
+        Require(forest.State.Encounters.Scenes.First == 67, "field script supplies the random encounter group after the Active Time Event");
+        AdvanceUntil(forest, state => state.Map == 205, 9500);
+        Ff9Session corridor = Ff9Session.Restore(resources, forest.Capture());
+        AdvanceUntil(corridor, state => state.Map == 208, 1000);
+        Require(corridor.Progress.LastBattle == 301 && corridor.Progress.BattleResult == 1, "the party returned from the forest and completed the hallway turn");
+    }
+
+    private static void TestFieldEncounters()
+    {
+        FieldEncounterState encounter = new();
+        GameplayRandom random = new();
+        Require(!encounter.Advance(5000, random) && random.State == 0, "disabled encounters do not advance the distance counter or random stream");
+        encounter.SetRate(255);
+        Require(!encounter.Advance(2400, random) && random.State == 0, "first encounter check requires movement beyond the grace distance");
+        Require(!encounter.Advance(1, random) && encounter.Danger == 255, "a failed field encounter roll increases danger");
+        ulong state = random.State;
+        Require(!encounter.Advance(960, random) && random.State == state, "subsequent encounter checks use the ordinary travel interval");
+        bool triggered = false;
+        for (int i = 0; i < 8 && !triggered; i++)
+        {
+            triggered = encounter.Advance(961, random);
+        }
+        Require(triggered && encounter.Danger == 0, "a successful roll consumes the accumulated danger");
+        encounter.Reset();
+        Require(encounter.Rate == 0 && encounter.Distance == -1440, "returning to the field restores the encounter grace distance");
+    }
+
+    private static void TestContact()
+    {
+        PlayerContact contact = default;
+        for (int step = 0; step < 25; step++)
+        {
+            contact = contact.Advance(true);
+            Require(contact.Timer == step + 1, "initial contact remains solid");
+        }
+        contact = contact.Advance(true);
+        Require(contact.Timer == -25, "holding against a character opens the crossing window");
+        for (int step = 0; step < 25; step++)
+        {
+            contact = contact.Advance(false);
+        }
+        Require(contact == default, "the crossing window expires");
+        contact = contact.Advance(true).Advance(false);
+        Require(contact.Timer == 2 && contact.Advance(false) == default, "releasing pressure resets contact after one grace step");
     }
 
     private static void TestInventory()
@@ -87,6 +155,20 @@ internal static class SessionTests
         Require(progress.Gil == 9999999, "currency limit");
         progress.ChangeGil(-10000000);
         Require(progress.Gil == 0, "insufficient funds");
+    }
+
+    private static void TestGameOver(Ff9Resources resources, byte[] snapshot)
+    {
+        Ff9Session session = Ff9Session.Restore(resources, snapshot);
+        session.Progress.BattleResult = 6;
+        byte[] defeat = session.Capture();
+        Ff9Session terminal = Ff9Session.Restore(resources, defeat);
+        Ff9AutoPlayController driver = new(terminal);
+        Require(terminal.GameOver && driver.Advance(100) == 0, "terminal defeat stops scheduled playback");
+        terminal.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        Require(terminal.Capture().AsSpan().SequenceEqual(defeat), "terminal defeat cannot restart field events");
+        session.Progress.BattleResult = 3;
+        Require(!session.GameOver && new Ff9AutoPlayController(session).Advance(1) == 1, "scripted defeat continues the field clock");
     }
 
     private static void AdvanceUntil(Ff9Session game, Func<FieldState, bool> condition, int limit)

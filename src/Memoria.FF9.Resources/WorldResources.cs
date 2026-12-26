@@ -11,9 +11,29 @@ namespace Memoria.FF9.Resources;
 public sealed partial class Ff9Resources
 {
     private WorldTables? worldTables;
+    private int[]? encounterThresholds;
+
+    public int SelectEncounter(WorldEncounter row, int roll)
+    {
+        if (encounterThresholds == null)
+        {
+            using FileStream assembly = File.OpenRead(Path.Combine(data, "Managed", "Assembly-CSharp.dll"));
+            using PEReader pe = new(assembly);
+            encounterThresholds = ReadEncounterThresholds(new PartyTableReader(pe));
+        }
+        return row.Select(roll, encounterThresholds);
+    }
+
+    private static int[] ReadEncounterThresholds(PartyTableReader reader)
+    {
+        reader.Open("EventEngine", afterField: "testEventIDs");
+        int[] thresholds = reader.ByteMatrix(4, 4);
+        reader.Field(ILOpCode.Stsfld, "d");
+        return thresholds;
+    }
 
     /// <summary>Loads the map index and localized world event. Geometry is resolved on first access per block.</summary>
-    public WorldResources LoadWorld(int eventId = 9000, int disc = 1)
+    public WorldResources LoadWorld(int eventId = 9000, int disc = 1, int scenario = 0, byte formFlags = 0)
     {
         if (disc is not (1 or 4))
         {
@@ -29,7 +49,7 @@ public sealed partial class Ff9Resources
         byte[] areas = ReadBytes(embedded, $"embeddedasset/text/{Language}/etc/worldloc.mes");
         string[] names = Encoding.UTF8.GetString(areas).Split("[ENDN]", StringSplitOptions.None);
         worldTables ??= ReadWorldTables();
-        return new WorldResources(Bundle(3), disc, eventId, ReadEvent("world", eventId), FieldMessages.Parse(text), names, worldTables);
+        return new WorldResources(Bundle(3), embedded, disc, eventId, ReadEvent("world", eventId), FieldMessages.Parse(text), names, worldTables, scenario, formFlags);
     }
 
     private WorldTables ReadWorldTables()
@@ -56,14 +76,25 @@ public sealed partial class Ff9Resources
         {
             throw new InvalidDataException("Invalid world encounter zone bounds.");
         }
-        reader.Open("EventEngine", afterField: "testEventIDs");
-        int[] thresholds = reader.ByteMatrix(4, 4);
-        reader.Field(ILOpCode.Stsfld, "d");
-        return new WorldTables(zones, offsets, thresholds);
+        int[] thresholds = encounterThresholds ??= ReadEncounterThresholds(reader);
+        reader.Open("ff9", afterField: "kPadPush");
+        int[] ground = reader.Values("UInt32");
+        reader.Field(ILOpCode.Stsfld, "w_movementGroundStatus");
+        int[] water = reader.Values("UInt32");
+        reader.Field(ILOpCode.Stsfld, "w_movementWaterStatus");
+        WorldLiteralReader motion = new(pe);
+        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds());
+
+        static ulong Mask(int[] parts)
+        {
+            return parts.Length == 2 ? (ulong)(uint)parts[0] << 32 | (uint)parts[1] : throw new InvalidDataException("Invalid world movement flags.");
+        }
     }
 }
 
-internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds);
+public sealed record WorldSound(int Attributes, IReadOnlyList<int> Ids);
+
+internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds);
 
 public sealed record WorldBlock(int Column, int Row, bool IsSea, bool Switchable, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
 {
@@ -80,6 +111,12 @@ public sealed partial class WorldResources
     private readonly WorldTables tables;
     private readonly WorldEncounter[] encounters;
 
+    public IReadOnlySet<int> AlteredBlocks { get; }
+    public IReadOnlyList<WorldMotionProfile> Controllers => tables.Controllers;
+    public IReadOnlyList<WorldActorProfile> Actors => tables.Actors;
+    public IReadOnlyList<WorldWeather> Weather => tables.Weather;
+    public WorldCameraTable Cameras => tables.Cameras;
+    public IReadOnlyDictionary<int, WorldSound> Sounds => tables.Sounds;
     public int Disc { get; }
     public int EventId { get; }
     public byte[] Script { get; }
@@ -88,14 +125,16 @@ public sealed partial class WorldResources
     public IReadOnlyList<int> Zones { get; }
     public IReadOnlyList<byte> Map => map;
 
-    internal WorldResources(UnityArchive archive, int disc, int eventId, byte[] script, IReadOnlyDictionary<int, string> messages, string[] names, WorldTables tables)
+    internal WorldResources(UnityArchive archive, UnityArchive embedded, int disc, int eventId, byte[] script, IReadOnlyDictionary<int, string> messages, string[] names, WorldTables tables, int scenario, byte formFlags)
     {
         this.archive = archive;
+        this.embedded = embedded;
         Disc = disc;
         EventId = eventId;
         Script = script;
         Messages = messages;
         this.tables = tables;
+        AlteredBlocks = tables.Forms.Select(disc, scenario, formFlags);
         if (names.Length < tables.Zones.Length)
         {
             throw new InvalidDataException("Incomplete world area names.");
@@ -111,6 +150,50 @@ public sealed partial class WorldResources
         {
             throw new InvalidDataException("Invalid world map dimensions or block table.");
         }
+    }
+
+    public IReadOnlyList<WorldMesh> Layers(WorldBlock block)
+    {
+        return AlteredBlocks.Contains(block.Row * WorldGrid.Columns + block.Column) ? block.SecondForm : block.FirstForm;
+    }
+
+    public bool Traversable(WorldMotionProfile controller, WorldTerrain current, WorldTerrain target)
+    {
+        if (!controller.Supports(target))
+        {
+            return false;
+        }
+        if (!controller.CheckCoast)
+        {
+            return true;
+        }
+
+        ulong source = 1UL << current.Topography;
+        ulong destination = 1UL << target.Topography;
+        return !((tables.Ground & source) != 0 && (tables.Water & destination) != 0 || (tables.Water & source) != 0 && (tables.Ground & destination) != 0);
+    }
+
+    public int SurfaceOffset(int actorIndex, WorldTerrain terrain)
+    {
+        if ((uint)actorIndex >= tables.Actors.Length)
+        {
+            throw new InvalidDataException($"Invalid world actor profile {actorIndex}.");
+        }
+        WorldActorProfile actor = tables.Actors[actorIndex];
+        if (actor.Controller == 7)
+        {
+            return -180;
+        }
+        int column = terrain.Topography switch
+        {
+            >= 36 and <= 38 => 0,
+            >= 53 and <= 57 => terrain.Topography - 52,
+            51 => 6,
+            48 => 7,
+            _ => 8
+        };
+        int offset = tables.Sink[actor.Slice * 9 + column];
+        return offset == 0 ? 0 : 100 - offset;
     }
 
     public int SelectEncounter(WorldTerrain terrain, bool fog, int roll)
@@ -146,17 +229,17 @@ public sealed partial class WorldResources
         return blocks[index] ??= ReadBlock(column, row, index);
     }
 
-    public bool TryProject(float x, float z, out WorldLocation location, bool secondForm = false, bool verifyPlacement = false)
+    public bool TryProject(float x, float z, out WorldLocation location, bool? secondForm = null, bool verifyPlacement = false, bool flying = false)
     {
         Vector2 position = WorldGrid.Wrap(x, z);
         int column = (int)(position.X / WorldGrid.BlockSize);
         int row = (int)(-position.Y / WorldGrid.BlockSize);
         WorldBlock block = Block(column, row);
-        IReadOnlyList<WorldMesh> layers = secondForm ? block.SecondForm : block.FirstForm;
+        IReadOnlyList<WorldMesh> layers = secondForm.HasValue ? secondForm.Value ? block.SecondForm : block.FirstForm : Layers(block);
         for (int i = 0; i < layers.Count; i++)
         {
             WorldMesh mesh = layers[i];
-            if (mesh.TryProject(position.X - block.Origin.X, position.Y - block.Origin.Z, out int triangle, out float height, verifyPlacement))
+            if (mesh.TryProject(position.X - block.Origin.X, position.Y - block.Origin.Z, out int triangle, out float height, verifyPlacement, flying))
             {
                 location = new WorldLocation(new Vector3(position.X, height, position.Y), mesh.Terrain[triangle], row * WorldGrid.Columns + column, i, triangle);
                 return true;

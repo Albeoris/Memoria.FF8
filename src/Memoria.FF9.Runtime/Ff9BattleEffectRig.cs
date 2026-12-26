@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Numerics;
 using Memoria.FF9.Resources;
-using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 /// <summary>Shares the skeleton, motion clips and transforms between effect callbacks and the arena.</summary>
 internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
@@ -39,10 +38,10 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
         return model;
     }
 
-    public static Matrix4x4 World(BattleUnit unit, Vector3 position, float heading)
+    public static Matrix4x4 World(BattleUnit unit, Vector3 position, float heading, int? scale = null)
     {
         position.Y = -position.Y;
-        return Matrix4x4.CreateScale(unit.Scale / 4096f) * Matrix4x4.CreateRotationZ(MathF.PI) * Matrix4x4.CreateRotationY(heading * MathF.PI / 180) * Matrix4x4.CreateTranslation(position);
+        return Matrix4x4.CreateScale((scale ?? unit.Scale) / 4096f) * Matrix4x4.CreateRotationZ(MathF.PI) * Matrix4x4.CreateRotationY(heading * MathF.PI / 180) * Matrix4x4.CreateTranslation(position);
     }
 
     public Vector3 Joint(BattleUnit unit, Ff9BattleEffectPose pose, int bone)
@@ -57,7 +56,7 @@ internal sealed class Ff9BattleEffectRig(Ff9Resources resources)
         UnityAnimationClip clip = pose.AnimationId is int animation ? Clip(animation) : Clip(unit, pose.Motion);
         float time = SampleTime(clip, pose);
         Vector3 local = model.Transforms(clip, time)[node].Translation;
-        Vector3 world = Vector3.Transform(local, World(unit, pose.Position, pose.Heading));
+        Vector3 world = Vector3.Transform(local, World(unit, pose.Position, pose.Heading, pose.Scale));
         return new Vector3(world.X, -world.Y, world.Z);
     }
 

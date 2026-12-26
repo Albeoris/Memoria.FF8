@@ -83,7 +83,7 @@ public sealed partial class Ff9Session
             97 => Distance(Actor(value).Position.X - position.X, Actor(value).Position.Z - position.Z),
             100 => Progress.ItemCount(value),
             102 => Angle(value, operands[1]) >> 4,
-            106 => resources.ReadAnimation(value).FrameCount,
+            106 => AnimationLength(value),
             107 => Progress.Party.Contains(value) ? 1 : 0,
             109 => AddPartyMember(value),
             110 => Progress.Party.Find(value)?.Mp ?? 0,
@@ -106,7 +106,27 @@ public sealed partial class Ff9Session
 
     private static int Angle(float x, float z)
     {
-        return x == 0 && z == 0 ? 0 : (int)Math.Round(Math.Atan2(-x, -z) * (2048 / Math.PI));
+        // Event bearings use integer deltas and a 10-bit octant ratio. The
+        // engine discards the low four turn bits before steering toward it.
+        int dx = (int)-x;
+        int dz = (int)-z;
+        int major = Math.Max(Math.Abs(dx), Math.Abs(dz));
+        if (major == 0)
+        {
+            return 0;
+        }
+        int minor = Math.Min(Math.Abs(dx), Math.Abs(dz));
+        int ratio = (int)((long)minor * 1024 / major);
+        int angle = (int)Math.Round(Math.Atan(ratio / 1024.0) * (2048 / Math.PI));
+        if (Math.Abs(dx) > Math.Abs(dz))
+        {
+            angle = 1024 - angle;
+        }
+        if (dz < 0)
+        {
+            angle = 2048 - angle;
+        }
+        return (dx < 0 ? -angle : angle) & ~15;
     }
 
     private static int Distance(float x, float z)

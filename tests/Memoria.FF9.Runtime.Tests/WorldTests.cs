@@ -7,7 +7,7 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
 
-public static class WorldTests
+public static partial class WorldTests
 {
     public static void Run(string? gameRoot)
     {
@@ -18,6 +18,8 @@ public static class WorldTests
             WorldResources world = resources.LoadWorld();
             TestGrid(world, 268975);
             TestEntry(world);
+            TestProfiles(resources, world);
+            TestControllers(resources);
             TestGrid(resources.LoadWorld(9000, 4), 270119);
             TestSession(resources);
             TestCavernExit(resources);
@@ -27,8 +29,8 @@ public static class WorldTests
     private static void TestTerrain()
     {
         WorldTerrain code = new(0xC52B);
-        Require(code is { EventId: 3, AreaId: 5, Topography: 10, Flags: 3, Walkable: true }, "polygon components");
-        Require(!new WorldTerrain(0x00E4).Walkable, "sea topography");
+        Require(code is { EventId: 3, AreaId: 5, Topography: 10, Flags: 3 }, "polygon components");
+        Require(new WorldTerrain(0x00E4).Topography == 57, "sea topography");
         Require(WorldGrid.Wrap(-1, 1) == new Vector2(1535, -1279) && WorldGrid.Wrap(1536, -1280) == Vector2.Zero, "seam wrapping");
 
         Vector3[] vertices = [new(0, 1, 0), new(4, 5, 0), new(0, 1, -4)];
@@ -69,6 +71,7 @@ public static class WorldTests
         int sea = 0;
         int switchable = 0;
         HashSet<int> areas = [];
+        Dictionary<string, WorldMaterial> materials = [];
         for (int row = 0; row < WorldGrid.Rows; row++)
         {
             for (int column = 0; column < WorldGrid.Columns; column++)
@@ -82,6 +85,11 @@ public static class WorldTests
                 {
                     switchable++;
                 }
+                foreach (WorldMesh layer in block.FirstForm.Concat(block.SecondForm))
+                {
+                    WorldMaterial material = world.Material(layer);
+                    materials.TryAdd(material.Name, material);
+                }
                 foreach (WorldMesh layer in block.FirstForm)
                 {
                     triangles += layer.Terrain.Length;
@@ -93,6 +101,7 @@ public static class WorldTests
                 Require(world.TryProject(block.Origin.X + 32, block.Origin.Z - 32, out WorldLocation hit) && hit.BlockIndex == row * WorldGrid.Columns + column, "block center projection");
             }
         }
+        TestMaterials(materials);
         Require(triangles == expectedTriangles && areas.Count == 64 && switchable == 26 && sea == 205 && world.Map.Count == 480, $"disc {world.Disc} world geometry");
     }
 
@@ -102,10 +111,20 @@ public static class WorldTests
         Require(world.SelectEncounter(new WorldTerrain(0), true, 0) == 358 && world.SelectEncounter(new WorldTerrain(0), true, 255) == 362 && world.SelectEncounter(new WorldTerrain(0), false, 0) == 360, "terrain, fog and weighted encounter tables");
         Require(world.TryProject(453, -75, out WorldLocation first) && first.Terrain.Code == 0x00E8, "default form");
         Require(world.TryProject(453, -75, out WorldLocation second, secondForm: true) && second.Terrain.Code == 0x386C, "alternate form");
+        Require(world.Controllers[0].Supports(new WorldTerrain(0xC52B)), "on-foot terrain mask");
         Require(!world.TryLand(new WorldEntry(0, 0, 0, 0), out _), "on-foot landing at sea");
+        Require(world.TryLand(new WorldEntry(0, 0, 0, 0), out _, controller: 7), "ship landing at sea");
 
         WorldEntry forest = new(311341, -864, -191812, 28);
         Require(world.TryLand(forest, out WorldLocation landing) && landing is { BlockIndex: 283, CellX: 38, CellY: 23, EventTag: 0 } && Math.Abs(landing.Position.Y * WorldGrid.FixedPointScale + forest.Y) < 1, "Evil Forest landing");
+        WorldCamera camera = new WorldState { Scenario = 2400 }.GetCamera(world, landing.Position, landing.Terrain);
+        Require(camera.Eye.Z > landing.Position.Z && camera.FieldOfView is > 41 and < 42, "first landing camera orientation");
+        for (int i = 1; i <= 16; i++)
+        {
+            Vector3 point = Vector3.Lerp(camera.Eye, landing.Position + Vector3.UnitY, i / 16f);
+            Require(!world.TryProject(point.X, point.Z, out WorldLocation surface, verifyPlacement: true) || surface.Position.Y < point.Y, "forest ridge does not hide the actor");
+        }
+
         Require(world.TryLand(new WorldEntry(306800, -737, -203454, 132), out WorldLocation cave) && cave is { BlockIndex: 306, CellX: 37, CellY: 24, EventTag: 0 }, "Ice Cavern landing");
         Require(world.TryProject(1215, -747, out WorldLocation west) && west.EventTag == 0x9795, "west entrance cell");
         Require(world.TryProject(1219, -749, out WorldLocation east) && east.EventTag == 0x9799, "east entrance cell");
@@ -136,6 +155,17 @@ public static class WorldTests
         Advance(session, game => game.State.UserControl && game.State.Dialogs.Count == 0, 12);
         Require(BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 2411 && session.WorldPosition?.BlockIndex == 283, "continuation after the guide");
         byte[] ready = session.Capture();
+        TestSpriteRestore(resources, ready);
+        Ff9Session camera = Ff9Session.Restore(resources, ready);
+        Advance(camera, game => game.Progress.World!.Clock >= 10, 4);
+        camera.Tick(new FieldInput(0xb00));
+        Require(camera.Progress.World is { CameraYaw: 32, CameraRaise: 256, CameraLocked: true }, "world shoulder controls");
+        Ff9Session raised = Ff9Session.Restore(resources, camera.Capture());
+        Advance(raised, game => game.Progress.World!.CameraRaise == 4096, 32);
+        Require(raised.Progress.World is { CameraYaw: 32, CameraRaiseRate: 0 }, "camera input survives restoration");
+        raised.Progress.World!.CameraYaw = 4096;
+        RejectInvalid(() => Ff9Session.Restore(resources, raised.Capture()));
+
         Ff9Session invalid = Ff9Session.Restore(resources, ready);
         invalid.Progress.World!.Clock = Ff9Session.FieldTicksPerSecond;
         RejectInvalid(() => Ff9Session.Restore(resources, invalid.Capture()));
@@ -146,7 +176,7 @@ public static class WorldTests
         byte[] afterTitle = forest.Capture();
         for (int i = 0; i < 16 && !forest.State.Dialogs.ContainsKey(6); i++)
         {
-            forest.Tick(new FieldInput(0, 0, 1));
+            forest.Tick(forest.Progress.World!.Steer(0, 1));
         }
         Require(forest.State.Dialogs.GetValueOrDefault(6)?.TextId == 82 && forest.State.UserControl, "petrified forest entrance");
 
@@ -174,6 +204,7 @@ public static class WorldTests
 
         // A separate continuation after the title exercises the distance counter and a seeded encounter.
         Ff9Session walk = Ff9Session.Restore(resources, afterTitle);
+        walk.Progress.Random.State = 1685;
         for (int i = 0; i < 64 && walk.Battle == null; i++)
         {
             walk.Tick(Aim(walk, 306700, -203720));
@@ -198,7 +229,7 @@ public static class WorldTests
         session = Ff9Session.Restore(resources, session.Capture());
         for (int i = 0; i < 20 && !session.State.Dialogs.ContainsKey(7); i++)
         {
-            session.Tick(new FieldInput(0, 1));
+            session.Tick(session.Progress.World!.Steer(1, 0));
         }
         Require(session.State.Actors[8].Position != airship && session.WorldPosition?.EventTag == 0x9A91 && session.State.Dialogs.ContainsKey(7), "world actor motion and second entrance prompt after restore");
         session.Tick(new FieldInput(Ff9Session.ConfirmButton));
@@ -207,15 +238,15 @@ public static class WorldTests
         Advance(session, game => game.Machine.ControlId != 0, 8);
     }
 
-    private static Ff9Session StartField(Ff9Resources resources, int map, ushort scenario)
+    private static Ff9Session StartField(Ff9Resources resources, int map, ushort scenario, byte[]? initial = null)
     {
-        byte[] globals = new byte[2048];
+        byte[] globals = initial ?? new byte[2048];
         BinaryPrimitives.WriteUInt16LittleEndian(globals, scenario);
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
         progress.Random.State = 96;
         FieldState field = new() { Map = map };
-        EventMachine machine = new(EventProgram.Parse(resources.ReadEvent("field", field.Map)), new InitializationHost(), globals);
+        EventMachine machine = new(EventProgram.Parse(resources.ReadEvent(map >= 9000 ? "world" : "field", field.Map)), new InitializationHost(), globals);
         machine.BindParty(progress.Party.Slots);
         var snapshot = new { Version = 1, resources.Language, Progress = progress, Field = field, Machine = machine.Capture() };
         return Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(snapshot, new JsonSerializerOptions { IncludeFields = true }));
@@ -224,7 +255,7 @@ public static class WorldTests
     private static FieldInput Aim(Ff9Session game, int x, int z)
     {
         Vector3 position = game.State.Actors[game.Machine.ControlId].Position;
-        return new FieldInput(0, x - (int)position.X, z - (int)position.Z);
+        return game.Progress.World?.Steer(x - position.X, z - position.Z) ?? new FieldInput(0, x - (int)position.X, z - (int)position.Z);
     }
 
     private static void Advance(Ff9Session game, Func<Ff9Session, bool> condition, int limit)

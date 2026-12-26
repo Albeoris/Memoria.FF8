@@ -258,6 +258,29 @@ internal sealed class PartyTableReader(PEReader pe)
         return values;
     }
 
+    public Dictionary<int, (int Group, int Material)[]> ArenaMaterials()
+    {
+        Open("GEOTEXHEADER");
+        Dictionary<int, (int, int)[]> mappings = [];
+        Method(Newobj, ".ctor");
+        Expect(Stloc_0, Ldloc_0);
+        while (!Next(Stsfld))
+        {
+            int number = Number();
+            int[] groups = Values("Int32");
+            int[] materials = Values("Int32");
+            if (groups.Length != materials.Length || !mappings.TryAdd(number, groups.Zip(materials).ToArray()))
+            {
+                throw Invalid();
+            }
+            Constructor("BGObjIndex");
+            Method(Callvirt, "Add");
+            Expect(Ldloc_0);
+        }
+        Field(Stsfld, "bgObjMappings");
+        return mappings;
+    }
+
     public string[] CharacterNames(string language)
     {
         Open("FF9TextTool", "CharacterDefaultName");

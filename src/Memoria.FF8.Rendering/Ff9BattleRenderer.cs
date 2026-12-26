@@ -10,16 +10,17 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
 {
     private readonly Ff9BattleEffectRenderer effects = new(resources);
     private readonly Dictionary<string, IReadOnlyList<UnityModelPart>> weapons = [];
-    private readonly UnityTextureCache textures = new();
+    private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Pose?> actors = [];
     private readonly Vector2[] centers = new Vector2[8];
     private Ff9Battle? current;
-    private IReadOnlyList<UnityModelPart> arena = [];
     private IReadOnlyList<float[]> cameraTrack = [];
     private int players;
     private int openingFrame;
 
     public bool Opening => current?.Frame == 0 && openingFrame < cameraTrack.Count - 1;
+
+    public Vector2 ActorCenter(int slot) => centers[slot];
 
     public bool AdvanceOpening(Ff9Battle battle)
     {
@@ -36,9 +37,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
     {
         if (battle != current)
         {
-            UnityModel background = resources.ReadBattleBackground(battle.Resources.Id);
+            LoadArena(battle.Resources.Id);
             cameraTrack = Ff9BattleEffectNative.CaptureCamera(resources, battle);
-            arena = background.Pose().OrderBy(part => background.Nodes[part.NodeIndex].Path == "Group_8" ? 0 : 1).ToArray();
             players = battle.Units.Count(unit => unit.IsPlayer);
             openingFrame = 0;
             weapons.Clear();
@@ -58,10 +58,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
         renderer.Begin(width, height, new Vector4(0, 0, 0, 1), 0);
         try
         {
-            foreach (UnityModelPart part in arena)
-            {
-                DrawMesh(renderer, view, part, view.Camera);
-            }
+            DrawArena(renderer, view, battle.Frame + openingFrame);
             foreach (BattleUnit unit in battle.Units)
             {
                 if (unit.Active)
@@ -69,7 +66,8 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
                     DrawActor(renderer, view, battle, unit);
                 }
             }
-            effects.Draw(renderer, battle, width, height, slot => centers[slot]);
+            effects.Draw(renderer, battle, width, height, ActorCenter);
+            Ff9ScreenFilter.Draw(renderer, battle.Fade, battle.Frame, Vector2.Zero, new Vector2(width, height));
         }
         finally
         {
@@ -77,20 +75,22 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources) : IDisposa
         }
     }
 
-    private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera)
+    private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera, Vector3 light, Vector2 uvOffset = default, UnityRenderState? state = null)
     {
-        PixelImage? image = part.Texture == null ? null : textures.Get(part.Texture);
-        TriangleMaterial material = new(image, TriangleBlend.Alpha, TriangleDepthComparison.GreaterEqual, true, 0.5f, TriangleSampler.LinearWrap);
-        Vector4 tint = part.Material?.Color ?? Vector4.One;
+        PixelImage? image = textures.Image(part);
+        TriangleMaterial material = state is { } pass
+            ? pass.Material with { Texture = image }
+            : new TriangleMaterial(image, TriangleBlend.Alpha, TriangleDepthComparison.GreaterEqual, true, 0.5f, TriangleSampler.LinearWrap);
+        Vector4 tint = new Vector4(light, 1) * (part.Material?.Color ?? Vector4.One);
         CameraSpaceVertex Vertex(int i)
         {
-            return new CameraSpaceVertex(Vector3.Transform(part.Vertices[i], camera), part.Uvs[i], tint);
+            return new CameraSpaceVertex(Vector3.Transform(part.Vertices[i], camera), part.Uvs[i] + uvOffset, tint);
         }
 
         int[] indices = part.Indices;
         for (int i = 0; i < indices.Length; i += 3)
         {
-            CameraSpaceTriangleSubmission.Draw(renderer, Vertex(indices[i]), Vertex(indices[i + 1]), Vertex(indices[i + 2]), view.Width, view.Height, view.Focal, material, cull: true, clockwiseFront: true);
+            CameraSpaceTriangleSubmission.Draw(renderer, Vertex(indices[i]), Vertex(indices[i + 1]), Vertex(indices[i + 2]), view.Width, view.Height, view.Focal, material, cull: state?.Cull ?? true, clockwiseFront: true);
         }
     }
 

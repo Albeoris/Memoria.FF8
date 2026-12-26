@@ -1,0 +1,83 @@
+using Memoria.Unity.Formats;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+
+namespace Memoria.FF8;
+
+internal sealed class UnitySpriteSheet : IDisposable
+{
+    private readonly Texture2D texture;
+    private readonly IReadOnlyDictionary<string, UnityUiSprite> sprites;
+    private readonly float pixelSize;
+
+    public UnitySpriteSheet(GraphicsDevice device, UnityUiAtlas atlas)
+    {
+        sprites = atlas.Sprites;
+        pixelSize = atlas.PixelSize;
+        UnityTexture2D source = atlas.Texture;
+        byte[] rgba = source.DecodeRgba32();
+        for (int i = 0; i < rgba.Length; i += 4)
+        {
+            byte alpha = rgba[i + 3];
+            if (alpha != 255)
+            {
+                rgba[i] = (byte)((rgba[i] * alpha + 127) / 255);
+                rgba[i + 1] = (byte)((rgba[i + 1] * alpha + 127) / 255);
+                rgba[i + 2] = (byte)((rgba[i + 2] * alpha + 127) / 255);
+            }
+        }
+        texture = new Texture2D(device, source.Width, source.Height);
+        texture.SetData(rgba);
+    }
+
+    public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1)
+    {
+        UnityUiSprite sprite = sprites[name];
+        fill = Math.Clamp(fill, 0, 1);
+        int width = (int)MathF.Round(bounds.Width * fill);
+        if (width <= 0 || bounds.Height <= 0)
+        {
+            return;
+        }
+        bounds.Width = width;
+        Rectangle source = new(sprite.X, sprite.Y, Math.Max(1, (int)MathF.Round(sprite.Width * fill)), sprite.Height);
+        batch.Draw(texture, bounds, source, Color.White);
+    }
+
+    public void DrawSliced(SpriteBatch batch, string name, Rectangle bounds, float scale)
+    {
+        UnityUiSprite sprite = sprites[name];
+        UnityInsets border = sprite.Border;
+        scale *= pixelSize;
+        if (border.Left + border.Right > 0)
+        {
+            scale = Math.Min(scale, bounds.Width / (float)(border.Left + border.Right));
+        }
+        if (border.Top + border.Bottom > 0)
+        {
+            scale = Math.Min(scale, bounds.Height / (float)(border.Top + border.Bottom));
+        }
+        int Pixels(int value) => (int)MathF.Round(value * scale);
+        ReadOnlySpan<int> sourceX = [sprite.X, sprite.X + border.Left, sprite.X + sprite.Width - border.Right, sprite.X + sprite.Width];
+        ReadOnlySpan<int> sourceY = [sprite.Y, sprite.Y + border.Top, sprite.Y + sprite.Height - border.Bottom, sprite.Y + sprite.Height];
+        ReadOnlySpan<int> targetX = [bounds.Left, bounds.Left + Pixels(border.Left), bounds.Right - Pixels(border.Right), bounds.Right];
+        ReadOnlySpan<int> targetY = [bounds.Top, bounds.Top + Pixels(border.Top), bounds.Bottom - Pixels(border.Bottom), bounds.Bottom];
+        for (int y = 0; y < 3; y++)
+        {
+            for (int x = 0; x < 3; x++)
+            {
+                Rectangle target = new(targetX[x], targetY[y], targetX[x + 1] - targetX[x], targetY[y + 1] - targetY[y]);
+                Rectangle source = new(sourceX[x], sourceY[y], sourceX[x + 1] - sourceX[x], sourceY[y + 1] - sourceY[y]);
+                if (target.Width > 0 && target.Height > 0 && source.Width > 0 && source.Height > 0)
+                {
+                    batch.Draw(texture, target, source, Color.White);
+                }
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        texture.Dispose();
+    }
+}

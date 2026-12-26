@@ -1,0 +1,81 @@
+using Memoria.FF9.Formats;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed class FieldEncounterState
+{
+    public WorldEncounter Scenes { get; set; }
+    public int Rate { get; set; }
+    public float Distance { get; set; } = -1440;
+    public int Danger { get; set; }
+
+    public void SetRate(int value)
+    {
+        Rate = (byte)value;
+        if (Rate == 0)
+        {
+            Danger = 0;
+        }
+    }
+
+    public void Reset()
+    {
+        Distance = -1440;
+        SetRate(0);
+    }
+
+    // Only motion under player control builds danger. Scripted walks, idle
+    // input against a wall and suspended field ticks cannot consume a roll.
+    public bool Advance(float distance, GameplayRandom random)
+    {
+        if (Rate == 0 || distance <= 0)
+        {
+            return false;
+        }
+        Distance += distance;
+        if (Distance <= 960)
+        {
+            return false;
+        }
+
+        Distance = 0;
+        Danger += Rate;
+        if (random.Byte() >= Danger >> 3)
+        {
+            return false;
+        }
+        Danger = 0;
+        return true;
+    }
+}
+
+public sealed partial class Ff9Session
+{
+    private void CheckFieldEncounter(float distance)
+    {
+        FieldEncounterState encounters = State.Encounters;
+        if (!State.UserControl || !encounters.Advance(distance, Progress.Random))
+        {
+            return;
+        }
+
+        int scene = resources.SelectEncounter(encounters.Scenes, Progress.Random.Byte());
+        if (scene == Progress.LastFieldEncounter)
+        {
+            scene = resources.SelectEncounter(encounters.Scenes, Progress.Random.Byte());
+        }
+        Progress.LastFieldEncounter = scene;
+        if (scene != 0)
+        {
+            StartFieldBattle(scene, 0);
+        }
+    }
+
+    private void StartFieldBattle(int encounter, int options)
+    {
+        Progress.BattleOptions = options;
+        Progress.BattleFlags = encounter & 0x8000;
+        Progress.LastBattle = encounter & 0x7fff;
+        Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals);
+    }
+}

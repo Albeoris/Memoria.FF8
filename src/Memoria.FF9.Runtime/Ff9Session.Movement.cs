@@ -76,7 +76,7 @@ public sealed partial class Ff9Session
             return;
         }
         int clip = delta < 0 ? actor.TurnLeft : actor.TurnRight;
-        int frames = resources.ReadAnimation(clip).FrameCount;
+        int frames = AnimationLength(clip);
         int duration = (frames * 16 / (speed == 0 ? 16 : speed)) * Math.Min(Math.Abs(delta), 64) / 64;
         actor.Flags |= 128;
         actor.TurnTarget = target & 255;
@@ -205,7 +205,10 @@ public sealed partial class Ff9Session
         }
 
         bool player = IsPlayer(actor);
-        if (actor.Triangle < 0)
+        // During a cutscene the walk command owns the trajectory. Sample
+        // floor height where the path crosses the active mesh without
+        // introducing a lateral controller push into the scripted bearing.
+        if (actor.Triangle < 0 || !State.UserControl)
         {
             if (Walkmesh.TryLocate(target.X, target.Z, out FieldLocation entry, target.Y, State.AttributeMask, player))
             {

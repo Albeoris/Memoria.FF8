@@ -1,32 +1,52 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Rendering;
 
-public sealed partial class Ff9FieldRenderer
+internal sealed class Ff9ModelTextures(Ff9Resources resources)
 {
+    private readonly UnityTextureCache textures = new();
     private sealed record TextureSet(FieldTextureTrack[] Tracks, UnityModelMaterial[] Materials);
     private readonly Dictionary<int, TextureSet> textureSets = [];
     private readonly Dictionary<(int Model, int Track, int Frame), PixelImage> textureFrames = [];
     private readonly Dictionary<(int Actor, int Model, int Track), BlinkTimer> blinkTimers = [];
     private readonly Dictionary<UnityModelMaterial, PixelImage> currentImages = new(ReferenceEqualityComparer.Instance);
 
-    private void AnimateTextures(int id, FieldActor actor, UnityModel model, int frame)
+    public void Clear()
+    {
+        textures.Clear();
+        textureSets.Clear();
+        textureFrames.Clear();
+        blinkTimers.Clear();
+        currentImages.Clear();
+    }
+
+    public PixelImage? Image(UnityModelPart part)
+    {
+        if (part.Material is { } binding && currentImages.TryGetValue(binding, out PixelImage? image))
+        {
+            return image;
+        }
+        return part.Texture == null ? null : textures.Get(part.Texture);
+    }
+
+    public void Animate(int id, int geometry, UnityModel model, int frame, IReadOnlyDictionary<int, TexturePlayback> playbackByTrack, bool blink)
     {
         currentImages.Clear();
-        if (!textureSets.TryGetValue(actor.Model, out TextureSet? set))
+        if (!textureSets.TryGetValue(geometry, out TextureSet? set))
         {
-            FieldTextureTrack[] tracks = resources.ReadTextureTracks(actor.Model);
-            textureSets.Add(actor.Model, set = new TextureSet(tracks, tracks.Length > 0 ? MaterialOrder(model) : []));
+            FieldTextureTrack[] tracks = resources.ReadTextureTracks(geometry);
+            textureSets.Add(geometry, set = new TextureSet(tracks, tracks.Length > 0 ? MaterialOrder(model) : []));
         }
 
         bool playing = false;
         for (int i = 0; i < set.Tracks.Length; i++)
         {
-            if (!actor.TextureAnimations.TryGetValue(i, out TexturePlayback playback))
+            if (!playbackByTrack.TryGetValue(i, out TexturePlayback playback))
             {
                 continue;
             }
@@ -39,8 +59,8 @@ public sealed partial class Ff9FieldRenderer
             }
         }
 
-        // Field actors resume their automatic blink track when no event track is running.
-        if (!playing && set.Tracks.Length > 2 && (actor.Attributes & 4096) == 0)
+        // Actors resume their automatic blink track when no event track is running.
+        if (!playing && set.Tracks.Length > 2 && blink)
         {
             Select(2, frame);
         }
@@ -66,16 +86,16 @@ public sealed partial class Ff9FieldRenderer
             }
             else
             {
-                var timerKey = (id, actor.Model, index);
+                var timerKey = (id, geometry, index);
                 if (!blinkTimers.TryGetValue(timerKey, out BlinkTimer? timer))
                 {
-                    blinkTimers.Add(timerKey, timer = new BlinkTimer(track, id + (actor.Model << 8)));
+                    blinkTimers.Add(timerKey, timer = new BlinkTimer(track, id + (geometry << 8)));
                 }
                 phase = timer.Phase(ticks);
             }
 
             int sample = track.Sample(phase);
-            var key = (actor.Model, index, sample);
+            var key = (geometry, index, sample);
             if (!textureFrames.TryGetValue(key, out PixelImage? picture))
             {
                 picture = CopyFrame(textures.Get(target), textures.Get(source), track, sample);

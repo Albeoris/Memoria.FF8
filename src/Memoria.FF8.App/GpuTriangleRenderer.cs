@@ -1124,7 +1124,14 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         state = new BlendState
         {
             ColorSourceBlend = blend is TriangleBlend.Alpha or TriangleBlend.AlphaAdd or TriangleBlend.HalfAdd or TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
-            ColorDestinationBlend = blend == TriangleBlend.Replace ? Microsoft.Xna.Framework.Graphics.Blend.Zero : blend == TriangleBlend.SourceAlphaBoth ? Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha : blend is TriangleBlend.Alpha or TriangleBlend.HalfAdd ? Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.One,
+            ColorDestinationBlend = blend switch
+            {
+                TriangleBlend.Replace => Microsoft.Xna.Framework.Graphics.Blend.Zero,
+                TriangleBlend.SourceAlphaBoth => Microsoft.Xna.Framework.Graphics.Blend.SourceAlpha,
+                TriangleBlend.Alpha or TriangleBlend.HalfAdd => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha,
+                TriangleBlend.Screen => Microsoft.Xna.Framework.Graphics.Blend.InverseSourceColor,
+                _ => Microsoft.Xna.Framework.Graphics.Blend.One
+            },
             ColorBlendFunction = blend == TriangleBlend.Subtract ? BlendFunction.ReverseSubtract : BlendFunction.Add,
             AlphaSourceBlend = preserveTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.Zero : Microsoft.Xna.Framework.Graphics.Blend.One,
             AlphaDestinationBlend = preserveTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.One : compositeTargetAlpha ? Microsoft.Xna.Framework.Graphics.Blend.InverseSourceAlpha : Microsoft.Xna.Framework.Graphics.Blend.Zero,

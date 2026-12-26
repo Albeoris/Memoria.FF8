@@ -25,7 +25,8 @@ public enum TriangleBlend
     HalfAdd,
     Subtract,
     QuarterAdd,
-    SourceAlphaBoth
+    SourceAlphaBoth,
+    Screen
 }
 public enum TriangleDepthComparison
 {

@@ -8,9 +8,10 @@ public sealed partial class Ff9Session
 {
     public event Action<int, int>? Interaction;
 
-    private void UpdatePlayer()
+    private float UpdatePlayer()
     {
         FieldActor player = Actor(Machine.ControlId);
+        Vector3 start = player.Position;
         Vector2 inputDirection = new(input.X, input.Z);
         PlayerContact contact = State.Contact;
         if (inputDirection != Vector2.Zero)
@@ -32,12 +33,12 @@ public sealed partial class Ff9Session
                 Progress.Steps++;
             }
         }
-
         else
         {
             contact = contact.Advance(false);
         }
         State.Contact = contact;
+        float distance = Vector3.Distance(start, player.Position);
 
         bool confirmed = (input.Buttons & ~State.LastButtons & ConfirmButton) != 0;
         FieldActor? talk = FindContact(player, player.Position, 3, out int talkId);
@@ -48,7 +49,7 @@ public sealed partial class Ff9Session
             State.CollisionAngle = angle;
             if (confirmed && Math.Abs(angle) < 1024 && Interact(talkId, 3))
             {
-                return;
+                return distance;
             }
         }
         if (FindContact(player, player.Position, 2, out int contactId) is not null)
@@ -61,6 +62,7 @@ public sealed partial class Ff9Session
         {
             TriggerRegion(position, 2);
         }
+        return distance;
     }
 
     internal bool TryPlayerLocation(FieldActor actor, out FieldLocation location)
@@ -101,6 +103,10 @@ public sealed partial class Ff9Session
         {
             return false;
         }
+        if (from.TriangleIndex < 0)
+        {
+            return Walkmesh.TryLocate(target.X, target.Z, out location, target.Y, State.AttributeMask);
+        }
         Vector2 delta = MovementGeometry.Horizontal(target - from.Position);
         return MovementGeometry.TryMove(Walkmesh, from, delta, actor.Size * 4, out location, State.AttributeMask) && location.Position != from.Position;
     }
@@ -139,7 +145,7 @@ public sealed partial class Ff9Session
         return FindContact(actor, target, 0, out _) == null;
     }
 
-    private FieldActor? FindContact(FieldActor mover, Vector3 position, int tag, out int targetId)
+    internal FieldActor? FindContact(FieldActor mover, Vector3 position, int tag, out int targetId)
     {
         bool player = IsPlayer(mover);
         bool talk = tag == 3;
@@ -158,11 +164,7 @@ public sealed partial class Ff9Session
             {
                 continue;
             }
-            int range = 4 * (talk ? mover.TalkRadius + other.TalkRadius : mover.CollisionRadius + other.CollisionRadius);
-            if (tag != 0)
-            {
-                range += other.Speed + 60;
-            }
+            int range = ContactRange(mover, other, tag);
             float distance = MovementGeometry.ContactDistanceSquared(position, other.Position, range);
             if (distance < best - 1)
             {
@@ -172,6 +174,12 @@ public sealed partial class Ff9Session
             }
         }
         return contact;
+    }
+
+    private static int ContactRange(FieldActor mover, FieldActor other, int tag)
+    {
+        int distance = 4 * (tag == 3 ? mover.TalkRadius + other.TalkRadius : mover.CollisionRadius + other.CollisionRadius);
+        return tag == 0 ? distance : distance + other.Speed + 60;
     }
 
     private bool TriggerRegion(Vector2 position, int tag)

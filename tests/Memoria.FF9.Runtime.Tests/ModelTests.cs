@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.FF9.Resources;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -9,9 +10,58 @@ public static class ModelTests
     {
         TransformCurves();
         VertexStreams();
+        ShaderPass();
         if (gameRoot is not null)
         {
             InstalledModel(gameRoot);
+            InstalledInterface(gameRoot);
+        }
+    }
+
+    private static void ShaderPass()
+    {
+        const string script = """
+            Shader "Test/Transparent" {
+            SubShader {
+              Tags { "QUEUE"="Transparent-7" }
+              Pass {
+                ZWrite Off
+                Blend One OneMinusSrcColor
+                Cull Off
+                ColorMask RGB
+                Program "vp" {
+                  ZWrite On
+                }
+              }
+            }
+            }
+            """;
+        UnityShaderPass pass = UnityShaderPass.Read(new UnityShader("", script, "", [], true));
+        Require(pass.QueueIndex == 2993 && pass.DepthTest == "LEqual" && pass.DepthWrite == "Off", "first shader pass and queue offset");
+        Require(pass.Cull == "Off" && pass.Blend == "One OneMinusSrcColor" && pass.ColorMask == "RGB", "shader state");
+    }
+
+    private static void InstalledInterface(string root)
+    {
+        using Ff9Resources resources = new(root);
+        UnityUiAtlas windows = resources.ReadUiAtlas("Blue Atlas");
+        UnityUiSprite frame = windows.Sprites["dialog_frame_chat"];
+        Require(frame.Border.Left > 0 && frame.Border.Left + frame.Border.Right < frame.Width, "dialog border slice");
+        Require(frame.Padding.Left > 0 && windows.PixelSize == 1, "dialog padding and native scale");
+        UnityUiAtlas general = resources.ReadUiAtlas("General Atlas");
+        UnityUiSprite gauge = general.Sprites["battle_bar_atb"];
+        Require(gauge.Width > gauge.Height && gauge.X + gauge.Width <= general.Texture.Width, "battle gauge rectangle");
+        Require(resources.ReadUiAtlas("Face Atlas").Sprites.Count == 13, "party portrait table");
+        Require(resources.Catalog.CharacterNames.Count == 20 && resources.Catalog.CharacterNames.All(name => name.Length > 0), "installed default names");
+        Require(resources.Catalog.BattleModels.ArenaMaterials.Count == 25, "animated arena materials");
+        UnityShaderPass sky = resources.ReadShaderPass("PSX/BattleMap_Sky");
+        UnityShaderPass floor = resources.ReadShaderPass("PSX/BattleMap_Ground");
+        UnityShaderPass screen = resources.ReadShaderPass("PSX/BattleMap_Plus_Abr_1");
+        Require(sky.QueueIndex < floor.QueueIndex && floor.QueueIndex < screen.QueueIndex, "arena pass order");
+        Require(sky.DepthTest == "False" && floor.DepthWrite == "Off" && screen.Blend == "One OneMinusSrcColor", "installed shader states");
+        foreach (var (number, links) in resources.Catalog.BattleModels.ArenaMaterials)
+        {
+            Require(links.Length == resources.ReadArenaTracks(number).Length, $"arena {number} track bindings");
         }
     }
 

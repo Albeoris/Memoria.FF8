@@ -11,12 +11,14 @@ public sealed class FieldAnimationState
     public int DefaultSpeed { get; set; } = 16;
     public int Mode { get; set; }
     public int Repeats { get; set; }
+    public bool Automatic { get; set; }
     public bool Executing { get; set; }
     public bool? Reversed { get; set; }
     public int FrameCount { get; set; }
 
     internal void Start(int clip, int frames)
     {
+        Automatic = false;
         Clip = clip;
         Speed = DefaultSpeed;
         Frame = First;
@@ -28,6 +30,7 @@ public sealed class FieldAnimationState
 
     internal void Stop()
     {
+        Automatic = false;
         Executing = false;
         Reversed = null;
         First = 0;

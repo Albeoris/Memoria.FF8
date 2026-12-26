@@ -1,9 +1,8 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using Memoria.FF9.Resources;
-using Memoria.FF9.Runtime;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 internal sealed partial class Ff9BattleEffectNative
 {

@@ -1,8 +1,7 @@
 using System.Numerics;
 using Memoria.FF9.Formats;
-using Memoria.FF9.Runtime;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 /// <summary>Samples the sequence owner's animation, facing and displacement against effect loading and playback.</summary>
 internal sealed class Ff9BattleEffectSequence
@@ -13,18 +12,30 @@ internal sealed class Ff9BattleEffectSequence
     private readonly Vector3 origin;
     private readonly Vector3 target;
     private readonly List<Ff9BattleEffectPose> frames = [];
-    private int? loaded;
+    private readonly CueTiming[] timings;
+    private readonly Dictionary<int, List<BattleVisualStep>> changes = [];
+
+    internal sealed class CueTiming
+    {
+        public int Request;
+        public int Start;
+        public int? Loaded;
+        public int Finish;
+    }
 
     public int Slot => unit.Slot;
-    public int Request { get; private set; }
-    public int Start { get; private set; }
+    public List<int> Calculations { get; } = [];
+    public CueTiming Timing(int effect) => timings[effect];
     public int Count => frames.Count;
+    public int Duration => changes.Count == 0 ? Count : Math.Max(Count, changes.Keys.Max() + 1);
+    public IReadOnlyList<BattleVisualStep> ChangesAt(int frame) => changes.TryGetValue(frame, out List<BattleVisualStep>? steps) ? steps : [];
     public Ff9BattleEffectPose this[int index] => frames[index];
 
     public Ff9BattleEffectSequence(Ff9BattleEffectRig rig, BattleVisualSequence sequence, Ff9Battle battle, BattleAction action)
     {
         this.rig = rig;
         this.sequence = sequence;
+        timings = sequence.Effects.Select(_ => new CueTiming()).ToArray();
         unit = battle.Units.First(actor => actor.Slot == action.Slot);
         int players = battle.Units.Count(actor => actor.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
@@ -45,30 +56,33 @@ internal sealed class Ff9BattleEffectSequence
         Sample();
     }
 
-    public void Ready(int frame)
+    public void Ready(int index, int frame)
     {
-        if (loaded == null)
+        if (timings[index].Loaded == null)
         {
-            loaded = frame;
+            timings[index].Loaded = frame;
             Sample();
         }
     }
 
-    public void Finish(int frame)
+    public void Finish(int index, int frame)
     {
-        if (sequence.Steps.Any(step => step.Operation == BattleVisualOperation.Finish))
-        {
-            Sample(frame);
-        }
+        timings[index].Finish = frame;
+        Sample();
     }
 
-    private void Sample(int finish = 0)
+    private void Sample()
     {
         frames.Clear();
+        changes.Clear();
+        Calculations.Clear();
+        CueTiming current = new();
         int animation = -1;
         int animationStart = 0;
         int animationLength = 0;
         int hidden = unit.HiddenMeshes;
+        int idle = unit.StandAnimation;
+        int scale = unit.Scale;
         Vector3 position = origin;
         float heading = unit.Heading;
         float turnFrom = heading;
@@ -83,6 +97,9 @@ internal sealed class Ff9BattleEffectSequence
             {
                 case BattleVisualOperation.Wait:
                     Advance(value, position);
+                    break;
+                case BattleVisualOperation.Calculate:
+                    Calculations.Add(frames.Count);
                     break;
                 case BattleVisualOperation.Approach:
                 case BattleVisualOperation.AdvanceZ:
@@ -103,22 +120,23 @@ internal sealed class Ff9BattleEffectSequence
                 case BattleVisualOperation.Animation:
                     animation = value;
                     animationStart = frames.Count;
-                    animationLength = animation < 0 ? rig.Clip(unit, unit.StandAnimation).FrameCount : rig.Clip(animation).FrameCount;
+                    animationLength = animation < 0 ? rig.Clip(unit, idle).FrameCount : rig.Clip(animation).FrameCount;
                     break;
                 case BattleVisualOperation.WaitAnimation:
                     Advance(animationStart + animationLength - frames.Count, position);
                     break;
                 case BattleVisualOperation.Effect:
-                    Request = frames.Count + value;
+                    current = timings[value];
+                    current.Request = frames.Count + sequence.Effects[value].Delay;
                     break;
                 case BattleVisualOperation.WaitLoaded:
-                    Advance(Request + loaded.GetValueOrDefault() - frames.Count, position);
+                    Advance(current.Request + current.Loaded.GetValueOrDefault() - frames.Count, position);
                     break;
                 case BattleVisualOperation.Start:
-                    Start = frames.Count - Request;
+                    current.Start = frames.Count - current.Request;
                     break;
                 case BattleVisualOperation.Finish:
-                    Advance(Request + finish - frames.Count, position);
+                    Advance(current.Request + current.Finish - frames.Count, position);
                     break;
                 case BattleVisualOperation.Turn:
                     turnFrom = heading;
@@ -142,13 +160,50 @@ internal sealed class Ff9BattleEffectSequence
                     Vector3 endpoint = new(step.X, step.Y, step.Z);
                     Advance(value, step.Operation == BattleVisualOperation.MoveBy ? position + endpoint : endpoint);
                     break;
+                case BattleVisualOperation.Scale:
+                    if (step.X == 0)
+                    {
+                        throw new InvalidDataException("A battle scale transition requires a nonzero duration.");
+                    }
+                    int originalScale = scale;
+                    int finalScale = value == -1 ? 4096 : originalScale * value / 4096;
+                    for (int tick = 1; tick <= step.X; tick++)
+                    {
+                        scale = originalScale + (finalScale - originalScale) * tick / step.X;
+                        Change(new BattleVisualStep(BattleVisualOperation.Scale, scale));
+                        Advance(1, position);
+                    }
+                    break;
                 case BattleVisualOperation.Hide:
                     hidden |= value;
+                    Change(step);
                     break;
                 case BattleVisualOperation.Show:
                     hidden &= ~value;
+                    Change(step);
+                    break;
+                case BattleVisualOperation.Idle:
+                    idle = value;
+                    Change(step);
+                    break;
+                case BattleVisualOperation.Message:
+                case BattleVisualOperation.TexturePlay:
+                case BattleVisualOperation.TextureOnce:
+                case BattleVisualOperation.TextureStop:
+                case BattleVisualOperation.TargetBone:
+                case BattleVisualOperation.Shadow:
+                    Change(step);
                     break;
             }
+        }
+
+        void Change(BattleVisualStep step)
+        {
+            if (!changes.TryGetValue(frames.Count, out List<BattleVisualStep>? values))
+            {
+                changes.Add(frames.Count, values = []);
+            }
+            values.Add(step);
         }
 
         void Advance(int ticks, Vector3 destination)
@@ -167,7 +222,7 @@ internal sealed class Ff9BattleEffectSequence
                 }
                 position = Vector3.Lerp(from, destination, tick / (float)ticks);
                 int local = Math.Min(frames.Count - animationStart, Math.Max(0, animationLength - 1));
-                frames.Add(new Ff9BattleEffectPose(position, heading, unit.StandAnimation, local, unit.Hidden, hidden, animation < 0 ? null : animation));
+                frames.Add(new Ff9BattleEffectPose(position, heading, idle, local, unit.Hidden, hidden, animation < 0 ? null : animation, scale));
             }
         }
     }

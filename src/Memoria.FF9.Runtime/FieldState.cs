@@ -48,7 +48,7 @@ public readonly record struct OverlayAttachment(int Index, int X, int Y, int Sur
 
 public readonly record struct TexturePlayback(int StartFrame, bool Loop);
 
-public sealed class FieldActor
+public sealed partial class FieldActor
 {
     public const int ColorActive = 1024;
     internal const int ColorPending = 2048;
@@ -60,6 +60,7 @@ public sealed class FieldActor
     public bool AutoTurn { get; set; }
     public Dictionary<int, TexturePlayback> TextureAnimations { get; set; } = [];
     public int? ParentId { get; set; }
+    public int? AnimationLeader { get; set; }
     public int ParentBone { get; set; }
     public Vector3 ParentOffset { get; set; }
     public bool WalkApproaching { get; set; }
@@ -96,6 +97,7 @@ public sealed class FieldActor
     public int Model { get; set; } = -1;
     public int EyeHeight { get; set; }
     public Vector3 Position { get; set; }
+    public Vector3? PreviousPosition { get; set; }
     public int Triangle { get; set; } = -1;
     public int Floor { get; set; } = -1;
     public int Direction { get; set; }
@@ -164,6 +166,9 @@ public readonly record struct PlayerContact(int Timer, bool Recent)
 public sealed partial class FieldState
 {
     public PlayerContact Contact { get; set; }
+    public FieldEncounterState Encounters { get; set; } = new();
+    public int ActiveTimeEventIcon { get; set; }
+    public Vector3 ClearColor { get; set; }
     public int SoundPan { get; set; }
     public int SoundVolume { get; set; }
     public int ChoiceMask { get; set; } = -1;
@@ -208,6 +213,8 @@ public sealed partial class FieldState
     public int Signal { get; set; }
     public int Choice { get; set; }
     public int LastButtons { get; set; }
+    public int[] InputMasks { get; set; } = [0, 0];
+    public bool MovementMasked => (InputMasks[0] & 0xf0) != 0;
     public MovieState? Movie { get; set; }
     public ScreenFade? Fade { get; set; }
     public Dictionary<int, OverlayAttachment> Attachments { get; set; } = [];
@@ -219,6 +226,7 @@ public sealed partial class GameProgress
     public int BattleOptions { get; set; }
     public int BattleFlags { get; set; }
     public int LastBattle { get; set; }
+    public int LastFieldEncounter { get; set; }
     public int BattleResult { get; set; }
     public GameplayRandom Random { get; set; } = new();
     public Dictionary<int, string> Names { get; set; } = [];

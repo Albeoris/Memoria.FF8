@@ -65,6 +65,7 @@ internal static class BattleProgressTests
         TestStoryBattles(resources);
         TestAreaFormations(resources);
         TestSoloProgress(resources);
+        TestTranceProgress(resources);
     }
 
     private static void TestRewards(Ff9Resources resources)
@@ -78,7 +79,8 @@ internal static class BattleProgressTests
         int gil = progress.Gil;
         int inventory = progress.ItemCount(240);
         int cards = progress.Cards.Count;
-        Ff9Battle battle = Fight(resources, 305, progress, 19);
+        // The enemy status roll and queued attack order precede the loot rolls.
+        Ff9Battle battle = Fight(resources, 305, progress, 31);
         Require(battle.Result == 1 && battle.PatternIndex == 4 && battle.Rewards.Paid, "ordinary victory in a weighted formation");
         Require(battle.Rewards is { Experience: 46, AbilityPoints: 1, Gil: 180, Card: 1 }, "two defeated monsters and formation AP");
         Require(progress.Gil == gil + 180 && progress.ItemCount(240) == inventory + 1 && progress.Cards.Count == cards + 1 && progress.Cards[^1] == 1, "treasure, gil and card delivered");
@@ -174,6 +176,44 @@ internal static class BattleProgressTests
 
             throw new InvalidOperationException($"Formation {encounter.Id}/{pattern} never issued an enemy command.");
         }
+    }
+
+    private static void TestTranceProgress(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0);
+        PartyMember leader = progress.Party.Members[0];
+        leader.Trance = 254;
+        leader.MaxHp = 400;
+        leader.Hp = leader.MaxHp;
+        byte[] globals = new byte[2048];
+        globals[16] = 1;
+        Ff9Battle battle = new(resources.LoadBattle(21), progress, resources.Party, globals, seed: 1);
+        BattleUnit player = battle.Units[0];
+        Require(player.GaugeEnabled && player.Trance == 254, "field trance state initializes the gauge");
+        int previous = 0;
+        int transitions = 0;
+        int spells = 0;
+        for (int tick = 0; tick < 1400 && transitions < 2; tick++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+            if (previous == battle.Actions.Count)
+            {
+                continue;
+            }
+
+            BattleAction action = battle.Actions[previous++];
+            if (action.Kind == BattleActionKind.Trance)
+            {
+                transitions++;
+                Require(player.Trance == (transitions == 1 ? 255 : 0), "the status changes before its visual transition");
+            }
+            if (action.Kind == BattleActionKind.Spell)
+            {
+                Require(transitions == 1 && action.Program == 19 && action.Damage > 0, "incoming hit unlocks the trance command before Attack is committed");
+                spells++;
+            }
+        }
+        Require(transitions == 2 && spells == 2 && player.Trance == 0, "the spent trance gauge returns to normal after recovery");
     }
 
     private static void TestSoloProgress(Ff9Resources resources)

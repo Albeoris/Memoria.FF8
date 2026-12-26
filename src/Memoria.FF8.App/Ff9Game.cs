@@ -5,6 +5,7 @@ using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using InputFrame = Memoria.FF8.Runtime.InputFrame;
+using LaunchOptions = Memoria.FF8.Runtime.LaunchOptions;
 using SceneKind = Memoria.FF8.Runtime.SceneKind;
 
 namespace Memoria.FF8;
@@ -26,27 +27,37 @@ internal sealed class Ff9Game : GamePresentationHost
     private Ff9FieldAudio? fieldAudio;
     private long tickUnits;
     private bool paused;
+    private readonly LaunchOptions options;
+    private readonly bool captureRun;
+    private bool captured;
+    private int frames;
 
-    public Ff9Game(Ff9Resources resources, Ff9Session session, string mediaToolsDirectory, string? savePath, bool autoPlay)
+    public Ff9Game(Ff9Resources resources, Ff9Session session, string mediaToolsDirectory, string? savePath, bool autoPlay, LaunchOptions options)
     {
+        this.options = options;
+        captureRun = options.CaptureFramePath != null && (options.ExitAfterFrames.HasValue || options.ExitAfterSeconds.HasValue);
         this.resources = resources;
         this.session = session;
         this.mediaToolsDirectory = mediaToolsDirectory;
         this.savePath = savePath ?? Path.Combine(ApplicationPaths.Current.Saves, "ff9", "quick.ffsave");
         automatic = autoPlay ? new Ff9AutoPlayController(session) : null;
-        GlobalSettingsPaths paths = new();
+        GlobalSettingsPaths paths = new(isolatedDirectory: options.SettingsDirectory);
         preferences = UiPreferences.Load(paths.UiPreferencesPath);
         keyboard.Profile = ControlsProfile.Load(paths.ControlsPreferencesPath);
         keyboard.RecoveryNavigationEnabled = true;
-        physicalInput = new HostPhysicalInput(true, () => IsActive, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
+        physicalInput = new HostPhysicalInput(!captureRun, () => IsActive, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
         clock.Configure(preferences.FastForwardMultiplier, preferences.BattleSpeedPercent);
-        ConfigurePresentation(preferences, null, () => preferences, "Memoria - Final Fantasy IX", maximize: false);
+        ConfigurePresentation(preferences, options, () => preferences, "Memoria - Final Fantasy IX", maximize: false, offscreen: captureRun);
     }
 
     protected override void LoadGameContent()
     {
         controller = new ControllerDevice();
-        scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences));
+        scene = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
+        if (!options.AudioEnabled)
+        {
+            return;
+        }
         audioOutput.Music.Gain = preferences.MusicVolume / 100d;
         audioOutput.Effects.Gain = preferences.SoundVolume / 100d;
         audioOutput.Movie.Gain = preferences.SoundVolume / 100d;
@@ -105,7 +116,7 @@ internal sealed class Ff9Game : GamePresentationHost
             QuickSave();
         }
 
-        bool suspended = paused || !IsActive && preferences.PauseOnFocusLoss;
+        bool suspended = session.GameOver || paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
         fieldAudio?.Update(gameTime.ElapsedGameTime, suspended || session.Battle != null);
         scene.UpdateMovie(session, suspended);
         if (!suspended)
@@ -159,6 +170,10 @@ internal sealed class Ff9Game : GamePresentationHost
 
     private void QuickSave()
     {
+        if (session.GameOver)
+        {
+            return;
+        }
         if (session.Battle != null)
         {
             scene.Notice("Save after the battle ends.");
@@ -179,6 +194,17 @@ internal sealed class Ff9Game : GamePresentationHost
     protected override void Draw(GameTime gameTime)
     {
         scene.Draw(session, keyboard, BackBufferBounds, paused, automatic != null, gameTime.ElapsedGameTime);
+        if (!captured && options.CaptureFramePath is string path && gameTime.TotalGameTime.TotalSeconds >= options.CaptureAfterSeconds)
+        {
+            WriteBackBufferPng(path);
+            captured = true;
+            Console.WriteLine($"FFIX frame={frames} tick={session.Progress.Ticks} map={session.State.Map} battle={session.Battle?.Resources.Id} capture={path}");
+        }
+        frames++;
+        if (frames >= options.ExitAfterFrames || gameTime.TotalGameTime.TotalSeconds >= options.ExitAfterSeconds)
+        {
+            Exit();
+        }
         base.Draw(gameTime);
     }
 

@@ -5,8 +5,6 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
-    private static readonly Color PanelColor = new(25, 32, 54);
-    private static readonly Color EdgeColor = new(157, 175, 195);
     private static readonly Color Accent = new(255, 215, 136);
 
     private void DrawInterface(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic)
@@ -16,6 +14,11 @@ internal sealed partial class Ff9Scene
         int margin = Math.Max(4, (int)(6 * scale));
         string confirm = keyboard.BindingHint(ControlAction.Confirm);
         string cancel = keyboard.BindingHint(ControlAction.Cancel);
+        if (session.GameOver)
+        {
+            DrawPanel("Game Over", bounds, bounds.Center.Y + margin * 2, margin, size * 1.5f, Color.White);
+            return;
+        }
         int bottom = bounds.Bottom - margin;
         if (session.Battle is { } battle)
         {
@@ -33,7 +36,7 @@ internal sealed partial class Ff9Scene
                 string message = FormatMessage(session.Field.Messages[dialog.TextId], dialog, session.State.MessageValues);
                 if (message.Length != 0)
                 {
-                    bottom = DrawPanel(message, bounds, bottom, margin, size, Color.White);
+                    bottom = DrawPanel(message, bounds, bottom, margin, size, Color.White, dialog: true);
                 }
             }
 
@@ -43,14 +46,18 @@ internal sealed partial class Ff9Scene
             }
         }
 
-        string? status = paused ? $"Paused    {keyboard.BindingHint(ControlAction.Pause)}  Resume" : notice ?? (automatic ? "AutoPlay" : null);
+        string? status = paused ? $"Paused    {keyboard.BindingHint(ControlAction.Pause)}  Resume" : notice;
+        if (automatic && session.Battle != null && !combat.Opening && status == null)
+        {
+            general.Draw(batch, "battle_auto_01", new Rectangle(bounds.Right - margin * 6, bounds.Top + margin, margin * 5, margin * 3 / 2));
+        }
         if (!string.IsNullOrEmpty(status))
         {
             DrawPanel(status, bounds, bounds.Top + margin, margin, size * 0.84f, Accent, atTop: true);
         }
     }
 
-    private int DrawPanel(string message, Rectangle bounds, int edge, int margin, float size, Color foreground, bool atTop = false)
+    private int DrawPanel(string message, Rectangle bounds, int edge, int margin, float size, Color foreground, bool atTop = false, bool dialog = false)
     {
         int maximumWidth = Math.Max(1, bounds.Width - margin * 4);
         Vector2 measured = text.MeasureWrapped(message, size, maximumWidth);
@@ -63,7 +70,17 @@ internal sealed partial class Ff9Scene
         }
 
         Rectangle panel = new(bounds.Center.X - width / 2, atTop ? edge : edge - height, width, height);
-        Panel(panel, margin);
+        if (dialog)
+        {
+            Rectangle background = panel;
+            background.Inflate(-margin / 3, -margin / 3);
+            windows.Draw(batch, "dialog_bg", background);
+            windows.DrawSliced(batch, "dialog_frame_chat", panel, margin / 32f);
+        }
+        else
+        {
+            Panel(panel, margin);
+        }
         Rectangle content = panel;
         content.Inflate(-margin, -margin);
         text.DrawWrappedClipped(batch, message, size, new Vector2(content.X, content.Y), maximumWidth, foreground, content);
@@ -72,13 +89,7 @@ internal sealed partial class Ff9Scene
 
     private void Panel(Rectangle panel, int margin)
     {
-        int border = Math.Max(1, margin / 8);
-        Rectangle shadow = panel;
-        shadow.Offset(border, border * 2);
-        batch.Draw(pixel, shadow, Color.Black * 0.6f);
-        batch.Draw(pixel, panel, EdgeColor);
-        panel.Inflate(-border, -border);
-        batch.Draw(pixel, panel, PanelColor);
+        windows.DrawSliced(batch, "panel_face", panel, margin / 20f);
     }
 
     private void DrawBattle(Ff9Battle battle, Rectangle bounds, float size, int margin, string confirm, string cancel)
@@ -89,6 +100,7 @@ internal sealed partial class Ff9Scene
         }
 
         int gap = margin;
+        DrawImpacts(battle, bounds, size);
         int row = (int)Math.Ceiling(size * 1.45f);
         int width = (bounds.Width - 3 * margin) / 2;
         int bottom = bounds.Bottom - gap;
@@ -110,15 +122,11 @@ internal sealed partial class Ff9Scene
             text.DrawLineClipped(batch, $"{prefix}{name}", size * 0.83f, new Vector2(x, y), color, panel);
             text.DrawLineClipped(batch, $"{unit.Hp}/{unit.MaxHp} HP", size * 0.83f, new Vector2(x + width * 0.36f, y), color, panel);
             text.DrawLineClipped(batch, $"{unit.Mp} MP", size * 0.83f, new Vector2(x + width * 0.73f, y), color, panel);
-            int bar = width - 2 * gap;
-            int fill = (int)(bar * Math.Clamp(unit.Atb / (float)unit.MaxAtb, 0, 1));
-            Rectangle gauge = new(x, y + row - gap / 2, bar, Math.Max(1, gap / 4));
-            batch.Draw(pixel, gauge, Color.Black);
-            if (fill > 0)
-            {
-                gauge.Width = fill;
-                batch.Draw(pixel, gauge, unit.CanAct ? Accent : Color.Gray);
-            }
+            int bar = (width - 3 * gap) / 2;
+            int barHeight = Math.Max(3, gap / 2);
+            Gauge(new Rectangle(x, y + row - barHeight, bar, barHeight), "battle_bar_trance", unit.Trance / 255f);
+            string gauge = (unit.Status & (1u << 19)) != 0 ? "battle_bar_haste" : (unit.Status & (1u << 20)) != 0 ? "battle_bar_slow" : "battle_bar_atb";
+            Gauge(new Rectangle(x + bar + gap, y + row - barHeight, bar, barHeight), gauge, unit.Atb / (float)unit.MaxAtb);
             y += row;
         }
 
@@ -140,5 +148,37 @@ internal sealed partial class Ff9Scene
             string prompt = $"←  {target}  →\n{confirm}  {battle.SelectedAction}     {cancel}  Defend\n↑  Spell     ↓  Item";
             DrawPanel(prompt, new Rectangle(bounds.Left, bounds.Top, width + gap * 2, bounds.Height), bottom, gap, size * 0.83f, Color.White);
         }
+    }
+
+    private void DrawImpacts(Ff9Battle battle, Rectangle bounds, float size)
+    {
+        foreach (BattleUnit unit in battle.Units)
+        {
+            if (unit.Hidden || unit.LastImpact is not { } impact || impact.Damage == 0)
+            {
+                continue;
+            }
+            int age = battle.Frame - impact.Frame - 1;
+            if (age < 0 || age >= Ff9Session.FieldTicksPerSecond)
+            {
+                continue;
+            }
+            string value = impact.Damage is int damage ? Math.Abs(damage).ToString(System.Globalization.CultureInfo.InvariantCulture) : "Miss";
+            float phase = age / (float)Ff9Session.FieldTicksPerSecond;
+            float font = size * (impact.Critical ? 1.6f : 1.25f);
+            var anchor = combat.ActorCenter(unit.Slot);
+            Vector2 dimensions = text.MeasureWrapped(value, font, bounds.Width);
+            Vector2 top = new(bounds.Left + anchor.X - dimensions.X / 2, bounds.Top + anchor.Y - font * (1.8f + 1.2f * MathF.Sin(phase * MathF.PI)));
+            Color color = impact.Damage < 0 ? Color.LightGreen : impact.Critical ? Accent : Color.White;
+            text.DrawLine(batch, value, font, top + new Vector2(2), Color.Black);
+            text.DrawLine(batch, value, font, top, color);
+        }
+    }
+
+    private void Gauge(Rectangle bounds, string sprite, float fill)
+    {
+        general.Draw(batch, "battle_bar_bg", bounds);
+        bounds.Inflate(-bounds.Width / 26, -bounds.Height / 4);
+        general.Draw(batch, sprite, bounds, fill);
     }
 }

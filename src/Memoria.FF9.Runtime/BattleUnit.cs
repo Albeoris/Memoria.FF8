@@ -11,6 +11,7 @@ internal enum BattleCondition : uint
     Virus = 1 << 2,
     Silence = 1 << 3,
     Blind = 1 << 4,
+    Trouble = 1 << 5,
     Zombie = 1 << 6,
     EasyKill = 1 << 7,
     Death = 1 << 8,
@@ -20,20 +21,29 @@ internal enum BattleCondition : uint
     Stop = 1 << 12,
     Trance = 1 << 14,
     Defend = 1 << 15,
+    Poison = 1 << 16,
     Sleep = 1 << 17,
+    Regen = 1 << 18,
     Haste = 1 << 19,
     Slow = 1 << 20,
+    Float = 1 << 21,
     Shell = 1 << 22,
     Protect = 1 << 23,
+    Heat = 1 << 24,
     Freeze = 1 << 25,
     Vanish = 1 << 26,
+    Doom = 1 << 27,
     Mini = 1 << 28,
-    Jump = 1 << 30
+    Reflect = 1 << 29,
+    Jump = 1 << 30,
+    GradualPetrify = 1u << 31
 }
+
+public readonly record struct BattleImpact(int Frame, int? Damage, bool Critical, int Motion);
 
 public sealed class BattleUnit
 {
-    internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack)
+    internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge)
     {
         Slot = slot;
         Position = position;
@@ -44,9 +54,11 @@ public sealed class BattleUnit
         MaxHp = member.MaxHp;
         MaxMp = member.MaxMp;
         Hp = member.Hp;
+        EnteredAlive = Hp > 0;
         Mp = member.Mp;
         Status = (uint)member.Status;
-        Trance = member.Trance;
+        GaugeEnabled = gauge;
+        Trance = gauge ? member.Trance : 0;
         Elements = new BattleElementDefense(0, 0, 0, 0);
         foreach (int item in member.Equipment.Where(item => item != byte.MaxValue))
         {
@@ -95,6 +107,7 @@ public sealed class BattleUnit
         MagicEvasion = monster.MagicEvasion;
         Targetable = spawn.Targetable;
         HiddenMeshes = monster.Meshes[0];
+        TargetBone = monster.CameraBones[3];
         UpdateHealth();
     }
 
@@ -107,18 +120,20 @@ public sealed class BattleUnit
     public ItemWeapon? Weapon { get; }
     public bool IsPlayer => Member != null;
     public bool Active { get; internal set; } = true;
-    public int Row { get; }
+    public int Row { get; internal set; }
     public int Level { get; }
     public int MaxHp { get; internal set; }
     public int MaxMp { get; }
     public int Hp { get; internal set; }
     public int Mp { get; internal set; }
     public uint Status { get; internal set; }
+    public bool GaugeEnabled { get; }
     public int Trance { get; internal set; }
     public BattleElementDefense Elements { get; }
     public int ElementBoost { get; }
     public uint ImmuneStatuses { get; }
-    internal int SleepTime { get; set; }
+    internal int[] StatusTime { get; } = new int[32];
+    internal int[] PulseTime { get; } = new int[32];
     public int Dexterity { get; }
     public int Strength { get; internal set; }
     public int Magic { get; internal set; }
@@ -130,21 +145,40 @@ public sealed class BattleUnit
     public int MaxAtb => (60 - Dexterity) * 160;
     public int Atb { get; internal set; }
     public bool Targetable { get; internal set; }
+    public BattleImpact? LastImpact { get; internal set; }
+
     public bool Hidden { get; internal set; }
     public bool ShadowVisible { get; internal set; } = true;
     public int Scale { get; internal set; } = 4096;
     public int StandAnimation { get; internal set; }
-    public HashSet<int> TextureAnimations { get; } = [];
+    public Dictionary<int, TexturePlayback> TextureAnimations { get; } = new() { [2] = new TexturePlayback(0, true) };
     public int? AttachedTo { get; internal set; }
     public int AttachmentBone { get; internal set; }
+    public byte TargetBone { get; internal set; }
     internal bool BonusRegistered { get; set; }
     public int HiddenMeshes { get; internal set; }
+    internal bool EnteredAlive { get; }
+    internal bool Expelled { get; set; }
     public bool Alive => Hp > 0 && !Has(BattleCondition.Death);
     public bool CanAct => Charging && !Has(BattleCondition.Venom | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Charging => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Stop | BattleCondition.Jump);
     internal bool CanFight => Active && Alive && !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Stop);
     internal bool CanEvade => !Has(BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Virus | BattleCondition.Blind | BattleCondition.Confuse | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Freeze);
     internal bool Queued { get; set; }
+
+    internal void ShowImpact(int frame, int? damage, bool critical, int type)
+    {
+        int motion;
+        if (IsPlayer)
+        {
+            motion = (type & 0x81) == 0x81 ? 3 : 2;
+        }
+        else
+        {
+            motion = Hp == 0 && (Monster!.Flags & 2) != 0 ? 3 : 2 + StandAnimation;
+        }
+        LastImpact = new BattleImpact(frame, damage, critical, motion);
+    }
 
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
 

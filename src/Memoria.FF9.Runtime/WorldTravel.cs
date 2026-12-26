@@ -28,11 +28,16 @@ public readonly record struct WorldEntry(int X, int Y, int Z, byte Heading)
 public static class WorldTravel
 {
     /// <summary>Validate the actor's entry point against collision geometry. The placement search is only used for gaps.</summary>
-    public static bool TryLand(this WorldResources world, WorldEntry entry, out WorldLocation location, bool secondForm = false)
+    public static bool TryLand(this WorldResources world, WorldEntry entry, out WorldLocation location, bool? secondForm = null, int controller = 0)
     {
+        if ((uint)controller >= world.Controllers.Count)
+        {
+            throw new ArgumentOutOfRangeException(nameof(controller));
+        }
+        WorldMotionProfile profile = world.Controllers[controller];
         if (Cast(0, 0, out location))
         {
-            return location.Terrain.Walkable;
+            return profile.Supports(location.Terrain);
         }
 
         // The placement search samples four quadrants at 20-unit fixed-point intervals.
@@ -42,7 +47,7 @@ public static class WorldTravel
             {
                 if (Cast(dx, dz, out location) || Cast(-dx, dz, out location) || Cast(dx, -dz, out location) || Cast(-dx, -dz, out location))
                 {
-                    return location.Terrain.Walkable;
+                    return profile.Supports(location.Terrain);
                 }
             }
         }
@@ -53,7 +58,7 @@ public static class WorldTravel
         {
             float x = (entry.X + dx) / (float)WorldGrid.FixedPointScale;
             float z = (entry.Z + dz) / (float)WorldGrid.FixedPointScale;
-            return world.TryProject(x, z, out hit, secondForm, verifyPlacement: true);
+            return world.TryProject(x, z, out hit, secondForm, verifyPlacement: true, flying: profile.Flying);
         }
     }
 

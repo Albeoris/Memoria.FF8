@@ -7,9 +7,6 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private static readonly Vector3[] ShadowCorners = [new(-1, 0, -1), new(1, 0, -1), new(1, 0, 1), new(-1, 0, 1)];
-    private static readonly Vector2[] ShadowUvs = [Vector2.UnitY, Vector2.One, Vector2.UnitX, Vector2.Zero];
-    private static readonly int[] QuadIndices = [0, 1, 2, 0, 2, 3];
     private FieldLighting lighting = new();
     private PixelImage? shadow;
 
@@ -43,6 +40,6 @@ public sealed partial class Ff9FieldRenderer
         float strength = (byte)(intensity * 2) * (2 * 0.6f / 255);
         Vector4 tint = new(strength, strength, strength, 1);
         TriangleMaterial material = new(shadow, TriangleBlend.Subtract, TriangleDepthComparison.LessEqual, false, 0, TriangleSampler.LinearClamp) { ClipRectangle = view.Clip };
-        DrawMesh(target, view, depthShift, ShadowCorners, ShadowUvs, QuadIndices, transform, tint, material);
+        DrawMesh(target, view, depthShift, Ff9Shadow.Corners, Ff9Shadow.Uvs, Ff9Shadow.Indices, transform, tint, material);
     }
 }

@@ -8,6 +8,7 @@ public readonly record struct BattleEffectCue(int Id, byte Bone = 0, byte Second
 public enum BattleVisualOperation
 {
     Wait,
+    Calculate,
     Approach,
     AdvanceZ,
     Return,
@@ -21,14 +22,24 @@ public enum BattleVisualOperation
     MoveBy,
     Hide,
     Show,
+    Scale,
+    Message,
+    Idle,
+    TexturePlay,
+    TextureOnce,
+    TextureStop,
+    TargetBone,
+    Shadow,
     Finish
 }
 
 public readonly record struct BattleVisualStep(BattleVisualOperation Operation, int Value = 0, int X = 0, int Y = 0, int Z = 0);
 
 /// <summary>Presentation commands from one enemy battle sequence, with local motion indices resolved.</summary>
-public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList<BattleVisualStep> Steps)
+public sealed record BattleVisualSequence(IReadOnlyList<BattleEffectCue> Effects, IReadOnlyList<BattleVisualStep> Steps)
 {
+    public BattleEffectCue? Effect => Effects.Count > 0 ? Effects[0] : null;
+
     public static BattleVisualSequence Read(ReadOnlySpan<byte> file, int sequence)
     {
         if (file.Length < 8 || file.U16(0) != 4 || (uint)sequence >= file.U16(4))
@@ -47,7 +58,7 @@ public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList
         int offset = file.U16(8 + sequence * 2);
         if (offset == 0)
         {
-            return new BattleVisualSequence(null, []);
+            return new BattleVisualSequence([], []);
         }
 
         int end = file.Length;
@@ -60,7 +71,7 @@ public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList
             }
         }
 
-        BattleEffectCue? effect = null;
+        List<BattleEffectCue> effects = [];
         List<BattleVisualStep> steps = [];
         for (int at = offset + file.U16(0); at < end;)
         {
@@ -84,7 +95,7 @@ public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList
                 {
                     steps.Add(new BattleVisualStep(BattleVisualOperation.WaitAnimation));
                 }
-                return new BattleVisualSequence(effect, steps);
+                return new BattleVisualSequence(effects, steps);
             }
             if (length > end - at)
             {
@@ -95,6 +106,9 @@ public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList
             {
                 case 1:
                     steps.Add(new BattleVisualStep(BattleVisualOperation.Wait, file[at + 1]));
+                    break;
+                case 2:
+                    steps.Add(new BattleVisualStep(BattleVisualOperation.Calculate));
                     break;
                 case 3:
                 case 30:
@@ -116,14 +130,11 @@ public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList
                 case 6:
                 case 8:
                 case 26:
-                    if (effect.HasValue)
-                    {
-                        throw new NotSupportedException($"Multiple visual effects in battle sequence {sequence}.");
-                    }
-                    effect = opcode == 6
+                    BattleEffectCue effect = opcode == 6
                         ? new BattleEffectCue(file.U16(at + 1), file[at + 3], Delay: file[at + 4] + 1)
                         : new BattleEffectCue(file.U16(at + 1), file[at + 3], file[at + 5], file[at + 7], (byte)(opcode == 26 ? 1 : 0));
-                    steps.Add(new BattleVisualStep(BattleVisualOperation.Effect, effect.Value.Delay));
+                    steps.Add(new BattleVisualStep(BattleVisualOperation.Effect, effects.Count));
+                    effects.Add(effect);
                     break;
                 case 7:
                     steps.Add(new BattleVisualStep(BattleVisualOperation.WaitAnimation));
@@ -137,9 +148,33 @@ public sealed record BattleVisualSequence(BattleEffectCue? Effect, IReadOnlyList
                 case 11:
                     steps.Add(new BattleVisualStep(BattleVisualOperation.Finish));
                     break;
+                case 12:
+                    steps.Add(new BattleVisualStep(BattleVisualOperation.Scale, file.I16(at + 1), file[at + 3]));
+                    break;
                 case 13:
                 case 15:
                     steps.Add(new BattleVisualStep(opcode == 13 ? BattleVisualOperation.Hide : BattleVisualOperation.Show, file.U16(at + 1)));
+                    break;
+                case 14:
+                case 17:
+                case 21:
+                case 22:
+                case 23:
+                case 28:
+                case 31:
+                case 33:
+                    BattleVisualOperation operation = opcode switch
+                    {
+                        14 or 33 => BattleVisualOperation.Message,
+                        17 => BattleVisualOperation.Idle,
+                        21 => BattleVisualOperation.TexturePlay,
+                        22 => BattleVisualOperation.TextureOnce,
+                        23 => BattleVisualOperation.TextureStop,
+                        28 => BattleVisualOperation.TargetBone,
+                        31 => BattleVisualOperation.Shadow,
+                        _ => throw new InvalidOperationException()
+                    };
+                    steps.Add(new BattleVisualStep(operation, file[at + 1]));
                     break;
                 case 19:
                 case 27:

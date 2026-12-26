@@ -1,3 +1,4 @@
+using System.Numerics;
 using Memoria.FF9.Formats;
 using Memoria.Unity.Formats;
 
@@ -5,34 +6,61 @@ namespace Memoria.FF9.Resources;
 
 public sealed class WorldMaterial
 {
-    private readonly UnityTexture2D[] frames;
+    private readonly UnityTexture2D?[] frames;
     private readonly int period;
     private readonly bool reverse;
+    private readonly Func<int, UnityTexture2D>? paletteFrame;
+    private readonly float paletteSpeed;
 
-    public string Name { get; }
+    public string Name => Properties.Name;
+    public string Shader { get; }
+    public UnityMaterial Properties { get; }
+    public UnityTexture2D? Detail { get; }
     public int FrameCount => frames.Length;
 
-    internal WorldMaterial(string name, UnityTexture2D[] frames, int period = 0, bool reverse = false)
+    internal WorldMaterial(UnityMaterial properties, string shader, UnityTexture2D? detail, UnityTexture2D?[] frames, int period = 0, bool reverse = false, float paletteSpeed = 0, Func<int, UnityTexture2D>? paletteFrame = null)
     {
-        Name = name;
+        Properties = properties;
+        Shader = shader;
+        Detail = detail;
         this.frames = frames;
         this.period = period;
         this.reverse = reverse;
+        this.paletteSpeed = paletteSpeed;
+        this.paletteFrame = paletteFrame;
+    }
+
+    public Vector2 OffsetAt(int frame)
+    {
+        Vector2 offset = Properties.Textures["_MainTex"].Offset;
+        float rate = Name switch
+        {
+            "Stream" => 0.018f,
+            "Falls" => 0.05f,
+            "WaterShrine_mat" or "quicksand_mat" => 0.007f,
+            _ => 0
+        };
+        return offset + new Vector2(0, frame * rate % 1);
     }
 
     public UnityTexture2D TextureAt(int frame)
     {
-        if (frames.Length == 1 || period == 0)
+        frame = Math.Max(frame, 0);
+        if (paletteFrame != null)
         {
-            return frames[0];
+            // Unity's _Time.x advances once per 20 seconds, or 400 world ticks.
+            int shift = (int)(Math.Floor(frame * (double)paletteSpeed / 400) % frames.Length);
+            return frames[shift] ??= paletteFrame(shift);
         }
-        int tick = Math.Max(frame, 0) / period;
+
+        int tick = period == 0 ? 0 : frame / period;
         if (reverse)
         {
             int last = frames.Length - 1;
-            return frames[last - Math.Abs(tick % (last * 2) - last)];
+            tick = (tick + (Name == "Beach2" ? 2 : 0)) % (last * 2);
+            tick = last - Math.Abs(tick - last);
         }
-        return frames[tick % frames.Length];
+        return frames[tick % frames.Length]!;
     }
 }
 
@@ -42,6 +70,7 @@ public sealed partial class WorldResources
     private readonly Dictionary<WorldMesh, WorldMaterial> meshMaterials = [];
     private readonly Dictionary<long, WorldMaterial> materials = [];
     private readonly int[] beachPeriods;
+    private readonly Dictionary<long, UnityTexture2D> detailTextures = [];
 
     public WorldMaterial Material(WorldMesh mesh)
     {
@@ -69,32 +98,47 @@ public sealed partial class WorldResources
         return material;
     }
 
+    private UnityObject Local(UnityReference reference, int classId)
+    {
+        if (reference.FileId != 0 || !archive.Objects.TryGetValue(reference.PathId, out UnityObject? obj) || obj.ClassId != classId)
+        {
+            throw new InvalidDataException($"Invalid world material reference to class {classId}.");
+        }
+        return obj;
+    }
+
     private WorldMaterial ReadWorldMaterial(UnityObject entry)
     {
-        byte[] data = archive.ReadObject(entry);
-        string name = archive.ReadName(entry);
-        // Texture environments use an aligned property name, an object reference and a UV transform.
-        int property = data.AsSpan().IndexOf("\b\0\0\0_MainTex"u8);
-        if (property < 0 || (property & 3) != 0 || property > data.Length - 40)
+        UnityMaterial properties = archive.ReadMaterial(entry);
+        string name = properties.Name;
+        string shader = archive.ReadShaderName(Local(properties.Shader, 48));
+        if (!properties.Textures.TryGetValue("_MainTex", out UnityTextureBinding? main))
         {
             throw new InvalidDataException($"Missing main texture on world material '{name}'.");
         }
-        if (Number(data, property + 24) != BitConverter.SingleToInt32Bits(1) || Number(data, property + 28) != BitConverter.SingleToInt32Bits(1) || Number(data, property + 32) != 0 || Number(data, property + 36) != 0)
+
+        UnityTexture2D? detail = null;
+        if (properties.Textures.TryGetValue("_DetailTex", out UnityTextureBinding? binding) && !binding.Texture.IsNull)
         {
-            throw new NotSupportedException($"Nonidentity world material UV transform on '{name}'.");
+            UnityObject obj = Local(binding.Texture, 28);
+            if (!detailTextures.TryGetValue(obj.PathId, out detail))
+            {
+                detail = archive.ReadTexture2D(obj);
+                detailTextures.Add(obj.PathId, detail);
+            }
         }
 
         if (name is "VolcanoCrater1" or "VolcanoCrater2" or "VolcanoLava1" or "VolcanoLava2")
         {
-            UnityObject target = Reference(data, property + 12, 84);
-            if (archive.ReadName(target) != name)
+            UnityRenderTexture target = archive.ReadRenderTexture(Local(main.Texture, 84));
+            if (target.Name != name)
             {
                 throw new InvalidDataException("Mismatched volcano render target.");
             }
-            return new WorldMaterial(name, [ReadVolcano(name)]);
+            return ReadVolcano(properties, shader, detail, target);
         }
 
-        UnityObject texture = Reference(data, property + 12, 28);
+        UnityObject texture = Local(main.Texture, 28);
         int period = name switch
         {
             "Beach1" => beachPeriods[0],
@@ -105,7 +149,7 @@ public sealed partial class WorldResources
         };
         if (period == 0)
         {
-            return new WorldMaterial(name, [archive.ReadTexture2D(texture)]);
+            return new WorldMaterial(properties, shader, detail, [archive.ReadTexture2D(texture)]);
         }
         string frameName = archive.ReadName(texture);
         int split = frameName.LastIndexOf('_');
@@ -119,25 +163,41 @@ public sealed partial class WorldResources
         {
             frames[i] = archive.ReadTexture2D(Asset($"textures/{frameName[..split]}_{i}.png"));
         }
-        return new WorldMaterial(name, frames, period, beach);
+        return new WorldMaterial(properties, shader, detail, frames, period, beach);
     }
 
-    private UnityTexture2D ReadVolcano(string name)
+    private WorldMaterial ReadVolcano(UnityMaterial properties, string shader, UnityTexture2D? detail, UnityRenderTexture target)
     {
+        string name = properties.Name;
         int page = name[^1] - '1';
-        int y = name.StartsWith("VolcanoCrater", StringComparison.Ordinal) ? 128 : 192;
-        string stem = $"materials/{page}_4_0_{y}";
-        UnityTexture2D indices = archive.ReadTexture2D(Asset(stem + ".png"));
-        UnityTexture2D palette = archive.ReadTexture2D(Asset(stem + "_clut.png"));
-        if (indices.Format != 3 || palette.Format != 3 || palette.Width != 16 || palette.Height != 16)
+        bool crater = name.StartsWith("VolcanoCrater", StringComparison.Ordinal);
+        int y = crater ? 128 : 192;
+        UnityMaterial animator = archive.ReadMaterial(Asset($"materials/{page}_4_0_{y}_mat.mat"));
+        UnityTexture2D indices = archive.ReadTexture2D(Local(animator.Textures["_MainTex"].Texture, 28));
+        UnityTexture2D palette = archive.ReadTexture2D(Local(animator.Textures["_ClutTex"].Texture, 28));
+        float speed = animator.Floats["_Speed"];
+        if (indices.Format != 3 || palette.Format != 3 || palette.Width != 16 || palette.Height != 16 || !float.IsFinite(speed) || speed < 0 || archive.ReadShaderName(Local(animator.Shader, 48)) != "WorldMap/" + name)
         {
             throw new InvalidDataException($"Invalid volcano palette for '{name}'.");
         }
-        byte[] pixels = new byte[indices.Width * indices.Height * 3];
-        for (int i = 0; i < pixels.Length; i += 3)
+
+        int cycle = crater ? 79 : page == 0 ? 196 : 102;
+        int limit = crater ? 78 : page == 0 ? 256 : 102;
+        return new WorldMaterial(properties, shader, detail, new UnityTexture2D?[speed == 0 ? 1 : cycle], paletteSpeed: speed, paletteFrame: Expand);
+
+        UnityTexture2D Expand(int shift)
         {
-            palette.Data.AsSpan(indices.Data[i] * 3, 3).CopyTo(pixels.AsSpan(i));
+            byte[] pixels = new byte[indices.Width * indices.Height * 3];
+            for (int i = 0; i < pixels.Length; i += 3)
+            {
+                int index = indices.Data[i];
+                if (index < limit)
+                {
+                    index = (index + shift) % cycle;
+                }
+                palette.Data.AsSpan(index * 3, 3).CopyTo(pixels.AsSpan(i));
+            }
+            return new UnityTexture2D(target.Name, indices.Width, indices.Height, 3, 1, pixels);
         }
-        return new UnityTexture2D(name, indices.Width, indices.Height, 3, 1, pixels);
     }
 }

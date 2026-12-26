@@ -6,6 +6,12 @@ public sealed partial class Ff9Battle
 {
     bool IEventHost.IsWaiting(EventObject thread) => _messageOwner == thread.Id;
 
+    private void ShowBattleMessage(int id)
+    {
+        BattleMessage = Resources.Messages.TryGetValue(id, out string? text) ? text : throw new InvalidDataException($"Missing battle message {id}.");
+        _messageDuration = 60;
+    }
+
     int IEventHost.ReadSystem(int index)
     {
         return index switch
@@ -94,7 +100,7 @@ public sealed partial class Ff9Battle
             47 => (int)(unit.Status & 0xFFFFFF),
             52 => unit.Targetable ? 1 : 0,
             53 => unit.Hidden ? 1 : 0,
-            57 => unit.Monster?.ModelId ?? throw new NotSupportedException("Party battle model identifier required."),
+            57 => unit.Monster?.ModelId ?? Resources.Assets.Catalog.BattleModels.PlayerModel(unit.Member!.SerialId),
             58 => unit.HiddenMeshes,
             64 => unit.Row,
             65 => unit.Position,
@@ -172,7 +178,7 @@ public sealed partial class Ff9Battle
                 break;
             case 61:
             case 63:
-                unit.TextureAnimations.Add(value);
+                unit.TextureAnimations[value] = new TexturePlayback(Frame, property == 61);
                 break;
             case 62:
                 unit.TextureAnimations.Remove(value);
@@ -263,12 +269,8 @@ public sealed partial class Ff9Battle
                 MessageValues[args.Byte()] = args.Int16();
                 break;
             case 0xD0:
-            {
-                int id = args.UInt16();
-                BattleMessage = Resources.Messages.TryGetValue(id, out string? text) ? text : throw new InvalidDataException($"Missing battle message {id}.");
-                _messageDuration = 60;
+                ShowBattleMessage(args.UInt16());
                 break;
-            }
             case 0xE1:
                 if (!_inResult)
                 {
@@ -282,7 +284,7 @@ public sealed partial class Ff9Battle
                 _messageOwner = null;
                 break;
             case 0xEC:
-                Fade = new ScreenFade(args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte());
+                Fade = new ScreenFade(args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte()).Begin(Frame, Fade);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported battle command 0x{opcode:X2}.");

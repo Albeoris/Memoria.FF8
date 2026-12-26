@@ -20,12 +20,31 @@ public sealed partial class Ff9Session
         FieldActor owner = Actor(actor.Id);
         switch (opcode)
         {
+            case 0xb7:
+            case 0xb8:
+                if (World != null)
+                {
+                    BindWorldCamera(owner, opcode == 0xb7);
+                }
+                break;
+            case 0xdf:
+                owner.OvalRatio = (byte)args.Byte();
+                break;
             case 0xb6:
                 nextMap = args.UInt16();
                 return EventResult.Stop;
             case 0x57 when World != null:
                 Progress.World!.SetEncounterRate(args.Byte());
                 break;
+            case 0x57:
+                State.Encounters.SetRate(args.Byte());
+                break;
+            case 0x3c:
+            {
+                byte pattern = (byte)args.Byte();
+                State.Encounters.Scenes = new((ushort)args.UInt16(), (ushort)args.UInt16(), (ushort)args.UInt16(), (ushort)args.UInt16(), pattern, 0);
+                break;
+            }
             case 0xc4 when World != null:
                 SetWorldParameter(args.Byte(), args.Int16());
                 break;
@@ -84,6 +103,9 @@ public sealed partial class Ff9Session
                 break;
             case 0x6a:
                 State.DashEnabled = false;
+                break;
+            case 0x6b:
+                State.ClearColor = new((byte)args.Byte(), (byte)args.Byte(), (byte)args.Byte());
                 break;
             case 0x7a:
                 owner.TurnLeft = args.UInt16();
@@ -157,6 +179,18 @@ public sealed partial class Ff9Session
             case 0xec:
                 State.Fade = new ScreenFade(args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte(), args.Byte()).Begin(State.Frame, State.Fade);
                 break;
+            case 0xb9:
+            case 0xba:
+            {
+                int pad = args.Byte();
+                int mask = args.UInt16();
+                if ((uint)pad >= State.InputMasks.Length)
+                {
+                    throw new InvalidDataException($"Invalid controller index {pad}.");
+                }
+                State.InputMasks[pad] = opcode == 0xb9 ? State.InputMasks[pad] | mask : State.InputMasks[pad] & ~mask;
+                break;
+            }
             case 0xef:
                 State.HereIcon = args.Byte();
                 break;
@@ -228,20 +262,27 @@ public sealed partial class Ff9Session
                 break;
             case 0x9f:
             {
-                FieldActor target = Actor(args.ObjectId());
+                int id = args.ObjectId();
                 int x = args.Byte();
                 int z = args.Byte();
-                target.Scale = new(x, args.Byte(), z);
+                int y = args.Byte();
+                if (State.Actors.TryGetValue(id, out FieldActor? target))
+                {
+                    target.Scale = new(x, y, z);
+                }
                 break;
             }
             case 0x1f:
             case 0x20:
+            case 0x95:
+            case 0x96:
             {
+                int speaker = opcode is 0x95 or 0x96 ? args.ObjectId() : actor.Id;
                 int window = args.Byte();
                 int flags = args.Byte();
                 int text = args.UInt16();
-                OpenDialog(window, flags, text, actor);
-                if (opcode == 0x1f)
+                OpenDialog(window, flags, text, speaker);
+                if (opcode is 0x1f or 0x95)
                 {
                     WaitForDialog(actor, window);
                     return EventResult.Yield;
@@ -286,7 +327,7 @@ public sealed partial class Ff9Session
             {
                 FieldActor target = opcode == 0xbd ? Actor(args.ObjectId()) : owner;
                 int clip = args.UInt16();
-                target.Animation.Start(clip, resources.ReadAnimation(clip).FrameCount);
+                target.Animation.Start(clip, AnimationLength(clip));
                 break;
             }
             case 0x41:
@@ -294,6 +335,9 @@ public sealed partial class Ff9Session
                 return (opcode == 0xbe ? Actor(args.ObjectId()) : owner).Animation.Executing ? EventResult.Retry : EventResult.Continue;
             case 0x42:
                 owner.Animation.Stop();
+                break;
+            case 0xd7:
+                State.ActiveTimeEventIcon = args.Byte();
                 break;
             case 0x68:
                 State.Bubble = args.Byte();
@@ -305,6 +349,24 @@ public sealed partial class Ff9Session
                 int operation = args.Byte();
                 int value = opcode == 0xb3 ? args.Int16() : args.Byte();
                 State.SetSprite(slot, new ModelEffect(operation, value, args.Int16(), args.Int16()));
+                break;
+            }
+            case 0xb5:
+            {
+                int leader = args.ObjectId();
+                if (leader == actor.Id)
+                {
+                    owner.AnimationLeader = null;
+                    owner.Animation.Mode = 0;
+                    owner.Animation.Stop();
+                }
+                else if (Machine.Find(leader) != null)
+                {
+                    owner.AnimationLeader = leader;
+                    owner.Animation.Mode = 0;
+                    owner.Animation.Automatic = false;
+                    owner.Animation.Executing = true;
+                }
                 break;
             }
             case 0xb4:
@@ -345,6 +407,22 @@ public sealed partial class Ff9Session
                     case 0xf2:
                         member.Mp = Math.Clamp(value, 0, member.MaxMp);
                         break;
+                }
+                break;
+            }
+            case 0xf4:
+            {
+                PartyMember? member = Progress.Party.Find(args.Byte());
+                int ability = args.Byte();
+                if (member != null && member.MenuType < resources.Party.Learnable.Length)
+                {
+                    var learnable = resources.Party.Learnable[member.MenuType];
+                    int index = Array.FindIndex(learnable, row => row.Id == ability);
+                    if (index >= 0)
+                    {
+                        member.AbilityPoints[index] = learnable[index].MaxAp;
+                        member.Update(resources.Party, false, false, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals));
+                    }
                 }
                 break;
             }
@@ -489,11 +567,7 @@ public sealed partial class Ff9Session
             case 0x2a:
             {
                 int options = args.Byte();
-                int encounter = args.UInt16();
-                Progress.BattleOptions = options;
-                Progress.BattleFlags = encounter & 0x8000;
-                Progress.LastBattle = encounter & 0x7fff;
-                Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals);
+                StartFieldBattle(args.UInt16(), options);
                 return EventResult.Stop;
             }
             case 0x9c:
@@ -501,7 +575,7 @@ public sealed partial class Ff9Session
                 owner.Animation.Mode = opcode == 0x9c ? 1 : 0;
                 owner.Animation.First = opcode == 0x9c ? 0 : (byte)(owner.JumpEnd + 1);
                 owner.Animation.Last = opcode == 0x9c ? (byte)(owner.JumpStart - 1) : 255;
-                owner.Animation.Start(owner.Jump, resources.ReadAnimation(owner.Jump).FrameCount);
+                owner.Animation.Start(owner.Jump, AnimationLength(owner.Jump));
                 if (opcode == 0x9d)
                 {
                     owner.ShadowDisabled = false;
@@ -520,7 +594,7 @@ public sealed partial class Ff9Session
                 owner.ShadowDisabled = true;
                 owner.Animation.First = owner.JumpStart;
                 owner.Animation.Last = owner.JumpEnd;
-                owner.Animation.Start(owner.Jump, resources.ReadAnimation(owner.Jump).FrameCount);
+                owner.Animation.Start(owner.Jump, AnimationLength(owner.Jump));
                 owner.Animation.Speed = (byte)((owner.JumpEnd - owner.JumpStart) * 16 / owner.JumpDuration);
                 break;
             case 0xdc:

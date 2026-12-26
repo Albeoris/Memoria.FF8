@@ -28,11 +28,15 @@ public sealed class Ff9AutoPlayController
 
     public int Advance(int steps)
     {
-        return AutoPlayScheduler.Advance(steps, static () => true, () => session.Tick(NextInput()));
+        return AutoPlayScheduler.Advance(steps, () => !session.GameOver, () => session.Tick(NextInput()));
     }
 
     public FieldInput NextInput()
     {
+        if (session.GameOver)
+        {
+            return default;
+        }
         if (session.Battle != null)
         {
             return session.Battle.AutoPlayInput();
@@ -73,7 +77,7 @@ public sealed class Ff9AutoPlayController
             return confirm;
         }
 
-        if (!field.UserControl)
+        if (!field.UserControl || field.MovementMasked)
         {
             if (path.Count > 0)
             {
@@ -82,12 +86,23 @@ public sealed class Ff9AutoPlayController
             }
             path.Clear();
             lastPosition = null;
-            bool prompted = field.Bubble != 0 || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && (dialog.Flags & 128) != 0);
+            DialogState? hint = field.Dialogs.Values.FirstOrDefault(dialog => dialog.Timer < 0 && (dialog.Flags & 128) != 0);
+            if (hint is { PromptButton: not 0 })
+            {
+                return new FieldInput(hint.PromptButton);
+            }
+            bool prompted = field.Bubble != 0 || hint != null || field.Dialogs.Values.Any(dialog => dialog.Timer < 0 && dialog.Flags == 0);
             return Ff9AutoPlayRoute.ScriptInput(session, scenario) ?? (prompted ? confirm : default);
         }
 
-        string current = $"{field.Map}/{scenario}/{session.Machine.ControlId}";
+        if (session.Progress.World is WorldState world)
+        {
+            return Ff9AutoPlayRoute.WorldInput(session, world, scenario, confirm);
+        }
+
         FieldActor player = field.Actors[session.Machine.ControlId];
+        string? objective = Ff9AutoPlayRoute.Objective(session, scenario, player.Position);
+        string current = $"{field.Map}/{scenario}/{session.Machine.ControlId}/{objective}";
         if (visitKey != current || lastPosition == player.Position && path.Count > 0 && field.Contact.Timer == 0)
         {
             if (visitKey != null && pending != null)
@@ -146,7 +161,7 @@ public sealed class Ff9AutoPlayController
             }
             else
             {
-                Plan(current, player, Ff9AutoPlayRoute.Objective(field.Map, scenario));
+                Plan(current, player, objective);
             }
         }
         lastPosition = player.Position;
@@ -248,9 +263,8 @@ public sealed class Ff9AutoPlayController
 
     private bool FindRoute(FieldActor player, FieldActor target, int tag)
     {
-        int radius = 4 * (tag == 3 ? player.TalkRadius + target.TalkRadius : player.CollisionRadius + target.CollisionRadius);
         Vector2 center = Center(target);
-        return FindRoute(player, new Vector3(center.X, target.Position.Y, center.Y), radius, target.Region);
+        return FindRoute(player, new Vector3(center.X, target.Position.Y, center.Y), 0, target.Region, target.Region.Length == 0 ? target : null, tag);
     }
 
     // Straight-line distance is misleading on stairways and bridges. Work back
@@ -327,11 +341,17 @@ public sealed class Ff9AutoPlayController
         }
     }
 
-    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region)
+    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region, FieldActor? contactTarget = null, int tag = 0)
     {
         if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
-            return false;
+            if (!player.Pathing || session.Walkmesh == null)
+            {
+                return false;
+            }
+            // A script may leave the actor just outside the active mesh.
+            // Start the search there and require the first step to enter it.
+            from = new FieldLocation(-1, -1, player.Position);
         }
         Vector2 center = MovementGeometry.Horizontal(destination);
         RouteDistances? distances = null;
@@ -352,7 +372,9 @@ public sealed class Ff9AutoPlayController
                 continue;
             }
 
-            bool reached = region.Length > 0 ? Ff9Session.InRegion(region, point) : Vector3.Distance(destination, node.Position.Position) < radius;
+            bool reached = contactTarget != null
+                ? session.FindContact(player, node.Position.Position, tag, out _) == contactTarget
+                : region.Length > 0 ? Ff9Session.InRegion(region, point) : Vector3.Distance(destination, node.Position.Position) < radius;
             if (reached)
             {
                 Stack<FieldInput> reversed = [];

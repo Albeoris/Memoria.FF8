@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
 

@@ -1,0 +1,88 @@
+using System.Numerics;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class Ff9Session
+{
+    private readonly Dictionary<int, int> animationLengths = [];
+
+    private int AnimationLength(int clip)
+    {
+        if (!animationLengths.TryGetValue(clip, out int frames))
+        {
+            frames = resources.ReadAnimation(clip).FrameCount;
+            animationLengths.Add(clip, frames);
+        }
+        return frames;
+    }
+
+    private void AdvanceActorAnimation(FieldActor actor)
+    {
+        bool moved = actor.PreviousPosition is Vector3 position && position != actor.Position;
+        actor.PreviousPosition = actor.Position;
+        FieldAnimationState animation = actor.Animation;
+        if (animation.Executing && actor.AnimationLeader is int id && State.Actors.TryGetValue(id, out FieldActor? leader))
+        {
+            // Link logical motions, not clip identifiers. The two actors can
+            // use different skeletons and animation sets.
+            int motion = leader.Animation.Clip;
+            if (motion == leader.Idle)
+            {
+                animation.Clip = actor.Idle;
+            }
+            else if (motion == leader.Walk)
+            {
+                animation.Clip = actor.Walk;
+            }
+            else if (motion == leader.Run)
+            {
+                animation.Clip = actor.Run;
+            }
+            animation.Frame = leader.Animation.Frame;
+            animation.Fraction = leader.Animation.Fraction;
+            return;
+        }
+
+        animation.Advance();
+        if (animation.Executing || (!animation.Automatic && animation.Clip >= 0))
+        {
+            return;
+        }
+
+        // Wait-for-animation concerns explicit playback only. Event expressions
+        // also read the current frame of ordinary idle and locomotion cycles.
+        int clip = actor.Idle;
+        if (moved && actor.Walk > 0)
+        {
+            clip = actor.Speed >= 60 && actor.Run > 0 ? actor.Run : actor.Walk;
+        }
+        if (clip <= 0 || actor.Model < 0)
+        {
+            animation.Clip = -1;
+            animation.Automatic = false;
+            animation.Frame = 0;
+            return;
+        }
+
+        if (clip != animation.Clip)
+        {
+            animation.Automatic = true;
+            animation.Clip = clip;
+            animation.Frame = 0;
+            animation.Fraction = 0;
+            animation.FrameCount = AnimationLength(clip);
+        }
+        else
+        {
+            int elapsed = animation.Fraction + animation.Speed;
+            animation.Fraction = elapsed & 15;
+            animation.Frame += elapsed >> 4;
+            if (animation.Frame < animation.FrameCount)
+            {
+                return;
+            }
+            animation.Frame = 0;
+        }
+        animation.Speed = clip == actor.Idle && actor.IdleSpeeds.Length == 4 ? actor.IdleSpeeds[Progress.Random.Byte() & 3] : animation.DefaultSpeed;
+    }
+}

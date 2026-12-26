@@ -7,7 +7,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
-    private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden)
+    private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden, float Intensity)
     {
         public Matrix4x4 Bone(int index)
         {
@@ -25,6 +25,12 @@ public sealed partial class Ff9BattleRenderer
     {
         Pose pose = Resolve(battle, unit);
         UnityModel model = pose.Model;
+        int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId) : unit.Monster!.ModelId;
+        textures.Animate(unit.Slot, geometry, model, battle.Frame, unit.TextureAnimations, blink: false);
+        if (!pose.Hidden && unit.ShadowVisible)
+        {
+            DrawShadow(renderer, view, unit, pose);
+        }
         Matrix4x4 camera = pose.World * view.Camera;
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
@@ -41,7 +47,7 @@ public sealed partial class Ff9BattleRenderer
             }
             if (!pose.Hidden)
             {
-                DrawMesh(renderer, view, part, camera);
+                DrawMesh(renderer, view, part, camera, environment.Light * (pose.Intensity / 128));
             }
         }
 
@@ -56,7 +62,7 @@ public sealed partial class Ff9BattleRenderer
             Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
             foreach (UnityModelPart part in weapon)
             {
-                DrawMesh(renderer, view, part, weaponCamera);
+                DrawMesh(renderer, view, part, weaponCamera, environment.Light * (pose.Intensity / 128));
             }
         }
     }
@@ -82,14 +88,36 @@ public sealed partial class Ff9BattleRenderer
         else
         {
             Vector3 position = effect?.Position ?? Ff9BattlePose.Origin(unit, players, battle.Resources.Scene.Patterns[battle.PatternIndex]);
-            world = Ff9BattleEffectRig.World(unit, position, effect?.Heading ?? unit.Heading);
+            world = Ff9BattleEffectRig.World(unit, position, effect?.Heading ?? unit.Heading, effect?.Scale);
         }
 
         int motion = effect?.Motion ?? StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
         float seconds = (battle.Frame + openingFrame) / (float)Ff9Session.FieldTicksPerSecond;
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : clip.DurationSeconds > 0 ? seconds % clip.DurationSeconds : 0;
-        Pose pose = new(model, model.Transforms(clip, sample, anchor), world, effect?.Hidden ?? unit.Hidden);
+        float intensity = 1;
+        if (effect == null && unit.LastImpact is { Damage: > 0 } impact)
+        {
+            UnityAnimationClip hit = effects.Rig.Clip(unit, impact.Motion);
+            float elapsed = Math.Max(0, battle.Frame - impact.Frame - 1) / (float)Ff9Session.FieldTicksPerSecond;
+            if (elapsed < hit.DurationSeconds)
+            {
+                clip = hit;
+                sample = elapsed;
+            }
+            else if (!unit.Alive && unit.Monster is { } enemy && (enemy.Flags & 1) == 0)
+            {
+                // Death on hit freezes the final damage key. Other monsters play
+                // a separate collapse clip before the sixteen-step fade.
+                bool collapse = (enemy.Flags & 2) == 0;
+                clip = collapse ? effects.Rig.Clip(unit, 4 + unit.StandAnimation) : hit;
+                float afterHit = elapsed - hit.DurationSeconds;
+                sample = collapse ? Math.Min(afterHit, clip.DurationSeconds) : hit.DurationSeconds;
+                float fade = (afterHit - (collapse ? clip.DurationSeconds : 0)) * Ff9Session.FieldTicksPerSecond;
+                intensity = 1 - Math.Clamp(fade / 16, 0, 1);
+            }
+        }
+        Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity);
         actors[unit.Slot] = pose;
         return pose;
     }

@@ -13,6 +13,7 @@ internal sealed partial class Ff9Scene : IDisposable
 {
     private readonly GraphicsDevice device;
     private readonly PcmAudioOutput audio;
+    private readonly bool audioEnabled;
     private readonly Ff9Resources resources;
     private readonly string mediaToolsDirectory;
     private readonly Ff9FieldRenderer field;
@@ -21,7 +22,8 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly GpuTriangleRenderer triangles;
     private readonly SpriteBatch batch;
     private readonly SystemTextRenderer text;
-    private readonly Texture2D pixel;
+    private readonly UnitySpriteSheet windows;
+    private readonly UnitySpriteSheet general;
     private MovieState? playing;
     private MoviePresentation? movie;
     private string? movieError;
@@ -31,8 +33,9 @@ internal sealed partial class Ff9Scene : IDisposable
     private string? notice;
     private double noticeSeconds;
 
-    public Ff9Scene(GraphicsDevice device, PcmAudioOutput audio, Ff9Resources resources, string mediaToolsDirectory, UiPreferences preferences)
+    public Ff9Scene(GraphicsDevice device, PcmAudioOutput audio, Ff9Resources resources, string mediaToolsDirectory, UiPreferences preferences, bool audioEnabled)
     {
+        this.audioEnabled = audioEnabled;
         this.device = device;
         this.audio = audio;
         this.resources = resources;
@@ -43,8 +46,8 @@ internal sealed partial class Ff9Scene : IDisposable
         triangles = new GpuTriangleRenderer(device);
         batch = new SpriteBatch(device);
         text = new SystemTextRenderer(device) { FontFamily = preferences.DialogueFontFamily };
-        pixel = new Texture2D(device, 1, 1);
-        pixel.SetData([Color.White]);
+        windows = new UnitySpriteSheet(device, resources.ReadUiAtlas("Blue Atlas"));
+        general = new UnitySpriteSheet(device, resources.ReadUiAtlas("General Atlas"));
     }
 
     public int MovieTicks => movie is { HasFrame: true } ? (int)(movie.PositionSeconds * Ff9Session.FieldTicksPerSecond) : 0;
@@ -77,8 +80,8 @@ internal sealed partial class Ff9Scene : IDisposable
                 double position = current.Ticks / (double)Ff9Session.FieldTicksPerSecond;
                 MovieInformation information = ReadMovieInformation(path, current.Timing);
                 // The external stream shares the decoder's seek, pause and playback clock.
-                Ff9AudioSource? track = resources.MovieAudio(current.Id);
-                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, externalAudioPath: track == null ? null : Ff9FieldAudio.DecoderInput(track));
+                Ff9AudioSource? track = audioEnabled ? resources.MovieAudio(current.Id) : null;
+                movie = new MoviePresentation(device, audio, mediaToolsDirectory, path, position, information, audioEnabled, externalAudioPath: track == null ? null : Ff9FieldAudio.DecoderInput(track));
             }
             catch (Exception ex) when (ex is IOException or Win32Exception or InvalidDataException)
             {
@@ -142,7 +145,7 @@ internal sealed partial class Ff9Scene : IDisposable
         }
 
         bool showMovie = session.State.Movie is { Playing: true, Ended: false };
-        bool showMap = !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
+        bool showMap = !session.GameOver && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
         if (showMap && (session.Progress.Ticks != renderedTick || renderedBounds != bounds))
         {
             if (session.Battle is { } battle)
@@ -193,7 +196,8 @@ internal sealed partial class Ff9Scene : IDisposable
     {
         CloseMovie();
         combat.Dispose();
-        pixel.Dispose();
+        windows.Dispose();
+        general.Dispose();
         text.Dispose();
         batch.Dispose();
         triangles.Dispose();

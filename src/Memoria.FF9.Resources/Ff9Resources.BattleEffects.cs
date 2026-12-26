@@ -14,7 +14,7 @@ public sealed partial class Ff9Resources
     {
         if (sequenceBattle != battle)
         {
-            sequenceFile = ReadBytes(Bundle(2), $"assets/resources/battlemap/battlescene/{BattleName(battle)}/{battle:D3}.raw17.bytes");
+            sequenceFile = ReadBytes(Bundle(2), $"assets/resources/battlemap/battlescene/{BattleName(battle)}/{battle}.raw17.bytes");
             sequenceBattle = battle;
         }
 

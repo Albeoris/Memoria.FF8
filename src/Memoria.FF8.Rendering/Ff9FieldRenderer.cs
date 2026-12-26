@@ -14,7 +14,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
     private const float ViewHeight = 224;
     private readonly Dictionary<int, UnityModel> models = [];
     private readonly Dictionary<int, UnityAnimationClip> clips = [];
-    private readonly UnityTextureCache textures = new();
+    private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Vector3> positions = [];
     private readonly HashSet<int> moving = [];
     private FieldResources? loaded;
@@ -24,7 +24,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
     {
         ValidateSize(width, height);
-        target.Begin(width, height, new Vector4(0, 0, 0, 1));
+        target.Begin(width, height, new Vector4(session.State.ClearColor / 255, 1));
         try
         {
             DrawScene(target, session, width, height);
@@ -68,16 +68,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         DrawSprites(target, state, scene.DepthShift, view);
         DrawTiles(target, view, atlas, transparent: true);
         DrawBorders(target, view);
-        if (state.Fade is { } fade)
-        {
-            Vector3 tint = fade.Sample(state.Frame) / 255;
-            if (tint != Vector3.Zero)
-            {
-                TriangleBlend blend = (fade.Mode & 2) != 0 ? TriangleBlend.Subtract : TriangleBlend.Add;
-                TriangleMaterial material = new(null, blend, TriangleDepthComparison.Always, false);
-                TrianglePrimitives.Quad(target, view.OutputCenter - view.HalfSize, view.HalfSize * 2, 0, new Vector4(tint, 1), material, Vector2.One);
-            }
-        }
+        Ff9ScreenFilter.Draw(target, state.Fade, state.Frame, view.OutputCenter - view.HalfSize, view.HalfSize * 2);
     }
 
     private static void ValidateSize(int width, int height)
@@ -100,10 +91,6 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         loaded = field;
         models.Clear();
         textures.Clear();
-        textureSets.Clear();
-        textureFrames.Clear();
-        blinkTimers.Clear();
-        currentImages.Clear();
         clips.Clear();
         positions.Clear();
         moving.Clear();

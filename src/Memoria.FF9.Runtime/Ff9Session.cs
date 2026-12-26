@@ -34,6 +34,7 @@ public sealed partial class Ff9Session : IEventHost
     public EventMachine Machine { get; private set; }
     public FieldState State { get; private set; }
     public Ff9Battle? Battle { get; private set; }
+    public bool GameOver => Progress.BattleResult == 6;
     public event Action<FieldSound>? Sound;
     public event Action<int, int, int>? Executing;
 
@@ -62,13 +63,18 @@ public sealed partial class Ff9Session : IEventHost
 
     public void Tick(FieldInput controls = default)
     {
+        if (GameOver)
+        {
+            return;
+        }
         if (failed)
         {
             throw new InvalidOperationException("The last event tick did not complete. Restore a checkpoint before continuing.");
         }
 
         failed = true;
-        input = controls with { Buttons = FieldButtons(controls.Buttons) };
+        int buttons = FieldButtons(controls.Buttons) & ~State.InputMasks[0];
+        input = State.MovementMasked ? new FieldInput(buttons) : controls with { Buttons = buttons };
         if (Battle != null)
         {
             Battle.Tick(controls);
@@ -78,9 +84,16 @@ public sealed partial class Ff9Session : IEventHost
                 Progress.BattleResult = Battle.Result;
                 nextMap = Battle.NextMap;
                 Battle = null;
+                if (GameOver)
+                {
+                    nextMap = null;
+                    failed = false;
+                    return;
+                }
                 if (nextMap == null)
                 {
                     Progress.World?.ResetEncounter();
+                    State.Encounters.Reset();
                     State.ReturningFromBattle = Machine.Request(0, 10, 0);
                 }
                 else
@@ -110,11 +123,11 @@ public sealed partial class Ff9Session : IEventHost
             return;
         }
         bool blockedByDialog = State.DialogWaits.Count > 0;
-        float worldDistance = 0;
+        float distance = 0;
         UpdateDialogs();
         if (World != null)
         {
-            worldDistance = UpdateWorld(World, State.UserControl && !blockedByDialog && !State.ReturningFromBattle);
+            distance = UpdateWorld(World, State.UserControl && !blockedByDialog && !State.ReturningFromBattle);
         }
         else if (State.WalkingToExit)
         {
@@ -122,11 +135,11 @@ public sealed partial class Ff9Session : IEventHost
         }
         else if (State.UserControl && !blockedByDialog)
         {
-            UpdatePlayer();
+            distance = UpdatePlayer();
         }
         foreach (FieldActor actor in State.Actors.Values)
         {
-            actor.Animation.Advance();
+            AdvanceActorAnimation(actor);
             if (actor.TurnRemaining > 0)
             {
                 actor.TurnRemaining--;
@@ -142,9 +155,16 @@ public sealed partial class Ff9Session : IEventHost
             movie.Ticks++;
         }
         Machine.Tick();
-        if (worldDistance > 0 && World != null && nextMap == null && Battle == null)
+        if (distance > 0 && nextMap == null && Battle == null)
         {
-            CheckWorldEncounter(World, worldDistance);
+            if (World != null)
+            {
+                CheckWorldEncounter(World, distance);
+            }
+            else
+            {
+                CheckFieldEncounter(distance);
+            }
         }
         if (State.ReturningFromBattle && Machine.Find(0)?.Level != 0)
         {
@@ -219,6 +239,13 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals);
         session.Machine.Restore(snapshot.Machine);
+        foreach (DialogState dialog in session.State.Dialogs.Values)
+        {
+            if (dialog.PromptButton == 0 && session.Field.Messages.TryGetValue(dialog.TextId, out string? text))
+            {
+                dialog.PromptButton = ReadPromptButton(text);
+            }
+        }
         foreach (EventObject actor in session.Machine.Objects)
         {
             if (actor.Kind != EventObjectKind.Sequence && !session.State.Actors.ContainsKey(actor.Id))

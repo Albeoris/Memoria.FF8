@@ -29,7 +29,7 @@ public sealed partial class Ff9FieldRenderer
             float? slice = actor.Effects.TryGetValue(4, out ModelEffect cut) && cut.A != 0 ? cut.B : null;
             FieldActorLight light = lighting.Sample(actor.Model, actor.Floor, (actor.Attributes & 4) != 0);
             Vector4 color = (actor.Attributes & FieldActor.ColorActive) != 0 ? Shade(actor.Color) : new Vector4(light.Color / 128, 1);
-            AnimateTextures(id, actor, pose.Model, state.Frame);
+            textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
             foreach (UnityModelPart part in pose.Model.Skin(pose.Transforms))
             {
                 UnityModelNode node = pose.Model.Nodes[part.NodeIndex];
@@ -43,12 +43,7 @@ public sealed partial class Ff9FieldRenderer
                     continue;
                 }
 
-                PixelImage? image = part.Material is { } binding ? currentImages.GetValueOrDefault(binding) : null;
-                if (image == null && part.Texture is { } texture)
-                {
-                    image = textures.Get(texture);
-                }
-
+                PixelImage? image = textures.Image(part);
                 TriangleMaterial material = ActorMaterial(image, view.Clip, blend);
                 DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, pose.World, color, material, slice);
                 if (reflection is { } plane)

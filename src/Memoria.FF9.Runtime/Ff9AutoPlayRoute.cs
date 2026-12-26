@@ -8,11 +8,37 @@ internal static class Ff9AutoPlayRoute
     internal static FieldInput? ScriptInput(Ff9Session session, int scenario)
     {
         int id = session.Machine.ControlId;
-        if (session.State.Map == 115 && scenario == 1155 && session.Machine.Find(id)?.Tag == 15 && !session.State.Actors[id].Pathing)
+        int? tag = session.Machine.Find(id)?.Tag;
+        if ((session.State.Map, scenario, tag) is (115, 1155, 15) or (307, 2525, 45) && !session.State.Actors[id].Pathing)
         {
             return new FieldInput(0x10, 0, 1);
         }
+        if (session.State.Map == 207 && scenario == 2060 && tag == 50 && !session.State.Actors[id].Pathing)
+        {
+            return new FieldInput(0x40, 0, -1);
+        }
         return null;
+    }
+
+    internal static FieldInput WorldInput(Ff9Session session, WorldState world, int scenario, FieldInput confirm)
+    {
+        FieldState field = session.State;
+        (int X, int Z, int Tag) goal = (field.Map, scenario) switch
+        {
+            (9000, 2411) => (306700, -203720, 0x9895),
+            (9011, 2540) => (280448, -206717, 0x9989),
+            _ => default
+        };
+        if (goal.Tag == 0)
+        {
+            return default;
+        }
+        if (field.Dialogs.ContainsKey(7) && session.WorldPosition?.EventTag == goal.Tag)
+        {
+            return confirm;
+        }
+        Vector3 position = field.Actors[session.Machine.ControlId].Position;
+        return world.Steer(goal.X - position.X, goal.Z - position.Z);
     }
 
     internal static Vector3? Destination(FieldState field, int scenario)
@@ -27,13 +53,17 @@ internal static class Ff9AutoPlayRoute
         };
     }
 
-    internal static string? Objective(int field, int scenario)
+    internal static string? Objective(Ff9Session session, int scenario, Vector3 position)
     {
-        return (field, scenario) switch
+        FieldState field = session.State;
+        PartyState party = session.Progress.Party;
+        bool Opened(int bit) => (session.Machine.Globals[bit >> 3] & (1 << (bit & 7))) != 0;
+
+        return (field.Map, scenario) switch
         {
-            (55, 1400 or 1410) => "7/2",
-            (54, 1400 or 1410) => "4/3",
             (51, 1410) => "12/2",
+            (54, 1400 or 1410) => "4/3",
+            (55, 1400 or 1410) => "7/2",
             (100, 1000) => "15/2",
             (101, 1000) => "16/2",
             (102, 1000) => "8/2",
@@ -48,9 +78,51 @@ internal static class Ff9AutoPlayRoute
             (159, 1190) => "11/2",
             (160, 1190) => "5/2",
             (162, 1190) => "3/2",
-            (163, 1190) => "2/2",
-            (164, 1190) => "2/2",
-            (165, 1190) => "2/2",
+            (163 or 164 or 165, 1190) => "2/2",
+            (200, 2260) => "8/2",
+            (202, 2055 or 2200) => "12/2",
+            (202, 2095) => "11/2",
+            (202, 2100) => "9/3",
+            (202, 2250 or 2260) => "10/2",
+            (204, 2055 or 2225) => "10/2",
+            (204, 2095 or 2250) => "8/2",
+            (205, 2055 or 2225) => "11/2",
+            (205, 2095 or 2250) => "9/2",
+            (205, 2200) => "10/2",
+            (206, 2005 or 2260) => "25/2",
+            (207, 2055 or 2225) => "16/3",
+            (207, 2060 or 2250) => "13/2",
+            (250, 2010 or 2260) => "8/2",
+            (251, 2010) => "12/2",
+            (251, 2260) => "11/2",
+            (252, 2260 or 2270) => "9/2",
+            (253, 2280) when party.Slots.Any(slot => party.Find(slot) is { } member && (member.Hp < member.MaxHp || member.Mp < member.MaxMp)) => "12/2",
+            (253, 2270 or 2280) => "11/2",
+            (254, 2280) => "1/2",
+            (256, 2280) => "3/2",
+            (258, 2300) => "5/2",
+            (259, 2300) => "11/2",
+            // Confirm the two lower jumps and the final climb before walking to the upper exit.
+            (301, 2505) when position.Z < -4740 => "9/3",
+            (301, 2505) when position.Z < -4340 => "10/3",
+            (301, 2505) when position.Z < -2140 => "7/3",
+            (301, 2505) => "13/2",
+            (302, 2505) when !Opened(0x1c66) => "15/2",
+            (302, 2505 or 2510) => "13/2",
+            (303, 2505) when !Opened(0x1c64) => "17/2",
+            (303 or 304, 2505 or 2510) => "14/2",
+            (305, 2505 or 2510) => "4/2",
+            (307, 2505 or 2510 or 2525) => "10/2",
+            (309, >= 2525) => "5/2",
+            (310, 2525) when position.X > -450 => "2/3",
+            (310, 2525) when position.Z > -3500 => "4/3",
+            (310, 2525) => "7/2",
+            (311, >= 2525) => "4/2",
+            (350, 2600) when field.Actors.ContainsKey(34) => "34/3",
+            (350, 2600) => "19/2",
+            (350, 2610) => "23/2",
+            (350, 2640) => "18/2",
+            (350, 2650) => "25/2",
             _ => null
         };
     }

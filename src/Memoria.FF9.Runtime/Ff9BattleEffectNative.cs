@@ -4,9 +4,8 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
-using Memoria.FF9.Runtime;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 internal sealed record Ff9BattleEffectFrame(byte[] Packets, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses);
 
@@ -26,7 +25,7 @@ internal sealed partial class Ff9BattleEffectNative
     private int commandFlag;
     private int light = 128;
 
-    public int ImpactFrame { get; private set; } = -1;
+    public List<(int Frame, int TargetMask)> Impacts { get; } = [];
     public int SignalFrame { get; private set; } = -1;
     public int StartFrame { get; private set; }
     public Vector3 Target { get; }
@@ -48,7 +47,7 @@ internal sealed partial class Ff9BattleEffectNative
         this.action = action;
         this.cue = cue;
         Actor first = actors.Values.First(actor => (actor.Unit.Mask & action.TargetMask) != 0);
-        Target = first.Joint(first.Unit.Monster?.CameraBones[3] ?? 0);
+        Target = first.Joint(first.Unit.TargetBone);
         TargetSlot = first.Unit.Slot;
     }
 
@@ -84,7 +83,7 @@ internal sealed partial class Ff9BattleEffectNative
 
     // Independent battle actions can overlap. Collect one complete stream at a time,
     // leaving no DLL handles or native pointers in the frame history.
-    public IReadOnlyList<Ff9BattleEffectFrame> Capture(Ff9BattleEffectSequence? sequence)
+    public IReadOnlyList<Ff9BattleEffectFrame> Capture(Ff9BattleEffectSequence? sequence, int index)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -116,7 +115,7 @@ internal sealed partial class Ff9BattleEffectNative
             {
                 if (sequence != null)
                 {
-                    int tick = sequence.Request + frames.Count;
+                    int tick = sequence.Timing(index).Request + frames.Count;
                     actors[1 << sequence.Slot].SequencePose = tick < sequence.Count ? sequence[tick] : null;
                 }
                 int running = advance(ref counter);
@@ -131,8 +130,8 @@ internal sealed partial class Ff9BattleEffectNative
 
                 if (StartFrame == 0 && send(8) != 0)
                 {
-                    sequence?.Ready(frames.Count + 1);
-                    if (sequence == null || sequence.Start <= frames.Count + 1)
+                    sequence?.Ready(index, frames.Count + 1);
+                    if (sequence == null || sequence.Timing(index).Start <= frames.Count + 1)
                     {
                         StartFrame = frames.Count + 1;
                         send(9);
@@ -232,7 +231,7 @@ internal sealed partial class Ff9BattleEffectNative
             switch (operation)
             {
                 case 23:
-                    ImpactFrame = frames.Count;
+                    Impacts.Add((frames.Count, code & 255));
                     return 0;
                 case 100:
                     WritableMemory().Transfer(a, b, c, d, address, store: false);

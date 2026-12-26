@@ -1,0 +1,88 @@
+using System.Numerics;
+
+namespace Memoria.FF9.Formats;
+
+public enum WorldMotionKind
+{
+    Ground,
+    Air,
+    Ship,
+    Script
+}
+
+public sealed record WorldMotionProfile(int Index, WorldMotionKind Kind, int Speed, int TurnSpeed, int ClimbSpeed, int RollSpeed, ulong Mask, bool CheckCoast, bool Flying, bool CanRaiseCamera, int FetchDistance, int Radius, bool Encounters, int Music, int Sound)
+{
+    public int Camera { get; init; }
+
+    public bool Supports(WorldTerrain terrain)
+    {
+        return (Mask & (1UL << terrain.Topography)) != 0;
+    }
+}
+
+public readonly record struct WorldActorProfile(int Controller, int Slice, int Flight, int ShadowSize, int ShadowOpacity, int ShadowBone, int ShadowOffset);
+
+public readonly record struct WorldWeather(Vector3 Fog, Vector3 Sky, Vector3 SkyFog, Vector3 CharacterBias, float SkyOffset, float SkyScale, float LightFactor);
+
+public readonly record struct WorldCameraPose(float Perspective, float Distance, float Height, float Correction, float Aim)
+{
+    public static WorldCameraPose Interpolate(WorldCameraPose first, WorldCameraPose second, float fraction)
+    {
+        return new WorldCameraPose(
+            float.Lerp(first.Perspective, second.Perspective, fraction),
+            float.Lerp(first.Distance, second.Distance, fraction),
+            float.Lerp(first.Height, second.Height, fraction),
+            float.Lerp(first.Correction, second.Correction, fraction),
+            float.Lerp(first.Aim, second.Aim, fraction));
+    }
+}
+
+public readonly record struct WorldCameraChoice(int Low, int High, int Overhead);
+
+public sealed class WorldCameraTable(WorldCameraPose[] poses, WorldCameraChoice[] groups, int[] areas)
+{
+    public WorldCameraPose Select(int group, int area, float altitude, float raised)
+    {
+        if ((uint)group >= 5 || (uint)area >= areas.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(group));
+        }
+        WorldCameraChoice choice = groups[group * 3 + areas[area]];
+        float height = Math.Clamp((altitude + 1000) / 4500f, 0, 1);
+        WorldCameraPose selected = WorldCameraPose.Interpolate(poses[choice.Low], poses[choice.High], height);
+        return WorldCameraPose.Interpolate(selected, poses[choice.Overhead], raised);
+    }
+}
+
+public sealed class WorldFormTable(int[] thresholds, int[] selections, int[][] groups)
+{
+    public IReadOnlySet<int> Select(int disc, int scenario, byte flags)
+    {
+        HashSet<int> active = [];
+        int stage = Array.FindLastIndex(thresholds, t => t <= scenario);
+        if (disc == 1 && stage >= 0)
+        {
+            for (int i = stage; i < selections.Length; i += thresholds.Length)
+            {
+                int choice = selections[i];
+                if (choice != 0)
+                {
+                    if ((uint)(choice - 1) >= groups.Length || groups[choice - 1] == null)
+                    {
+                        throw new InvalidDataException($"Invalid world form group {choice}.");
+                    }
+                    active.UnionWith(groups[choice - 1]);
+                }
+            }
+        }
+        if ((flags & 128) != 0)
+        {
+            active.UnionWith(groups[12]);
+        }
+        if ((flags & 64) != 0)
+        {
+            active.UnionWith(groups[7]);
+        }
+        return active;
+    }
+}

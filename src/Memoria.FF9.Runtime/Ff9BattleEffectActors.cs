@@ -3,9 +3,8 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
-using Memoria.FF9.Runtime;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 internal sealed partial class Ff9BattleEffectNative
 {
@@ -33,7 +32,7 @@ internal sealed partial class Ff9BattleEffectNative
             record[1] = (byte)(unit.Member?.Slot ?? unit.Slot - 4);
             record[2] = (byte)(unit.AttachedTo.HasValue ? 1 : 0);
             record[3] = (byte)unit.Position;
-            record[4] = unit.Monster?.CameraBones[3] ?? 0;
+            record[4] = unit.TargetBone;
             record[5] = (byte)(unit.Member?.Equipment[0] ?? 0);
             record[6] = (byte)(unit.Member?.SerialId ?? 0);
             if (unit.Member is PartyMember member)
@@ -159,9 +158,10 @@ internal sealed partial class Ff9BattleEffectNative
                     };
                     break;
                 case 5:
-                    Marshal.WriteInt32(address, Unit.Scale);
-                    Marshal.WriteInt32(address, 4, Unit.Scale);
-                    Marshal.WriteInt32(address, 8, Unit.Scale);
+                    int scale = SequencePose?.Scale ?? Unit.Scale;
+                    Marshal.WriteInt32(address, scale);
+                    Marshal.WriteInt32(address, 4, scale);
+                    Marshal.WriteInt32(address, 8, scale);
                     return 1;
                 case 9:
                     return rig.Clip(Unit, motion).FrameCount;

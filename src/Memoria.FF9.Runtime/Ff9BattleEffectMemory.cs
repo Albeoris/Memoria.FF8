@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
-using Albeoris.Games.FF8.Imaging;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 /// <summary>One snapshot of effect video memory. Palettes and texture pages share the same 16-bit words.</summary>
 internal sealed class Ff9BattleEffectMemory
@@ -9,7 +8,6 @@ internal sealed class Ff9BattleEffectMemory
     private const int Width = 1024;
     private const int Height = 512;
     private readonly short[][] rows;
-    private readonly Dictionary<(int Page, int Palette), PixelImage> textures = [];
 
     public Ff9BattleEffectMemory()
     {
@@ -82,51 +80,5 @@ internal sealed class Ff9BattleEffectMemory
         }
     }
 
-    public PixelImage Texture(int page, int palette)
-    {
-        page &= 0x19F;
-        int depth = page >> 7;
-        if (depth == 3)
-        {
-            throw new InvalidDataException("Invalid battle effect texture depth.");
-        }
-        if (depth == 2)
-        {
-            palette = 0;
-        }
-        if (textures.TryGetValue((page, palette), out PixelImage? image))
-        {
-            return image;
-        }
-
-        int startX = (page & 15) * 64;
-        int startY = (page & 16) * 16;
-        int colors = (palette >> 6 & 511) * Width + (palette & 63) * 16;
-        image = new PixelImage(256, 256);
-        for (int y = 0; y < 256; y++)
-        {
-            short[] line = rows[startY + y];
-            for (int x = 0; x < 256; x++)
-            {
-                int word = (ushort)line[(startX + (x >> (2 - depth))) & (Width - 1)];
-                if (depth < 2)
-                {
-                    int entry = depth == 0 ? (word >> (x % 4 * 4)) & 15 : (word >> (x % 2 * 8)) & 255;
-                    int index = colors + entry;
-                    word = (ushort)rows[index / Width & (Height - 1)][index % Width];
-                }
-
-                image.Pixels[y * 256 + x] = word == 0 ? default : new Rgba32(Channel(word), Channel(word >> 5), Channel(word >> 10), 255);
-            }
-        }
-
-        textures.Add((page, palette), image);
-        return image;
-
-        static byte Channel(int value)
-        {
-            int bits = value & 31;
-            return (byte)(bits * 8 + bits / 4);
-        }
-    }
+    public ReadOnlySpan<short> Row(int y) => rows[y];
 }

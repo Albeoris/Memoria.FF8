@@ -84,6 +84,22 @@ public sealed record LaunchOptions
     public bool AchievementsLocalOnly { get; init; }
     public bool IsAchievementToolSession => FieldEditorSessionDirectory is not null || ValidateOnly || ControlDirectory is not null || CaptureFramePath is not null || ExitAfterSeconds is not null || ExitAfterFrames is not null || DebugUiScreen is not null || IsDiagnosticGraphicalHost;
 
+    public LaunchOptions? WithPresentationArgument(string argument, Func<string> value)
+    {
+        return argument switch
+        {
+            "--media-tools" => this with { MediaToolsDirectory = Path.GetFullPath(value()) },
+            "--exit-after" => this with { ExitAfterSeconds = double.Parse(value(), System.Globalization.CultureInfo.InvariantCulture) },
+            "--capture-frame" => this with { CaptureFramePath = Path.GetFullPath(value()) },
+            "--capture-after" => this with { CaptureAfterSeconds = double.Parse(value(), System.Globalization.CultureInfo.InvariantCulture) },
+            "--frames" => this with { ExitAfterFrames = int.Parse(value()) },
+            "--resolution" => SetResolution(this, value()),
+            "--mute-audio" => this with { MuteAudio = true },
+            "--settings-dir" => this with { SettingsDirectory = Path.GetFullPath(value()) },
+            _ => null
+        };
+    }
+
     public static LaunchOptions Parse(string[] args, Func<string, string, GameState>? loadState = null, Func<string, LaunchOptions, GameState>? loadConfiguredState = null)
     {
         const string gameDirectoryPrefix = "--game-dir=";
@@ -128,20 +144,14 @@ public sealed record LaunchOptions
                 "--state" when ff7DebugRequested => options with { CrossoverStatePath = Path.GetFullPath(Value()) },
                 "--state" => options with { StatePath = Path.GetFullPath(Value()) },
                 "--save-state" => options with { SavePath = Path.GetFullPath(Value()) },
-                "--media-tools" => options with { MediaToolsDirectory = Path.GetFullPath(Value()) },
                 "--scene" => options with { InitialState = options.InitialState with { Scene = Enum.Parse<SceneKind>(Value(), true) } },
                 "--field" => SetField(options, Value()),
                 "--entry" => options with { InitialState = options.InitialState with { EntryPoint = int.Parse(Value()) } },
                 "--movie" => options with { InitialState = options.InitialState with { Scene = SceneKind.Movie, MovieIndex = int.Parse(Value()) } },
                 "--movie-time" => options with { InitialState = options.InitialState with { MovieSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) } },
-                "--exit-after" => options with { ExitAfterSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) },
                 "--open-mod-manager" => options with { OpenModManager = true },
                 "--validate" => options with { ValidateOnly = true },
                 "--graphics-backend" => options with { RequestedGraphicsBackend = GraphicsBackendSelection.Parse(Value()) },
-                "--capture-frame" => options with { CaptureFramePath = Path.GetFullPath(Value()) },
-                "--capture-after" => options with { CaptureAfterSeconds = double.Parse(Value(), System.Globalization.CultureInfo.InvariantCulture) },
-                "--frames" => options with { ExitAfterFrames = int.Parse(Value()) },
-                "--resolution" => SetResolution(options, Value()),
                 "--control-dir" => options with { ControlDirectory = Path.GetFullPath(Value()) },
                 "--control-exclusive" => options with { ControlExclusive = true },
                 "--update-control-dir" => options with { UpdateControlDirectory = Path.GetFullPath(Value()) },
@@ -151,15 +161,13 @@ public sealed record LaunchOptions
                 "--autoplay-goal-hints" => options with { AutoPlayGoalHintsPath = Path.GetFullPath(Value()) },
                 "--strategic-battle-mode" => options with { StrategicBattleAtbMode = ParseStrategicBattleMode(Value()) },
                 "--strategic-battle-speed" => options with { StrategicBattleSpeedMultiplier = ParseStrategicBattleSpeed(Value()) },
-                "--mute-audio" => options with { MuteAudio = true },
                 "--world-render-limit" => options with { WorldRenderLimit = int.Parse(Value()) },
                 "--software-renderer" => options with { SoftwareRenderer = true },
                 "--battle-test" => options with { BattleTestPath = Path.GetFullPath(Value()) },
                 "--effect-preview" => options with { EffectPreviewPath = Path.GetFullPath(Value()) },
-                "--settings-dir" => options with { SettingsDirectory = Path.GetFullPath(Value()) },
                 "--debug-room" => options with { DebugUiScreen = "debug-room" },
                 "--ui-screen" => options with { DebugUiScreen = Value() },
-                _ => throw new ArgumentException($"Unknown argument: {argument}")
+                _ => options.WithPresentationArgument(argument, Value) ?? throw new ArgumentException($"Unknown argument: {argument}")
             };
         }
         if (options.BattleTestPath is not null && options.EffectPreviewPath is not null)

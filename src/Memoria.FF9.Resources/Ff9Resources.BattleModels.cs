@@ -1,3 +1,4 @@
+using Memoria.FF9.Formats;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Resources;
@@ -19,7 +20,28 @@ public sealed partial class Ff9Resources
 
     public UnityModel ReadBattleBackground(int battleId)
     {
+        return ReadArenaModel(BattleBackground(battleId));
+    }
+
+    public BattleEnvironment ReadBattleEnvironment(int battleId)
+    {
         string background = BattleBackground(battleId);
+        return BattleEnvironment.Read(ReadBytes(Bundle(2), $"assets/resources/battlemap/battleinfo/inb_{background[4..]}.inb.bytes"));
+    }
+
+    public UnityModel ReadArenaObject(int number, int index)
+    {
+        return ReadArenaModel($"BBG_B{number:D3}_OBJ{index + 1}");
+    }
+
+    public FieldTextureTrack[] ReadArenaTracks(int number)
+    {
+        byte[] bytes = ReadBytes(Bundle(2), $"assets/resources/battlemap/battletexanim/tam_b{number:D3}.tab.bytes");
+        return FieldTextureTrack.Parse(bytes, null);
+    }
+
+    private UnityModel ReadArenaModel(string background)
+    {
         UnityArchive source = Bundle(2);
         return UnityModel.Read(source, Find(source, $"assets/resources/battlemap/battlemodel/battlemap_all/{background}/{background}.fbx"));
     }

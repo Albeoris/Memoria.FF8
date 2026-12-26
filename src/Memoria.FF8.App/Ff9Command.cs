@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF8.Runtime;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -14,6 +15,7 @@ internal static class Ff9Command
         string? output = null;
         bool autoPlay = headless;
         long steps = long.MaxValue;
+        LaunchOptions options = new();
         for (int i = 0; i < args.Length; i++)
         {
             string key = args[i];
@@ -22,12 +24,20 @@ internal static class Ff9Command
                 autoPlay = true;
                 continue;
             }
-            if (++i == args.Length)
+            string Value()
             {
-                throw new ArgumentException($"Missing value for {key}.");
+                if (++i == args.Length)
+                {
+                    throw new ArgumentException($"Missing value for {key}.");
+                }
+                return args[i];
             }
-
-            string value = args[i];
+            if (!headless && options.WithPresentationArgument(key, Value) is { } presentation)
+            {
+                options = presentation;
+                continue;
+            }
+            string value = Value();
             switch (key)
             {
                 case "--game-dir":
@@ -64,7 +74,7 @@ internal static class Ff9Command
         Ff9Session session = resume == null ? Ff9Session.NewGame(resources) : Ff9Session.Restore(resources, File.ReadAllBytes(resume));
         if (!headless)
         {
-            using Ff9Game game = new(resources, session, MediaToolsInstallation.ResolveDirectory(null), output, autoPlay);
+            using Ff9Game game = new(resources, session, MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory), output, autoPlay, options);
             game.Run();
             return 0;
         }
@@ -76,7 +86,7 @@ internal static class Ff9Command
         bool wasInBattle = false;
         try
         {
-            while (session.Progress.Ticks - start < steps)
+            while (!session.GameOver && session.Progress.Ticks - start < steps)
             {
                 bool inBattle = session.Battle != null;
                 if (previous != session.Field.Id || !hadControl && session.State.UserControl || wasInBattle != inBattle)
@@ -98,6 +108,12 @@ internal static class Ff9Command
             Report(session);
             Console.Error.WriteLine(error.Message);
             return 2;
+        }
+        if (session.GameOver)
+        {
+            Report(session);
+            Console.Error.WriteLine("Game over.");
+            return 3;
         }
         if (output != null && session.Battle == null)
         {

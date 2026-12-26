@@ -1,9 +1,8 @@
 using System.Numerics;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
-using Memoria.FF9.Runtime;
 
-namespace Memoria.FF8.Rendering;
+namespace Memoria.FF9.Runtime;
 
 internal static class Ff9BattlePose
 {

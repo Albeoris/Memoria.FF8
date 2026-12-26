@@ -14,7 +14,13 @@ internal sealed class Ff9GameInput
     {
         int x = (int)MathF.Round(input.Horizontal * 1024);
         int z = (int)MathF.Round(-input.Vertical * 1024);
-        int down = 0;
+        // The shared profile stores L2, R2, L1 and R1 in its low nibble.
+        // FFIX consumes them in the same order in the next byte.
+        int down = (buttons & 0x0F) << 8;
+        if ((buttons & 0x100) != 0)
+        {
+            down |= Ff9Session.SelectButton;
+        }
         if ((buttons & 0x40) != 0)
         {
             down |= Ff9Session.ConfirmButton;

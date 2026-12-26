@@ -12,33 +12,63 @@ public sealed partial class Ff9Battle
         switch (ability.Program)
         {
             case 9:
+            case 10:
+            case 15:
             case 16:
+            case 18:
             case 21:
+            case 23:
                 return MagicDamage(actor, target, ability);
             case 11:
+            case 14:
+            case 108:
+            case 109:
             {
-                int chance = Math.Clamp(ability.Rate + actor.Magic / 4 + actor.Level - target.Level, 1, 100);
-                if (target.Has(BattleCondition.Shell))
+                if (ability.Program is 14 or 108 && target.Has(BattleCondition.EasyKill))
                 {
-                    chance /= 2;
+                    return null;
                 }
-
-                if (_random.Word() % 100 >= chance || _random.Word() % 100 < target.MagicEvasion)
+                if (ability.Program == 14 && IsUndead(target))
+                {
+                    return target.Has(BattleCondition.Petrify | BattleCondition.Death) ? null : target.Hp - target.MaxHp;
+                }
+                if (!(ability.Program == 109 && target.Has(BattleCondition.Mini)) && !MagicHits(actor, target, ability))
                 {
                     return null;
                 }
 
                 return AlterStatus(target, ability) ? 0 : null;
             }
+            case 12:
+                uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~(target.Monster?.PermanentStatuses ?? 0);
+                target.Status &= ~remove;
+                return remove == 0 ? null : 0;
+            case 17:
+            case 91:
+            {
+                if (target.Has(BattleCondition.EasyKill) || !MagicHits(actor, target, ability))
+                {
+                    return null;
+                }
+                int percent = ability.Power;
+                bool absorbed = false;
+                int defense = 0;
+                if (!ApplyElement(actor, target, ability.Element, ref percent, ref defense, ref absorbed))
+                {
+                    return null;
+                }
+                int baseHp = ability.Program == 17 ? target.MaxHp : target.Hp;
+                int amount = Math.Min(9999, baseHp * Math.Min(100, percent) / 100);
+                return absorbed ? -amount : amount;
+            }
             case 19:
             {
                 ItemWeapon weapon = actor.Weapon ?? throw new InvalidDataException("A weapon is required for this combat skill.");
-                if (weapon.Element != 0)
+                if ((weapon.Element & target.Elements.Immune) != 0)
                 {
-                    throw new NotSupportedException("Elemental weapon skill.");
+                    return null;
                 }
-
-                int damage = Damage(actor, target, 19, weapon.Power * ability.Power / 10, false, out _);
+                int damage = Damage(actor, target, 19, weapon.Power * ability.Power / 10, false, out _, weapon.Element);
                 if (ability.Rate > _random.Word() % 100)
                 {
                     AlterStatus(target, ability);
@@ -46,8 +76,46 @@ public sealed partial class Ff9Battle
 
                 return damage;
             }
+            case 22:
+            case 25:
+                bool eligible = ability.Program == 22 ? ability.Rate > 0 && target.Level % ability.Rate == 0 : !target.Has(BattleCondition.EasyKill);
+                return eligible && !target.Has(BattleCondition.Petrify | BattleCondition.Death) ? target.Hp - ability.Power : null;
             case 26:
-                return ability.Power * 100 + ability.Rate;
+            case 28:
+                return ability.Program == 26 || actor.Hp == 1 ? ability.Power * 100 + ability.Rate : null;
+            case 27:
+                return !target.Has(BattleCondition.EasyKill | BattleCondition.Petrify | BattleCondition.Death) && MagicHits(actor, target, ability) ? target.Hp - ability.Power : null;
+            case 29:
+                return actor.MaxHp - actor.Hp;
+            case 30:
+                return (target.Has(BattleCondition.Zombie) ? actor.MaxHp : -actor.MaxHp) / 3;
+            case 31:
+                if (target.Mp > 0)
+                {
+                    target.Mp -= Math.Min(9999, _random.Word() % target.Mp);
+                }
+                return 0;
+            case 43:
+                if (ability.Power == 0)
+                {
+                    throw new InvalidDataException("A strength increase needs a nonzero divisor.");
+                }
+                target.Strength = Math.Min(99, target.Strength + target.Strength / ability.Power);
+                return 0;
+            case 59:
+                if (target.Has(BattleCondition.EasyKill))
+                {
+                    return null;
+                }
+                ScannedSlot = target.Slot;
+                _messageDuration = 60;
+                return 0;
+            case 88:
+                BattlePerformance source = Performance ?? throw new InvalidOperationException("Self-destruct requires an active command.");
+                source.Sacrifice ??= actor.Hp;
+                actor.Hp = 0;
+                actor.UpdateHealth();
+                return Math.Min(9999, source.Sacrifice.Value);
             case 89:
             {
                 if (target.Has(BattleCondition.EasyKill | BattleCondition.Petrify | BattleCondition.Death))
@@ -60,30 +128,159 @@ public sealed partial class Ff9Battle
                 actor.UpdateHealth();
                 return target.Hp - Math.Min(target.MaxHp, hp);
             }
+            case 93:
+                return target.Has(BattleCondition.Petrify | BattleCondition.Death | BattleCondition.EasyKill) ? null : target.Hp - (1 + _random.Byte() % 9);
+            case 94:
+                target.Magic /= 2;
+                actor.Magic = Math.Min(255, actor.Magic * 2);
+                return 0;
+            case 95:
+                target.Strength /= 2;
+                actor.Strength = Math.Min(255, actor.Strength * 2);
+                return 0;
             case 96:
                 if (!target.IsPlayer || target.Has(BattleCondition.Death))
                 {
                     return null;
                 }
 
-                target.Trance = byte.MaxValue;
-                _commands.Enqueue(new Command(BattleActionKind.Trance, target.Slot, target.Mask, 0));
+                ChangeTrance(target, true);
+                return 0;
+            case 97:
+                return target.Member != null && (target.Member.Category & 2) == 0 && AlterStatus(target, ability) ? 0 : null;
+            case 99:
+                return MagicHits(actor, target, ability) ? target.Level * ability.Power : null;
+            case 101:
+            case 102:
+                if (ability.Program == 101 && !Hits(actor, target))
+                {
+                    return null;
+                }
+                int stolenHit = ability.Program == 102 ? Damage(actor, target, 102, ability.Power, true, out _) : 0;
+                if (_progress.ItemCount(ability.Rate) > 0)
+                {
+                    _progress.RemoveItem(ability.Rate, 1);
+                }
+                return stolenHit;
+            case 103:
+                return AlterStatus(target, ability) ? 0 : null;
+            case 104:
+                int count = _machine.Globals[192];
+                return count == 0 ? 0 : count > 13 ? 9999 : 1 << (count - 1);
+            case 105:
+                return RandomAilments(target);
+            case 106:
+                if (!target.IsPlayer)
+                {
+                    return null;
+                }
+                target.Expelled = true;
+                target.Hidden = true;
+                ((Memoria.FF9.Events.IBattleEventHost)this).WriteMember(target.Slot, 33, 0);
                 return 0;
             default:
                 throw new NotSupportedException($"Unsupported enemy attack program {ability.Program}.");
         }
     }
 
+    private static bool IsUndead(BattleUnit target)
+    {
+        return target.Has(BattleCondition.Zombie) || (target.Monster?.Category & 16) > 0;
+    }
+
+    private int? RandomAilments(BattleUnit target)
+    {
+        if (target.Has(BattleCondition.Petrify | BattleCondition.Death))
+        {
+            return null;
+        }
+        const BattleCondition pool = BattleCondition.Petrify | BattleCondition.Silence | BattleCondition.Blind | BattleCondition.Trouble | BattleCondition.Zombie | BattleCondition.Death | BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Stop | BattleCondition.Poison | BattleCondition.Sleep | BattleCondition.Heat | BattleCondition.Freeze | BattleCondition.Doom | BattleCondition.Mini;
+        for (int bit = 0; bit < 32; bit++)
+        {
+            if (_random.Byte() >= 32)
+            {
+                continue;
+            }
+
+            BattleCondition condition = (BattleCondition)(1u << bit);
+            if ((condition & pool) != 0)
+            {
+                AlterStatus(target, (uint)condition);
+            }
+            else if (condition == BattleCondition.LowHp && target.Alive)
+            {
+                target.Hp = Math.Min(target.MaxHp, 1 + _random.Byte() % 9);
+                target.UpdateHealth();
+            }
+        }
+        return 0;
+    }
+
+    private bool MagicHits(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    {
+        int chance = Math.Clamp(ability.Rate + actor.Magic / 4 + actor.Level - target.Level, 1, 100);
+        if (ability.Program != 14 && target.Has(BattleCondition.Shell))
+        {
+            chance /= 2;
+        }
+        if (ability.Program is not (14 or 27) && SplitCast(ability))
+        {
+            chance /= 2;
+        }
+        return _random.Word() % 100 < chance && _random.Word() % 100 >= target.MagicEvasion;
+    }
+
+    private bool SplitCast(BattleAttack ability)
+    {
+        return ability.Cursor is >= 3 and <= 5 && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? 0)) > 1;
+    }
+
+    private static bool ApplyElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery)
+    {
+        BattleElementDefense resistance = target.Elements;
+        if ((element & resistance.Immune) != 0 || (element & 8) != 0 && (target.Has(BattleCondition.Float) || (target.Monster?.Category & 128) > 0))
+        {
+            return false;
+        }
+        if ((element & actor.ElementBoost) != 0)
+        {
+            multiplier += multiplier / 2;
+        }
+        if ((element & resistance.Half) != 0)
+        {
+            multiplier /= 2;
+        }
+        if ((element & resistance.Absorb) != 0)
+        {
+            recovery = true;
+            defense = 0;
+        }
+        if ((element & resistance.Weak) != 0)
+        {
+            multiplier += multiplier / 2;
+        }
+        return true;
+    }
+
     private int? MagicDamage(BattleUnit actor, BattleUnit target, BattleAttack ability)
     {
-        bool drain = ability.Program == 16;
+        bool drain = ability.Program is 15 or 16;
         if (drain && (actor == target || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
         {
             return null;
         }
 
-        int multiplier = actor.Magic + _random.Word() % (1 + ((actor.Level + actor.Magic) >> 3));
-        int defense = target.MagicDefense;
+        if (ability.Program == 23 && (ability.Rate == 0 || target.Level % ability.Rate != 0 || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
+        {
+            return null;
+        }
+        if (ability.Program == 18 && ability.VisualId == 56 && _random.Byte() > 170)
+        {
+            return null;
+        }
+
+        int multiplier = ability.Program == 18 ? _random.Word() % Math.Max(1, actor.Magic + actor.Level) : actor.Magic + _random.Word() % (1 + ((actor.Level + actor.Magic) >> 3));
+        int defense = ability.Program == 18 ? 0 : target.MagicDefense;
         if (ability.Program == 21 && actor.Level == target.Level)
         {
             multiplier += actor.Level;
@@ -92,11 +289,14 @@ public sealed partial class Ff9Battle
 
         if (actor.Has(BattleCondition.Mini))
         {
-            multiplier = 1;
+            multiplier /= 2;
         }
-        else if (ability.Program != 21 && actor.Has(BattleCondition.Trance))
+
+        bool undead = IsUndead(target);
+        if (ability.Program == 10)
         {
-            multiplier += multiplier / 2;
+            int heal = Math.Min(9999, ability.Power * (SplitCast(ability) ? multiplier / 2 : multiplier));
+            return undead ? heal : -heal;
         }
 
         if (target.Has(BattleCondition.Shell))
@@ -104,38 +304,19 @@ public sealed partial class Ff9Battle
             multiplier /= 2;
         }
 
-        bool recovery = drain && target.Has(BattleCondition.Zombie);
-        if (ability.Program == 9)
+        bool recovery = drain && undead;
+        if (ability.Program is 9 or 18 or 23)
         {
-            int element = ability.Element;
-            BattleElementDefense resistance = target.Elements;
-            if ((element & resistance.Immune) != 0)
+            if (ability.Program != 23 && SplitCast(ability))
+            {
+                multiplier /= 2;
+            }
+            if (!ApplyElement(actor, target, ability.Element, ref multiplier, ref defense, ref recovery))
             {
                 return null;
             }
 
-            if ((element & actor.ElementBoost) != 0)
-            {
-                multiplier += multiplier / 2;
-            }
-
-            if ((element & resistance.Half) != 0)
-            {
-                multiplier /= 2;
-            }
-
-            if ((element & resistance.Absorb) != 0)
-            {
-                recovery = true;
-                defense = 0;
-            }
-
-            if ((element & resistance.Weak) != 0)
-            {
-                multiplier += multiplier / 2;
-            }
-
-            if (ability.Rate > _random.Word() % 100)
+            if (ability.Program == 9 && ability.Rate > _random.Word() % 100)
             {
                 AlterStatus(target, ability);
             }
@@ -146,7 +327,19 @@ public sealed partial class Ff9Battle
             return 0;
         }
 
-        int amount = Math.Min(9999, Math.Max(1, multiplier) * Math.Max(1, ability.Power - defense));
+        int raw = Math.Max(1, multiplier) * Math.Max(1, ability.Power - defense);
+        if (ability.Program == 15)
+        {
+            int mana = Math.Min(Math.Min(9999, raw / 4), recovery ? actor.Mp : target.Mp);
+            if (recovery)
+            {
+                mana = -mana;
+            }
+            actor.Mp = Math.Clamp(actor.Mp + mana, 0, actor.MaxMp);
+            target.Mp = Math.Clamp(target.Mp - mana, 0, target.MaxMp);
+            return 0;
+        }
+        int amount = Math.Min(9999, raw);
         if (drain)
         {
             amount = Math.Min(amount, recovery ? actor.Hp : target.Hp);
@@ -159,13 +352,18 @@ public sealed partial class Ff9Battle
 
     private bool AlterStatus(BattleUnit target, BattleAttack ability)
     {
+        return AlterStatus(target, _catalog.AddedStatuses[ability.AddedStatus]);
+    }
+
+    private bool AlterStatus(BattleUnit target, uint statuses)
+    {
         uint blocked = target.ImmuneStatuses;
         for (uint current = target.Status; current != 0; current &= current - 1)
         {
             blocked |= _catalog.Statuses[BitOperations.TrailingZeroCount(current)].Block;
         }
 
-        uint changes = _catalog.AddedStatuses[ability.AddedStatus] & ~blocked;
+        uint changes = statuses & ~blocked;
         if (changes == 0)
         {
             return false;
@@ -176,18 +374,28 @@ public sealed partial class Ff9Battle
             int index = BitOperations.TrailingZeroCount(bits);
             BattleStatusData status = _catalog.Statuses[index];
             BattleCondition condition = (BattleCondition)(1u << index);
-            switch (condition)
+            if (condition is BattleCondition.Slow or BattleCondition.Haste)
             {
-                case BattleCondition.Blind:
-                    break;
-                case BattleCondition.Sleep:
-                    target.SleepTime = status.Duration * (60 - target.Spirit) * 8;
-                    break;
-                default:
-                    throw new NotSupportedException($"Unsupported magic status {index}.");
+                BattleCondition opposite = condition == BattleCondition.Haste ? BattleCondition.Slow : BattleCondition.Haste;
+                if (target.Has(opposite))
+                {
+                    target.Status &= ~(uint)opposite;
+                    continue;
+                }
             }
 
+            if (condition == BattleCondition.Mini && target.Has(BattleCondition.Mini))
+            {
+                target.Status &= ~(uint)BattleCondition.Mini;
+                continue;
+            }
+            if (condition == BattleCondition.Death)
+            {
+                target.Hp = 0;
+                target.UpdateHealth();
+            }
             target.Status = (target.Status & ~status.Clear) | (uint)condition;
+            StartStatusTimers(target, (uint)condition);
         }
 
         return true;

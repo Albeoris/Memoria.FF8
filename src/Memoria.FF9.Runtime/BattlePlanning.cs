@@ -6,37 +6,70 @@ public sealed partial class Ff9Battle
 {
     private FieldInput PlanCommand(BattleUnit actor)
     {
-        if (FindPotion() >= 0)
+        // A pending hit can unlock a stronger command before the actor commits to Attack.
+        if (actor.GaugeEnabled && !actor.Has(BattleCondition.Trance) && actor.Trance + actor.Spirit > byte.MaxValue &&
+            CurrentTiming is { Kind: BattleActionKind.EnemyCommand or BattleActionKind.Counter } incoming && incoming.Impact >= Frame && (incoming.TargetMask & actor.Mask) != 0)
+        {
+            return default;
+        }
+
+        BattleUnit? enemy = Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
+        int spell = FindSpell(actor);
+        bool exploitsWeakness = enemy != null && spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
+        bool canDelegate = exploitsWeakness && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
+        if (!canDelegate && FindItem(72) >= 0)
+        {
+            BattleUnit? fallen = Units.Where(unit => unit.EnteredAlive && unit.Active && unit.Targetable && !unit.Alive && !unit.Has(BattleCondition.Zombie | BattleCondition.Petrify) && !RestorativePending(unit))
+                .OrderByDescending(unit => enemy != null && ExploitsWeakness(unit, enemy)).ThenByDescending(unit => unit.Strength).FirstOrDefault();
+            // Once a caster can exploit a weakness again, focus the remaining turns on damage.
+            bool casterReady = enemy != null && Units.Any(unit => unit.IsPlayer && unit.CanAct && ExploitsWeakness(unit, enemy));
+            if (fallen != null && !casterReady)
+            {
+                return Aim(fallen.Slot, -1);
+            }
+        }
+
+        if (FindItem(69) >= 0)
         {
             // A captured character belongs to the enemy formation. Its AI
             // reports the displayed HP separately from the monster's raw HP.
-            BattleUnit? captive = Units.FirstOrDefault(unit => unit.AttachedTo.HasValue && IsEnemyTarget(unit) && unit.Hp < unit.MaxHp);
-            if (captive != null && MessageValues.TryGetValue(0, out int hp) && MessageValues.TryGetValue(1, out int maximum) && hp > 0 && hp * 2 <= maximum)
+            // Allow two more drains of the observed size while queued actions finish.
+            BattleUnit? captive = Units.FirstOrDefault(unit => unit.AttachedTo.HasValue && IsEnemyTarget(unit) && unit.Hp < unit.MaxHp && !RestorativePending(unit));
+            if (captive != null && MessageValues.TryGetValue(0, out int hp) && MessageValues.TryGetValue(1, out int maximum) && hp > 0 && hp <= 2 * (maximum - hp))
             {
                 return Aim(captive.Slot, -1);
             }
 
-            BattleUnit? injured = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable && unit.Hp * 5 < unit.MaxHp * 2)
+            BattleUnit? injured = Units.Where(unit => unit.IsPlayer && unit.Active && unit.Alive && unit.Targetable && unit.Hp * 2 <= unit.MaxHp && !RestorativePending(unit))
                 .OrderBy(unit => (double)unit.Hp / unit.MaxHp).FirstOrDefault();
-            if (injured != null)
+            if (injured != null && (!canDelegate || actor == injured))
             {
                 return Aim(injured.Slot, -1);
             }
         }
 
-        BattleUnit? enemy = Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
         if (enemy == null)
         {
             return default;
         }
 
-        int spell = FindSpell(actor);
-        if (spell >= 0 && (_catalog.Abilities[spell].Program == 19 || (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0))
+        if (spell >= 0 && (_catalog.Abilities[spell].Program == 19 || exploitsWeakness))
         {
             return Aim(enemy.Slot, 1);
         }
 
+        if (actor.Has(BattleCondition.Blind) && !RestorativePending(actor) && FindItem(73, (uint)BattleCondition.Blind) >= 0)
+        {
+            return Aim(actor.Slot, -1);
+        }
+
         return Aim(enemy.Slot, 0);
+    }
+
+    private bool ExploitsWeakness(BattleUnit actor, BattleUnit enemy)
+    {
+        int spell = FindSpell(actor);
+        return spell >= 0 && (enemy.Elements.Weak & _catalog.Abilities[spell].Element) != 0;
     }
 
     private FieldInput Aim(int target, int vertical)
@@ -46,12 +79,51 @@ public sealed partial class Ff9Battle
             : new FieldInput(0, _previousX == 0 ? 1 : 0, vertical);
     }
 
-    private int FindPotion()
+    private bool RestorativePending(BattleUnit unit)
+    {
+        if (CurrentTiming is { Kind: BattleActionKind.Item } item && item.Impact >= Frame && (item.TargetMask & unit.Mask) != 0)
+        {
+            return true;
+        }
+
+        return _commands.Any(command => command.Kind == BattleActionKind.Item && (command.TargetMask & unit.Mask) != 0);
+    }
+
+    private int FindRestorative(BattleUnit target)
+    {
+        if (target.Alive)
+        {
+            int potion = FindItem(69);
+            if (target.IsPlayer && target.Has(BattleCondition.Blind) && (potion < 0 || target.Hp * 2 > target.MaxHp))
+            {
+                int cure = FindItem(73, (uint)BattleCondition.Blind);
+                if (cure >= 0)
+                {
+                    return cure;
+                }
+            }
+            return potion;
+        }
+        return target.IsPlayer && !target.Has(BattleCondition.Zombie | BattleCondition.Petrify) ? FindItem(72) : -1;
+    }
+
+    private int FindItem(int program, uint status = 0)
     {
         int first = _catalog.Items.Length - _catalog.ItemEffects.Length;
         for (int i = 0; i < _catalog.ItemEffects.Length; i++)
         {
-            if (_catalog.ItemEffects[i] is { Program: 69, Power: > 0, Status: 0 } && _progress.ItemCount(first + i) > 0)
+            int id = first + i;
+            ItemEffect item = _catalog.ItemEffects[i];
+            if (item.Program != program || program == 69 && item is not { Power: > 0, Status: 0 } || status != 0 && item.Status != status)
+            {
+                continue;
+            }
+            int reserved = _commands.Count(command => command.Kind == BattleActionKind.Item && command.Ability == id);
+            if (CurrentTiming is { Kind: BattleActionKind.Item } pending && pending.Ability == id && pending.Impact >= Frame)
+            {
+                reserved++;
+            }
+            if (_progress.ItemCount(id) > reserved)
             {
                 return first + i;
             }

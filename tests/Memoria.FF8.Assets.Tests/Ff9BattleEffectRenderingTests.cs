@@ -25,7 +25,15 @@ public sealed class Ff9BattleEffectRenderingTests
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = id == 337 ? [0, 2, 7, -1] : [0, 5, 6, 7];
         byte[] globals = new byte[2048];
-        Ff9Battle battle = new(resources.LoadBattle(id), progress, resources.Party, globals, seed);
+        BattleResources encounter = resources.LoadBattle(id);
+        Ff9Battle battle = new(encounter, progress, resources.Party, globals, seed);
+        GameProgress headlessProgress = new();
+        PartyState.Initialize(resources.Party, headlessProgress);
+        headlessProgress.Party.Slots = [.. progress.Party.Slots];
+        byte[] headlessGlobals = new byte[2048];
+        Ff9Battle headless = new(encounter, headlessProgress, resources.Party, headlessGlobals, seed);
+        BattleCommandTiming? previous = null;
+        bool delayed = false;
         Sink sink = new();
         bool camera = false;
         bool motion = false;
@@ -38,10 +46,25 @@ public sealed class Ff9BattleEffectRenderingTests
         for (int tick = 0; tick < 1200 && !battle.Finished; tick++)
         {
             // Let both guards take their first turn before selecting party attacks.
-            battle.Tick(id == 338 && tick < 225 ? default : battle.AutoPlayInput());
+            FieldInput input = id == 338 && tick < 225 ? default : battle.AutoPlayInput();
+            headless.Tick(input);
+            battle.Tick(input);
+            if (previous != null && tick < previous.End)
+            {
+                Assert.Same(previous, battle.CurrentTiming);
+            }
+            previous = battle.CurrentTiming;
+            if (previous != null && tick < previous.Impact)
+            {
+                Assert.Equal(seen, battle.Actions.Count);
+                delayed = true;
+            }
             while (seen < battle.Actions.Count)
             {
                 BattleAction action = battle.Actions[seen++];
+                Assert.Equal(tick, action.Frame);
+                Assert.NotNull(previous);
+                Assert.InRange(tick, previous.Impact, previous.End - 1);
                 if (action.Kind is BattleActionKind.EnemyCommand or BattleActionKind.ScriptSequence &&
                     resources.ReadBattleEffectCue(id, action.Ability) is { } cue)
                 {
@@ -86,6 +109,12 @@ public sealed class Ff9BattleEffectRenderingTests
             Assert.Equal(random, progress.Random.State);
             Assert.Equal(frame, battle.Frame);
             Assert.Equal(script, globals[199]);
+            Assert.Equal(headless.CurrentTiming, battle.CurrentTiming);
+            Assert.Equal(headless.Frame, battle.Frame);
+            Assert.Equal(headless.Actions.Count, battle.Actions.Count);
+            Assert.Equal(headlessProgress.Random.State, progress.Random.State);
+            Assert.Equal(headlessGlobals[199], script);
+            Assert.Equal(headless.Units.Select(unit => (unit.Hp, unit.Mp, unit.Status, unit.Atb)), battle.Units.Select(unit => (unit.Hp, unit.Mp, unit.Status, unit.Atb)));
             if (id == 337 && start >= 0)
             {
                 if (tick - start == 20)
@@ -102,7 +131,10 @@ public sealed class Ff9BattleEffectRenderingTests
             }
         }
 
-        Assert.True(battle.Finished);
+        Assert.True(battle.Finished && headless.Finished);
+        Assert.True(delayed);
+        Assert.Equal(headless.Result, battle.Result);
+        Assert.Equal(headless.Actions, battle.Actions);
         Assert.Equal(id == 337 ? 5 : 1, battle.Result);
         Assert.Contains(expected, issued);
         Assert.True(visibleFrames > 4);
@@ -115,6 +147,65 @@ public sealed class Ff9BattleEffectRenderingTests
             Assert.Contains(469, issued);
             Assert.Contains(347, issued);
         }
+    }
+
+    [Fact]
+    public void InstalledResidentEffectsOverlapBeforeOneImpact()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_484") == "1", "Select the installed FFIX overlapping effect check.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, -1];
+        Ff9Battle battle = new(resources.LoadBattle(104), progress, resources.Party, new byte[2048], 1);
+        Sink sink = new();
+        int overlap = 0;
+        int visibleBefore = 0;
+        int visibleAfter = 0;
+        bool approached = false;
+        Vector3? origin = null;
+        for (int tick = 0; tick < 100; tick++)
+        {
+            battle.Tick();
+            if (battle.CurrentTiming is not { Slot: 4 } timing)
+            {
+                continue;
+            }
+
+            sink.Clear();
+            int projections = 0;
+            effects.Draw(sink, battle, 320, 220, slot =>
+            {
+                Assert.Equal(1, slot);
+                projections++;
+                return Center(slot);
+            });
+            overlap = Math.Max(overlap, projections);
+            if (effects.ActorPose(4) is { } actor)
+            {
+                origin ??= actor.Position;
+                approached |= Vector3.DistanceSquared(origin.Value, actor.Position) > 1;
+            }
+            if (sink.Colored == 0)
+            {
+                continue;
+            }
+            if (tick < timing.Impact)
+            {
+                visibleBefore++;
+            }
+            else
+            {
+                visibleAfter++;
+            }
+        }
+        Assert.Equal(3, overlap);
+        Assert.True(approached);
+        Assert.True(visibleBefore > 0 && visibleAfter > 0);
+        Assert.Single(battle.Actions);
     }
 
     private static Vector2 Center(int slot)
