@@ -137,6 +137,11 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (original.ActionId == PhoenixPinion)
         {
+            if (LimitedSupportGuardian(GuardianAutoSummon.Phoenix) is int id && ((encounter.GuardianProgress.Summoned & (1u << id)) != 0 ||
+                encounter.PhoenixUnlockedByPinion || encounter.Items?.AllPending.Any(item => item.Selection.ItemId == PhoenixPinion && item.Selection.ActorSlot != ActorSlot) == true))
+            {
+                return "Phoenix can only be summoned once per battle.";
+            }
             if (!HasAcquiredSupportGuardian)
             {
                 return "Phoenix Pinion requires at least one acquired Guardian Force.";

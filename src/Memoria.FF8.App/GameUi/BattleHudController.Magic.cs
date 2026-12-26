@@ -43,6 +43,10 @@ public sealed partial class BattleHudController
             {
                 return (SelectedActor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0).ToString();
             }
+            if (session.UsesBloodMagic(SelectedActor.Id))
+            {
+                return $"-{BattleBloodMagic.Cost(SelectedActor.MaximumHp)} HP";
+            }
             return session.UnlimitedMagic ? "∞" : session.InfiniteMagic ? $"{quote.Available}/{quote.Capacity}" : (SelectedActor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0).ToString();
         }
         int? itemId = action.NativeAction is { Command: 14 } shot ? shot.ActionId + 101 : SelectedCommand == BattleAbility.Item ? action.Id : null;

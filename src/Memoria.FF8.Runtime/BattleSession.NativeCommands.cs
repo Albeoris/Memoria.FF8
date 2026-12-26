@@ -179,6 +179,10 @@ public sealed partial class BattleSession
 
     private bool SupportsExpandedOrdinaryCommand(BattleCombatant actor, BattleNativeAction action, bool guardianForm = false)
     {
+        if (action.Command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand)
+        {
+            return !guardianForm && actor.IsPlayer && action is { ActionId: 0, DispatchCommand: 1, TargetFlags: 0x50, HitCount: 1 };
+        }
         if (definition.NativeCommandVariants?.FirstOrDefault(rule => rule.Matches(action)) is { } variant)
         {
             return action.TargetFlags is byte targets && (targets & 0x71) == 0x50 && action is { PresentationOnly: false, CrisisLevel: null } &&
@@ -221,7 +225,10 @@ public sealed partial class BattleSession
             BattleNativeCommandBinding binding = actor.NativeCommands.Single(binding => binding.Command == 38);
             return CreateNativePlayerActionChoice(BattleAbility.NativeCommand, native, binding.TargetFlags, binding.Name);
         }
-        return CreateNativePlayerActionChoice(BattleAbility.NativeCommand, native, native.TargetFlags!.Value, native.Name);
+        return CreateNativePlayerActionChoice(BattleAbility.NativeCommand, native, native.TargetFlags!.Value, native.Name) with
+        {
+            Available = native.Command != EngineGuardianAbilities.SightUnseeingCommand || HasStatus(actor, BattleStatusKind.Blind)
+        };
     }
 
     public byte RefreshNativeLimit(string actorId)
@@ -314,6 +321,14 @@ public sealed partial class BattleSession
         else
         {
             RequireUnsealedPlayerCommand(actor, command);
+            if (command == EngineGuardianAbilities.SightUnseeingCommand && !HasStatus(actor, BattleStatusKind.Blind))
+            {
+                throw new InvalidOperationException("Sight Unseeing requires Blind.");
+            }
+            if (command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand && (target.IsPlayer || !target.IsAlive))
+            {
+                throw new InvalidOperationException("Choose a living enemy.");
+            }
             if (!actor.NativeCommands.Any(binding => binding.Command == command && NativeBindingActionId(binding) == actionId))
             {
                 throw new InvalidOperationException("Native command is not equipped in this character's saved command slots.");

@@ -267,6 +267,11 @@ public sealed partial class Ff7BattleSession
                 return true;
             }
             guest.Begin(invocation, VisualPlacement(command.ActorSlot), selected);
+            if (ordinary.ConsumesDarkness(command.GuestAbility))
+            {
+                Ff7BattleActorState user = Actor(command.ActorSlot);
+                Replace(user with { Actor = user.Actor with { Statuses = user.Actor.Statuses & ~Ff7NativeBattleActionResolver.Darkness } });
+            }
             state = state with { Action = new(command, Tick, -1), GuestAttackUsed = true };
             return true;
         }

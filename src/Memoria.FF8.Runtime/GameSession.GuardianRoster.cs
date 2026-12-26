@@ -113,6 +113,27 @@ public sealed partial record NativeCharacterVitals
             if (inherited)
             {
                 NativeGuardianForceVital successor = current.GuardianForces[gilgamesh] with { Experience = original.Experience };
+                if (current.GetGuardianDefinition(gilgamesh)!.InheritSharedAbilities && original.Progression is { } source && successor.Progression is { } destination)
+                {
+                    Dictionary<int, GuardianForceAbilityProgress> shared = source.Abilities.Where(progress => progress.Active && !progress.Forgotten).ToDictionary(progress => progress.Ability);
+                    GuardianForceAbilityProgress Inherit(GuardianForceAbilityProgress progress)
+                    {
+                        if (!progress.Active || progress.Forgotten || !shared.TryGetValue(progress.Ability, out GuardianForceAbilityProgress? prior))
+                        {
+                            return progress;
+                        }
+                        return progress with { Learned = progress.Learned || prior.Learned, EarnedPoints = Math.Max(progress.EarnedPoints, prior.EarnedPoints) };
+                    }
+                    successor = successor with
+                    {
+                        Progression = destination with { Abilities = destination.Abilities.Select(Inherit).ToImmutableArray() },
+                        Learning = original.Learning,
+                        ChronoGuardDisabled = original.ChronoGuardDisabled,
+                        DeathGuardDisabled = original.DeathGuardDisabled
+                    };
+                    current.GuardianForces[gilgamesh] = successor;
+                    successor = current.SynchronizeGuardianForce(gilgamesh);
+                }
                 ushort maximum = current.Definitions.GuardianForceMaximum(gilgamesh, successor);
                 current.GuardianForces[gilgamesh] = successor with { HitPoints = Math.Min(original.HitPoints, maximum), MaximumHitPoints = maximum };
             }

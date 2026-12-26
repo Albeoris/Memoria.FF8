@@ -404,7 +404,9 @@ internal static class CrossoverBattleBridge
     public static MagicCastQuote QuoteStockedMagic(NativeCharacterVitals vitals, CrossoverFf8BattleKit kit, int spell, BattleDrawPolicy? drawPolicy, int? resistance, string? actionId = null)
     {
         bool preservesStock = drawPolicy?.PreservesStock(kit.StatusPassives) == true;
-        MagicCastQuote quote = MagicCastingService.Quote(vitals, kit.RecordRow, spell, MagicCastContext.Battle, actionId, kit.CharacterId, preservesStock);
+        MagicCastQuote quote = vitals.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic)
+            ? BattleBloodMagic.Quote(vitals, kit.RecordRow, spell)
+            : MagicCastingService.Quote(vitals, kit.RecordRow, spell, MagicCastContext.Battle, actionId, kit.CharacterId, preservesStock);
         return drawPolicy?.ApplyStockedSpellRequirement(quote, kit.Stats.Magic, resistance) ?? quote;
     }
 
@@ -457,7 +459,14 @@ internal static class CrossoverBattleBridge
             {
                 return Denied(quote.Reason ?? "The FFVIII guest has no available stock for this spell.");
             }
-            working = MagicCastingService.Reserve(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, characterId: kit.CharacterId, preservesStock: drawPolicy?.PreservesStock(kit.StatusPassives) == true);
+            if (vitals.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic))
+            {
+                reservation = null;
+            }
+            else
+            {
+                working = MagicCastingService.Reserve(vitals, kit.RecordRow, ability.NativeId, MagicCastContext.Battle, reservation, characterId: kit.CharacterId, preservesStock: drawPolicy?.PreservesStock(kit.StatusPassives) == true);
+            }
         }
         return new(new(ordinal, guest.Combat, targetId, ability, kit.RecordRow, reservation), action, working, null);
 
@@ -488,12 +497,12 @@ internal static class CrossoverBattleBridge
         ArgumentNullException.ThrowIfNull(working);
         ArgumentNullException.ThrowIfNull(action);
         roster.Validate();
-        string? expected = action.Ability.Kind == CrossoverBattleAbilityKind.Spell ? ReservationKey(roster, action.Ordinal) : null;
+        ValidateGuestOwner(working, action.OriginRow, action.Actor.NativeId);
+        string? expected = action.Ability.Kind == CrossoverBattleAbilityKind.Spell && !working.HasEquippedCommand(action.OriginRow, EngineGuardianAbilities.BloodMagic) ? ReservationKey(roster, action.Ordinal) : null;
         if (action.Ordinal < 1 || !roster.Guests.Any(guest => guest.Combat == action.Actor) || action.Ability.Origin != action.Actor.Origin || action.Ability.Kind is not (CrossoverBattleAbilityKind.Attack or CrossoverBattleAbilityKind.Spell) || !roster.Participants.Any(actor => actor.Combat == action.Target) || action.StockReservation != expected)
         {
             throw new InvalidDataException("Mixed action does not belong to its saved actor and encounter.");
         }
-        ValidateGuestOwner(working, action.OriginRow, action.Actor.NativeId);
         if (expected is not null && working.MagicSystem.Reservations.SingleOrDefault(item => item.ActionId == expected) is { } reserved && (reserved.ActorRow != action.OriginRow || reserved.SpellId != action.Ability.NativeId || reserved.Context != MagicCastContext.Battle || reserved.Count != 1))
         {
             throw new InvalidDataException("Mixed magic action differs from its origin stock reservation.");

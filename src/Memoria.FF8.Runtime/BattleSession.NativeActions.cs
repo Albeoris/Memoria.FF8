@@ -10,6 +10,28 @@ public sealed partial class BattleSession
 
     private BattleNativeAction FindNativeCommandAction(BattleCombatant actor, byte command, ushort id, byte? crisis = null, BattleNativeCommandBinding? learnedBinding = null)
     {
+        if (command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand && id == 0 && crisis is null)
+        {
+            BattleNativeCommandBinding binding = actor.NativeCommands.Single(choice => choice.Command == command);
+            BattleNativeAction weapon = actor.NativeAttack ?? throw new InvalidOperationException("The selected command requires the user's weapon.");
+            return weapon with
+            {
+                Command = command,
+                DispatchCommand = 1,
+                Name = binding.Name,
+                ActionId = 0,
+                HitCount = 1,
+                TargetFlags = binding.TargetFlags,
+                AttackType = 1,
+                AttackFlags = 0,
+                MagicId = 0,
+                Formula = null,
+                Extension = null,
+                StatusAttack = 0,
+                Statuses0 = 0,
+                Statuses1 = 0
+            };
+        }
         if (command == 11 && id == 0)
         {
             return NativeDuelControl(actor, crisis ?? throw new InvalidDataException("Native Duel control requires its retained crisis BYTE."));
@@ -134,6 +156,29 @@ public sealed partial class BattleSession
 
     private void ResolveInstalledNativeHitCore(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, int? hpCostAmount)
     {
+        if (native.Command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand)
+        {
+            if (native.Command == EngineGuardianAbilities.TauntCommand || !HasStatus(actor, BattleStatusKind.Blind))
+            {
+                if (native.Command == EngineGuardianAbilities.TauntCommand && !recipient.IsPlayer && recipient.IsAlive)
+                {
+                    taunts[recipient.Id] = actor.Id;
+                    Log("Taunt", actor.Id, recipient.Id, 0, $"{actor.Name} will intercept {recipient.Name}'s next attack.");
+                }
+                else
+                {
+                    Log("Miss", actor.Id, recipient.Id, 0, $"{actor.Name} is no longer blind.");
+                }
+                MarkNativeContactFlags(1, 0);
+                SetNativeContactDamage(0);
+                FinalizeNativeContactPresentation();
+                NoteNativeContactCommit(recipient);
+                RefreshNativePresentationStatus(recipient);
+                return;
+            }
+            RemoveNativeStatuses(actor, 8, 0);
+            RefreshNativePresentationStatus(actor);
+        }
         if (native.PresentationOnly)
         {
             MarkNativeContactFlags(1, 0);
@@ -595,6 +640,10 @@ public sealed partial class BattleSession
         {
             damage = randomBonus.AddToSignedAmount(damage, NextRandomByte());
         }
+        if (native.Command == EngineGuardianAbilities.SightUnseeingCommand)
+        {
+            damage = checked(damage * 2);
+        }
         if (weaponVariant is not null)
         {
             damage = weaponVariant.ApplyDamage(damage);
@@ -619,7 +668,9 @@ public sealed partial class BattleSession
             damage = Math.Max(damage, recipient.CurrentHp);
         }
         bool deathStatus = (NativeSavedStatusBits(recipient) & 1) != 0 && recipient.CurrentHp > 0;
-        if (deathStatus)
+        if (deathStatus || native is { Command: 254, SplitOnDefeat: true } && !recipient.IsPlayer &&
+            definition.MagicVitals?.GetGuardianDefinition(action.Id)?.FinishBelowOrEqualPercent is int threshold &&
+            GuardianBattleRules.CanFinish(recipient.CurrentHp, recipient.MaximumHp, damage, threshold, GetNativeStatusResistance(recipient, 24)))
         {
             damage = recipient.CurrentHp;
         }

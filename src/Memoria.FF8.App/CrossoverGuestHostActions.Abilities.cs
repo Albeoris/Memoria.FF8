@@ -41,7 +41,8 @@ internal sealed partial class CrossoverGuestHostActions
 
     internal IReadOnlyList<BattleNativeCommandBinding> ReadEquippedBattleCommands()
     {
-        return kit.Commands.Where(command => command != 0).Distinct().Select(assets.ReadNativeCommand).ToArray();
+        return kit.Commands.Where(command => command != 0).Distinct().Select(assets.ReadNativeCommand)
+            .Select(binding => binding.Command == 2 && BloodMagicEquipped ? binding with { Name = encounter.Working.MenuDefinitions.Extensions.Single(extension => extension.Id == EngineGuardianAbilities.BloodMagic).Name! } : binding).ToArray();
     }
 
     private IReadOnlyList<CrossoverGuestAbility> ReadOriginAbilities()
@@ -49,7 +50,8 @@ internal sealed partial class CrossoverGuestHostActions
         IReadOnlyList<CrossoverGuestAbility> choices = ProcessAbilities(ReadIntegratedAbilities(ReadNativeAbilities()));
         if (GuardianCharge is { Queued: true } charge)
         {
-            choices = choices.Select(choice => choice.Key == charge.Ability && choice.GuardianSummon is { } summon ? choice with { NativeAction = summon.Attacks[charge.AttackIndex] } : choice).ToArray();
+            GuardianAttackSelection selection = new(charge.AttackIndex, charge.Howl);
+            choices = choices.Select(choice => choice.Key == charge.Ability && choice.GuardianSummon is { } summon ? choice with { NativeAction = selection.Resolve(summon) } : choice).ToArray();
         }
         if (SelectedContinuationAbility is { } continuation)
         {
@@ -265,7 +267,7 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (IsGuardianForceAbility(choice.Key))
         {
-            choice = choice with { Stock = encounter.GuardianProgress.GuardianHp(encounter.Working, GuardianId(choice.Key)), RuleUnsupportedReason = GuardianUnavailableReason(choice.Key) ?? choice.RuleUnsupportedReason };
+            choice = choice with { Stock = encounter.GuardianProgress.GuardianHp(encounter.Working, GuardianId(choice.Key)), RuleUnsupportedReason = GuardianUnavailableReason(choice.Key, choice.GuardianSummon) ?? choice.RuleUnsupportedReason };
         }
         if (IsProcessInvocation(choice.Key))
         {
@@ -280,7 +282,8 @@ internal sealed partial class CrossoverGuestHostActions
         {
             bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
             string? operationReason = choice.RuleUnsupportedReason ?? (available ? null : "No compatible enemy is available.");
-            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = !IsMonsterOperation(choice.Key), CanInspectPetrifiedTarget = !IsMonsterOperation(choice.Key), MagicStockCapacity = choice.MagicStockCapacity };
+            bool magic = !IsMonsterOperation(choice.Key) && !IsTaunt(choice.Key);
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, operationReason) { Category = choice.Category, RequiresMagic = magic, CanInspectPetrifiedTarget = magic, MagicStockCapacity = choice.MagicStockCapacity };
         }
         if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
         {
@@ -484,7 +487,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private string? AbilityUnsupportedReason(CrossoverGuestAbility choice, int target, bool prioritize = false)
     {
-        if (IsGuardianForceAbility(choice.Key) && GuardianUnavailableReason(choice.Key) is { } guardian)
+        if (IsGuardianForceAbility(choice.Key) && GuardianUnavailableReason(choice.Key, choice.GuardianSummon) is { } guardian)
         {
             return guardian;
         }
@@ -546,6 +549,10 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (UsesWeaponAttack(key))
         {
+            if (ConsumesDarkness(key) && (target < 4 || ReadOrdinaryInvocationFailure(key) is not null))
+            {
+                return target < 4 ? "Sight Unseeing targets an enemy." : "Sight Unseeing requires Blind.";
+            }
             return PlayerAttackUnsupportedReason ?? (attack.Supports(host.GuestAbilityTarget(target)) ? null : "The equipped weapon cannot reach this target.");
         }
         return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, key, target, prioritize);

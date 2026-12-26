@@ -53,7 +53,7 @@ public static class NativeJunctionMenuInput
         }
         if (action.Kind == PlayerActionKind.ToggleGuardianForcePassiveAbility)
         {
-            if ((uint)action.Value >= guardianCount || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int passive) || !NativeCharacterVitals.IsGuardianForcePassiveAbility(passive) || action.Quantity is not null || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0 || action.WorldButtons != 0 || action.WaitWhilePlayable)
+            if ((uint)action.Value >= guardianCount || !int.TryParse(action.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int passive) || !NativeCharacterVitals.IsGuardianForcePassiveAbility(passive) && passive is not (>= NativeGuardianForceAbilityExtension.FirstAbility and < NativeGuardianForceAbilityExtension.EndAbility) || action.Quantity is not null || action.Frames != 1 || action.Horizontal != 0 || action.Vertical != 0 || action.CameraHorizontal != 0 || action.WorldButtons != 0 || action.WaitWhilePlayable)
             {
                 throw new ArgumentException("Passive input requires an explicit GF, supported passive and one ordinary menu action.", nameof(action));
             }

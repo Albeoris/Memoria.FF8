@@ -47,7 +47,7 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 return admission.Reason ?? "Scan is unavailable.";
             }
-            stockAction = action;
+            stockAction = action.StockReservation is null ? null : action;
             reserved = admission.Vitals;
         }
 
@@ -126,7 +126,7 @@ internal sealed partial class CrossoverGuestHostActions
         return choices;
     }
 
-    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability) || IsMonsterOperation(ability);
+    public bool HandlesOperation(ushort ability) => IsProcessInvocation(ability) || IsDrawStock(ability) || IsMonsterOperation(ability) || IsTaunt(ability);
 
     private bool IsTargetOperation(ushort ability) => ability == ScanMagicId || HandlesOperation(ability);
 
@@ -263,6 +263,11 @@ internal sealed partial class CrossoverGuestHostActions
 
     private bool OperationAvailable(ushort ability, int target)
     {
+        if (IsTaunt(ability))
+        {
+            return kit.Commands.Contains(EngineGuardianAbilities.TauntCommand) && target >= 4 &&
+                host.Actors.Any(actor => actor.Actor.Slot == target && (actor.Actor.Conditions & 8) != 0 && Ff7GuestBattleStatuses.IsLivingTarget(actor.Actor, allowsPetrify: false));
+        }
         if (IsMonsterOperation(ability))
         {
             return MonsterOperationAvailable(ability, target);
@@ -293,6 +298,11 @@ internal sealed partial class CrossoverGuestHostActions
         if (!OperationAvailable(ability, targetSlot))
         {
             return "The enemy is no longer available.";
+        }
+        if (IsTaunt(ability))
+        {
+            host.ProvokeEnemy(ActorSlot, targetSlot);
+            return "Taunt";
         }
         Ff7ResolvedEnemyExtension source = host.EnemyExtension(targetSlot)!;
         byte magic = (byte)(ability & 255);

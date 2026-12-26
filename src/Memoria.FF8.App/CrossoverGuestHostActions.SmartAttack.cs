@@ -70,6 +70,10 @@ internal sealed partial class CrossoverGuestHostActions
                 Ff7BattleGuestContactContext context = host.GuestContactContext(ActorSlot, targetSlot, hit, physical: false);
                 int stock = encounter.Working.GetMagicCount(kit.RecordRow, definition.Id);
                 int casts = NativeBattleMagicRepetition.PlayerCounts(statuses, quote.Available, kit.StatusPassives)[^1];
+                if (UsesBloodMagic((ushort)definition.Id) && (long)casts * BattleBloodMagic.Cost(checked((int)physicalContext.SourceVitals.MaxHp)) >= physicalContext.SourceVitals.Hp)
+                {
+                    continue;
+                }
                 if ((statuses & 0x40000) != 0)
                 {
                     context = context with { Attack = context.Attack with { DamageScalePercent = context.Attack.DamageScalePercent * 75 / 100 } };

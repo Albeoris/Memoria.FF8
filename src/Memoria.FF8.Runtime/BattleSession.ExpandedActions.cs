@@ -110,21 +110,33 @@ public sealed partial class BattleSession
         PrepareAndPublishExpandedAction(command);
     }
 
-    private void CommitExpandedAction(BattleActionPresentation command)
+    private int CommitExpandedAction(BattleActionPresentation command)
     {
-        CommitExpandedActionAtIndex(command, 0);
+        CommitExpandedActionAtIndex(command, 0, out int next);
+        return next;
     }
 
-    private void CommitExpandedActionAtIndex(BattleActionPresentation command, int guardianAttackIndex)
+    private void CommitExpandedActionAtIndex(BattleActionPresentation command, int guardianAttackIndex, out int nextGuardianAttack)
     {
+        nextGuardianAttack = guardianAttackIndex + 1;
         RequireOrdinaryExpandedHostedCommand(command);
         BattleCombatant actor = GetActor(command.ActorId);
         BattleActionPresentation owner = command;
         BattleActionDefinition? guardianAttack = null;
         if (command.Ability == BattleAbility.GuardianForce && FindAction(command.Ability, command.ActionId) is { GuardianSummon: { } summon } guardian)
         {
-            int index = summon.SelectAttackIndex(guardianAttackIndex, NextRandomByte);
-            guardianAttack = GuardianEffectRules.Project(guardian, summon.Attacks[index]);
+            GuardianAttackSelection? selection = summon.SelectAvailableAttack(guardianAttackIndex, definition.LimitProgress?.AngeloFlags ?? 0, attack => IsGuardianAttackEffective(guardian, attack), NextRandomByte);
+            if (selection is not { } choice)
+            {
+                nextGuardianAttack = summon.Attacks.Length;
+                if (guardianAttackIndex == 0)
+                {
+                    FinishTargetlessAction(actor, command);
+                }
+                return;
+            }
+            nextGuardianAttack = choice.Index + 1;
+            guardianAttack = GuardianEffectRules.Project(guardian, choice.Resolve(summon));
             if (SelectGuardianAttackTargets(actor, command, guardianAttack) is not { } selected)
             {
                 if (guardianAttackIndex == 0)

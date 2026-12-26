@@ -108,7 +108,7 @@ public sealed partial class BattleSession
             case BattleAbility.Item:
                 if (IsGuardianCommandBlocked(action.NativeAction))
                 {
-                    throw new InvalidOperationException("Guardian Forces cannot be summoned while another character is in Guardian Form.");
+                    throw new InvalidOperationException("This Guardian Force is unavailable for summoning.");
                 }
                 reservedItemSlot = ConsumeNativeItem(actionId);
                 break;

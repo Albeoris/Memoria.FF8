@@ -129,6 +129,9 @@ public sealed partial record NativeCharacterVitals
             progress.Add(new(entry.Id, GameplaySaveGuardianForce.Capture(gf), owner < 0 ? null : owner, compatibility)
             {
                 Definition = entry,
+                AbilityKeys = MenuDefinitions.Extensions.IsDefaultOrEmpty ? default : MenuDefinitions.Extensions
+                    .Where(skill => EngineGuardianAbilities.IsKnown(skill.Id) && (entry.AbilityKeys.Contains(skill.Id) || gf.Progression?.Abilities.Any(progress => progress.Ability == skill.Ability) == true))
+                    .Select(skill => new GameplaySaveGuardianForceIdentityBinding(skill.Ability, skill.Id)).ToImmutableArray(),
                 NativeId = entry.NativeId,
                 AutoDisabled = gf.AutoSummonDisabled
             });
@@ -181,9 +184,17 @@ public sealed partial record NativeCharacterVitals
         };
         foreach (GuardianDefinition entry in GuardianDefinitions)
         {
-            if (entry.NativeId is int native && (!entry.Learned.IsEmpty || !entry.Abilities.IsEmpty))
+            if (entry.NativeId is int native && (!entry.Learned.IsEmpty || !entry.Abilities.IsEmpty || !entry.AbilityKeys.IsEmpty))
             {
                 result.ApplyGuardianForceTemplate(native, MenuDefinitions.Templates[native], OriginalGuardianTemplates[native]);
+                if (!entry.AbilityKeys.IsEmpty && result.GuardianForces[native].Progression is { } ledger)
+                {
+                    NativeGuardianForceVital gf = result.GuardianForces[native];
+                    result.GuardianForces[native] = gf with
+                    {
+                        Progression = ledger with { Abilities = ledger.Abilities.Where(progress => !EngineGuardianAbilities.IsKnown(MenuDefinitions.FindExtension(progress.Ability)?.Id)).ToImmutableArray() }
+                    };
+                }
             }
         }
         return forExport ? result.ReconcileGuardianForceJunctions(this) : result;
@@ -209,6 +220,10 @@ public sealed partial record NativeCharacterVitals
         {
             return this;
         }
+        IEnumerable<string> retained = saved.Where(row => !row.AbilityKeys.IsDefaultOrEmpty && definitions.Any(entry => entry.Id == row.Id)).SelectMany(row => row.AbilityKeys).Select(binding => binding.Id);
+        ImmutableArray<NativeGuardianForceAbilityExtension> extensions = EngineGuardianAbilities.Bind(MenuDefinitions.Extensions, definitions.SelectMany(entry => entry.AbilityKeys).Concat(retained));
+        NativeGuardianForceMenuDefinitions menu = MenuDefinitions with { Extensions = extensions };
+        Dictionary<string, int> slots = extensions.IsDefault ? [] : extensions.ToDictionary(extension => extension.Id, extension => extension.Ability, StringComparer.Ordinal);
         Dictionary<string, AdditionalGuardianForceProgress> previous = saved.ToDictionary(entry => entry.Id, StringComparer.Ordinal);
         ImmutableArray<GuardianDefinition> ordered = definitions.OrderBy(entry => entry.NativeId.HasValue).ToImmutableArray();
         var curves = Definitions.GuardianForces.ToBuilder();
@@ -218,6 +233,27 @@ public sealed partial record NativeCharacterVitals
         var initial = MenuDefinitions.InitialStates.IsDefault ? null : MenuDefinitions.InitialStates.ToBuilder();
         List<NativeGuardianForceVital> guardians = [.. GuardianForces];
         NativeCharacterVital[] characters = Records.ToArray();
+        if (prior is not null && !prior.MenuDefinitions.Extensions.IsDefaultOrEmpty)
+        {
+            for (int row = 0; row < characters.Length; row++)
+            {
+                NativeCharacterJunction junction = characters[row].Junction;
+                characters[row] = characters[row] with { Junction = junction with { Commands = Rebind(junction.Commands), Abilities = Rebind(junction.Abilities) } };
+            }
+
+            uint Rebind(uint packed)
+            {
+                uint updated = 0;
+                for (int shift = 0; shift < 32; shift += 8)
+                {
+                    int ability = (byte)(packed >> shift);
+                    string? key = prior.MenuDefinitions.FindExtension(ability)?.Id;
+                    int target = key is null ? ability : slots.GetValueOrDefault(key);
+                    updated |= (uint)target << shift;
+                }
+                return updated;
+            }
+        }
         ushort suppressed = 0;
         foreach (GuardianDefinition entry in ordered)
         {
@@ -233,13 +269,13 @@ public sealed partial record NativeCharacterVitals
             {
                 learned = GuardianDefinition.DefaultLearned;
             }
-            ImmutableArray<GuardianForceAbilityTemplate> authored = learned.Concat(entry.Abilities).Distinct().Select((ability, index) =>
+            ImmutableArray<GuardianForceAbilityTemplate> authored = learned.Concat(entry.Abilities).Concat(entry.AbilityKeys.Select(key => slots[key])).Distinct().Select((ability, index) =>
             {
-                if (!MenuDefinitions.IsAvailableAbility(ability))
+                if (!menu.IsAvailableAbility(ability))
                 {
                     throw new InvalidDataException($"Guardian Force '{entry.Id}' requires unavailable ability {ability}.");
                 }
-                return new GuardianForceAbilityTemplate(ability, learned.Contains(ability), MenuDefinitions.AbilityPointsFor(ability), LearningPriority: index);
+                return new GuardianForceAbilityTemplate(ability, learned.Contains(ability), menu.AbilityPointsFor(ability), LearningPriority: index);
             }).ToImmutableArray();
 
             if (entry.NativeId is null)
@@ -250,6 +286,15 @@ public sealed partial record NativeCharacterVitals
                     KillCount = 0,
                     Progression = new(false, [])
                 };
+                if (savedRow is { AbilityKeys.IsDefaultOrEmpty: false } && guardian.Progression is { } ledger)
+                {
+                    Dictionary<int, int> changes = savedRow.AbilityKeys.ToDictionary(binding => binding.Ability, binding => slots[binding.Id]);
+                    guardian = guardian with
+                    {
+                        Progression = ledger with { Abilities = ledger.Abilities.Select(progress => progress with { Ability = changes.GetValueOrDefault(progress.Ability, progress.Ability) }).OrderBy(progress => progress.Ability).ToImmutableArray() },
+                        Learning = checked((byte)changes.GetValueOrDefault(guardian.Learning, guardian.Learning))
+                    };
+                }
                 guardians.Add(guardian with { AutoSummonDisabled = savedRow?.AutoDisabled == true });
                 curves.Add(curve);
                 templates.Add(authored);
@@ -259,6 +304,24 @@ public sealed partial record NativeCharacterVitals
             else
             {
                 NativeGuardianForceVital gf = guardians[id];
+                if (learned.IsEmpty && entry.Abilities.IsEmpty && !entry.AbilityKeys.IsEmpty)
+                {
+                    int start = original[id].Length;
+                    authored = original[id].AddRange(authored.Select((template, index) => template with { LearningPriority = start + index }));
+                }
+                if (savedRow is { AbilityKeys.IsDefaultOrEmpty: false, Guardian.Progression: { } source })
+                {
+                    Dictionary<int, int> mapping = savedRow.AbilityKeys.ToDictionary(binding => binding.Ability, binding => slots[binding.Id]);
+                    GuardianForceProgression ledger = gf.Progression ?? ImportGuardianForceProgression(id, original[id]);
+                    IEnumerable<GuardianForceAbilityProgress> added = source.Abilities.Where(progress => mapping.ContainsKey(progress.Ability)).Select(progress => progress with { Ability = mapping[progress.Ability] });
+                    gf = gf with
+                    {
+                        Progression = ledger with { Abilities = ledger.Abilities.AddRange(added) },
+                        Learning = checked((byte)mapping.GetValueOrDefault(savedRow.Guardian.Learning, gf.Learning)),
+                        ChronoGuardDisabled = savedRow.Guardian.ChronoGuardDisabled,
+                        DeathGuardDisabled = savedRow.Guardian.DeathGuardDisabled
+                    };
+                }
                 if (entry.Removed && (gf.Flags & 1) != 0)
                 {
                     suppressed |= (ushort)(1 << id);
@@ -302,9 +365,9 @@ public sealed partial record NativeCharacterVitals
             RemovedGuardianOwnership = suppressed,
             Records = characters,
             GuardianForces = guardians.ToArray(),
-            Definitions = Definitions with { GuardianForces = curves.ToImmutable() },
-            MenuDefinitions = MenuDefinitions with { Templates = templates.ToImmutable(), Learning = learning.ToImmutable(), InitialStates = initial?.ToImmutable() ?? default },
-            InactiveGuardians = previous.Values.Where(row => row.NativeId is null).Select(row => row with { Definition = null, AutoDisabled = false }).ToImmutableArray()
+            Definitions = Definitions with { GuardianForces = curves.ToImmutable(), AbilityExtensions = extensions },
+            MenuDefinitions = menu with { Templates = templates.ToImmutable(), Learning = learning.ToImmutable(), InitialStates = initial?.ToImmutable() ?? default },
+            InactiveGuardians = previous.Values.Where(row => row.NativeId is null || !row.AbilityKeys.IsDefaultOrEmpty).Select(row => row with { Definition = null, AutoDisabled = false }).ToImmutableArray()
         };
         for (int id = 0; id < result.GuardianForces.Length; id++)
         {
@@ -312,7 +375,7 @@ public sealed partial record NativeCharacterVitals
             {
                 continue;
             }
-            if (entry.NativeId is null || !entry.Learned.IsEmpty || !entry.Abilities.IsEmpty)
+            if (entry.NativeId is null || !entry.Learned.IsEmpty || !entry.Abilities.IsEmpty || !entry.AbilityKeys.IsEmpty)
             {
                 result.ApplyGuardianForceTemplate(id, id < original.Length ? original[id] : templates[id], templates[id]);
             }

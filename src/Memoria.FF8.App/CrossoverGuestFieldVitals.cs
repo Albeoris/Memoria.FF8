@@ -173,7 +173,7 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldRecovery, IFf7Gu
         for (int slot = 0; slot < NativeCharacterJunction.EquippedCommandCount; slot++)
         {
             int command = unchecked((byte)(character.Junction.Commands >> (8 * slot)));
-            if (command is >= 20 and < 39)
+            if (vitals.MenuDefinitions.IsEquippableCommand(command))
             {
                 string name = catalog.AbilityName(command) ?? catalog.FormatSystemText("fallback.command-ability.name", "Command ability {0}", command);
                 commands.Add(NativeAbilityMenuMetadata.CommandName(command, name, supportsSummon, localize));

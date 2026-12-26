@@ -657,9 +657,15 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         };
     }
 
-    internal static Ff7BattleGuestPhysicalHit ProjectDarkside(Ff7BattleGuestPhysicalHit hit)
+    internal static Ff7BattleGuestPhysicalHit ProjectWeaponCommand(Ff7BattleGuestPhysicalHit hit, byte command)
     {
-        return hit with { Attack = hit.Attack with { OriginDamageMultiplier = NativeBattleOrdinaryCommandRules.DarksideMultiplier } };
+        int multiplier = command switch
+        {
+            28 => NativeBattleOrdinaryCommandRules.DarksideMultiplier,
+            EngineGuardianAbilities.SightUnseeingCommand => 2,
+            _ => throw new ArgumentOutOfRangeException(nameof(command))
+        };
+        return hit with { Attack = hit.Attack with { OriginDamageMultiplier = multiplier } };
     }
 
     // Original physical type9 uses P/16 and untriggered type10 uses 2*P/32.

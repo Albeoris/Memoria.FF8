@@ -237,7 +237,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             return stockAction is null && itemCost is null && (action.Command != 38 || encounter.CurrentGil is not null && encounter.CurrentGil != encounter.OriginalGil);
         }
-        if (angelWingCast && processAction is { } wing && ProcessKey(wing) == invocation.GuestAbility)
+        if (angelWingCast && processAction is { } wing && ProcessKey(wing) == invocation.GuestAbility || UsesBloodMagic(invocation.GuestAbility))
         {
             return stockAction is null && itemCost is null && drawCast is null;
         }
@@ -528,7 +528,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             CrossoverBattleAbilityId ability = new(SessionGame.Ff8, CrossoverBattleAbilityKind.Spell, original.ActionId);
             CrossoverBattleActorId targetId = roster.Participants.Single(participant => participant.HostSlot == target.Slot).Combat;
             CrossoverBattleAdmission admission = CrossoverBattleBridge.Prepare(roster, kit, encounter.Working, encounter.NextOrdinal, ability, targetId, encounter.DrawPolicy.Rules, StockedSpellResistance(original.ActionId));
-            stockAction = admission.Action ?? throw new InvalidOperationException(admission.Reason);
+            CrossoverBattleAction action = admission.Action ?? throw new InvalidOperationException(admission.Reason);
+            stockAction = action.StockReservation is null ? null : action;
             reserved = admission.Vitals;
         }
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
@@ -634,7 +635,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             Ff7BattleGuestAttackUpdate update = attack.Advance(hostTick);
             if (update.Hit is { } weaponHit)
             {
-                Ff7BattleGuestPhysicalHit resolved = UsesWeaponAttack(ability) ? CrossoverGunbladeHostAttack.ProjectDarkside(weaponHit) : weaponHit;
+                Ff7BattleGuestPhysicalHit resolved = UsesWeaponAttack(ability) ? CrossoverGunbladeHostAttack.ProjectWeaponCommand(weaponHit, (byte)(ability >> 8)) : weaponHit;
                 update = update with { Hit = ApplyOriginDamageLimit(resolved, kit.Attack) };
             }
             encounter.GlobalRandom = attack.GlobalRandom;

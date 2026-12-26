@@ -246,7 +246,8 @@ public sealed partial record NativeCharacterVitals
         uint packed = command ? junction.Commands : junction.Abilities;
         for (int index = 0; index < 4; index++)
         {
-            if (ability != 0 && (byte)(packed >> (8 * index)) == ability)
+            int previous = (byte)(packed >> (8 * index));
+            if (ability != 0 && (previous == ability || command && MenuDefinitions.MutuallyExclusiveCommands(ability, previous)))
             {
                 packed &= ~(255u << (8 * index));
             }

@@ -173,7 +173,7 @@ public static class NativeBattleActionGraphics
             return summon.Kind switch
             {
                 GuardianEffectKind.Odin or GuardianEffectKind.Gilgamesh => new(0x50B830),
-                GuardianEffectKind.Angelo => new(header.Sequence == 0 ? 0x50B190u : 0x50A9A0u),
+                GuardianEffectKind.Angelo or GuardianEffectKind.Howl => new(header.Sequence == 0 ? 0x50B190u : 0x50A9A0u),
                 GuardianEffectKind.Moomba => new(0x50A9A0, 0x40000000, 11),
                 GuardianEffectKind.Native when summon.Variant == 6 => new(0x50A9A0, 0x40000000, 11),
                 _ => new(0x50B2A0)

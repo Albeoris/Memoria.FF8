@@ -370,6 +370,7 @@ public sealed partial class Ff7BattleSession
                     Ff7BattleActionReceipt receipt = reflected?.Receipt ?? ResolveIndependentSupportContact(slot, sourceVitals, targetVitals, attack, candidateRandom) ??
                         Ff7NativeBattleActionResolver.ResolveGuestContact(projectedSource, sourceVitals, targetStats, targetVitals, attack, description.StatusRecord, candidateRandom, slot == command.ActorSlot, GetGuestProjection(slot)?.OriginStatusResistances, GetOriginBattleStatuses(slot), GetOriginSavedStatuses(command.ActorSlot), GetOriginSavedStatuses(slot));
                     receipt = LimitGuestInvincibility(target, attack, receipt);
+                    receipt = ApplyGuardianFinisher(invocation with { TargetSlot = slot }, targetVitals, receipt);
                     receipt = Ff7NativeBattleActionResolver.ApplyPreparedGuestContact(sourceVitals, targetVitals, receipt, attack, slot == command.ActorSlot);
                     Ff7BattleGuestPhysicalHit prepared = description with { Attack = attack, PreparedContact = new(invocation with { TargetSlot = slot }, sourceVitals, targetVitals, receipt) { Guardian = guardian } };
                     contacts.Add(new(contacts.Count, phaseIndex, hit, prepared) { Reflected = reflected?.Reflected == true, Reflections = reflections });
@@ -513,6 +514,19 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    private Ff7BattleActionReceipt ApplyGuardianFinisher(Ff7BattleGuestInvocation invocation, Ff7BattleActionVitals target, Ff7BattleActionReceipt receipt)
+    {
+        if (invocation.TargetSlot < 4 || receipt.Damage.Missed || receipt.Damage.Damage <= 0 ||
+            GetGuestAttack(invocation.ActorSlot) is not IFf7BattleGuestGuardian guardian ||
+            !guardian.FinishesGuardianForceTarget(invocation.GuestAbility, target.Hp, target.MaxHp, receipt.Damage.Damage) ||
+            !CanForceRemoveGuestMonster(invocation.TargetSlot))
+        {
+            return receipt;
+        }
+        const uint death = Ff7NativeBattleActionResolver.Death;
+        return receipt with { Target = receipt.Target with { Hp = 0, Statuses = receipt.Target.Statuses | death }, AddedStatuses = receipt.AddedStatuses | death };
+    }
+
     private Ff7BattleGuestPhysicalHit ApplyGuestGuardianBoost(Ff7BattleGuestPhysicalHit hit, byte? percent)
     {
         if (hit is not { PreparedContact: { Guardian: { } guardian } prepared, Attack.BaseDamage: int basis } || percent is null or 100)
@@ -526,6 +540,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(guardian.Source, prepared.SourceBefore, guardian.Target, prepared.TargetBefore, attack, hit.StatusRecord, occurrence,
             sourceSlot == targetSlot, GetGuestProjection(targetSlot)?.OriginStatusResistances, guardian.Target.OriginBattleStatuses, prepared.SourceBefore.OriginSavedStatuses, prepared.TargetBefore.OriginSavedStatuses);
         receipt = LimitGuestInvincibility(Actor(targetSlot), attack, receipt);
+        receipt = ApplyGuardianFinisher(prepared.Invocation, prepared.TargetBefore, receipt);
         return hit with { Attack = attack, PreparedContact = prepared with { Receipt = receipt, Guardian = null } };
     }
 

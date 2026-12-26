@@ -82,16 +82,53 @@ public sealed partial class BattleSession
         return (uint)guardianForceId < NativeCharacterVitals.MaximumGuardianForceCount && (summonedGuardianForceMask & 1u << guardianForceId) != 0;
     }
 
+    private int? LimitedGuardian(GuardianAutoSummon kind)
+    {
+        return definition.MagicVitals?.GetAutomaticGuardianId(kind) is int id && definition.MagicVitals.GetGuardianDefinition(id)?.OncePerBattle == true ? id : null;
+    }
+
+    private bool IsLimitedGuardianReserved(int id)
+    {
+        if (definition.MagicVitals?.GetGuardianDefinition(id) is not { OncePerBattle: true, AutoSummon: not GuardianAutoSummon.None } guardian)
+        {
+            return false;
+        }
+        bool Reserved(BattleAbility ability, int action, BattleReservedItemFollowup? followup, BattleNativePlayerReaction? reaction, BattleNativeAction? native)
+        {
+            if (guardian.AutoSummon == GuardianAutoSummon.Phoenix && (ability == BattleAbility.Item && action == PhoenixPinionItem || followup?.ItemId == PhoenixPinionItem || reaction == BattleNativePlayerReaction.PhoenixRevival))
+            {
+                return true;
+            }
+            return reaction == BattleNativePlayerReaction.AutomaticGuardian && GuardianBattleRules.AutomaticKind(native) == guardian.AutoSummon;
+        }
+        return actions.Any(command => Reserved(command.Ability, command.ActionId, command.NativeItemFollowup, command.NativePlayerReaction, command.NativeAction)) ||
+            ActiveAction is { } active && Reserved(active.Ability, active.ActionId, active.NativeItemFollowup, active.NativePlayerReaction, active.NativeAction);
+    }
+
     private void RegisterGuardianForceSummon(BattleCombatant actor, BattleActionPresentation command)
     {
-        if (definition.GuardianForceOncePerBattle && actor.IsPlayer && command is { Ability: BattleAbility.GuardianForce, GuardianFormInvocation: null, NativeQueuedCommand: 254 })
+        if (!actor.IsPlayer)
         {
-            if (HasUsedGuardianForceSummon(command.ActionId) || guardianForces.GetValueOrDefault(command.ActionId) is not { Acquired: true })
-            {
-                throw new InvalidDataException("A completed GF summon requires its unused, acquired battle owner.");
-            }
-            summonedGuardianForceMask |= 1u << command.ActionId;
+            return;
         }
+        int? owner = command switch
+        {
+            { Ability: BattleAbility.GuardianForce, GuardianFormInvocation: null, NativeQueuedCommand: 254 }
+                when definition.GuardianForceOncePerBattle || definition.MagicVitals?.GetGuardianDefinition(command.ActionId)?.OncePerBattle == true => command.ActionId,
+            { Ability: BattleAbility.Item, ActionId: PhoenixPinionItem, IndependentGuardian.Action: not null } => LimitedGuardian(GuardianAutoSummon.Phoenix),
+            { NativePlayerReaction: BattleNativePlayerReaction.PhoenixRevival } => LimitedGuardian(GuardianAutoSummon.Phoenix),
+            { NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian } => LimitedGuardian(GuardianBattleRules.AutomaticKind(command.NativeAction)),
+            _ => null
+        };
+        if (owner is not int id)
+        {
+            return;
+        }
+        if (HasUsedGuardianForceSummon(id) || command.Ability == BattleAbility.GuardianForce && guardianForces.GetValueOrDefault(id) is not { Acquired: true })
+        {
+            throw new InvalidDataException("A completed GF summon requires its unused battle owner.");
+        }
+        summonedGuardianForceMask |= 1u << id;
     }
 
     // Native automatic support uses this broader guard independently of player command admission.
@@ -102,7 +139,7 @@ public sealed partial class BattleSession
     private bool IsGuardianForceAvailableForSummon(int guardianForceId)
     {
         return definition.MagicVitals?.IsGuardianRemoved(guardianForceId) != true && guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 } &&
-            !HasUsedGuardianForceSummon(guardianForceId) &&
+            !HasUsedGuardianForceSummon(guardianForceId) && !IsLimitedGuardianReserved(guardianForceId) &&
             guardianForms?.Values.Any(form => form.GuardianForceId == guardianForceId) != true &&
             !guardianForceCasts.Values.Any(cast => cast.Command.ActionId == guardianForceId) &&
             !actions.Any(command => command.Ability == BattleAbility.GuardianForce && command.ActionId == guardianForceId) &&
@@ -270,8 +307,14 @@ public sealed partial class BattleSession
             }
         }
         summonedGuardianForceMask = summonedMask;
-        uint acquiredMask = guardianForces.Values.Where(gf => gf.Acquired).Aggregate(0u, (mask, gf) => mask | 1u << gf.Id);
-        if (!definition.GuardianForceOncePerBattle && summonedGuardianForceMask != 0 || (summonedGuardianForceMask & ~acquiredMask) != 0)
+        uint allowedMask = guardianForces.Values.Where(gf => gf.Acquired && (definition.GuardianForceOncePerBattle || definition.MagicVitals?.GetGuardianDefinition(gf.Id)?.OncePerBattle == true))
+            .Aggregate(0u, (mask, gf) => mask | 1u << gf.Id);
+        // A Pinion unlocks the GF in the result projection, after recording its use here.
+        if (((script.SavedBattleFlagsSetMask & 4) != 0 || definition.GuaranteesPhoenixRecovery) && LimitedGuardian(GuardianAutoSummon.Phoenix) is int phoenix)
+        {
+            allowedMask |= 1u << phoenix;
+        }
+        if ((summonedGuardianForceMask & ~allowedMask) != 0)
         {
             throw new InvalidDataException("Saved GF summon history differs from the battle policy or acquired GF owners.");
         }

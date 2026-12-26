@@ -14,6 +14,7 @@ public sealed partial class BattleSession
         }
         BattleActionDefinition action = FindAction(BattleAbility.GuardianForce, guardianForceId);
         return actor.IsPlayer && actor.EquipmentIds.Contains(guardianForceId) && action.Available &&
+            (action.GuardianSummon is not { } summon || summon.CanSelectAttack(definition.LimitProgress?.AngeloFlags ?? 0, attack => IsGuardianAttackEffective(action, attack))) &&
             SupportsExpandedAction(action) && actor.GuardianForceCompatibility is { Count: >= 16 and <= NativeCharacterVitals.MaximumGuardianForceCount } bank && guardianForceId < bank.Count && definition.NativeBattleSpeed is not null &&
             CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0;
     }
@@ -68,6 +69,33 @@ public sealed partial class BattleSession
         return candidates.Where(candidate => candidate.IsActive && !candidate.Untargetable && HasValidTargetLifeState(action, candidate)).ToArray();
     }
 
+    private bool IsGuardianAttackEffective(BattleActionDefinition owner, BattleNativeAction attack)
+    {
+        if (attack.SummonEffect?.Kind != GuardianEffectKind.Howl)
+        {
+            return !IsUnavailableInvincibilityFinisher(attack);
+        }
+        BattleActionDefinition action = GuardianEffectRules.Project(owner, attack);
+        foreach (BattleCombatant target in ExpandedGuardianForceTargetGroup(action))
+        {
+            if (attack.AttackType == 3)
+            {
+                if (ReadRemovableRecoveryStatuses(target.Id, action) != default)
+                {
+                    return true;
+                }
+                continue;
+            }
+            uint statuses = NativeBattleStatusBits(target);
+            if ((statuses & attack.Statuses1) == 0 && !NativeMagicContactBlocked(attack, NativeSavedStatusBits(target), statuses) &&
+                !BlocksAuthoredStatus(target, statuses, attack.Statuses1, battle: true) && !BlocksAngelWingStatus(target, attack.Statuses1, battle: true))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private BattleActionPresentation? SelectGuardianAttackTargets(BattleCombatant actor, BattleActionPresentation command, BattleActionDefinition action)
     {
         BattleNativeAction native = action.NativeAction!;
@@ -102,7 +130,7 @@ public sealed partial class BattleSession
         while (summon.CanContinue(next) && actor.IsAlive && enemies.Any(IsNativeBattleCapable))
         {
             int start = expandedOperationCursor.Operations.Length;
-            CommitExpandedActionAtIndex(command, next++);
+            CommitExpandedActionAtIndex(command, next, out next);
             if (expandedOperationCursor.Operations.Length > start)
             {
                 return true;

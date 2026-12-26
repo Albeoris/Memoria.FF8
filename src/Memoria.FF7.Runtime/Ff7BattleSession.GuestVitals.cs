@@ -60,6 +60,14 @@ public sealed record Ff7BattleGuestVitalsBinding(Guid EncounterId, string Source
     public ushort OriginStatuses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public uint OriginBattleStatuses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChronoGuard { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeathGuard { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoRegen { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AutoRevive { get; init; }
     /// <summary>The admitted weapon for maximum HP. Older encounters used the physical record's base weapon.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? MaximumHpWeapon { get; init; }
@@ -104,6 +112,10 @@ public sealed partial class Ff7BattleSession
         }
         else if (GetGuestSlotState(slot) is { } guest)
         {
+            if (guest is { Binding.AutoRevive: true, DeathsObserved: 0 })
+            {
+                state.Actors[ActorIndex(slot)] = current with { PendingGuestAutoRevive = true };
+            }
             SetGuestSlotState(guest with { DeathsObserved = unchecked((ushort)(guest.DeathsObserved + 1)) });
         }
     }
@@ -208,6 +220,13 @@ public sealed partial class Ff7BattleSession
         Ff7BattleParameterOperation? parameter = (binding.OriginBattleStatuses & Ff7GuestBattleStatuses.OriginDefenseReduction) != 0 ? new(Ff7GuestBattleStatuses.OriginDefenseReduction, 32, 100, 100) : null;
         Replace(actor with { Actor = projected, LimitGauge = 0, AllUses = null, Timers = Ff7NativeBattleStatusClock.Apply(default, 0, statuses), ParameterStatus = parameter, ParameterStatusInitialized = true, OriginSavedStatuses = (ushort)(binding.OriginStatuses & Ff7OriginSavedStatusRules.Supported) });
         SetGuestSlotState(new(binding));
+        if (binding.ChronoGuard || binding.DeathGuard || binding.AutoRegen)
+        {
+            foreach (Ff7BattleActorState participant in state.Actors)
+            {
+                state.Actors[ActorIndex(participant.Actor.Slot)] = ApplyGuestPassiveStatuses(participant);
+            }
+        }
         if ((statuses & Ff7NativeBattleActionResolver.Death) != 0)
         {
             Replace(Actor(binding.HostSlot));

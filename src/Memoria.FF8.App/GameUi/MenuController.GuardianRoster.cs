@@ -46,17 +46,17 @@ public sealed partial class MenuController
     private static ImmutableArray<int> RosterLearned(GuardianDefinition row) => row.NativeId is null && row.Learned.IsEmpty ? GuardianDefinition.DefaultLearned : row.Learned;
     private string RosterAbilities(GuardianDefinition row, bool compact = false)
     {
-        if (row.NativeId.HasValue && row.Learned.IsEmpty && row.Abilities.IsEmpty)
+        if (row.NativeId.HasValue && row.Learned.IsEmpty && row.Abilities.IsEmpty && row.AbilityKeys.IsEmpty)
         {
             return R("native", "Original");
         }
         string learned = R("learned", "Learned") + " " + RosterLearned(row).Length;
-        if (row.Abilities.IsEmpty)
+        if (row.Abilities.IsEmpty && row.AbilityKeys.IsEmpty)
         {
             return learned;
         }
         string ap = compact ? SystemText("ui.drawself.canvas.ap", "AP") : R("available", "Learn with AP");
-        return learned + "   ·   " + ap + " " + row.Abilities.Length;
+        return learned + "   ·   " + ap + " " + (row.Abilities.Length + row.AbilityKeys.Length);
     }
 
     private string RosterNativeName(int id) => guardianEditorName?.Invoke(id) ?? GameNames.DefaultName(GameNames.GuardianForceSubject(id));

@@ -146,7 +146,7 @@ public sealed class MenuJunctionPlanner
                 {
                     continue;
                 }
-                int ability = preferred.FirstOrDefault(id => learned.Contains(id) && !equipped.Contains(id));
+                int ability = preferred.FirstOrDefault(id => learned.Contains(id) && !equipped.Contains(id) && !equipped.Any(other => source.MenuDefinitions.MutuallyExclusiveCommands(id, other)));
                 if (ability == 0)
                 {
                     break;

@@ -12,6 +12,79 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverGuestStatusHostTests
 {
+    [Fact]
+    public void SightUnseeingRequiresAndConsumesBlindDuringAWeaponAttack()
+    {
+        using Fixture fixture = new(engineAbility: EngineGuardianAbilities.SightUnseeing);
+        fixture.IsolateReadyPlayer(0);
+        ushort key = CrossoverGuestAbilityCatalog.Key(EngineGuardianAbilities.SightUnseeingCommand, 0);
+        Assert.NotNull(Assert.Single(fixture.Host.Commands(0), command => command.Argument == key).UnsupportedReason);
+        Ff7BattleSnapshot opening = fixture.Host.Capture();
+        int index = Array.FindIndex(opening.Actors, actor => actor.Actor.Slot == 0);
+        Ff7BattleActorState user = opening.Actors[index];
+        opening.Actors[index] = user with { Actor = user.Actor with { Statuses = user.Actor.Statuses | Ff7NativeBattleActionResolver.Darkness } };
+        fixture.RestoreQueuedBoundary(opening);
+        Assert.Null(Assert.Single(fixture.Host.Commands(0), command => command.Argument == key).UnsupportedReason);
+        Assert.Equal(2, fixture.Providers[0].DescribeMagic(key).Attack.OriginDamageMultiplier);
+        Assert.True(fixture.Host.Submit(0, Ff7BattleCommand.Magic, key, 1 << 4));
+        Assert.Equal(1, fixture.Complete(0, 1));
+        Assert.Equal(0u, fixture.Host.Actors.Single(actor => actor.Actor.Slot == 0).Actor.Statuses & Ff7NativeBattleActionResolver.Darkness);
+        Assert.Equal(user.Actor.HitPoints, fixture.Hp(0));
+    }
+
+    [Theory]
+    [InlineData(EngineGuardianAbilities.Taunt, 2, 0)]
+    [InlineData(EngineGuardianAbilities.Hide, 1, 1)]
+    public void GuestInterceptionRedirectsTheNextPhysicalAttackAfterRestoringTheQueue(string ability, ushort original, int redirected)
+    {
+        using Fixture fixture = new(engineAbility: ability);
+        if (ability == EngineGuardianAbilities.Taunt)
+        {
+            fixture.IsolateReadyPlayer(0);
+            ushort key = CrossoverGuestAbilityCatalog.Key(EngineGuardianAbilities.TauntCommand, 0);
+            Assert.Null(Assert.Single(fixture.Host.Commands(0), command => command.Argument == key).UnsupportedReason);
+            Assert.True(fixture.Host.Submit(0, Ff7BattleCommand.Magic, key, 1 << 4));
+            for (int tick = 0; tick < 200 && fixture.Host.Actors.Single(actor => actor.Actor.Slot == 4).ProvokedByGuest is null; tick++)
+            {
+                fixture.Host.Advance(waitForCommand: true);
+            }
+            Assert.Equal(0, fixture.Host.Actors.Single(actor => actor.Actor.Slot == 4).ProvokedByGuest);
+        }
+        Ff7BattleSnapshot opening = fixture.Host.Capture();
+        int enemy = Array.FindIndex(opening.Actors, actor => actor.Actor.Slot == 4);
+        Ff7BattleActorState source = opening.Actors[enemy];
+        opening.Actors[enemy] = source with { Actor = source.Actor with { Statuses = 0, Strength = 30 }, Timers = Ff7NativeBattleStatusClock.Apply(source.Timers, source.Actor.Statuses, 0), Gauge = 0, AwaitingTurn = false };
+        SceneBattleAttack machineGun = fixture.Host.Data.Attacks.Single(attack => attack.Id == 0x110);
+        Ff7BattleQueuedCommand attack = new(2, 4, 0x20, checked((ushort)machineGun.Slot), original, machineGun.Id);
+        fixture.RestoreQueuedBoundary(opening with { Queue = Ff7BattleCommandQueue.Enqueue(opening.Queue, attack) });
+        for (int tick = 0; tick < 600 && fixture.Host.LastHit is not { Source: 4 }; tick++)
+        {
+            fixture.Host.Advance(waitForCommand: true);
+        }
+        Assert.Equal(redirected, fixture.Host.LastHit?.Target);
+        Assert.Null(fixture.Host.Actors.Single(actor => actor.Actor.Slot == 4).ProvokedByGuest);
+    }
+
+    [Fact]
+    public void BloodMagicUsesTheGuestMagicMenuAndChargesEachCastUntilKnockout()
+    {
+        using Fixture fixture = new(cureStock: 1, infiniteMagic: true, engineAbility: EngineGuardianAbilities.BloodMagic);
+        fixture.Cast(0, "Triple", 2);
+        fixture.Ready(1);
+        CrossoverGuestHostActions guest = fixture.Providers[1];
+        ushort cure = fixture.Spell("Cure");
+        Ff7Scene.BattleMenuGroup group = Assert.Single(Ff7Scene.ReadGuestBattleMenuGroups(fixture.Host.PlayerMenuCommands(1), guest.ReadEquippedBattleCommands(), guest.HasOriginItems), entry => entry.Name == "Blood Magic");
+        Assert.Contains(group.Options, option => option.Argument == cure);
+        Assert.Contains(3, guest.MagicCastCounts(cure));
+        Assert.Equal(5000u, fixture.Hp(1));
+        Assert.True(fixture.Host.SubmitGuestMagicSequence(1, cure, [1, 1, 1]));
+        fixture.Complete(1, 2);
+        Assert.Equal(0u, fixture.Hp(1));
+        Assert.Equal(1, fixture.Stock(cure));
+        Assert.Equal(0, guest.WorkingStock.MagicSystem.SharedBattleMasks[cure]);
+        Assert.Empty(fixture.Host.Capture().GuestMagicSequences);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -865,7 +938,7 @@ public sealed class CrossoverGuestStatusHostTests
         public CrossoverGuestHostActions[] Providers { get; private set; }
         public List<int> ScannedTargets { get; } = [];
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false, int scanStock = 8, Ff7InventorySlot[]? hostInventory = null, int? reactionLevel = null)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false, int? equivalentFormationId = null, int formationId = 300, bool allGuardians = false, bool mug = false, int mugLevel = 100, int mugEnemyLevel = 13, bool smartMagic = false, Action? beforeArenaCapture = null, byte[]? additionalCommands = null, bool zombieJunction = false, BattleGunbladeMode gunbladeMode = BattleGunbladeMode.Manual, uint[]? reactionPassives = null, CrossoverGuardianDamageLimits? guardianDamageLimits = null, string? secondGuardianName = null, bool miniMog = false, int scanStock = 8, Ff7InventorySlot[]? hostInventory = null, int? reactionLevel = null, string? engineAbility = null)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -891,6 +964,18 @@ public sealed class CrossoverGuestStatusHostTests
             {
                 int row = origin.FindPhysicalRow(id);
                 origin.Records[row] = origin.Records[row] with { BonusSources = null, HitPointBonus = 9999, HitPoints = new((ushort)(id == 0 ? 1000 : 5000), (ushort)(id == 0 ? 1000 : 5000)), Status = 0, Junction = origin.Records[row].Junction with { Commands = (uint)(command | (additionalItems is null ? 0 : itemCommand << 8)) | extraCommands } };
+            }
+            if (engineAbility is not null)
+            {
+                ImmutableArray<NativeGuardianForceAbilityExtension> abilities = EngineGuardianAbilities.Bind([], [engineAbility]);
+                NativeGuardianForceAbilityExtension equipped = Assert.Single(abilities);
+                origin = origin with { Definitions = origin.Definitions with { AbilityExtensions = abilities }, MenuDefinitions = origin.MenuDefinitions with { Extensions = abilities } };
+                int row = origin.FindPhysicalRow(engineAbility == EngineGuardianAbilities.BloodMagic ? (byte)1 : (byte)0);
+                NativeCharacterVital character = origin.Records[row];
+                NativeCharacterJunction junction = equipped.Kind == NativeGuardianForceAbilityKind.Command
+                    ? character.Junction with { Commands = (uint)equipped.Ability }
+                    : character.Junction with { Abilities = (uint)equipped.Ability };
+                origin.Records[row] = character with { Junction = junction };
             }
             if (mug)
             {

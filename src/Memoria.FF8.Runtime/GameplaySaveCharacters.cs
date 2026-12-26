@@ -17,6 +17,8 @@ public sealed record AdditionalGuardianForceProgress([property: JsonRequired] st
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AutoDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ImmutableArray<GameplaySaveGuardianForceIdentityBinding> AbilityKeys { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? NativeId { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -27,6 +29,10 @@ public sealed record AdditionalGuardianForceProgress([property: JsonRequired] st
         if (!SavedStockIdentity.IsNamespaced(Id) || Guardian is null || AssignedRow is int row && (uint)row >= recordCount || Compatibility is null || Compatibility.Length != recordCount || NativeId is < 0 or >= 16 || Definition is not null && (Definition.Id != Id || Definition.NativeId != NativeId))
         {
             throw new InvalidDataException("A saved Guardian Force requires its identity, character ownership and compatibility records.");
+        }
+        if (!AbilityKeys.IsDefaultOrEmpty && (AbilityKeys.Any(binding => binding is null || binding.Ability is < NativeGuardianForceAbilityExtension.FirstAbility or >= NativeGuardianForceAbilityExtension.EndAbility || !EngineGuardianAbilities.IsKnown(binding.Id)) || AbilityKeys.Select(binding => binding.Id).Distinct().Count() != AbilityKeys.Length || AbilityKeys.Select(binding => binding.Ability).Distinct().Count() != AbilityKeys.Length))
+        {
+            throw new InvalidDataException("A saved Guardian Force requires unique registered ability keys and slots.");
         }
         Definition?.Validate();
         Guardian.Validate();
@@ -124,6 +130,13 @@ public sealed record GameplaySaveCharacters
         GameplaySaveCharacters detached = GameplaySaveCodec.Detach(this);
         detached = detached.Magic.TransferStock(detached, installed.SpellIdentities);
         installed = detached.GuardianForceIntent?.RestoreDefinitions(installed) ?? installed;
+        if (installedGuardians.GuardianDefinitions.IsEmpty && detached.AdditionalGuardianForces is { Length: > 0 } savedRoster)
+        {
+            // Recover the packed command identities before the base save transfers its equipped slots.
+            IEnumerable<string> keys = savedRoster.Where(row => row.Definition is not null).SelectMany(row => row.Definition!.AbilityKeys);
+            ImmutableArray<NativeGuardianForceAbilityExtension> bound = EngineGuardianAbilities.Bind(installed.MenuDefinitions.Extensions, keys);
+            installed = installed with { MenuDefinitions = installed.MenuDefinitions with { Extensions = bound }, Definitions = installed.Definitions with { AbilityExtensions = bound } };
+        }
         detached = GameplaySaveGuardianForceProfiles.Transfer(detached, installed, savedRareItem);
         NativeGuardianForceVital[] guardianForces = detached.GuardianForces.Select(gf => gf.Restore()).ToArray();
         NativeCharacterVitals result = installed with
@@ -207,7 +220,7 @@ public sealed record GameplaySaveCharacters
             HashSet<int> nativeIds = [];
             foreach (AdditionalGuardianForceProgress addition in additions)
             {
-                if (addition is null || !identities.Add(addition.Id) || addition.NativeId is int native && !nativeIds.Add(native))
+                if (addition is null || !identities.Add(addition.Id) || addition.Definition is not null && addition.NativeId is int native && !nativeIds.Add(native))
                 {
                     throw new InvalidDataException("A saved Guardian Force extension is absent or duplicated.");
                 }
@@ -236,6 +249,10 @@ public sealed record GameplaySaveGuardianForce([property: JsonRequired] uint Exp
     public bool AlertDisabled { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RareItemDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChronoGuardDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeathGuardDisabled { get; init; }
     public NativeGuardianForceOpaqueBytes? OpaqueSavedValues { get; init; }
     public GuardianForceProgression? Progression { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -245,12 +262,12 @@ public sealed record GameplaySaveGuardianForce([property: JsonRequired] uint Exp
 
     internal static GameplaySaveGuardianForce Capture(NativeGuardianForceVital source)
     {
-        return new(source.Experience, source.Flags, source.HitPoints, source.LearnedBank, source.AbilityProgress, source.Learning, source.ForgottenAbilities) { MoveFindDisabled = source.MoveFindDisabled, EncHalfDisabled = source.EncHalfDisabled, EncNoneDisabled = source.EncNoneDisabled, AlertDisabled = source.AlertDisabled, RareItemDisabled = source.RareItemDisabled, OpaqueSavedValues = source.NativeOpaqueBytes, Progression = source.Progression, KillCount = source.KillCount, DeathCount = source.DeathCount };
+        return new(source.Experience, source.Flags, source.HitPoints, source.LearnedBank, source.AbilityProgress, source.Learning, source.ForgottenAbilities) { MoveFindDisabled = source.MoveFindDisabled, EncHalfDisabled = source.EncHalfDisabled, EncNoneDisabled = source.EncNoneDisabled, AlertDisabled = source.AlertDisabled, RareItemDisabled = source.RareItemDisabled, ChronoGuardDisabled = source.ChronoGuardDisabled, DeathGuardDisabled = source.DeathGuardDisabled, OpaqueSavedValues = source.NativeOpaqueBytes, Progression = source.Progression, KillCount = source.KillCount, DeathCount = source.DeathCount };
     }
 
     internal NativeGuardianForceVital Restore()
     {
-        return new(Experience, Flags, HitPoints, LearnedBank, null, AbilityProgress, Learning, ForgottenAbilities) { MoveFindDisabled = MoveFindDisabled, EncHalfDisabled = EncHalfDisabled, EncNoneDisabled = EncNoneDisabled, AlertDisabled = AlertDisabled, RareItemDisabled = RareItemDisabled, NativeOpaqueBytes = OpaqueSavedValues, Progression = Progression, KillCount = KillCount, DeathCount = DeathCount };
+        return new(Experience, Flags, HitPoints, LearnedBank, null, AbilityProgress, Learning, ForgottenAbilities) { MoveFindDisabled = MoveFindDisabled, EncHalfDisabled = EncHalfDisabled, EncNoneDisabled = EncNoneDisabled, AlertDisabled = AlertDisabled, RareItemDisabled = RareItemDisabled, ChronoGuardDisabled = ChronoGuardDisabled, DeathGuardDisabled = DeathGuardDisabled, NativeOpaqueBytes = OpaqueSavedValues, Progression = Progression, KillCount = KillCount, DeathCount = DeathCount };
     }
 
     public void Validate()

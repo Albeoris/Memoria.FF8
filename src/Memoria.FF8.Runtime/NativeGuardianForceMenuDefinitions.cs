@@ -53,6 +53,12 @@ public sealed record NativeGuardianForceMenuDefinitions([property: JsonRequired]
         return ability is >= 39 and < 78 || FindExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Stat or NativeGuardianForceAbilityKind.Character };
     }
 
+    public bool MutuallyExclusiveCommands(int first, int second)
+    {
+        return first == 20 && FindExtension(second)?.Id == EngineGuardianAbilities.BloodMagic ||
+            second == 20 && FindExtension(first)?.Id == EngineGuardianAbilities.BloodMagic;
+    }
+
     public bool IsEquippableCommand(int ability)
     {
         return ability is >= 20 and < 39 || FindExtension(ability) is { Kind: NativeGuardianForceAbilityKind.Command, Parameter: > 0 };

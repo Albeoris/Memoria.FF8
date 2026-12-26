@@ -2,6 +2,31 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
+    private readonly Dictionary<string, string> taunts = new(StringComparer.Ordinal);
+
+    private void RestoreTaunts(Dictionary<string, string> saved)
+    {
+        taunts.Clear();
+        foreach ((string enemy, string protector) in saved)
+        {
+            if (!enemies.Any(actor => actor.Id == enemy) || !allies.Any(actor => actor.Id == protector))
+            {
+                throw new InvalidDataException("A taunt must connect an enemy to a party member.");
+            }
+            taunts.Add(enemy, protector);
+        }
+    }
+
+    private BattleCombatant? TakeTaunt(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native, BattleCombatant[] targets)
+    {
+        if (actor.IsPlayer || targets is not [{ IsPlayer: true }] || command.TargetRequest.Selection is BattleTargetSelection.SideGroup ||
+            native.AttackType is 3 or 4 or 5 or 6 or 21 or 24 or 25 or 32 || !taunts.Remove(actor.Id, out string? id))
+        {
+            return null;
+        }
+        return allies.FirstOrDefault(candidate => candidate.Id == id && CanIntercept(candidate));
+    }
+
     private (BattleCombatant[] Targets, BattleModelOwner? Source) ResolveNativeCover(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native, BattleCombatant[] targets)
     {
         // The cover check uses the hit count from the action record.
@@ -15,6 +40,15 @@ public sealed partial class BattleSession
         if (!original.IsPlayer || rule is null && (NativeSavedStatusBits(original) & 0x100) == 0)
         {
             return (targets, null);
+        }
+
+        if (targets.Length == 1 && original.Hide && (NativeSavedStatusBits(original) & 0x100) != 0)
+        {
+            BattleCombatant? strongest = allies.Where(candidate => candidate != original && CanIntercept(candidate)).MaxBy(candidate => candidate.CurrentHp);
+            if (strongest is not null && (rule is null || RollBasisPoints(rule.Chance(FormulaStatistics(strongest), FormulaStatistics(original)))))
+            {
+                return ([strongest], CreatePresentationModelOwner(original));
+            }
         }
 
         BattleCombatant? cover;
@@ -94,6 +128,11 @@ public sealed partial class BattleSession
     private static bool CanCover(BattleCombatant actor)
     {
         uint flags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0;
-        return (flags & 0x10) != 0 && (NativeSavedStatusBits(actor) & 5) == 0 && !actor.IsBerserk && (NativeBattleStatusBits(actor) & 0x2004009) == 0;
+        return (flags & 0x10) != 0 && CanIntercept(actor);
+    }
+
+    private static bool CanIntercept(BattleCombatant actor)
+    {
+        return actor.IsActive && actor.IsAlive && actor.Slot is not null && (NativeSavedStatusBits(actor) & 5) == 0 && !actor.IsBerserk && (NativeBattleStatusBits(actor) & 0x2004009) == 0;
     }
 }

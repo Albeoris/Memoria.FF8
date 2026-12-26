@@ -4,6 +4,7 @@ public sealed partial class Ff7BattleSession
 {
     private Ff7BattleActorState ApplyStatusTransitions(Ff7BattleActorState previous, Ff7BattleActorState actor)
     {
+        actor = ApplyGuestPassiveStatuses(actor);
         uint current = actor.Actor.Statuses;
         bool dead = (current & Ff7NativeBattleActionResolver.Death) != 0;
         if ((dead || actor.RemovedFromParty) && actor.VincentForm is { } form)

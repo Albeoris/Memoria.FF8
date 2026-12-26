@@ -119,7 +119,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         private readonly CrossoverAngelWingRules? angelWingRules;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4, GuardianDefinition? guardianDefinition = null, ushort? guardianHp = null, int? fragileEnemySlot = null, uint fragileEnemyHp = 1, NativePocketStationState? pocket = null, bool guardianOncePerBattle = false)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4, GuardianDefinition? guardianDefinition = null, ushort? guardianHp = null, int? fragileEnemySlot = null, uint fragileEnemyHp = 1, NativePocketStationState? pocket = null, bool guardianOncePerBattle = false, Func<Ff7BattleGuestVitalsBinding, Ff7BattleGuestVitalsBinding>? configureGuest = null)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -218,7 +218,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             host = Create();
             roster = CrossoverBattleRoster.Create(Guid.Parse("4024f7ec-2c66-4ecf-8d4c-38ed9513e82b"), host.Capture(), [new(0, 0, character)], []);
             Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
-            host.BindGuestVitals(new(roster.EncounterId, new('A', 64), 0, 0, character, row, kit.HitPoints, (ushort)kit.MaximumHitPoints, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense));
+            Ff7BattleGuestVitalsBinding binding = new(roster.EncounterId, new('A', 64), 0, 0, character, row, kit.HitPoints, (ushort)kit.MaximumHitPoints, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense);
+            host.BindGuestVitals(configureGuest?.Invoke(binding) ?? binding);
             Ff7BattleSnapshot fixture = host.Capture();
             fixture = fixture with
             {

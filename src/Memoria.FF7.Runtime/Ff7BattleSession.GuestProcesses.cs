@@ -48,6 +48,7 @@ public interface IFf7BattleGuestGuardian
     bool ChargingGuardianForce { get; }
     bool IsGuardianForceAbility(ushort ability);
     bool TriggersPhoenixRevival(ushort ability) => false;
+    bool FinishesGuardianForceTarget(ushort ability, uint hp, uint maximumHp, int damage) => false;
     bool StartGuardianForceCharge(ushort ability, ushort targets, bool group);
     bool AbsorbGuardianForceDamage(int damage);
     void CreditGuardianForceKill(ushort ability);
@@ -55,8 +56,19 @@ public interface IFf7BattleGuestGuardian
 
 public sealed partial class Ff7BattleSession
 {
-    private uint GuestAbsoluteAddStatusImmunities(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteAddStatusImmunities ?? 0;
-    private ulong GuestAbsoluteOriginAddStatusImmunities(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteOriginAddStatusImmunities ?? 0;
+    public bool IsGuestStatusBlocked(int slot, uint statuses) => (GuestAbsoluteAddStatusImmunities(slot) & statuses) != 0;
+
+    private uint GuestAbsoluteAddStatusImmunities(int slot)
+    {
+        uint personal = (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteAddStatusImmunities ?? 0;
+        return personal | GuestGuardStatuses(Actor(slot));
+    }
+
+    private ulong GuestAbsoluteOriginAddStatusImmunities(int slot)
+    {
+        ulong personal = (GetGuestAttack(slot) as IFf7BattleGuestProcess)?.AbsoluteOriginAddStatusImmunities ?? 0;
+        return GuestGuardBinding?.DeathGuard == true && !Ff7OriginSavedStatusRules.IsZombie(GetOriginSavedStatuses(slot)) ? personal | Ff7OriginSavedStatusRules.Zombie : personal;
+    }
 
     public bool CancelGuestProcessSelection(int slot, bool restoreReadyTurn = true)
     {

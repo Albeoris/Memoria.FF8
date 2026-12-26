@@ -102,6 +102,10 @@ internal static class CrossoverBattleVitalsSettlement
         {
             OriginStatuses = kit.Statuses.Saved,
             OriginBattleStatuses = kit.Statuses.Battle,
+            ChronoGuard = vitals.HasActiveGuardianGuard(EngineGuardianAbilities.ChronoGuard),
+            DeathGuard = vitals.HasActiveGuardianGuard(EngineGuardianAbilities.DeathGuard),
+            AutoRegen = vitals.HasEquippedPassive(kit.RecordRow, EngineGuardianAbilities.AutoRegen),
+            AutoRevive = vitals.HasEquippedPassive(kit.RecordRow, EngineGuardianAbilities.AutoRevive),
             MaximumHpWeapon = kit.MaximumHpWeapon,
             OriginName = CrossoverGuestFieldVitals.ReadGuestName(document, character)
         };

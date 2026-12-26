@@ -21,7 +21,7 @@ public static class BattleMagicRecoveryRules
         {
             return default;
         }
-        return new((ushort)(saved & native.Statuses0 & 0x7F), battle & native.Statuses1 & 0x40560Du);
+        return new((ushort)(saved & native.Statuses0 & 0x7F), battle & native.Statuses1 & (0x40560Du | NativeBattleParameterRules.DefenseReductionStatus));
     }
 
     public static BattleMagicRecoveryCandidate<T>? Choose<T>(IReadOnlyList<BattleMagicRecoveryCandidate<T>> candidates)

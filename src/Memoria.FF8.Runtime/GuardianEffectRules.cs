@@ -5,23 +5,137 @@ namespace Memoria.FF8.Runtime;
 /// <summary>The selected GF owns the charge and rewards. Each attack retains its source kernel row and presentation.</summary>
 public sealed record BattleGuardianSummon(GuardianEffectMode Mode, ImmutableArray<BattleNativeAction> Attacks)
 {
+    public bool RequireLearnedLimit { get; init; }
+
     public int SelectAttackIndex(int next, Func<int> nextRandomByte)
+    {
+        ValidateCursor(next);
+        return Mode == GuardianEffectMode.Random && Attacks.Length > 1 ? nextRandomByte() * Attacks.Length / 256 : next;
+    }
+
+    private void ValidateCursor(int next)
     {
         if ((uint)next >= Attacks.Length || Mode == GuardianEffectMode.Random && next != 0)
         {
             throw new InvalidDataException("A GF attack cursor must belong to its summon list.");
         }
-        return Mode == GuardianEffectMode.Random && Attacks.Length > 1 ? nextRandomByte() * Attacks.Length / 256 : next;
     }
 
     public bool CanContinue(int next)
     {
         return Mode == GuardianEffectMode.Sequential && (uint)next < Attacks.Length;
     }
+
+    public bool CanSelectAttack(byte angeloFlags, Func<BattleNativeAction, bool> effective)
+    {
+        return Attacks.Any(attack => attack.SummonEffect?.Kind == GuardianEffectKind.Howl
+            ? Enum.GetValues<GuardianHowl>().Any(effect => effective(GuardianEffectRules.ApplyHowl(attack, effect)))
+            : IsAvailable(attack, angeloFlags, effective));
+    }
+
+    private bool IsAvailable(BattleNativeAction attack, byte angeloFlags, Func<BattleNativeAction, bool> effective)
+    {
+        if (!RequireLearnedLimit || attack.SummonEffect is not { Kind: GuardianEffectKind.Angelo } limit)
+        {
+            return true;
+        }
+        return limit.Variant != 3 && (angeloFlags & (0x10 << limit.Variant)) != 0 && effective(attack);
+    }
+
+    public GuardianAttackSelection? SelectAvailableAttack(int next, byte angeloFlags, Func<BattleNativeAction, bool> effective, Func<int> nextRandomByte)
+    {
+        if (!RequireLearnedLimit && !Attacks.Any(attack => attack.SummonEffect?.Kind == GuardianEffectKind.Howl))
+        {
+            return new GuardianAttackSelection(SelectAttackIndex(next, nextRandomByte));
+        }
+        ValidateCursor(next);
+        List<int> eligible = [];
+        List<GuardianHowl>? howls = null;
+        for (int index = next; index < Attacks.Length; index++)
+        {
+            BattleNativeAction attack = Attacks[index];
+            if (!IsAvailable(attack, angeloFlags, effective))
+            {
+                continue;
+            }
+            if (attack.SummonEffect?.Kind == GuardianEffectKind.Howl)
+            {
+                howls ??= Enum.GetValues<GuardianHowl>().Where(effect => effective(GuardianEffectRules.ApplyHowl(attack, effect))).ToList();
+                if (howls.Count == 0)
+                {
+                    continue;
+                }
+            }
+            eligible.Add(index);
+            if (Mode == GuardianEffectMode.Sequential)
+            {
+                break;
+            }
+        }
+        if (eligible.Count == 0)
+        {
+            return null;
+        }
+        int selected = Pick(eligible);
+        GuardianHowl? howl = Attacks[selected].SummonEffect?.Kind == GuardianEffectKind.Howl ? Pick(howls!) : null;
+        return new GuardianAttackSelection(selected, howl);
+
+        T Pick<T>(List<T> choices)
+        {
+            return choices[choices.Count == 1 ? 0 : nextRandomByte() * choices.Count / 256];
+        }
+    }
+}
+
+public enum GuardianHowl
+{
+    Shell,
+    Protect,
+    Haste,
+    Regen,
+    Esuna
+}
+
+public readonly record struct GuardianAttackSelection(int Index, GuardianHowl? Howl = null)
+{
+    public BattleNativeAction Resolve(BattleGuardianSummon summon)
+    {
+        BattleNativeAction attack = summon.Attacks[Index];
+        if (Howl.HasValue != (attack.SummonEffect?.Kind == GuardianEffectKind.Howl))
+        {
+            throw new InvalidDataException("The selected guardian attack and its Howl outcome do not match.");
+        }
+        return Howl is { } effect ? GuardianEffectRules.ApplyHowl(attack, effect) : attack;
+    }
 }
 
 public static class GuardianEffectRules
 {
+    internal static BattleNativeAction ApplyHowl(BattleNativeAction attack, GuardianHowl effect)
+    {
+        // Use the Combine presentation but resolve a single party-wide status contact.
+        uint statuses = effect switch
+        {
+            GuardianHowl.Shell => 0x40,
+            GuardianHowl.Protect => 0x20,
+            GuardianHowl.Haste => 2,
+            GuardianHowl.Regen => 0x10,
+            GuardianHowl.Esuna => 0x100520D,
+            _ => throw new InvalidDataException("Unknown Howl effect.")
+        };
+        bool cure = effect == GuardianHowl.Esuna;
+        return attack with
+        {
+            Name = "Howl",
+            AttackType = cure ? (byte)3 : (byte)2,
+            Power = 0,
+            Element = 0,
+            StatusAttack = 255,
+            Statuses0 = cure ? (ushort)0x7E : (ushort)0,
+            Statuses1 = statuses
+        };
+    }
+
     public static bool UsesBoost(BattleNativeAction attack)
     {
         return attack.SummonEffect is null or { Kind: GuardianEffectKind.Native } || attack.AttackType is 11 or 15 && attack.Power != 0;
@@ -53,7 +167,7 @@ public static class GuardianEffectRules
             GuardianEffectKind.Native => effect.Variant is >= 0 and < 16,
             GuardianEffectKind.Gilgamesh => effect.Variant is >= 7 and <= 10,
             GuardianEffectKind.Angelo => effect.Variant is >= 0 and <= 3,
-            GuardianEffectKind.Odin or GuardianEffectKind.Phoenix or GuardianEffectKind.Boko or GuardianEffectKind.MiniMog or GuardianEffectKind.Moomba => effect.Variant == 0,
+            GuardianEffectKind.Odin or GuardianEffectKind.Phoenix or GuardianEffectKind.Boko or GuardianEffectKind.MiniMog or GuardianEffectKind.Moomba or GuardianEffectKind.Howl => effect.Variant == 0,
             _ => false
         };
     }
@@ -70,6 +184,7 @@ public static class GuardianEffectRules
             GuardianEffectKind.MiniMog => (240, 6),
             GuardianEffectKind.Moomba => (244, 15),
             GuardianEffectKind.Angelo => (19, effect.Variant),
+            GuardianEffectKind.Howl => (19, 2),
             _ => throw new InvalidDataException($"Unknown GF attack {effect.Kind}.")
         };
         if (effect.Kind == GuardianEffectKind.Boko && action > 5)
@@ -89,6 +204,10 @@ public static class GuardianEffectRules
         BattleNativeAction source = nativeActions.SingleOrDefault(candidate => candidate.Command == command && candidate.ActionId == action && candidate.CrisisLevel is null)
             ?? throw new InvalidDataException($"GF {definition.Id} requires installed action {command}/{action}.");
         source = ApplyZantetsukenDamage(source, definition.DamagePower);
+        if (effect.Kind == GuardianEffectKind.Howl)
+        {
+            source = ApplyHowl(source, GuardianHowl.Shell);
+        }
         byte flags = effect.Kind switch
         {
             GuardianEffectKind.MiniMog => 0,

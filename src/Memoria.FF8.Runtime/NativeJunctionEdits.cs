@@ -145,7 +145,7 @@ public static class NativeJunctionEdits
         for (int slot = 0; slot < (command ? 3 : 4); slot++)
         {
             int ability = (byte)(packed >> (slot * 8));
-            if (ability != 0 && (slot >= capacity || !learned.Contains(ability) || (command ? !menu.IsEquippableCommand(ability) : !menu.IsEquippablePassive(ability)) || !used.Add(ability)))
+            if (ability != 0 && (slot >= capacity || !learned.Contains(ability) || (command ? !menu.IsEquippableCommand(ability) : !menu.IsEquippablePassive(ability)) || command && used.Any(previous => menu.MutuallyExclusiveCommands(ability, previous)) || !used.Add(ability)))
             {
                 throw new InvalidOperationException("Junction edits require distinct learned commands/passives within the final capacity.");
             }

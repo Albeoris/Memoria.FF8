@@ -66,6 +66,10 @@ public sealed partial class BattleSession
 
     private bool TryQueueExpandedPhoenixRecovery()
     {
+        if (LimitedGuardian(GuardianAutoSummon.Phoenix) is int phoenix && (HasUsedGuardianForceSummon(phoenix) || IsLimitedGuardianReserved(phoenix)))
+        {
+            return false;
+        }
         bool enabled = AllowsAutomaticSummon(GuardianAutoSummon.Phoenix);
         bool unowned = definition.MagicVitals?.GetAutomaticGuardianId(GuardianAutoSummon.Phoenix) is int id && guardianForces.GetValueOrDefault(id)?.Acquired != true;
         if ((enabled || unowned) && TryQueueGuaranteedPhoenixRecovery())

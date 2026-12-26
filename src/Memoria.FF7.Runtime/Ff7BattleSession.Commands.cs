@@ -1279,7 +1279,7 @@ public sealed partial class Ff7BattleSession
         action = ApplyMagicSequenceDamage(command, action);
         ushort elements = record?.Elements ?? (source.Actor.HitPoints == Ff7NativeBattleDamage.LuckySevensHitPoints ? (ushort)0 : party[slot]!.Value.AttackElements);
         Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, random.Capture());
-        command = command with { TargetMask = ResolveCoverTarget(command, record, action, candidateRandom) };
+        command = command with { TargetMask = ResolveCoverTarget(command, record, action, candidateRandom, out bool consumeProvocation) };
         if (action.Formula == Ff7NativeBattleDamage.EnemyLevelWeaponFormula)
         {
             action = action with { EnemyTargetLevelPower = ResolveEnemyTargetLevelPower(command.TargetMask) };
@@ -1330,7 +1330,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        Replace(source with { Defending = (command.IsAutomaticAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
+        Replace(source with { ProvokedByGuest = consumeProvocation ? null : source.ProvokedByGuest, Defending = (command.IsAutomaticAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
         if (additional == 5)
         {
             // A paid escape attempt has an effect even though it produces no damage or camera rows.

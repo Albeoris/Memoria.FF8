@@ -95,15 +95,18 @@ public sealed class GuardianForceRulesTests : IDisposable
         string path = Path.Combine(root, "Mods", "Memoria", "roster", GuardianRosterDocument.PayloadPath);
         File.WriteAllText(path, """
             {"schemaVersion":1,"guardians":[
-              {"id":"demo/chimera","name":"Chimera","effects":[{"kind":"Native","variant":3},{"kind":"Phoenix"}]},
-              {"id":"demo/hidden","nativeId":4,"removed":true}
+              {"id":"demo/chimera","name":"Chimera","abilityKeys":["memoria/auto-regen"],"effects":[{"kind":"Native","variant":3},{"kind":"Phoenix"}]},
+              {"id":"demo/hidden","nativeId":4,"removed":true},
+              {"id":"demo/native","nativeId":0,"abilityKeys":["memoria/auto-regen"]}
             ]}
             """);
         using ModRuntime runtime = new(root, watch: false);
         Publish(runtime);
         GuardianForceRules rules = Selected(runtime.Catalog);
         Assert.True(rules.OncePerBattle);
-        Assert.Equal(2, rules.Roster.Length);
+        Assert.Equal(3, rules.Roster.Length);
+        Assert.Equal("memoria/auto-regen", Assert.Single(rules.Roster[0].AbilityKeys));
+        Assert.Equal("memoria/auto-regen", Assert.Single(rules.Roster[2].AbilityKeys));
         Assert.Equal("demo/chimera", rules.Roster[0].Id);
         Assert.Equal(2, rules.Roster[0].Effects.Length);
         Assert.True(rules.Roster[1].Removed);
@@ -118,6 +121,9 @@ public sealed class GuardianForceRulesTests : IDisposable
     [InlineData("""{"id":"demo/extra","nativeId":17}""")]
     [InlineData("""{"id":"demo/extra","nativeId":0,"character":12}""")]
     [InlineData("""{"id":"demo/extra","nativeId":0,"abilities":[91,91]}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":0,"abilities":[254]}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":0,"abilityKeys":["memoria/missing"]}""")]
+    [InlineData("""{"id":"demo/extra","nativeId":0,"abilityKeys":["memoria/taunt","memoria/taunt"]}""")]
     [InlineData("""{"id":"demo/extra","nativeId":0},{"id":"demo/extra","nativeId":1}""")]
     [InlineData("""{"id":"demo/first","nativeId":0},{"id":"demo/second","nativeId":0}""")]
     [InlineData("""{"id":"demo/first","nativeId":0,"autoSummon":"Phoenix"},{"id":"demo/second","nativeId":1,"autoSummon":"Phoenix"}""")]

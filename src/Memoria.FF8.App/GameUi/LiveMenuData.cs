@@ -30,6 +30,15 @@ public static class LiveMenuData
     {
         ArgumentNullException.ThrowIfNull(state);
         string Text(string id, string original) => catalog?.SystemText(id, original) ?? original;
+        string? ExtensionText(NativeGuardianForceAbilityExtension? extension, bool help = false)
+        {
+            if (extension is null)
+            {
+                return null;
+            }
+            string? original = help ? extension.Description : extension.Name;
+            return original is not null && EngineGuardianAbilities.IsKnown(extension.Id) ? Text(extension.Id.Replace('/', '.') + (help ? ".help" : ".name"), original) : original;
+        }
         string Format(string id, string original, params object?[] values) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(Text(id, original), original, values);
         IReadOnlyDictionary<int, string> textNames = TextNames(state, names);
         catalog?.SetTextNames(textNames);
@@ -246,18 +255,18 @@ public static class LiveMenuData
                         if (slot < 3)
                         {
                             character.CommandIds.Add(command.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                            character.Commands.Add(command == 0 ? "--" : NativeAbilityMenuMetadata.CommandName(command, catalog?.AbilityName(command) ?? Format("fallback.command-ability.name", "Command ability {0}", command), supportsSummon, Text));
+                            character.Commands.Add(command == 0 ? "--" : NativeAbilityMenuMetadata.CommandName(command, ExtensionText(vitals.MenuDefinitions.FindExtension(command)) ?? catalog?.AbilityName(command) ?? Format("fallback.command-ability.name", "Command ability {0}", command), supportsSummon, Text));
                         }
                         character.AbilityIds.Add(ability.ToString(System.Globalization.CultureInfo.InvariantCulture));
                         if (slot < vitals.JunctionAbilitySlots(row))
                         {
-                            character.Abilities.Add(ability == 0 ? "--" : catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability));
+                            character.Abilities.Add(ability == 0 ? "--" : ExtensionText(vitals.MenuDefinitions.FindExtension(ability)) ?? catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability));
                         }
                     }
                     character.AbilitySlots = vitals.JunctionAbilitySlots(row);
                     foreach (int ability in vitals.JunctionLearnedAbilities(row).Order())
                     {
-                        MenuAbilityChoice choice = new(ability.ToString(System.Globalization.CultureInfo.InvariantCulture), NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability), supportsSummon, Text), true) { Icon = NativeAbilityMenuMetadata.Icon(ability), Description = catalog?.ReadBonusAbilityDescription(ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(ability)) == 0, character.Level, vitals.Definitions.FindStatPolicy(native.CharacterId)) ?? Text("projection.ability.description-unavailable", "Ability description unavailable.") };
+                        MenuAbilityChoice choice = new(ability.ToString(System.Globalization.CultureInfo.InvariantCulture), NativeAbilityMenuMetadata.CommandName(ability, ExtensionText(vitals.MenuDefinitions.FindExtension(ability)) ?? catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability), supportsSummon, Text), true) { Icon = NativeAbilityMenuMetadata.Icon(ability, vitals.MenuDefinitions.FindExtension(ability)), Description = ExtensionText(vitals.MenuDefinitions.FindExtension(ability), help: true) ?? catalog?.ReadBonusAbilityDescription(ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(ability)) == 0, character.Level, vitals.Definitions.FindStatPolicy(native.CharacterId)) ?? Text("projection.ability.description-unavailable", "Ability description unavailable.") };
                         if (ability is >= 1 and <= 17)
                         {
                             character.AvailableMagicJunctionAbilities.Add(choice);
@@ -386,7 +395,7 @@ public static class LiveMenuData
                 GuardianDefinition? definition = vitals.GetGuardianDefinition(id);
                 int ownerRow = Enumerable.Range(0, vitals.Records.Length).FirstOrDefault(row => (vitals.Records[row].Junction.GuardianForces & (1u << id)) != 0, -1);
                 int level = NativeStatDefinitions.Level(native.Experience, vitals.Definitions.GuardianForces[id]);
-                string AbilityName(int ability, string original, string key) => ability is >= 257 and <= 260 ? Text("guardian.roster.passive." + ((GuardianAutoSummon)(ability - 256)).ToString().ToLowerInvariant(), vitals.GuardianPassiveName(ability)) : NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
+                string AbilityName(int ability, string original, string key) => ability is >= 257 and <= 260 ? Text("guardian.roster.passive." + ((GuardianAutoSummon)(ability - 256)).ToString().ToLowerInvariant(), vitals.GuardianPassiveName(ability)) : NativeAbilityMenuMetadata.CommandName(ability, ExtensionText(vitals.MenuDefinitions.FindExtension(ability)) ?? catalog?.AbilityName(ability) ?? Format(key, original, ability), NativeAbilityMenuMetadata.SupportsSummon(id, state.GameplayPreferences.GuardianFormsEnabled, catalog?.FindGuardianForm), Text);
                 MenuGuardianForce guardianForce = new()
                 {
                     Id = $"gf-{id}",
@@ -412,7 +421,7 @@ public static class LiveMenuData
                     {
                         guardianForce.Abilities.Add(AbilityName(entry.Ability, "Learned ability {0}", "fallback.learned-ability.name"));
                     }
-                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability), Description = entry.Ability is >= 257 and <= 260 ? Text("guardian.roster.passive.help", "Allow automatic support while this GF is conscious.") : catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel, ownerPolicy) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability), PassiveEnabled = entry.Learned && NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
+                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability, vitals.MenuDefinitions.FindExtension(entry.Ability)), Description = entry.Ability is >= 257 and <= 260 ? Text("guardian.roster.passive.help", "Allow automatic support while this GF is conscious.") : ExtensionText(vitals.MenuDefinitions.FindExtension(entry.Ability), help: true) ?? catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel, ownerPolicy) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = vitals.IsToggleableGuardianAbility(entry.Ability), PassiveEnabled = entry.Learned && vitals.IsToggleableGuardianAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
                     if (entry.Ability == native.Learning && !entry.Learned)
                     {
                         guardianForce.AbilityPoints = entry.Progress;

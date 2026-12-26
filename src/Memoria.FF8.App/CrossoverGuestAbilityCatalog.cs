@@ -29,6 +29,7 @@ internal static class CrossoverGuestAbilityCatalog
         List<CrossoverGuestAbility> choices = [];
         if (kit.Commands.Contains((byte)2))
         {
+            bool bloodMagic = vitals.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic);
             Dictionary<ushort, BattleNativeAction> spells = nativeActions.Where(action => action.Command == 2 && action.ActionId != 0).ToDictionary(action => action.ActionId);
             foreach (NativeMagicStock stock in vitals.GetMagicInventory(kit.RecordRow))
             {
@@ -40,7 +41,7 @@ internal static class CrossoverGuestAbilityCatalog
                 MagicCastQuote quote = CrossoverBattleBridge.QuoteStockedMagic(vitals, kit, action.ActionId, drawPolicy, resistance);
                 if (quote.Capacity > 0)
                 {
-                    int? capacity = vitals.MagicSystem.InfiniteMagic && !vitals.MagicSystem.UnlimitedMagic ? quote.Capacity : null;
+                    int? capacity = !bloodMagic && vitals.MagicSystem.InfiniteMagic && !vitals.MagicSystem.UnlimitedMagic ? quote.Capacity : null;
                     choices.Add(Choice(action, "Magic", quote.Available) with { MagicStockCapacity = capacity, RuleUnsupportedReason = quote.Allowed ? null : quote.Reason ?? "This spell has no remaining stock." });
                 }
             }
@@ -86,14 +87,14 @@ internal static class CrossoverGuestAbilityCatalog
             BattleNativeCommandBinding binding = readCommand(command);
             BattleNativeAction? action = command switch
             {
-                28 => kit.Attack with { Command = command, DispatchCommand = command, ActionId = 0, TargetFlags = binding.TargetFlags, Name = binding.Name },
+                28 or EngineGuardianAbilities.SightUnseeingCommand => kit.Attack with { Command = command, DispatchCommand = command, ActionId = 0, TargetFlags = binding.TargetFlags, Name = binding.Name },
                 38 => nativeActions.SingleOrDefault(action => action is { Command: 240, ActionId: 6, KernelSection: 9, KernelIndex: 6, MagicId: 96, AttackType: 24, HitCount: 1 }) is { } dance
                     ? dance with { Command = command, DispatchCommand = command, ActionId = binding.ActionId, TargetFlags = binding.TargetFlags, Name = binding.Name, PresentationInvocation = new(command, dance.ActionId) }
                     : null,
                 _ => nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null)
             };
             string category = command == 6 ? "Draw" : binding.Name;
-            if (command is 7 or 29)
+            if (command is 7 or 29 or EngineGuardianAbilities.TauntCommand)
             {
                 choices.Add(new(Key(command, binding.ActionId), command, category, binding.Name, action, 1, null));
                 continue;

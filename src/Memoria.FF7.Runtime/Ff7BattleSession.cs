@@ -20,6 +20,8 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
     public Ff7BattleStolenAssets? StolenAssets { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlayerTheftConsumed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? ProvokedByGuest { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool RemovedFromParty { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -56,6 +58,8 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
     public bool ParameterStatusInitialized { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReceivedGuestInvincibility { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PendingGuestAutoRevive { get; init; }
 }
 public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long StartedAt, int Animation, bool Applied = false, BattleActionPoseState? Pose = null, Ff7BattleTargetCallbacks? Reactions = null, Ff7BattleMotion? Motion = null, Ff7BattleFireState? Fire = null, Ff7BattleIceState? Ice = null, Ff7BattleBoltState? Bolt = null, Ff7BattleCureState? Cure = null, Ff7BattleBraverState? Braver = null)
 {
@@ -767,6 +771,10 @@ public sealed partial class Ff7BattleSession
         if (state.Messages is { } messages)
         {
             state = state with { Messages = Ff7NativeBattleMessage.AdvancePresentation(messages, liveFrame: true, paused: false) };
+        }
+        if (state.Action is null && state.PendingGuestDispatch is null && !HasPrimaryPresentationCallbacks)
+        {
+            ResolveGuestAutoRevives();
         }
         bool won = !HasLivingEnemy();
         bool lost = !HasLivingParty();

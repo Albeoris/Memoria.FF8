@@ -12,6 +12,10 @@ public sealed partial class BattleAssets
 
     public BattleNativeCommandBinding ReadNativeCommand(byte command)
     {
+        if (command is EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand)
+        {
+            return new(command, command == EngineGuardianAbilities.TauntCommand ? "Taunt" : "Sight Unseeing", 0x50, 0);
+        }
         if (command >= battleKernel.BattleCommands.Count)
         {
             throw new InvalidDataException("Saved battle command is outside the original kernel command table.");

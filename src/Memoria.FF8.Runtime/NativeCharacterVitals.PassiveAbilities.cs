@@ -10,10 +10,17 @@ public sealed partial record NativeCharacterVitals
         return ability is >= FirstPartyAbility and <= LastPartyAbility or >= 257 and <= 260;
     }
 
-    private static bool GuardianForcePassiveAbilityDisabled(NativeGuardianForceVital gf, int ability)
+    public bool IsToggleableGuardianAbility(int ability)
+    {
+        return IsGuardianForcePassiveAbility(ability) || MenuDefinitions.FindExtension(ability)?.Id is EngineGuardianAbilities.ChronoGuard or EngineGuardianAbilities.DeathGuard;
+    }
+
+    private bool GuardianForcePassiveAbilityDisabled(NativeGuardianForceVital gf, int ability)
     {
         return ability switch
         {
+            _ when MenuDefinitions.FindExtension(ability)?.Id == EngineGuardianAbilities.ChronoGuard => gf.ChronoGuardDisabled,
+            _ when MenuDefinitions.FindExtension(ability)?.Id == EngineGuardianAbilities.DeathGuard => gf.DeathGuardDisabled,
             78 => gf.AlertDisabled,
             79 => gf.MoveFindDisabled,
             80 => gf.EncHalfDisabled,
@@ -27,7 +34,7 @@ public sealed partial record NativeCharacterVitals
     {
         Validate();
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)id, (uint)GuardianForces.Length);
-        if (!IsGuardianForcePassiveAbility(ability))
+        if (!IsToggleableGuardianAbility(ability))
         {
             throw new ArgumentOutOfRangeException(nameof(ability), "The ability is not a supported GF passive.");
         }
@@ -41,7 +48,7 @@ public sealed partial record NativeCharacterVitals
 
     public bool HasActivePassiveAbility(int ability)
     {
-        if (!IsGuardianForcePassiveAbility(ability))
+        if (!IsToggleableGuardianAbility(ability))
         {
             throw new ArgumentOutOfRangeException(nameof(ability), "The ability is not a supported GF passive.");
         }
@@ -99,11 +106,13 @@ public sealed partial record NativeCharacterVitals
         return this with { GuardianForces = guardianForces };
     }
 
-    private static NativeGuardianForceVital WithGuardianForcePassiveAbilityEnabled(NativeGuardianForceVital gf, int ability, bool enabled)
+    private NativeGuardianForceVital WithGuardianForcePassiveAbilityEnabled(NativeGuardianForceVital gf, int ability, bool enabled)
     {
         return ability switch
         {
             >= 257 and <= 260 => gf with { AutoSummonDisabled = !enabled },
+            _ when MenuDefinitions.FindExtension(ability)?.Id == EngineGuardianAbilities.ChronoGuard => gf with { ChronoGuardDisabled = !enabled },
+            _ when MenuDefinitions.FindExtension(ability)?.Id == EngineGuardianAbilities.DeathGuard => gf with { DeathGuardDisabled = !enabled },
             78 => gf with { AlertDisabled = !enabled },
             79 => gf with { MoveFindDisabled = !enabled },
             80 => gf with { EncHalfDisabled = !enabled },

@@ -501,7 +501,7 @@ public sealed partial class BattleSession
             NativeExamTimer = NativeExamTimer,
             Outcome = Outcome,
             DebugOutcome = DebugOutcome,
-            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
+            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, AutoReviveState = actor.AutoReviveState, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
             NativeAllocations = CaptureNativeAllocations(),
             PartyOccupancyChanges = PartyOccupancyChanges,
             PendingPartyReplacements = pendingPartyReplacements,
@@ -529,6 +529,7 @@ public sealed partial class BattleSession
             NativeRewardItems = nativeRewardItems.ToArray(),
             NativeVictoryOnlyRewardItemPositions = nativeVictoryOnlyRewardItemPositions.Count == 0 ? null : nativeVictoryOnlyRewardItemPositions.Order().ToArray(),
             EnemyVariants = enemyVariantState,
+            Taunts = new(taunts, StringComparer.Ordinal),
             NativeLimits = CaptureNativeLimits(),
             PendingSlotsDeal = PendingSlotsDeal,
             GuardianForces = GuardianForces.ToArray(),
@@ -858,6 +859,11 @@ public sealed partial class BattleSession
             if (target.IsPlayer)
             {
                 target.NativeDeathCount = deathCount;
+                if (target.AutoRevive && target.AutoReviveState == BattleAutoReviveState.Ready &&
+                    (NativeBattleStatusBits(target) & 0x10000) == 0 && (definition.NativeFieldBattleRules.GetValueOrDefault() & (byte)NativeCommandSeal.Resurrection) == 0)
+                {
+                    target.AutoReviveState = BattleAutoReviveState.Pending;
+                }
             }
             ObserveEnemyDefeat(actor, target);
             if (target.IsPlayer && ShouldRunNativePlayerDeathSupport(target, actor))
@@ -1055,7 +1061,7 @@ public sealed partial class BattleSession
         {
             return BattleOutcome.Victory;
         }
-        if (HasPendingExpandedEncounterNativeTerminal())
+        if (HasPendingExpandedEncounterNativeTerminal() || allies.Any(member => member.AutoReviveState == BattleAutoReviveState.Pending))
         {
             return BattleOutcome.Active;
         }
@@ -1089,8 +1095,39 @@ public sealed partial class BattleSession
         return false;
     }
 
+    private void ResolvePendingAutoRevives()
+    {
+        // Let all hits and their KO reactions settle before checking a party wipe.
+        if (ActiveAction is not null || nativeActionCommitDepth != 0 || DebugOutcome is not null)
+        {
+            return;
+        }
+        foreach (BattleCombatant member in allies)
+        {
+            if (member.AutoReviveState != BattleAutoReviveState.Pending)
+            {
+                continue;
+            }
+            member.AutoReviveState = BattleAutoReviveState.Spent;
+            if (!member.IsActive || member.CurrentHp != 0 || (NativeSavedStatusBits(member) & 5) != 1)
+            {
+                continue;
+            }
+            int hp = RevivedHp(NativePhoenixRevivalAction(), member.MaximumHp);
+            RemoveNativeStatuses(member, 1, 0);
+            member.SetRecoveredHitPoints(hp);
+            RefreshNativePresentationStatus(member);
+            if (!pendingNativeStatusRefreshes.Contains(member.Id))
+            {
+                pendingNativeStatusRefreshes = pendingNativeStatusRefreshes.Add(member.Id);
+            }
+            Log("Healing", member.Id, member.Id, hp, $"Auto-Revive: {member.Name} recovers {hp} HP.");
+        }
+    }
+
     private void CompleteBattleIfNeeded()
     {
+        ResolvePendingAutoRevives();
         ObserveStrategicPhoenixWipe();
         if (HasPendingExpandedTerminal || deferredExpandedTerminalOutcome is not null)
         {
@@ -1520,6 +1557,11 @@ public sealed partial class BattleSession
             }
             actor.LimitTurnCrisis = saved.LimitTurnCrisis;
             actor.ReceivedInvincibility = saved.ReceivedInvincibility || actor.IsPlayer && (NativeBattleStatusBits(actor) & ActiveInvincibilityMask) != 0;
+            if (!Enum.IsDefined(saved.AutoReviveState) || saved.AutoReviveState != BattleAutoReviveState.Ready && (!actor.IsPlayer || !actor.AutoRevive))
+            {
+                throw new InvalidDataException("A saved Auto-Revive use requires the equipped character ability.");
+            }
+            actor.AutoReviveState = saved.AutoReviveState;
             ValidateStocks(saved.MagicStocks, 32);
         }
         ValidateRestoredRoster(snapshot);
@@ -1696,6 +1738,7 @@ public sealed partial class BattleSession
         random.Validate();
         nativeLastAllocatedTarget = snapshot.NativeLastAllocatedTarget;
         ValidateNativeSavedBattleFlagEffects();
+        RestoreTaunts(snapshot.Taunts);
         RestoreNativeLimits(snapshot.NativeLimits ?? throw new InvalidDataException("Saved Limit selection is missing."), expandedHostedEvent, preparedRenzokukenTrigger);
         ValidateNativeDuelControlOwners();
         RestoreNativeBattleUiRandom(snapshot.NativeBattleUiRandom);
@@ -1939,6 +1982,7 @@ public sealed partial class BattleSession
             }
             actor.LimitTurnCrisis = replacement.LimitTurnCrisis;
             actor.ReceivedInvincibility = replacement.ReceivedInvincibility;
+            actor.AutoReviveState = replacement.AutoReviveState;
             actor.IsBusy = replacement.IsBusy;
             actor.RestoreMagicInventory(replacement.NativeMagicInventory);
             actor.RestoreDrawnMagic(replacement.DrawnMagicIds.ToArray());
@@ -2003,6 +2047,7 @@ public sealed partial class BattleSession
         NativeMusicProcess = candidate.NativeMusicProcess;
         nativeActionScratch = candidate.nativeActionScratch;
         RestoreNativeTimedAction(candidate.CaptureNativeTimedAction(), preparedExpandedAction ? candidate.expandedHostedEvent : null);
+        RestoreTaunts(candidate.taunts);
         RestoreNativeLimits(candidate.CaptureNativeLimits(), preparedExpandedAction ? candidate.expandedHostedEvent : null);
         nativeCards = candidate.nativeCards?.DeepCopy();
         nativeCrtRandom = candidate.nativeCrtRandom;

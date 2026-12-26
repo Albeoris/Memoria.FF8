@@ -5,13 +5,30 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestOrdinaryCommands
 {
-    public bool UsesWeaponAttack(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(28, 0);
+    public bool UsesWeaponAttack(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(28, 0) || ConsumesDarkness(ability);
+
+    public bool ConsumesDarkness(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(EngineGuardianAbilities.SightUnseeingCommand, 0);
+
+    private static bool IsTaunt(ushort ability) => ability == CrossoverGuestAbilityCatalog.Key(EngineGuardianAbilities.TauntCommand, 0);
+
+    public bool HidesBehindAlly(int hitPoints, int maximumHp)
+    {
+        return hitPoints > 0 && BattleCombatant.IsBelowQuarterHitPointThreshold(hitPoints, maximumHp, encounter.InclusiveLowHitPointThreshold) &&
+            encounter.Working.HasEquippedPassive(kit.RecordRow, EngineGuardianAbilities.Hide);
+    }
 
     public bool PreservesOriginDefend(ushort ability) => (ability >> 8) == 254;
 
     public int ProjectTargetLevel(int currentLevel, byte power, int maximumLevel) => NativeBattleOrdinaryCommandRules.ProjectLevel(currentLevel, power, maximumLevel);
 
-    public string? ReadOrdinaryInvocationFailure(ushort ability) => ability >> 8 == 38 ? MiniMogUnavailableReason() : null;
+    public string? ReadOrdinaryInvocationFailure(ushort ability)
+    {
+        if (ConsumesDarkness(ability) && (host.Actors.Single(actor => actor.Actor.Slot == ActorSlot).Actor.Statuses & Ff7NativeBattleActionResolver.Darkness) == 0)
+        {
+            return "Sight Unseeing requires Blind.";
+        }
+        return ability >> 8 == 38 ? MiniMogUnavailableReason() : null;
+    }
 
     private string? MiniMogUnavailableReason()
     {
@@ -87,8 +104,19 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestOrdinar
 
     public string? ReadOrdinaryCompletionMessage(ushort ability) => MoogleDanceLevel(ability).HasValue ? assets.ReadNativeGlobalBattleMessages()[54] : null;
 
+    internal bool BloodMagicEquipped => encounter.Working.HasEquippedCommand(kit.RecordRow, EngineGuardianAbilities.BloodMagic);
+
+    private bool UsesBloodMagic(ushort ability)
+    {
+        return BloodMagicEquipped && !angelWingCast && !IsDrawCast(ability) && kit.Spells.Any(spell => spell.ActionId == ability);
+    }
+
     public Ff7BattleGuestCompletionCost CompletionCost(ushort ability, int currentHp, int maximumHp)
     {
+        if (UsesBloodMagic(ability))
+        {
+            return new(BattleBloodMagic.Cost(maximumHp));
+        }
         return (ability >> 8) switch
         {
             28 => new(NativeBattleOrdinaryCommandRules.DarksideCost(maximumHp)),

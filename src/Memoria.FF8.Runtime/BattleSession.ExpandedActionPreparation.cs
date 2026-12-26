@@ -131,11 +131,11 @@ public sealed partial class BattleSession
         OwnedBattleDefinition definition = new(this.definition, installedActions);
         PreparedActionSeed before = CapturePreparedActionSeed(CaptureState(definition), definition);
         BattleSession candidate = CreatePreparedHostedActionCandidate(before.Snapshot, ownedDefinition: before.Definition);
-        candidate.CommitExpandedAction(command);
-        PublishPreparedExpandedActionCandidate(before.Snapshot, candidate, command, process, ownedDefinition: before.Definition);
+        int nextGuardianAttack = candidate.CommitExpandedAction(command);
+        PublishPreparedExpandedActionCandidate(before.Snapshot, candidate, command, process, ownedDefinition: before.Definition, nextGuardianAttack: nextGuardianAttack);
     }
 
-    private void PublishPreparedExpandedActionCandidate(BattleSnapshot before, BattleSession candidate, BattleActionPresentation command, BattlePresentationProcess process, BattleModelOwner? capturedCompletionOwner = null, OwnedBattleDefinition? ownedDefinition = null)
+    private void PublishPreparedExpandedActionCandidate(BattleSnapshot before, BattleSession candidate, BattleActionPresentation command, BattlePresentationProcess process, BattleModelOwner? capturedCompletionOwner = null, OwnedBattleDefinition? ownedDefinition = null, int nextGuardianAttack = 1)
     {
         PreparedHostedDispatch? admission = null;
         ExpandedHostedEvent? hostedEvent = null;
@@ -165,6 +165,7 @@ public sealed partial class BattleSession
             candidate.BindExpandedHostedPrefix(prefix, admission.Packets.Roster);
             hostedEvent = new(command, candidate.ActiveAction!, callback, admission.Completion?.Request.Token, CompletionOwner: completionOwner)
             {
+                NextGuardianAttack = nextGuardianAttack,
                 ExecutesPlayerCommand = strategicActionUses is not null &&
                     candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == command.ActorId && invocation.Header.Command != 0),
                 CostedAction = candidate.definition.PostActionHpCosts.IsEmpty ? null : candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>()

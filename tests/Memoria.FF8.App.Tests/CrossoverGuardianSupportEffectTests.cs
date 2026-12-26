@@ -9,6 +9,20 @@ public sealed class CrossoverGuardianSupportEffectTests
     private const ushort SummonKey = 0xFE40 + GuardianId;
 
     [Fact]
+    public void HowlKeepsOneRolledBuffForAllAlliesAcrossTheQueue()
+    {
+        GuardianDefinition extra = new() { Id = "tests/howl", Name = "Howl", Character = 4, RequireLearnedLimit = true, Effects = [new(GuardianEffectKind.Howl)] };
+        using CrossoverCompositeActionTests.Fixture fixture = new("Howl", 4, 0, guardianDefinition: extra);
+        fixture.AssertSourceAvailability();
+        CrossoverCompositeActionTests.Result result = fixture.Execute(queuedRoundTrip: true);
+        Ff7BattleGuestPreparedContact[] contacts = result.Contacts.Select(contact => contact.HitDescription.PreparedContact!).ToArray();
+        Assert.Equal([0, 1], contacts.Select(contact => contact.Invocation.TargetSlot));
+        uint added = Assert.Single(contacts.Select(contact => contact.Receipt.AddedStatuses).Distinct());
+        Assert.NotEqual(0u, added);
+        Assert.Equal(0u, added & Ff7NativeBattleStatuses.Peerless);
+    }
+
+    [Fact]
     public void MoogleDanceOnlyAcceptsItsCommandOrJunctionedEffect()
     {
         BattleNativeAction dance = new(38, 255, 9, 6)

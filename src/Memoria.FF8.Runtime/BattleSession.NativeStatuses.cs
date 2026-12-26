@@ -29,7 +29,7 @@ public sealed partial class BattleSession
         if (status < 16)
         {
             ushort mask = (ushort)(1u << status);
-            if (value == 1 && BlocksAngelWingStatus(actor, mask, battle: false))
+            if (value == 1 && (BlocksGuardianStatus(actor, mask, battle: false) || BlocksAngelWingStatus(actor, mask, battle: false)))
             {
                 return;
             }
@@ -38,7 +38,7 @@ public sealed partial class BattleSession
         else
         {
             uint mask = 1u << (status - 16);
-            if (value == 1 && BlocksAngelWingStatus(actor, mask, battle: true))
+            if (value == 1 && (BlocksGuardianStatus(actor, mask, battle: true) || BlocksAngelWingStatus(actor, mask, battle: true)))
             {
                 return;
             }

@@ -358,6 +358,7 @@ public sealed partial class BattleSession
                     case 44:
                         StopTurnAdvance();
                         actor.NativeStatus0 |= 1;
+                        taunts.Remove(actor.Id);
                         actor.IsActive = false;
                         actor.Untargetable = true;
                         actor.Atb = 0;

@@ -5,6 +5,8 @@ public readonly record struct Ff7BattleGuestCompletionCost(int HitPoints, bool E
 public interface IFf7BattleGuestOrdinaryCommands
 {
     bool UsesWeaponAttack(ushort ability);
+    bool ConsumesDarkness(ushort ability) => false;
+    bool HidesBehindAlly(int hitPoints, int maximumHp) => false;
     bool PreservesOriginDefend(ushort ability);
     int ProjectTargetLevel(int currentLevel, byte power, int maximumLevel);
     string? ReadOrdinaryInvocationFailure(ushort ability);

@@ -43,6 +43,16 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources, 
 
     public string CommandName(int command, string original)
     {
+        if (command is 2 or EngineGuardianAbilities.TauntCommand or EngineGuardianAbilities.SightUnseeingCommand)
+        {
+            foreach (EngineGuardianAbilities.Skill skill in EngineGuardianAbilities.Skills)
+            {
+                if (skill.Command == command && skill.Name == original)
+                {
+                    return SystemText(skill.Key.Replace('/', '.') + ".name", original);
+                }
+            }
+        }
         return command >= 0 ? Kernel("BattleCommands", "Name", command, original) : original;
     }
 
@@ -60,6 +70,10 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources, 
 
     private string NativeActionName(BattleNativeAction action, string original)
     {
+        if (action.SummonEffect?.Kind == GuardianEffectKind.Howl)
+        {
+            return original == action.Name ? SystemText("guardian.roster.howl", original) : original;
+        }
         (string Collection, string Role)? identity = action.KernelSection switch
         {
             1 => ("MagicSpells", "Name"),

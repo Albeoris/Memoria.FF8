@@ -41,6 +41,7 @@ public sealed partial class BattleSession
         }
         // HP and acquisition can change during battle. The entry record owns the passive toggle.
         return !vitals.IsGuardianRemoved(id) && !vitals.GuardianForces[id].AutoSummonDisabled &&
+            (vitals.GetGuardianDefinition(id)?.OncePerBattle != true || !HasUsedGuardianForceSummon(id) && !IsLimitedGuardianReserved(id)) &&
             guardianForces.TryGetValue(id, out BattleGuardianForceVital? guardian) && guardian is { Acquired: true, HitPoints: > 0 };
     }
 

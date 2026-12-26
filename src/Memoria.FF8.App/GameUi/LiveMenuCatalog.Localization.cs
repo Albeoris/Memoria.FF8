@@ -30,7 +30,7 @@ public sealed partial class LiveMenuCatalog
         return NativeAbilityDescription(ability);
     }
 
-    internal string SystemText(string id, string original) => resources is null ? original : SystemTextCatalog.Translate(resources.Localize, id, original);
+    internal string SystemText(string id, string original) => resources is null ? original : SystemTextCatalog.Translate(resources.Localize, id, original, InterfaceLanguage?.Invoke() ?? resources.ResourceLanguage);
 
     internal string FormatSystemText(string id, string original, params object?[] arguments) => SystemTextCatalog.Format(SystemText(id, original), original, arguments);
 

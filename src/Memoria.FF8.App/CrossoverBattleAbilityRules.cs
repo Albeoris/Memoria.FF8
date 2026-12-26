@@ -36,7 +36,7 @@ internal static class CrossoverBattleAbilityRules
         {
             return "This command requires its native invocation process.";
         }
-        if (action.Command == 28 || IsMoogleDance(action))
+        if (action.Command is 28 or EngineGuardianAbilities.SightUnseeingCommand || IsMoogleDance(action))
         {
             return null;
         }
@@ -60,9 +60,9 @@ internal static class CrossoverBattleAbilityRules
         {
             throw new NotSupportedException(reason);
         }
-        if (action.Command == 28)
+        if (action.Command is 28 or EngineGuardianAbilities.SightUnseeingCommand)
         {
-            return CrossoverGunbladeHostAttack.ProjectDarkside(CrossoverGunbladeHostAttack.ProjectContact(kit, 0));
+            return CrossoverGunbladeHostAttack.ProjectWeaponCommand(CrossoverGunbladeHostAttack.ProjectContact(kit, 0), action.Command);
         }
         bool ejection = IsGuardianEjection(action);
         if (ejection)

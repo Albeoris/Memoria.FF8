@@ -25,11 +25,19 @@ public sealed partial class MenuController
 
     private string RosterEffectSource(GuardianEffect effect)
     {
+        if (effect.Kind == GuardianEffectKind.Howl)
+        {
+            return RosterUnlock(GuardianUnlock.Angelo);
+        }
         return effect.Kind == GuardianEffectKind.Native ? RosterNativeName(effect.Variant) : R("unlock." + effect.Kind.ToString().ToLowerInvariant(), effect.Kind.ToString());
     }
 
     private string RosterEffectName(GuardianEffect effect)
     {
+        if (effect.Kind == GuardianEffectKind.Howl)
+        {
+            return R("howl", "Howl");
+        }
         string name = rosterServices!.Effect(effect);
         return string.IsNullOrWhiteSpace(name) ? RosterEffectSource(effect) : name;
     }
@@ -45,7 +53,7 @@ public sealed partial class MenuController
         return effect.Kind switch
         {
             GuardianEffectKind.Native => new(UiImageKind.GuardianForcePortrait, effect.Variant),
-            GuardianEffectKind.Angelo => new(UiImageKind.AngeloPortrait, 0),
+            GuardianEffectKind.Angelo or GuardianEffectKind.Howl => new(UiImageKind.AngeloPortrait, 0),
             GuardianEffectKind.Boko => new(UiImageKind.ChocoboPortrait, 0),
             _ => RosterIcon(217)
         };
@@ -113,13 +121,13 @@ public sealed partial class MenuController
             case "unlock":
                 foreach (GuardianUnlock unlock in Enum.GetValues<GuardianUnlock>())
                 {
-                    choices.Add(new(unlock.ToString(), RosterUnlock(unlock), "", R("unlock.help", "Choose the existing event or reward that unlocks this GF."), () => SelectDraft(draft with { Unlock = unlock })));
+                    choices.Add(new(unlock.ToString(), RosterUnlock(unlock), "", R("unlock.help", "Choose the existing event or reward that unlocks this GF."), () => SelectDraft(draft with { Unlock = unlock, InheritSharedAbilities = unlock == GuardianUnlock.Gilgamesh && draft.InheritSharedAbilities })));
                 }
                 break;
             case "damage":
                 foreach (int power in Enumerable.Range(0, 256))
                 {
-                    choices.Add(new(NumberKey(power), power == 0 ? R("native", "Original") : NumberKey(power), "", R("damage.help", "Choose the original effect or set damage power for the GF command. Automatic summons keep the original effect."), () => SelectDraft(draft with { DamagePower = power == 0 ? null : power })));
+                    choices.Add(new(NumberKey(power), power == 0 ? R("native", "Original") : NumberKey(power), "", R("damage.help", "Choose the original effect or set damage power for the GF command. Automatic summons keep the original effect."), () => SelectDraft(draft with { DamagePower = power == 0 ? null : power, FinishBelowOrEqualPercent = power == 0 ? null : draft.FinishBelowOrEqualPercent })));
                 }
                 break;
             case "abilities":
@@ -133,6 +141,16 @@ public sealed partial class MenuController
                     }
                     string state = draft.Learned.Contains(id) ? R("learned", "Learned") : draft.Abilities.Contains(id) ? R("available", "Learn with AP") : "—";
                     choices.Add(new(NumberKey(id), name, state, guardianAbilityDescription?.Invoke(id) ?? "", () => ToggleRosterAbility(draft, id), NativeAbilityMenuMetadata.Icon(id)));
+                }
+                foreach (EngineGuardianAbilities.Skill skill in EngineGuardianAbilities.Skills)
+                {
+                    bool selected = draft.AbilityKeys.Contains(skill.Key);
+                    string name = SystemText(skill.Key.Replace('/', '.') + ".name", skill.Name);
+                    string description = SystemText(skill.Key.Replace('/', '.') + ".help", skill.Description);
+                    choices.Add(new(skill.Key, name, selected ? R("available", "Learn with AP") : "—", description, () =>
+                    {
+                        rosterDraft = draft with { AbilityKeys = selected ? draft.AbilityKeys.Remove(skill.Key) : draft.AbilityKeys.Add(skill.Key) };
+                    }, RosterIcon(216 + (int)skill.Kind)));
                 }
                 break;
             case "effect":
@@ -221,6 +239,10 @@ public sealed partial class MenuController
                 Push(RosterStep);
                 _selections[RosterStep] = 0;
             }, RosterEffectIcon(effect)));
+        }
+        if (draft.Effects.Any(effect => effect.Kind == GuardianEffectKind.Angelo))
+        {
+            steps.Add(new("learned-limit", R("limits", "Angelo attacks"), draft.RequireLearnedLimit ? R("learned", "Learned") : R("all", "All"), R("limits.help", "Use only learned Combine attacks. Wishing Star stays exclusive to Combine."), () => rosterDraft = draft with { RequireLearnedLimit = !draft.RequireLearnedLimit }));
         }
         return steps;
     }

@@ -5,6 +5,8 @@ public readonly record struct Ff7CoverCandidate(int Slot, int ChancePercent, uin
 /// <summary>Resolves native Cover rolls for available residents in the same battle group.</summary>
 public static class Ff7NativeCover
 {
+    public static bool CanIntercept(uint statuses) => (statuses & 0x86805C45) == 0;
+
     public static int SelectTarget(int source, int target, ReadOnlySpan<Ff7CoverCandidate> candidates, Ff7BattleRng random)
     {
         ArgumentNullException.ThrowIfNull(random);
@@ -12,7 +14,7 @@ public static class Ff7NativeCover
         int count = 0;
         foreach (Ff7CoverCandidate candidate in candidates)
         {
-            if (candidate.Slot == source || candidate.Slot == target || candidate.ChancePercent == 0 || (candidate.Statuses & 0x86805C45) != 0)
+            if (candidate.Slot == source || candidate.Slot == target || candidate.ChancePercent == 0 || !CanIntercept(candidate.Statuses))
             {
                 continue;
             }

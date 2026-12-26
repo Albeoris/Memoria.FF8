@@ -35,6 +35,9 @@ public sealed class GuardianRosterWorkshopTests : IDisposable
         Enter(menu, "earlier");
         Enter(menu, "step-0");
         Enter(menu, "remove");
+        Enter(menu, "append");
+        Enter(menu, "Howl-0");
+        Enter(menu, "learned-limit");
         Enter(menu, "mode");
         menu.Back();
         Enter(menu, "character");
@@ -66,7 +69,8 @@ public sealed class GuardianRosterWorkshopTests : IDisposable
         Assert.Equal(109, draft.Portrait);
         Assert.Equal(GuardianAutoSummon.Gilgamesh, draft.AutoSummon);
         Assert.Equal(GuardianEffectMode.Random, draft.Mode);
-        Assert.Equal([new GuardianEffect(GuardianEffectKind.Angelo, 2), new GuardianEffect(GuardianEffectKind.Gilgamesh, 9)], draft.Effects.ToArray());
+        Assert.True(draft.RequireLearnedLimit);
+        Assert.Equal([new GuardianEffect(GuardianEffectKind.Angelo, 2), new GuardianEffect(GuardianEffectKind.Gilgamesh, 9), new GuardianEffect(GuardianEffectKind.Howl)], draft.Effects.ToArray());
         Assert.Contains(1, draft.Abilities);
         Assert.True(initial.Document.Guardians[1].Removed);
         Assert.Equal(3, initial.Document.Guardians[1].NativeId);

@@ -135,7 +135,8 @@ public sealed partial class BattleSession
         }
 
         uint passives = actor.IsPlayer ? actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0 : 0;
-        int castsForFirstUse = NativeBattleMagicRepetition.AffordableCasts(count, 1, passives);
+        bool bloodMagic = command.Ability == BattleAbility.Magic && !command.FreeNativeMagic && UsesBloodMagic(actor.Id);
+        int castsForFirstUse = bloodMagic ? 1 : NativeBattleMagicRepetition.AffordableCasts(count, 1, passives);
         string? reservationId = command.MagicReservationId;
         int reserved = reservationId is null ? count : magicVitals!.MagicSystem.Reservations.FirstOrDefault(reservation => reservation.ActionId == reservationId)?.Count ?? 0;
         int completed = 0;
@@ -161,7 +162,11 @@ public sealed partial class BattleSession
                 completed++;
                 //486A10 returns FF on the last debit;485610 then skips this cast's affinity loop.
                 bool sharesFirstUse = castsForFirstUse > 1 && completed <= castsForFirstUse;
-                if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost))
+                if (bloodMagic)
+                {
+                    PayBloodMagicCost(actor);
+                }
+                else if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost))
                 {
                     break;
                 }

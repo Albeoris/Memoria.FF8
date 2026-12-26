@@ -14,7 +14,7 @@ public sealed partial class BattleSession
     private bool BlocksAuthoredStatus(BattleCombatant recipient, uint current, uint incoming, bool battle)
     {
         BattleStatusTimingPolicy? policy = definition.StatusTimingPolicy;
-        if (policy?.StatusProtection?.Blocks(current, incoming, battle) == true)
+        if (BlocksGuardianStatus(recipient, incoming, battle) || policy?.StatusProtection?.Blocks(current, incoming, battle) == true)
         {
             return true;
         }
@@ -40,12 +40,43 @@ public sealed partial class BattleSession
     private const int NativeRegenTimer = 4;
     private const int NativeCurseTimer = 9;
 
-    private void InitializeTimedStatusRules(BattleCombatant actor)
+    private bool BlocksGuardianStatus(BattleCombatant actor, uint mask, bool battle)
+    {
+        return GuardianBattleRules.BlocksStatus(definition.ChronoGuard, definition.DeathGuard, (NativeSavedStatusBits(actor) & 0x40) != 0, mask, battle);
+    }
+
+    private void ApplyGuardianStatusProtection(BattleCombatant actor)
+    {
+        if (definition.ChronoGuard)
+        {
+            actor.NativeStatus1 &= ~0xEu;
+        }
+        if (BlocksGuardianStatus(actor, 0x400, battle: true))
+        {
+            actor.NativeStatus1 &= ~0x400u;
+        }
+    }
+
+    private short? AutoRegenDuration(BattleCombatant actor)
     {
         if (definition.StatusTimingPolicy?.AutoRegen is { } rule && rule.Applies(actor))
         {
-            actor.NativeStatus1 = (actor.NativeStatus1 & ~rule.ReplacesBattleStatusMask) | NativeRegenMask;
-            actor.NativeStatusTimers[NativeRegenTimer] = rule.Duration;
+            return rule.Duration;
+        }
+        return actor.AutoRegen ? NativeTimedStatusDuration(actor, NativeRegenTimer) : null;
+    }
+
+    private void InitializeTimedStatusRules(BattleCombatant actor)
+    {
+        ApplyGuardianStatusProtection(actor);
+        if (definition.StatusTimingPolicy?.AutoRegen is { } rule && rule.Applies(actor))
+        {
+            actor.NativeStatus1 &= ~rule.ReplacesBattleStatusMask;
+        }
+        if (AutoRegenDuration(actor) is short duration)
+        {
+            actor.NativeStatus1 |= NativeRegenMask;
+            actor.NativeStatusTimers[NativeRegenTimer] = duration;
         }
         if (definition.StatusTimingPolicy?.AutoStatuses is { IsDefaultOrEmpty: false } statuses)
         {
@@ -130,7 +161,7 @@ public sealed partial class BattleSession
         {
             mask &= ~NativeCurseMask;
         }
-        if (preservePermanent && policy?.AutoRegen?.Applies(actor) == true)
+        if (preservePermanent && (actor.AutoRegen || policy?.AutoRegen?.Applies(actor) == true))
         {
             mask &= ~NativeRegenMask;
         }

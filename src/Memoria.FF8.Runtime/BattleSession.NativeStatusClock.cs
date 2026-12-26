@@ -98,9 +98,9 @@ public sealed partial class BattleSession
                     // The action lane admits finished countdowns in roster order before its next command.
                     continue;
                 }
-                if (bit == NativeRegenTimer && definition.StatusTimingPolicy?.AutoRegen is { } autoRegen && autoRegen.Applies(actor))
+                if (bit == NativeRegenTimer && AutoRegenDuration(actor) is short duration)
                 {
-                    actor.NativeStatusTimers[bit] = autoRegen.Duration;
+                    actor.NativeStatusTimers[bit] = duration;
                     continue;
                 }
                 actor.NativeStatusTimers[bit] = -1111;

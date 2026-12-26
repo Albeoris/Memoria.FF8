@@ -62,10 +62,15 @@ public sealed partial class BattleSession
     {
         //48E830 resolves every random target/Cover mask before the first48FE20 formula consumes RNG.
         var plan = new (BattleCombatant[], BattleModelOwner?)[native.HitCount];
+        BattleCombatant? interceptor = null;
         for (int hit = 0; hit < plan.Length; hit++)
         {
             BattleCombatant[] targets = selectRecipients is null ? ResolveBattleTargets(command.TargetRequest) : selectRecipients();
-            plan[hit] = ResolveNativeCover(actor, command, native, targets);
+            if (hit == 0)
+            {
+                interceptor = TakeTaunt(actor, command, native, targets);
+            }
+            plan[hit] = interceptor is not null && targets is [{ IsPlayer: true }] ? ([interceptor], null) : ResolveNativeCover(actor, command, native, targets);
         }
         return plan;
     }

@@ -6,6 +6,10 @@ public sealed partial class BattleSession
 
     private static byte NativeHeaderCommand(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native)
     {
+        if (native.Command is EngineGuardianAbilities.SightUnseeingCommand or EngineGuardianAbilities.TauntCommand)
+        {
+            return 1;
+        }
         return NativeMagicInvocationSilenced(actor, command, native) || command.NativeDraw is { Failed: true } || NativeSpecialInvocationFailed(command, native) ? (byte)0 : command.IndependentGuardian?.Action?.Command == 244 && command.NativeQueuedCommand is 4 or 13 ? (byte)244 : command.NativeQueuedCommand ?? native.Command;
     }
 
@@ -81,7 +85,7 @@ public sealed partial class BattleSession
             {
                 GuardianEffectKind.Odin or GuardianEffectKind.Gilgamesh => 0,
                 GuardianEffectKind.Moomba => 11,
-                GuardianEffectKind.Angelo => ResolveNativeDispatchSequence(actor, 19, 0, (ushort)summon.Variant),
+                GuardianEffectKind.Angelo or GuardianEffectKind.Howl => ResolveNativeDispatchSequence(actor, 19, 0, checked((ushort)GuardianEffectRules.Source(summon).Action)),
                 GuardianEffectKind.Native when summon.Variant == 6 => 11,
                 _ => 14
             };

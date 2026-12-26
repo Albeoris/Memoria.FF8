@@ -791,6 +791,7 @@ public sealed partial class BattleSession
     private bool CanUseStrategicCommand(BattleCombatant actor, BattleAbility ability, byte nativeCommand)
     {
         return actor.Abilities.Contains(ability) && !IsPlayerCommandSealed(actor, nativeCommand) &&
+            (ability != BattleAbility.Magic || !UsesBloodMagic(actor.Id) || actor.CurrentHp > BattleBloodMagic.Cost(actor.MaximumHp)) &&
             (ability is not (BattleAbility.Magic or BattleAbility.Draw) || !HasStatus(actor, BattleStatusKind.Silence));
     }
 

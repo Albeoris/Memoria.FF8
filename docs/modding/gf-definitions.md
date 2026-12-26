@@ -52,6 +52,28 @@ A roster supports the original 16 slots and up to 16 new definitions across all 
 | `autoSummon` | `None` by default. Choose `Odin`, `Gilgamesh`, `Phoenix` or `Angelo` to give the GF an independent learned party toggle. The existing trigger conditions still apply. |
 | `mode`, `effects` | `Sequential` by default or `Random`. Include 1–16 actions for new GFs. Omit the list to retain a native attack. |
 | `damagePower` | Optional 1–255 for a manual Zantetsuken through GF. The hit deals damage and splits only the enemies it defeats. Omit this field to keep the original attack. Automatic Odin and Gilgamesh always use the original instant-death rules. |
+| `abilityKeys` | Engine abilities to learn with AP. Each key may occur once per GF. Specifying just keys on an original GF adds them to the existing tree. |
+| `finishBelowOrEqualPercent` | Optional 1–100 with `damagePower`. A damaging hit can finish a surviving target at or below this percentage of maximum HP. Zantetsuken immunity prevents the extra execution. |
+| `inheritSharedAbilities` | With the Gilgamesh unlock, inherit Odin’s learned abilities and partial AP for entries shared by both trees. |
+| `oncePerBattle` | Share a summon allowance across manual and automatic routes. For Phoenix this includes Phoenix Pinion. |
+| `requireLearnedLimit` | Only include learned Angelo techniques in GF selection. Wishing Star stays exclusive to Combine. |
+
+## Shared abilities
+
+Engine version 0.9.46 adds the following optional keys. For example, `"abilityKeys": ["memoria/auto-regen", "memoria/auto-revive"]` grants two studies. Any number of packages can use these keys on different GFs. The engine provides the cost and behavior. It assigns storage from free slots in the active catalog and saves the identity with the progress. Use the key in package data. Numeric extension slots are local to the active catalog.
+
+| Key | AP | Use |
+| --- | ---: | --- |
+| `memoria/auto-regen` | 200 | Equip to maintain Regen. |
+| `memoria/auto-revive` | 250 | Equip to revive once per battle with a small amount of HP. |
+| `memoria/chrono-guard` | 150 | Toggle on the GF to prevent Haste, Slow and Stop on both sides. |
+| `memoria/death-guard` | 150 | Toggle on the GF to prevent Zombie, Doom and instant death on both sides. Undead are exempt. |
+| `memoria/blood-magic` | 250 | Replaces Magic. Cast any accessible spell without spending stock or uses. Pay 30% of max HP after each cast, including healing, Drain and individual Double or Triple casts. The cost can cause KO. |
+| `memoria/hide` | 150 | Equip to hide behind the eligible ally with most current HP when critical. Uses the Cover eligibility and chance rules. |
+| `memoria/taunt` | 150 | Select an enemy and intercept its next single-target attack on the party. Takes priority over Hide and Cover. |
+| `memoria/sight-unseeing` | 150 | Strike with double damage while blinded and remove Blind. |
+
+Party guards require a conscious GF. Once learned they can be turned off in **GF → Learn**. The keys alone grant no items, drops or abilities to an unmodified game.
 
 ## Summons and acquisition
 
@@ -66,6 +88,9 @@ Each effect takes a `kind` and an optional integer `variant` that defaults to ze
 | MiniMog | 0, Moogle Dance | Mog’s Amulet recorded, MiniMog learned or PocketStation Mog available |
 | Moomba | 0, single-target attack | Friendship recorded |
 | Angelo | 0–3, the four Combine attacks | Rinoa joins the roster |
+| Howl | 0, GF-only party support | Use an existing unlock selector such as Angelo. |
+
+Howl uses the installed Invincible Moon presentation and sound. It picks a single effect for the party from Shell, Protect, Haste, Regen and Esuna. Only effects that can help at least one member enter the roll. Esuna removes harmful statuses. Howl is skipped if no effect qualifies.
 
 ## Progress and compatibility
 
@@ -83,6 +108,6 @@ Rinoa can summon Angelo through GF without a Limit turn. MiniMog summoned throug
 
 ## Extended Guardian Forces
 
-For a working example, install **Extended Guardian Forces** in the Mod Catalog. The [package definitions](https://github.com/Albeoris/Memoria.Mods/blob/main/mods/extended-guardians/gameplay/gf-definitions.json) give each GF Item, Magic, GF, Draw and Boost from the start, plus a small set of learnable abilities. Boost follows the selected attack’s damage formula. Support actions and attacks with fixed damage do not gain damage from Boost.
+For a working example, install **Extended Guardian Forces** in the Mod Catalog. The [package definitions](https://github.com/Albeoris/Memoria.Mods/blob/main/mods/extended-guardians/gameplay/gf-definitions.json) give each new GF the GF command, an individual ability tree and all SumMag and GFHP tiers. All except Angelo can learn Boost. Support actions and attacks with fixed damage do not gain damage from Boost.
 
-The vanilla random events are still available. To stop one, open its owner's **GF → Learn** page and turn off the learned automatic ability. Odin and Gilgamesh have separate settings. Rinoa can junction Angelo and choose GF to invoke one of the four Combine attacks at random.
+The original automatic triggers remain available in **GF → Learn**. Manual Odin can finish a susceptible enemy with up to 10% HP left after damage. Gilgamesh succeeds Odin. Phoenix can appear once per battle across all routes. Rinoa’s GF summon picks among learned Angelo techniques and eligible Howl. Wishing Star stays exclusive to Combine.

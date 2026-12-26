@@ -81,7 +81,7 @@ internal sealed partial class CrossoverGuestHostActions
             {
                 return choice;
             }
-            BattleLimitFamily? family = choice.GuardianSummon?.Attacks.Any(attack => attack.SummonEffect is { Kind: GuardianEffectKind.Angelo }) == true
+            BattleLimitFamily? family = choice.GuardianSummon?.Attacks.Any(attack => attack.SummonEffect is { Kind: GuardianEffectKind.Angelo or GuardianEffectKind.Howl }) == true
                 ? BattleLimitFamily.Combine
                 : ReadActionFamily(choice.Command, choice.NativeAction?.ActionId ?? 0);
             return family.HasValue && familyResourceFailures.TryGetValue(family.Value, out string? reason) ? choice with { RuleUnsupportedReason = reason } : choice;
@@ -90,7 +90,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private BattleLimitFamily? RetainedCastFamily(BattleNativeAction action)
     {
-        if (action.SummonEffect is { Kind: GuardianEffectKind.Angelo })
+        if (action.SummonEffect is { Kind: GuardianEffectKind.Angelo or GuardianEffectKind.Howl })
         {
             return BattleLimitFamily.Combine;
         }

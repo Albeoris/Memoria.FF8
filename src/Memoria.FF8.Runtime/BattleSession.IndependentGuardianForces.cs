@@ -7,6 +7,7 @@ public sealed record BattleIndependentGuardianInvocation(BattleNativeAction? Act
 public sealed partial class BattleSession
 {
     private const ushort GysahlGreensItem = 30;
+    private const ushort PhoenixPinionItem = 31;
 
     private bool IsIndependentGuardianSummon(BattleAbility ability, int actionId, BattleNativeAction? native)
     {
@@ -24,7 +25,11 @@ public sealed partial class BattleSession
 
     public bool IsGuardianCommandBlocked(BattleNativeAction? action)
     {
-        return IsPlayerGuardianInvocation(action) && IsGuardianFormBlockingSummons();
+        return IsPlayerGuardianInvocation(action) && (IsGuardianFormBlockingSummons() ||
+            action is { Command: 4, ActionId: PhoenixPinionItem } && LimitedGuardian(GuardianAutoSummon.Phoenix) is int id &&
+            (HasUsedGuardianForceSummon(id) || IsLimitedGuardianReserved(id) || guardianForceCasts.Values.Any(cast => cast.Command.ActionId == id) ||
+             actions.Any(command => command.Ability == BattleAbility.GuardianForce && command.ActionId == id) ||
+             ActiveAction is { Ability: BattleAbility.GuardianForce } active && active.ActionId == id));
     }
 
     private BattleNativeAction? IndependentGuardianItem(BattleAttackCommand command)
@@ -91,13 +96,7 @@ public sealed partial class BattleSession
 
     private byte IndependentSupportLevel(BattleNativeAction action)
     {
-        GuardianAutoSummon trigger = action switch
-        {
-            { Command: 245, ActionId: 0 } => GuardianAutoSummon.Odin,
-            { Command: 245, ActionId: 1 } => GuardianAutoSummon.Phoenix,
-            { Command: 245, ActionId: >= 7 and <= 10 } => GuardianAutoSummon.Gilgamesh,
-            _ => GuardianAutoSummon.None
-        };
+        GuardianAutoSummon trigger = GuardianBattleRules.AutomaticKind(action);
         if (definition.MagicVitals?.GetAutomaticGuardianId(trigger) is int id && guardianForces.GetValueOrDefault(id)?.Acquired == true)
         {
             return checked((byte)FindAction(BattleAbility.GuardianForce, id).Level);

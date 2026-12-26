@@ -84,7 +84,7 @@ public sealed partial class BattleSession
     {
         uint current = battle ? NativeBattleStatusBits(recipient) : NativeSavedStatusBits(recipient);
         bool invincibility = battle && mask == ActiveInvincibilityMask;
-        if ((current & mask) != 0 || BlocksAngelWingStatus(recipient, mask, battle) || invincibility && HasUsedInvincibility(recipient))
+        if ((current & mask) != 0 || BlocksGuardianStatus(recipient, mask, battle) || BlocksAngelWingStatus(recipient, mask, battle) || invincibility && HasUsedInvincibility(recipient))
         {
             return false;
         }
@@ -105,14 +105,7 @@ public sealed partial class BattleSession
             int bit = System.Numerics.BitOperations.TrailingZeroCount(mask);
             if (bit < 14)
             {
-                NativeBattleStatusRules rules = definition.NativeStatusRules ?? throw new NotSupportedException("Native timed status requires its installed duration table and actual saved battle-speed byte.");
-                if (rules.Durations.IsDefault || rules.Durations.Length != 14)
-                {
-                    throw new InvalidDataException("Native status duration table requires exactly fourteen original bytes.");
-                }
-                BattleStatusDurationRule? timing = definition.StatusTimingPolicy?.StatusDuration;
-                byte duration = !recipient.IsPlayer && timing is { EnemyDurations.IsDefaultOrEmpty: false } ? timing.EnemyDurations[bit] : rules.Durations[bit];
-                recipient.NativeStatusTimers[bit] = timing?.Apply(rules.BattleSpeed, duration) ?? unchecked((short)(4 * (rules.BattleSpeed + 1) * duration));
+                recipient.NativeStatusTimers[bit] = NativeTimedStatusDuration(recipient, bit);
             }
             recipient.NativeStatus1 |= mask;
             recipient.ReceivedInvincibility |= invincibility;
@@ -146,6 +139,18 @@ public sealed partial class BattleSession
             }
         }
         return true;
+    }
+
+    private short NativeTimedStatusDuration(BattleCombatant recipient, int bit)
+    {
+        NativeBattleStatusRules rules = definition.NativeStatusRules ?? throw new NotSupportedException("Native timed status requires its installed duration table and actual saved battle-speed byte.");
+        if (rules.Durations.IsDefault || rules.Durations.Length != 14)
+        {
+            throw new InvalidDataException("Native status duration table requires exactly fourteen original bytes.");
+        }
+        BattleStatusDurationRule? timing = definition.StatusTimingPolicy?.StatusDuration;
+        byte duration = !recipient.IsPlayer && timing is { EnemyDurations.IsDefaultOrEmpty: false } ? timing.EnemyDurations[bit] : rules.Durations[bit];
+        return timing?.Apply(rules.BattleSpeed, duration) ?? unchecked((short)(4 * (rules.BattleSpeed + 1) * duration));
     }
 
     private int DeathResistanceBonus(BattleCombatant recipient)

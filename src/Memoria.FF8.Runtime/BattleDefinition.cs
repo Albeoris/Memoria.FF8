@@ -138,6 +138,9 @@ public sealed record BattleCombatantDefinition
     public int InitialAtb { get; init; }
     public int? WeaponId { get; init; }
     public string? WeaponName { get; init; }
+    public bool AutoRegen { get; init; }
+    public bool AutoRevive { get; init; }
+    public bool Hide { get; init; }
     public int[] EquipmentIds { get; init; } = [];
     public BattleAbility[] Abilities { get; init; } = [BattleAbility.Attack];
     public ImmutableArray<BattleNativeCommandBinding> NativeCommands { get; init; } = [];
@@ -302,6 +305,8 @@ public sealed record BattleDefinition
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
     public NativeBattleCommandVariant[]? NativeCommandVariants { get; init; }
     public ImmutableDictionary<byte, byte> WeaponSetupAttackTypes { get; init; } = ImmutableDictionary<byte, byte>.Empty;
+    public bool ChronoGuard { get; init; }
+    public bool DeathGuard { get; init; }
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }
@@ -448,11 +453,19 @@ public sealed record BattleEvent(long Frame, string Kind, string? ActorId, strin
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsAutomaticActionTitle { get; init; }
 }
+public enum BattleAutoReviveState
+{
+    Ready,
+    Pending,
+    Spent
+}
+
 public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {
     public byte[] DrawnMagicIds { get; init; } = [];
     public byte? LimitTurnCrisis { get; init; }
     public bool ReceivedInvincibility { get; init; }
+    public BattleAutoReviveState AutoReviveState { get; init; }
     public NativeBattleAtbState? NativeAtb { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeRearFacingFreeze? NativeRearFacingFreeze { get; init; }
@@ -568,6 +581,7 @@ public sealed record BattleSnapshot
     [JsonIgnore]
     internal BattlePreviousTarget? NativeLastAllocatedTarget { get; init; }
     public NativeBattleScriptState NativeScriptState { get; init; } = new();
+    public Dictionary<string, string> Taunts { get; init; } = [];
     public BattleNativeLimitState[] NativeLimits { get; init; } = [];
     public BattleNativeSlotsDeal? PendingSlotsDeal { get; init; }
     public BattleGuardianForceVital[] GuardianForces { get; init; } = [];
@@ -603,6 +617,7 @@ public sealed partial class BattleCombatant
 
     internal NativeBattleBarrierHits NativeBarrierHits { get; set; }
     internal bool ReceivedInvincibility { get; set; }
+    internal BattleAutoReviveState AutoReviveState { get; set; }
     internal short[] NativeStatusTimers { get; }
     internal byte[] MutableNativeStatusResistances { get; private set; }
 
@@ -932,6 +947,9 @@ public sealed partial class BattleCombatant
     public IReadOnlyList<int> DrawGuardianForces => nativeDrawSlots.Where(slot => slot.Id >= 64).Select(slot => slot.Id - 64).ToArray();
     public int? WeaponId => definition.WeaponId;
     public string? WeaponName => definition.WeaponName;
+    public bool AutoRegen => definition.AutoRegen;
+    public bool AutoRevive => definition.AutoRevive;
+    public bool Hide => definition.Hide;
     public IReadOnlyList<int> EquipmentIds => Array.AsReadOnly(definition.EquipmentIds);
     public IReadOnlyList<BattleAbility> Abilities => Array.AsReadOnly(definition.Abilities);
     public int Atb

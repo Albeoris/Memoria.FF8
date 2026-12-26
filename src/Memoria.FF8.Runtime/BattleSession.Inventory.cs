@@ -64,7 +64,11 @@ public sealed partial class BattleSession
         {
             int spell = command.NativeAction?.ActionId ?? command.ActionId;
             //486A10 returns FF on the last debit;485610 then skips the affinity loop.
-            if (command.MagicReservationId is not null)
+            if (command.Ability == BattleAbility.Magic && UsesBloodMagic(actor.Id))
+            {
+                PayBloodMagicCost(actor);
+            }
+            else if (command.MagicReservationId is not null)
             {
                 CommitMagicReservation(command.MagicReservationId);
                 continueAffinity = magicVitals?.MagicSystem.InfiniteMagic == true || actor.MagicStocks.Any(stock => stock.Id == spell && stock.Count > 0);

@@ -10,10 +10,14 @@ internal sealed record CrossoverGuestGuardianCharge(int Caster, ushort Ability, 
     // When queued, this is the resolved attack. During a sequence it advances only after the host has settled the previous hit.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int AttackIndex { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public GuardianHowl? Howl { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FollowingAttack { get; init; }
 
     public CrossoverGuestGuardianCharge? Following(BattleGuardianSummon? summon)
     {
-        return summon?.CanContinue(AttackIndex + 1) == true ? this with { Queued = false, AttackIndex = AttackIndex + 1 } : null;
+        return summon?.CanContinue(AttackIndex + 1) == true ? this with { Queued = false, AttackIndex = AttackIndex + 1, Howl = null, FollowingAttack = true } : null;
     }
 }
 
@@ -90,7 +94,8 @@ internal sealed record CrossoverGuestGuardianProgress(ImmutableArray<BattleGuard
     public bool AllowsAutomaticSummon(NativeCharacterVitals vitals, GuardianAutoSummon kind)
     {
         return vitals.GetAutomaticGuardianId(kind) is not int id ||
-            GuardianAcquired(vitals, id) && GuardianHp(vitals, id) != 0 && !vitals.GuardianForces[id].AutoSummonDisabled;
+            GuardianAcquired(vitals, id) && GuardianHp(vitals, id) != 0 && !vitals.GuardianForces[id].AutoSummonDisabled &&
+            (vitals.GetGuardianDefinition(id)?.OncePerBattle != true || (Summoned & (1u << id)) == 0);
     }
 
     public CrossoverGuestGuardianProgress WithDrawnGuardian(CrossoverGuestDrawnGuardian draw)
@@ -167,9 +172,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         return IsGuardianForceAbility(ability) && NativeAbility(ability).SummonEffect is { Kind: GuardianEffectKind.Phoenix };
     }
 
+    public bool FinishesGuardianForceTarget(ushort ability, uint hp, uint maximumHp, int damage)
+    {
+        // The host checks its own removal protections after projecting the numeric hit.
+        return IsGuardianForceAbility(ability) && encounter.Working.GetGuardianDefinition(GuardianId(ability))?.FinishBelowOrEqualPercent is int threshold &&
+            NativeAbility(ability).SplitOnDefeat && GuardianBattleRules.CanFinish(hp, maximumHp, damage, threshold, 0);
+    }
+
+    private int? LimitedSupportGuardian(GuardianAutoSummon kind)
+    {
+        return encounter.Working.GetAutomaticGuardianId(kind) is int id && encounter.Working.GetGuardianDefinition(id)?.OncePerBattle == true ? id : null;
+    }
+
     private static int GuardianId(ushort ability) => (ability & 255) - 64;
 
-    private string? GuardianUnavailableReason(ushort ability)
+    private string? GuardianUnavailableReason(ushort ability, BattleGuardianSummon? summon = null)
     {
         int id = GuardianId(ability);
         if (encounter.GuardianProgress.GuardianHp(encounter.Working, id) == 0)
@@ -180,9 +197,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         {
             return "A Guardian Force is already being summoned.";
         }
-        if (encounter.GuardianCharge is null && (encounter.GuardianProgress.Summoned & (1u << id)) != 0)
+        if (encounter.GuardianCharge is null && ((encounter.GuardianProgress.Summoned & (1u << id)) != 0 ||
+            LimitedSupportGuardian(GuardianAutoSummon.Phoenix) == id && (encounter.PhoenixUnlockedByPinion || encounter.Items?.AllPending.Any(item => item.Selection.ItemId == PhoenixPinion) == true)))
         {
             return "This Guardian Force has already been summoned in this battle.";
+        }
+        if (encounter.GuardianCharge is null && summon is not null && !summon.CanSelectAttack(originLimitProgress?.AngeloFlags ?? 0, IsGuardianAttackEffective))
+        {
+            return "This Guardian Force has no available effect.";
         }
         return encounter.GuardianProgress.Compatibility(encounter.Working, kit.RecordRow)?.Length == encounter.Working.GuardianForces.Length ? null : "Summoning requires this character's saved Guardian Force compatibility.";
     }
@@ -190,8 +212,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
     public bool StartGuardianForceCharge(ushort ability, ushort targets, bool group)
     {
         if (!IsGuardianForceAbility(ability) || encounter.GuardianCharge is not null || host.IsGuestAutomaticSummonOccupied || ProcessActive ||
-            ReadNativeAbilities().SingleOrDefault(choice => choice.Key == ability) is not { RuleUnsupportedReason: null, Command: 254 } ||
-            GuardianUnavailableReason(ability) is not null)
+            ReadNativeAbilities().SingleOrDefault(choice => choice.Key == ability) is not { RuleUnsupportedReason: null, Command: 254 } guardian ||
+            GuardianUnavailableReason(ability, guardian.GuardianSummon) is not null)
         {
             return false;
         }
@@ -241,14 +263,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         }
         CrossoverGuestAbility choice = GuardianAbility(charge.Ability);
         BattleGuardianSummon? summon = choice.GuardianSummon;
-        int index = summon?.SelectAttackIndex(charge.AttackIndex, () => nextRandomByte()) ?? 0;
+        int index = charge.AttackIndex;
         while (true)
         {
-            BattleNativeAction action = summon is null ? choice.NativeAction! : summon.Attacks[index];
+            GuardianAttackSelection? selection = summon?.SelectAvailableAttack(index, originLimitProgress?.AngeloFlags ?? 0, IsGuardianAttackEffective, () => nextRandomByte());
+            if (summon is not null && selection is null)
+            {
+                encounter.GuardianCharge = null;
+                return null;
+            }
+            index = selection?.Index ?? 0;
+            BattleNativeAction action = selection?.Resolve(summon!) ?? choice.NativeAction!;
             (ushort targets, bool group) = SelectGuardianTargets(action, charge, nextRandomByte);
             if (targets != 0)
             {
-                encounter.GuardianCharge = charge with { Queued = true, AttackIndex = index };
+                encounter.GuardianCharge = charge with { Queued = true, AttackIndex = index, Howl = selection?.Howl };
                 return new(charge.Ability, targets, group);
             }
             // The first step needs a target to start. Later steps may lose their targets to a previous hit.
@@ -259,6 +288,36 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
             }
             index++;
         }
+    }
+
+    private bool IsGuardianAttackEffective(BattleNativeAction attack)
+    {
+        if (attack.SummonEffect?.Kind != GuardianEffectKind.Howl)
+        {
+            return true;
+        }
+        foreach (Ff7BattleActorState target in host.Actors)
+        {
+            int slot = target.Actor.Slot;
+            if (slot >= 3 || TargetSelectionUnsupportedReason(attack.TargetFlags!.Value, target, AllowsPetrifiedTarget(attack)) is not null)
+            {
+                continue;
+            }
+            uint battle = host.GetOriginBattleStatuses(slot);
+            if (attack.AttackType == 3)
+            {
+                if (BattleMagicRecoveryRules.ReadNativeStatusRemoval(attack, host.GetOriginSavedStatuses(slot), battle) != default)
+                {
+                    return true;
+                }
+                continue;
+            }
+            if ((battle & (attack.Statuses1 | 0x800)) == 0 && !host.IsGuestStatusBlocked(slot, Ff7GuestBattleStatuses.ToHostStatuses(0, attack.Statuses1)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private (ushort Targets, bool Group) SelectGuardianTargets(BattleNativeAction action, CrossoverGuestGuardianCharge charge, Func<byte> nextRandomByte)
@@ -340,11 +399,16 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
 
     private void CompleteGuardianAffinity(BattleNativeAction? action, bool drawn)
     {
+        GuardianAutoSummon trigger = action is not null && IsPhoenixPinion(action) ? GuardianAutoSummon.Phoenix : GuardianBattleRules.AutomaticKind(action);
+        if (LimitedSupportGuardian(trigger) is int owner)
+        {
+            encounter.GuardianProgress = encounter.GuardianProgress with { Summoned = encounter.GuardianProgress.Summoned | (1u << owner) };
+        }
         if (action is null || action.Command is not (2 or 6 or 254) || action.Command == 6 && !drawn)
         {
             return;
         }
-        if (action.Command == 254 && GuardianCharge is { AttackIndex: > 0 } charge && GuardianAbility(charge.Ability).GuardianSummon?.Mode == GuardianEffectMode.Sequential)
+        if (action.Command == 254 && GuardianCharge is { FollowingAttack: true })
         {
             return;
         }
@@ -362,7 +426,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
                 progress = progress with { Affinity = origin.SequenceEqual(after) ? affinity : affinity.Add(new(row, origin.ToArray(), after)) };
             }
         }
-        if (action.Command == 254 && encounter.GuardianOncePerBattle)
+        if (action.Command == 254 && (encounter.GuardianOncePerBattle || encounter.Working.GetGuardianDefinition(action.ActionId - 64)?.OncePerBattle == true))
         {
             progress = progress with { Summoned = progress.Summoned | (1u << (action.ActionId - 64)) };
         }

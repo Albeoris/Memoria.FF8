@@ -63,6 +63,10 @@ public sealed record NativeGuardianForceVital([property: JsonRequired] uint Expe
     public bool AlertDisabled { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RareItemDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ChronoGuardDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DeathGuardDisabled { get; init; }
     public NativeGuardianForceOpaqueBytes? NativeOpaqueBytes { get; init; }
     public GuardianForceProgression? Progression { get; init; }
     public GuardianForceCompatibilityProjection? LastProjection { get; init; }

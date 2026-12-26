@@ -7,6 +7,25 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ExtendedGuardianBattleTests
 {
     [Theory]
+    [InlineData(0x40u)]
+    [InlineData(0x20u)]
+    [InlineData(2u)]
+    [InlineData(0x10u)]
+    [InlineData(0u)]
+    public void HowlSelectsOnlyTheMissingBuffOrRemovesAilmentsAcrossTheParty(uint missing)
+    {
+        Run(new GuardianDefinition
+        {
+            Id = "tests/howl",
+            Name = "Howl",
+            Character = 4,
+            RequireLearnedLimit = true,
+            Mode = missing == 0 ? GuardianEffectMode.Sequential : GuardianEffectMode.Random,
+            Effects = [new(GuardianEffectKind.Angelo, 2), new(GuardianEffectKind.Howl)]
+        }, howlMissing: missing);
+    }
+
+    [Theory]
     [InlineData(GuardianEffectKind.Gilgamesh, 7)]
     [InlineData(GuardianEffectKind.Gilgamesh, 8)]
     [InlineData(GuardianEffectKind.Gilgamesh, 9)]
@@ -31,6 +50,18 @@ public sealed class ExtendedGuardianBattleTests
         Run(new GuardianDefinition { Id = "tests/manual", Name = "Manual", Effects = [new(kind, variant)], DamagePower = 90 }, maximumDamage: 8);
     }
 
+    [Fact]
+    public void ChargedOdinOnlyFinishesUnprotectedTargetsBelowTheThreshold()
+    {
+        Run(new GuardianDefinition { Id = "tests/blade", Name = "Blade", Effects = [new(GuardianEffectKind.Odin)], DamagePower = 90, FinishBelowOrEqualPercent = 10 }, maximumDamage: 8);
+    }
+
+    [Fact]
+    public void ChargedPhoenixRevivesAndSpendsTheAllowanceForAllRoutes()
+    {
+        Run(new GuardianDefinition { Id = "tests/rebirth", Name = "Rebirth", Effects = [new(GuardianEffectKind.Phoenix)], AutoSummon = GuardianAutoSummon.Phoenix, OncePerBattle = true });
+    }
+
     [Theory]
     [InlineData(GuardianEffectMode.Random)]
     [InlineData(GuardianEffectMode.Sequential)]
@@ -51,11 +82,15 @@ public sealed class ExtendedGuardianBattleTests
         Run(new GuardianDefinition { Id = "tests/last", Name = "Last", Effects = [new(GuardianEffectKind.Boko)], Learned = [20, 21, 22, 23], Abilities = [91], SummonAffinity = 250 }, 31, learnedBoost: false);
     }
 
-    private static void Run(GuardianDefinition definition, int guardianId = 16, bool learnedBoost = true, int? maximumDamage = null)
+    private static void Run(GuardianDefinition definition, int guardianId = 16, bool learnedBoost = true, int? maximumDamage = null, uint? howlMissing = null)
     {
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
         GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory());
+        if (howlMissing.HasValue)
+        {
+            field = field with { LimitProgress = field.LimitProgress! with { AngeloFlags = 0x10 } };
+        }
         if (maximumDamage is int cap)
         {
             field = field with { GameplayPreferences = field.GameplayPreferences with { Tuning = field.GameplayPreferences.Tuning with { MaximumDamage = cap } } };
@@ -96,6 +131,38 @@ public sealed class ExtendedGuardianBattleTests
         BattleCombatant[] enemies = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable).ToArray();
         BattleActionDefinition action = Assert.Single(battle.ActionDefinitions, candidate => candidate.Ability == BattleAbility.GuardianForce && candidate.Id == guardianId);
         BattleGuardianSummon plan = Assert.IsType<BattleGuardianSummon>(action.GuardianSummon);
+        BattleCombatant[] allies = battle.Combatants.Where(actor => actor.IsPlayer && actor.IsActive && actor.IsAlive).ToArray();
+        const uint buffs = 0x72;
+        if (howlMissing is uint missing)
+        {
+            Assert.True(plan.RequireLearnedLimit);
+            Assert.True(allies.Length > 1);
+            foreach (BattleCombatant ally in allies)
+            {
+                ally.NativeStatus0 = 0;
+                ally.NativeStatus1 = buffs;
+                for (int bit = 0; bit < 14; bit++)
+                {
+                    if ((buffs & (1u << bit)) != 0)
+                    {
+                        ally.NativeStatusTimers[bit] = -1111;
+                    }
+                }
+            }
+            Assert.False(battle.CanSelectExpandedGuardianForce(caster.Id, guardianId));
+            foreach (BattleCombatant ally in allies)
+            {
+                if (missing == 0)
+                {
+                    ally.NativeStatus0 = 8;
+                }
+                else
+                {
+                    ally.NativeStatus1 &= ~missing;
+                    ally.NativeStatusTimers[System.Numerics.BitOperations.TrailingZeroCount(missing)] = 0;
+                }
+            }
+        }
         Assert.True(battle.CanSelectExpandedGuardianForce(caster.Id, guardianId));
         Assert.Equal(learnedBoost, action.NativeGuardianBoostAvailable);
         int survivorHp = 0;
@@ -104,6 +171,14 @@ public sealed class ExtendedGuardianBattleTests
             Assert.True(action.NativeAction!.SplitOnDefeat);
             Assert.Equal(definition.DamagePower, action.NativeAction.Power);
             enemies[0].CurrentHp = 1;
+            if (definition.FinishBelowOrEqualPercent.HasValue)
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    enemies[i].CurrentHp = maximumDamage.Value + enemies[i].MaximumHp / 10;
+                    enemies[i].MutableNativeStatusResistances[24] = i == 0 ? (byte)199 : (byte)200;
+                }
+            }
             survivorHp = enemies[1].CurrentHp;
             Assert.True(survivorHp > maximumDamage.Value);
         }
@@ -163,15 +238,30 @@ public sealed class ExtendedGuardianBattleTests
                     }
                     Assert.Equal(64 + guardianId, header.Slot.Action);
                     attacks.Add(header.Slot);
+                    if (howlMissing.HasValue)
+                    {
+                        resumed = battle.ForkForContinuation();
+                    }
                 }
             }
         }
         Assert.Single(battle.Events.Skip(start), entry => entry.ActorId == casterId && entry.Kind == "ActionComplete");
         Assert.Equal(definition.Compatibility - definition.SummonAffinity, caster.GuardianForceCompatibility![guardianId]);
         Assert.Equal(gil, battle.Capture().NativeGil!.Gil);
-        Assert.Equal(definition.Mode == GuardianEffectMode.Random ? 1 : plan.Attacks.Length, attacks.Count);
+        Assert.Equal(definition.Mode == GuardianEffectMode.Random || howlMissing.HasValue ? 1 : plan.Attacks.Length, attacks.Count);
         Assert.All(attacks, header => Assert.Contains(plan.Attacks, attack => attack.MagicId == header.Effect));
         Assert.Equal(learnedBoost && attacks.Any(header => header.PresentationData!.ImmediateGuardianContacts == false), pressed);
+        if (howlMissing.HasValue)
+        {
+            Assert.Equal(GuardianEffectKind.Howl, Assert.Single(attacks).PresentationData!.SummonEffect!.Kind);
+            Assert.NotNull(resumed);
+            foreach (BattleCombatant ally in allies)
+            {
+                Assert.Equal(buffs, ally.NativeStatus1 & (buffs | 0x800));
+                Assert.Equal(0, ally.NativeStatus0 & 8);
+                Assert.Equal(battle.ReadStatusPresentation(ally.Id), resumed.ReadStatusPresentation(ally.Id));
+            }
+        }
         if (kind == GuardianEffectKind.Moomba)
         {
             Assert.True(enemies[enemyIndex].CurrentHp < targetHp);
@@ -179,6 +269,14 @@ public sealed class ExtendedGuardianBattleTests
         if (kind == GuardianEffectKind.Phoenix)
         {
             Assert.True(battle.Combatants.Single(actor => actor.Id == "party-1").IsAlive);
+            if (definition.OncePerBattle)
+            {
+                BattleSession restored = battle.ForkForContinuation();
+                Assert.True(restored.HasUsedGuardianForceSummon(guardianId));
+                Assert.False(restored.CanSelectExpandedGuardianForce(caster.Id, guardianId));
+                BattleActionDefinition pinion = Assert.Single(restored.ActionDefinitions, candidate => candidate.Ability == BattleAbility.Item && candidate.Id == 31);
+                Assert.True(restored.IsGuardianCommandBlocked(pinion.NativeAction));
+            }
         }
         if (kind == GuardianEffectKind.MiniMog)
         {
