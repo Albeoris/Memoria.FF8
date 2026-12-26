@@ -128,18 +128,8 @@ public static partial class WorldTests
         // Use the short alternate-character world script to isolate each controller from boarding quests.
         for (byte profile = 1; profile <= 9; profile++)
         {
-            byte[] globals = new byte[2048];
-            globals[190] = profile;
-            BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(64), 311341);
-            BinaryPrimitives.WriteInt16LittleEndian(globals.AsSpan(67), -864);
-            BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(69), -191812);
-            globals[72] = 28;
-            Ff9Session session = StartField(resources, 9002, 2540, globals);
-            Advance(session, game => game.State.Frame >= 10, 20);
-            Require(session.State.UserControl && session.Progress.World?.Control == profile, "world controller selection");
+            Ff9Session session = Vehicle(resources, profile);
             FieldActor actor = session.State.Actors[session.Machine.ControlId];
-            actor.Index = profile <= 5 ? profile + 2 : profile + 1;
-            actor.Direction = 0;
             actor.Position = profile == 7 ? new Vector3(1056 * 256, 180, -32 * 256) : new Vector3(1200 * 256, -1030, -759 * 256);
             Vector3 origin = actor.Position;
             for (int i = 0; i < 6; i++)

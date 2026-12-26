@@ -252,7 +252,7 @@ internal sealed partial class Ff9Scene
             string cost = choice.Kind switch
             {
                 BattleActionKind.Spell => $"{choice.Cost} MP",
-                BattleActionKind.Item => $"× {choice.Count}",
+                BattleActionKind.Item or BattleActionKind.Throw => $"× {choice.Count}",
                 _ => ""
             };
             bool cursor = i == battle.ChoiceIndex;
@@ -274,8 +274,8 @@ internal sealed partial class Ff9Scene
     {
         return kind switch
         {
-            BattleActionKind.Item when ability >= 0 => progress.ItemName(resources, ability),
-            BattleActionKind.Spell when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
+            BattleActionKind.Item or BattleActionKind.Throw when ability >= 0 => progress.ItemName(resources, ability),
+            BattleActionKind.Spell or BattleActionKind.Steal when (uint)ability < resources.AbilityNames.Count => FieldMessages.PlainText(resources.AbilityNames[ability]),
             BattleActionKind.Attack => FieldMessages.PlainText(resources.CommandNames[1]),
             BattleActionKind.Defend => FieldMessages.PlainText(resources.CommandNames[4]),
             _ => "—"

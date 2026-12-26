@@ -1,7 +1,7 @@
 float2 ViewportSize;
 float4 MaterialParameters; // texture present, selects alpha, alpha multiplier, positive depth mapping
 float2 ActorOpacityParameters; // opacity, replace native alpha after coverage test
-float2 CoverageParameters; // weight RGB by alpha, minimum covered color
+float3 CoverageParameters; // weight RGB by alpha, minimum covered color, signed additive tint
 float4 AlphaParameters; // minimum, maximum, minimum reciprocal W, source RGB multiplier
 float NativeAlternatePaletteScale; // zero for the original texels, otherwise native alpha scale
 float4 NativePcCaptureMaximum;
@@ -12,7 +12,7 @@ float4 FogParameters; // start, end, perspective depth, optional inverse focal l
 float4 FogHeight; // world up in camera YZ, eye height above plane, half density
 float2 FogRadial;
 float4 DetailUv; // scale and offset relative to the primary texture
-float3 DetailParameters; // projected range, strength, near brightness
+float4 DetailParameters; // projected range, strength, near brightness, luminance mode
 float4 TextureFilters0;
 float4 TextureFilters4;
 float3 FogColor;
@@ -618,13 +618,21 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting, bool nativePcTail, bo
         }
         clip(texel.a - AlphaParameters.x);
         clip(AlphaParameters.y - texel.a);
-        color.rgb *= texel.rgb;
+        color.rgb = CoverageParameters.z > 0 ? texel.rgb + color.rgb - 0.5 : texel.rgb * color.rgb;
         if (detail)
         {
             float2 detailUv = interpolatedUv * DetailUv.xy + DetailUv.zw;
             float3 layer = SourceTexture7.Sample(TextureSampler7, detailUv).rgb;
-            float weight = saturate(input.Uv.z * DetailParameters.x);
-            color.rgb *= lerp(1, layer, weight * DetailParameters.y) * lerp(1, DetailParameters.z, weight);
+            if (DetailParameters.w > 0)
+            {
+                float luminance = dot(color.rgb, float3(0.2126, 0.7152, 0.0722));
+                color.rgb = luminance * lerp(1, layer, DetailParameters.y);
+            }
+            else
+            {
+                float weight = saturate(input.Uv.z * DetailParameters.x);
+                color.rgb *= lerp(1, layer, weight * DetailParameters.y) * lerp(1, DetailParameters.z, weight);
+            }
         }
         color.a = MaterialParameters.y > 0 ? texel.a : texel.a * color.a;
     }

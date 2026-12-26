@@ -62,6 +62,10 @@ public readonly record struct FieldLight(Vector3 Position, byte Red, byte Green,
 
 public sealed record FieldBackground(int X, int Y, int Depth, int DepthShift, IReadOnlyList<FieldCamera> Cameras, IReadOnlyList<FieldOverlay> Overlays, IReadOnlyList<FieldAnimation> Animations, IReadOnlyList<FieldLight> Lights)
 {
+    // The overlay register wraps as a word. Its transform uses the signed
+    // local coordinate before inheriting the scene origin and tile offsets.
+    public int OverlayDepth(int register) => Depth + unchecked((short)register);
+
     public static FieldBackground Parse(ReadOnlySpan<byte> data)
     {
         FieldData field = new(data, 52);

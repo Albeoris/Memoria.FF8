@@ -5,6 +5,12 @@ namespace Memoria.FF9.Resources;
 
 public sealed partial class Ff9Resources
 {
+    public UnityTexture2D ReadBattleDetail()
+    {
+        UnityArchive embedded = Archive(Path.Combine(data, "resources.assets"));
+        return embedded.ReadTexture2D(Find(embedded, "embeddedasset/battlemap/detailtexture"));
+    }
+
     private Dictionary<int, UnityObject>? characterModels;
 
     public string BattleBackground(int battleId)

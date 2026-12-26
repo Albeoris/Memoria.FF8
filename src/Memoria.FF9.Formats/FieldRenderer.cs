@@ -84,7 +84,7 @@ public static class FieldRenderer
                 int y = checked((background.Y + pose.Y + sprite.Y) * Scale);
                 if (x > -Tile && x < width && y > -Tile && y < height)
                 {
-                    tiles.Add(new DrawTile(sprite, x, y, checked(background.Depth + pose.Depth + sprite.Depth)));
+                    tiles.Add(new DrawTile(sprite, x, y, checked(background.OverlayDepth(pose.Depth) + sprite.Depth)));
                 }
             }
         }

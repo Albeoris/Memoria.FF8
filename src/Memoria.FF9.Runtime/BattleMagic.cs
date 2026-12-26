@@ -7,8 +7,9 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Battle
 {
     // Negative values restore HP. A null result means the program missed.
-    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability)
+    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage)
     {
+        mpDamage = null;
         switch (ability.Program)
         {
             case 9:
@@ -95,6 +96,10 @@ public sealed partial class Ff9Battle
                     target.Mp -= Math.Min(9999, _random.Word() % target.Mp);
                 }
                 return 0;
+            case 37:
+                int divisor = actor.Supports(SupportAbility.PowerUp) ? 50 : 100;
+                mpDamage = -(target.MaxMp * ability.Power / divisor);
+                return -(target.MaxHp * ability.Power / divisor);
             case 43:
                 if (ability.Power == 0)
                 {
@@ -102,13 +107,41 @@ public sealed partial class Ff9Battle
                 }
                 target.Strength = Math.Min(99, target.Strength + target.Strength / ability.Power);
                 return 0;
+            case 46:
+                if (actor.Member?.Equipment[0] is not (>= 7 and <= 15))
+                {
+                    return null;
+                }
+                uint effect = _catalog.AddedStatuses[actor.Weapon!.AddedStatus];
+                if ((effect & (uint)BattleCondition.Death) != 0 && target.Has(BattleCondition.EasyKill))
+                {
+                    return null;
+                }
+                return AlterStatus(target, effect) ? 0 : null;
+            case 53:
+                if (actor.Hp % 10 != 7)
+                {
+                    return 1;
+                }
+                return (_random.Byte() % 4) switch
+                {
+                    0 => 7,
+                    1 => 77,
+                    2 => 777,
+                    _ => 7777
+                };
             case 59:
                 if (target.Has(BattleCondition.EasyKill))
                 {
                     return null;
                 }
-                ScannedSlot = target.Slot;
-                _messageDuration = 60;
+                Inspect(target, detectItems: false);
+                return 0;
+            case 60:
+                if (!target.IsPlayer)
+                {
+                    Inspect(target, detectItems: true);
+                }
                 return 0;
             case 63:
             {
@@ -125,6 +158,8 @@ public sealed partial class Ff9Battle
             }
             case 64:
                 return 0;
+            case 67:
+                return Math.Min(9999, _progress.StealCount * actor.Dexterity / 2);
             case 88:
                 BattlePerformance source = Performance ?? throw new InvalidOperationException("Self-destruct requires an active command.");
                 source.Sacrifice ??= actor.Hp;

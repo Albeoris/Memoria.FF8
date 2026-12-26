@@ -83,7 +83,7 @@ public sealed partial class Ff9Resources
         int[] water = reader.Values("UInt32");
         reader.Field(ILOpCode.Stsfld, "w_movementWaterStatus");
         WorldLiteralReader motion = new(pe);
-        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds(), motion.Destinations());
+        return new WorldTables(zones, offsets, thresholds, motion.Controllers(), motion.Actors(), motion.Sink(), Mask(ground), Mask(water), motion.Cameras(), motion.Forms(), motion.Weather(), motion.Sounds(), motion.Destinations(), motion.Landmarks(reader));
 
         static ulong Mask(int[] parts)
         {
@@ -94,7 +94,7 @@ public sealed partial class Ff9Resources
 
 public sealed record WorldSound(int Attributes, IReadOnlyList<int> Ids);
 
-internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations);
+internal sealed record WorldTables(int[] Zones, int[] ZoneOffsets, int[] Thresholds, WorldMotionProfile[] Controllers, WorldActorProfile[] Actors, int[] Sink, ulong Ground, ulong Water, WorldCameraTable Cameras, WorldFormTable Forms, WorldWeather[] Weather, Dictionary<int, WorldSound> Sounds, WorldDestination[][] Destinations, WorldLandmarks Landmarks);
 
 public sealed record WorldBlock(int Column, int Row, bool IsSea, bool Switchable, IReadOnlyList<WorldMesh> FirstForm, IReadOnlyList<WorldMesh> SecondForm)
 {
@@ -111,6 +111,9 @@ public sealed partial class WorldResources
     private readonly WorldTables tables;
     private readonly WorldEncounter[] encounters;
 
+    public WorldLandmarks Landmarks => tables.Landmarks;
+    public int ActiveForms { get; }
+    public bool TwisterActive => Disc == 1 && (ActiveForms & (1 << 5)) == 0;
     public IReadOnlySet<int> AlteredBlocks { get; }
     public IReadOnlyList<WorldMotionProfile> Controllers => tables.Controllers;
     public IReadOnlyList<WorldActorProfile> Actors => tables.Actors;
@@ -134,7 +137,8 @@ public sealed partial class WorldResources
         Script = script;
         Messages = messages;
         this.tables = tables;
-        AlteredBlocks = tables.Forms.Select(disc, scenario, formFlags);
+        AlteredBlocks = tables.Forms.Select(disc, scenario, formFlags, out int forms);
+        ActiveForms = forms;
         ExpandedMap = scenario >= 5990;
         Destinations = Array.AsReadOnly(tables.Destinations[ExpandedMap ? 1 : 0]);
         if (names.Length < tables.Zones.Length)
@@ -159,6 +163,8 @@ public sealed partial class WorldResources
     {
         return AlteredBlocks.Contains(block.Row * WorldGrid.Columns + block.Column) ? block.SecondForm : block.FirstForm;
     }
+
+    public bool IsWater(WorldTerrain terrain) => (tables.Water & (1UL << terrain.Topography)) != 0;
 
     public bool Traversable(WorldMotionProfile controller, WorldTerrain current, WorldTerrain target)
     {

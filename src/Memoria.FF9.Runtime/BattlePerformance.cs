@@ -49,6 +49,34 @@ internal sealed class BattlePerformance
             case BattleActionKind.Attack:
                 cues = [new BattleEffectCue(100 + actor.Member!.SerialId)];
                 break;
+            case BattleActionKind.Steal:
+                int effect = actor.Member!.SerialId switch
+                {
+                    0 => 200,
+                    1 => 273,
+                    14 => 19,
+                    15 => 119,
+                    _ => 20
+                };
+                cues = [new BattleEffectCue(effect)];
+                break;
+            case BattleActionKind.Throw:
+                int shape = resources.Party.Items[action.Ability].Shape;
+                int projectile = shape switch
+                {
+                    1 => 272,
+                    2 => 266,
+                    3 or 4 => 267,
+                    5 => 268,
+                    6 => 269,
+                    7 => 265,
+                    8 or 9 or 10 => 270,
+                    11 => 271,
+                    12 => 277,
+                    _ => throw new NotSupportedException($"Unsupported thrown weapon shape {shape}.")
+                };
+                cues = [new BattleEffectCue(projectile)];
+                break;
             case BattleActionKind.Trance:
                 cues = [new BattleEffectCue(actor.Has(BattleCondition.Trance) ? 257 : 489)];
                 break;

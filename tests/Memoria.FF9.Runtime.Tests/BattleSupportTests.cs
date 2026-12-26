@@ -7,11 +7,88 @@ internal static class BattleSupportTests
 {
     internal static void Run(Ff9Resources resources)
     {
+        CheckGuardianMog(resources);
         CheckStatusSetup(resources);
         CheckPhysicalModifiers(resources);
         CheckRecovery(resources);
         CheckCoverAndMagic(resources);
         CheckSpellCost(resources);
+        CheckDoubleCast(resources);
+    }
+
+    internal static void CheckGuardianMog(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0, 6);
+        progress.Party.Join(resources.Party, 6, false, 6, 2, 6);
+        PartyMember leader = progress.Party.Members[0];
+        PartyMember protectedMember = progress.Party.Members[6];
+        leader.Status = protectedMember.Status = 8;
+        Equip(protectedMember, SupportAbility.GuardianMog);
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 0);
+        battle.Tick();
+        Require(battle.Units[0].Status == 8 && battle.Units[1].Status == 8, "Guardian Mog does not prevent silence during battle");
+        ((IBattleEventHost)battle).WriteMember(4, 36, 0);
+        for (int tick = 0; tick < 100 && !battle.Finished; tick++)
+        {
+            battle.Tick();
+        }
+        Require(battle.Finished && leader.Status == 8 && protectedMember.Status == 0, "Guardian Mog clears only the wearer's status on return to the field");
+    }
+
+    internal static void CheckChakra(Ff9Resources resources, bool trance)
+    {
+        foreach (bool power in new[] { false, true })
+        {
+            GameProgress progress = Party(resources, 7, 0);
+            progress.Party.Join(resources.Party, 7, false, 7, 0, 7);
+            PartyMember caster = progress.Party.Members[7];
+            caster.Hp = 20;
+            caster.MaxHp = 127;
+            caster.Mp = 10;
+            caster.MaxMp = 40;
+            caster.Abilities = [125];
+            PartyMember ally = progress.Party.Members[0];
+            ally.Hp = 800;
+            ally.Mp = 39;
+            if (power)
+            {
+                Equip(caster, SupportAbility.PowerUp);
+            }
+            if (trance)
+            {
+                caster.Status = 1 << 14;
+                caster.Trance = 255;
+            }
+            Ff9Battle battle = Start(resources, progress, 1);
+            Prepare(battle, progress, 0);
+            for (int tick = 0; tick < 20 && battle.ReadySlot == null; tick++)
+            {
+                battle.Tick();
+            }
+            Press(Ff9Session.MenuButton);
+            Press(0x40);
+            Press(0x40);
+            Require(battle.SelectedAbility == (trance ? 133 : 125), "Chakra changes to the party-wide version under trance");
+            Press(Ff9Session.ConfirmButton);
+            Require(battle.SelectedMask == (trance ? 3 : 1), "the menu shows the complete set of recipients");
+            Press(Ff9Session.ConfirmButton);
+            for (int tick = 0; tick < 200 && battle.Actions.Count == 0; tick++)
+            {
+                battle.Tick();
+            }
+            int hp = power ? 50 : 25;
+            int mp = power ? 16 : 8;
+            BattleUnit actor = battle.Units[0];
+            Require(battle.Actions.Single().Program == 37 && actor.Hp == 20 + hp && actor.Mp == 6 + mp, "Chakra spends its cost and regenerates separate HP and MP percentages");
+            Require(actor.LastImpact is { } impact && impact.Damage == -hp && impact.MpDamage == -mp, "both values reach the combat display");
+            Require(battle.Units[1].Hp == (trance ? 900 : 800) && battle.Units[1].Mp == (trance ? 40 : 39), "each recipient is capped independently");
+
+            void Press(int button)
+            {
+                battle.Tick(new FieldInput(button));
+                battle.Tick();
+            }
+        }
     }
 
     private static void CheckStatusSetup(Ff9Resources resources)
@@ -153,6 +230,51 @@ internal static class BattleSupportTests
         }
         Require(battle.Actions.Single() is { Kind: BattleActionKind.Spell, Ability: 1, TargetMask: 1, Damage: -592 }, "Concentrate and Reflect-Null allow Cure through Auto-Reflect");
         Require(battle.Units[0].Mp == 0 && battle.Units[0].Hp == 792, "half-cost spell accepted and charged once");
+    }
+
+    private static void CheckDoubleCast(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 1);
+        PartyMember caster = progress.Party.Members[1];
+        caster.Abilities = [25, 26];
+        caster.Mp = 6;
+        caster.Status = 1 << 14;
+        caster.Trance = 255;
+        Equip(caster, SupportAbility.HalfMp, SupportAbility.MagicElementNull);
+        Ff9Battle battle = Start(resources, progress, 26);
+        Prepare(battle, progress, 0);
+        IBattleEventHost script = battle;
+        foreach (BattleUnit enemy in battle.Units.Where(unit => !unit.IsPlayer))
+        {
+            script.WriteMember(enemy.Slot, 35, 900);
+            script.WriteMember(enemy.Slot, 36, 900);
+            script.WriteMember(enemy.Slot, 49, resources.Party.Abilities[25].Element);
+        }
+        while (battle.Frame < 20 && battle.ReadySlot == null)
+        {
+            battle.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        Press(0x40);
+        Press(0x40);
+        Require(battle.SelectedAbility == 25 && battle.Choices.Any(choice => choice is { Ability: 26, Cost: 6 }), "the command menu displays both discounted prices");
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.SecondCast && battle.Choices.Single() is { Ability: 25, Cost: 3 } && battle.Units[0].Mp == 6, "the second cast reserves only the first discounted cost");
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.Units[0].Mp == 3, "the first cast consumes three MP");
+        for (int tick = 0; tick < 360 && battle.Actions.Count < 2; tick++)
+        {
+            battle.Tick();
+        }
+        Require(battle.Actions.Count == 2 && battle.Actions.All(action => action is { Kind: BattleActionKind.Spell, Ability: 25, Damage: > 0 }) && battle.Units[0].Mp == 0, "both spells bypass absorption and each charges its own cost");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
     }
 
     private static GameProgress Party(Ff9Resources resources, params int[] slots)

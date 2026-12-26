@@ -104,6 +104,7 @@ public sealed partial class BattleUnit
         Position = slot;
         Heading = ((spawn.Rotation + (preemptive ? 180 : 0)) & 4095) % 360;
         Monster = monster;
+        stealItems = monster.StealItems.ToArray();
         Row = 2;
         Level = monster.Level;
         MaxHp = Hp = monster.MaxHp;
@@ -237,7 +238,7 @@ public sealed partial class BattleUnit
         {
             Member.Hp = Hp;
             Member.Mp = Mp;
-            Member.Status = (int)(Status & 127);
+            Member.Status = Supports(SupportAbility.GuardianMog) ? 0 : (int)(Status & 127);
             Member.Trance = Has(BattleCondition.Trance) ? 0 : Trance;
         }
     }
@@ -253,7 +254,9 @@ public enum BattleActionKind
     Death,
     Trance,
     Item,
-    Spell
+    Spell,
+    Steal,
+    Throw
 }
 
 public sealed record BattleAction(int Frame, BattleActionKind Kind, int Slot, int TargetMask, int Ability, int Program, int Damage, bool Miss, bool Critical);

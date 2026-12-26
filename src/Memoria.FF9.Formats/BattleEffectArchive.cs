@@ -10,7 +10,7 @@ public enum BattleEffectSectionKind : byte
     Program,
     ModelTextures,
     Model,
-    Motion,
+    Supplement,
     Sound,
     Auxiliary,
     ExtraPages,
@@ -23,6 +23,50 @@ public readonly record struct BattleEffectInstruction(byte Operation, byte A, by
 public sealed record BattleEffectGroup(int Bank, IReadOnlyList<BattleEffectSection> Sections)
 {
     public ReadOnlyMemory<byte> Program => Sections.Single(section => section.Kind == BattleEffectSectionKind.Program).Primary;
+
+    public IEnumerable<PsgModelBank> ReadModels()
+    {
+        ReadOnlyMemory<byte> images = default;
+        foreach (BattleEffectSection section in Sections)
+        {
+            if (section.Kind == BattleEffectSectionKind.ModelTextures)
+            {
+                images = section.Primary;
+            }
+            else if (section.Kind == BattleEffectSectionKind.Model)
+            {
+                yield return PsgModelBank.Read(images, section.Primary);
+            }
+        }
+    }
+
+    public IEnumerable<ReadOnlyMemory<byte>> ReadSupplements()
+    {
+        foreach (BattleEffectSection section in Sections)
+        {
+            if (section.Kind != BattleEffectSectionKind.Supplement)
+            {
+                continue;
+            }
+            ReadOnlyMemory<byte> data = section.Primary;
+            int directory = BinaryPrimitives.ReadInt32LittleEndian(data.Span);
+            if (directory < 8 || directory % 4 != 0 || directory > data.Length)
+            {
+                throw new InvalidDataException("Invalid effect supplement directory.");
+            }
+            int start = directory;
+            for (int i = 4; i < directory; i += 4)
+            {
+                int end = BinaryPrimitives.ReadInt32LittleEndian(data.Span[i..]);
+                if (end < start || end % 4 != 0 || end > data.Length)
+                {
+                    throw new InvalidDataException("Invalid effect supplement boundary.");
+                }
+                yield return data[start..end];
+                start = end;
+            }
+        }
+    }
 
     public FieldTextureBank ReadTextureBank()
     {

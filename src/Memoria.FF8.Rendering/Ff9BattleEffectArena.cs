@@ -30,8 +30,7 @@ public sealed partial class Ff9BattleRenderer
         {
             // The display pass preserves destination alpha. The sampled
             // floor needs coverage from its rendered geometry instead.
-            UnityRenderState state = layer.State with { Material = layer.State.Material with { PreserveTargetAlpha = false } };
-            DrawMesh(renderer, view, layer.Part, view.Camera, new Vector3(intensity), layer.TextureOffset(frame + openingFrame), state);
+            DrawLayer(renderer, view, layer, view.Camera, frame + openingFrame, intensity, capture: true);
         }
     }
 }

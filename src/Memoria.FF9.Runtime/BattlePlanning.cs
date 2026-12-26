@@ -227,6 +227,16 @@ public sealed partial class Ff9Battle
 
     private BattleUnit? PreferredEnemy()
     {
+        // Interrupt help between two enemies by striking the recipient
+        // while the transfer is visible, before it can take its next turn.
+        if (CurrentTiming is { Kind: BattleActionKind.EnemyCommand or BattleActionKind.Counter } support && Resources.Scene.Attacks[support.Ability].Program == 64)
+        {
+            BattleUnit? recipient = Units.FirstOrDefault(unit => unit.Slot != support.Slot && unit.Mask == support.TargetMask && IsEnemyTarget(unit));
+            if (recipient != null)
+            {
+                return recipient;
+            }
+        }
         return Units.Where(unit => IsEnemyTarget(unit) && !unit.AttachedTo.HasValue).OrderBy(unit => unit.Hidden).ThenBy(unit => unit.Hp).FirstOrDefault();
     }
 

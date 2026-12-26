@@ -42,6 +42,31 @@ public static class BattleRuntimeTests
         {
             BattleSupportTests.Run(resources);
         }
+        foreach (int effect in new[] { 85, 86 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleSupportTests.CheckChakra(resources, effect == 86);
+            }
+        }
+        foreach (int effect in new[] { 19, 20, 119, 200, 273 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleStealTests.TestSteal(resources, effect);
+            }
+        }
+        foreach (int effect in new[] { 131, 250, 229, 312 })
+        {
+            if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1")
+            {
+                BattleStealTests.TestSkill(resources, effect);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_231") == "1")
+        {
+            BattleStealTests.TestThievery(resources);
+        }
         if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_484") == "1")
         {
             TestOverlappingEffects(resources);

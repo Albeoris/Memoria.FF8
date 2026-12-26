@@ -105,14 +105,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         try
         {
             int sceneFrame = battle.Frame + openingFrame + victory.GetValueOrDefault();
-            DrawArena(renderer, view, sceneFrame);
-            foreach (BattleUnit unit in battle.Units)
-            {
-                if (unit.Active && (!victory.HasValue || unit.IsPlayer))
-                {
-                    DrawActor(renderer, view, battle, unit);
-                }
-            }
+            DrawScene(renderer, view, battle, sceneFrame);
             if (wipe == null)
             {
                 DrawRain(renderer, view, battle, sceneFrame);
@@ -143,19 +136,16 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
 
     private readonly CameraSpaceMesh cameraMesh = new();
 
-    private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera, Vector3 light, Vector2 uvOffset = default, UnityRenderState? state = null)
+    private void DrawMesh(ITriangleRenderer renderer, View view, UnityModelPart part, Matrix4x4 camera, Vector4 tint, Vector2 uvOffset, UnityRenderState state, bool affine)
     {
         PixelImage? image = textures.Image(part);
-        TriangleMaterial material = state is { } pass
-            ? pass.Material with { Texture = image }
-            : new TriangleMaterial(image, TriangleBlend.Alpha, TriangleDepthComparison.GreaterEqual, true, 0.5f, TriangleSampler.LinearWrap);
-        Vector4 tint = new Vector4(light, 1) * (part.Material?.Color ?? Vector4.One);
+        TriangleMaterial material = state.Material with { Texture = image };
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(part.Vertices, part.Uvs, camera, tint, Vector2.One, uvOffset);
 
         int[] indices = part.Indices;
         for (int i = 0; i < indices.Length; i += 3)
         {
-            CameraSpaceTriangleSubmission.Draw(renderer, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]], view.Width, view.Height, view.Focal, material, cull: state?.Cull ?? true, clockwiseFront: true);
+            CameraSpaceTriangleSubmission.Draw(renderer, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]], view.Width, view.Height, view.Focal, material, cull: state.Cull, clockwiseFront: true, affine: affine);
         }
     }
 

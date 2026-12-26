@@ -160,7 +160,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
     private static float Depth(float value)
     {
-        return Math.Clamp(value / 65536, 0, 1);
+        return Math.Clamp(0.5f + value / 65536, 0, 1);
     }
 
     private readonly record struct View(FieldCamera Camera, Vector2 Center, Vector2 OutputCenter, float Scale)

@@ -74,6 +74,32 @@ public sealed class GpuTriangleRendererTests
     }
 
     [Fact]
+    public void Signed_tint_precedes_luminance_detail_and_resets_with_the_material()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage texture = new(1, 1, [new Rgba32(120, 48, 30)]);
+        PixelImage pattern = new(1, 1, [new Rgba32(0, 255, 0)]);
+        TriangleDetail detail = new(pattern, Vector2.One, Vector2.Zero, 0, 0.5f, 1) { Luminance = true };
+        TriangleMaterial material = new(texture) { SignedAdd = true };
+        Vector4 tint = new(0.25f, 0.75f, 0.5f, 1);
+        Check(material, tint, 56, 112, 30);
+        Check(material with { Detail = detail }, tint, 47, 94, 47);
+        Check(new TriangleMaterial(texture), Vector4.One, 120, 48, 30);
+
+        void Check(TriangleMaterial surface, Vector4 color, int red, int green, int blue)
+        {
+            renderer.Begin(16, 16, Vector4.UnitW);
+            Quad(renderer, surface, color);
+            renderer.End();
+            Color pixel = GpuTestDevice.Read(renderer.Target)[120];
+            Assert.InRange((int)pixel.R, red - 1, red + 1);
+            Assert.InRange((int)pixel.G, green - 1, green + 1);
+            Assert.InRange((int)pixel.B, blue - 1, blue + 1);
+        }
+    }
+
+    [Fact]
     public void Tiled_detail_preserves_secondary_uv_and_reserves_one_binding_only_while_active()
     {
         using GpuTestDevice device = new();

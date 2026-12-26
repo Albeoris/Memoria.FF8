@@ -10,7 +10,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
-    private sealed record Layer(UnityModelPart Part, bool Sky, UnityRenderState State, FieldTextureTrack? Scroll, int Object)
+    private sealed record Layer(UnityModelPart Part, bool Sky, UnityRenderState State, FieldTextureTrack? Scroll, int Object, bool Affine, float Brightness, bool CutoffIntensity)
     {
         public Vector2 TextureOffset(int frame)
         {
@@ -97,14 +97,23 @@ public sealed partial class Ff9BattleRenderer
                 };
                 string name = part.Material?.Name ?? "";
                 string suffix = name.EndsWith('a') ? "_Abr_1" : name.EndsWith('s') ? "_Abr_0" : "";
-                UnityShaderPass pass = resources.ReadShaderPass(profiles.Shader(environment.Number, index, group, material, suffix));
+                string shader = profiles.Shader(environment.Number, index, group, material, suffix);
+                UnityShaderPass pass = resources.ReadShaderPass(shader);
                 UnityRenderState state = UnityRenderState.From(pass);
-                if (suffix == "_Abr_0")
+                bool projected = shader == "PSX/BattleMap_Plus_Abr_1_Off";
+                bool crystal = shader == "PSX/BattleMap_Cystal";
+                float brightness = shader is "PSX/BattleMap_Plus_Abr_1_h" or "PSX/BattleMap_Plus_Abr_1_Off" ? 0.5f : 1;
+                if (state.Material.Blend == TriangleBlend.Alpha)
                 {
-                    state = state with { Material = state.Material with { AlphaMultiplier = 110f / 255 } };
+                    state = state with { Material = state.Material with { MinimumAlpha = 0, AlphaMultiplier = 110f / 255 } };
+                }
+                else if (crystal || state.Material.Blend is TriangleBlend.Screen or TriangleBlend.AlphaAdd)
+                {
+                    // These programs write the animated intensity in place of texture alpha.
+                    state = state with { Material = state.Material with { MinimumAlpha = 0, ActorOpacityReplacesAlpha = true } };
                 }
                 FieldTextureTrack? scroll = part.Material != null ? animated.GetValueOrDefault(part.Material) : null;
-                Layer layer = new(part, group == "Sky", state, scroll, index);
+                Layer layer = new(part, group == "Sky", state, scroll, index, !projected, brightness, crystal);
                 arena.Add(layer);
                 if (group == "Ground" && index < 0)
                 {
@@ -114,7 +123,7 @@ public sealed partial class Ff9BattleRenderer
         }
     }
 
-    private void DrawArena(ITriangleRenderer renderer, View view, int frame)
+    private void DrawScene(ITriangleRenderer renderer, View view, Ff9Battle battle, int frame)
     {
         float angle = ((long)environment.SkyRotation * frame >> 3) * MathF.Tau / 4096;
         Matrix4x4 sky = Matrix4x4.CreateScale(skyScale) * Matrix4x4.CreateRotationY(angle) * view.Camera;
@@ -122,11 +131,49 @@ public sealed partial class Ff9BattleRenderer
         {
             objectCameras[i] = ObjectTransform(motion[i], frame) * view.Camera;
         }
-        foreach (Layer layer in arena)
+        // The ground, shadows, actors and foreground objects share one ordered queue.
+        int next = 0;
+        foreach (int queue in passes.Queues)
         {
-            Matrix4x4 camera = layer.Object >= 0 ? objectCameras[layer.Object] : layer.Sky ? sky : view.Camera;
-            DrawMesh(renderer, view, layer.Part, camera, new Vector3(effects.BackgroundIntensity), layer.TextureOffset(frame), layer.State);
+            DrawThrough(queue);
+            foreach (BattleUnit unit in battle.Units)
+            {
+                if (unit.Active && (!victoryFrame.HasValue || unit.IsPlayer))
+                {
+                    DrawActor(renderer, view, battle, unit, queue);
+                }
+            }
         }
+        DrawThrough(int.MaxValue);
+
+        void DrawThrough(int queue)
+        {
+            while (next < arena.Count && arena[next].State.Queue <= queue)
+            {
+                Layer layer = arena[next++];
+                Matrix4x4 camera = layer.Object >= 0 ? objectCameras[layer.Object] : layer.Sky ? sky : view.Camera;
+                DrawLayer(renderer, view, layer, camera, frame, effects.BackgroundIntensity);
+            }
+        }
+    }
+
+    private void DrawLayer(ITriangleRenderer renderer, View view, Layer layer, Matrix4x4 camera, int frame, float intensity, bool capture = false)
+    {
+        if (layer.CutoffIntensity && intensity < 0.5f)
+        {
+            return;
+        }
+        TriangleMaterial material = layer.State.Material;
+        if (material.ActorOpacityReplacesAlpha)
+        {
+            material = material with { ActorOpacity = intensity };
+        }
+        if (capture)
+        {
+            material = material with { PreserveTargetAlpha = false };
+        }
+        Vector4 tint = (layer.Part.Material?.Color ?? Vector4.One) * new Vector4(new Vector3(intensity * layer.Brightness), 1);
+        DrawMesh(renderer, view, layer.Part, camera, tint, layer.TextureOffset(frame), layer.State with { Material = material }, layer.Affine);
     }
 
     private static Matrix4x4 ObjectTransform(ArenaMotion track, int frame)
@@ -182,8 +229,9 @@ public sealed partial class Ff9BattleRenderer
         Matrix4x4 camera = Matrix4x4.CreateScale(rx * 14, 1, rz * 12) * Matrix4x4.CreateTranslation(position) * view.Camera;
         shadow ??= UnityTextureCache.Decode(resources.ReadShadowPlate());
         bool dissolving = unit.Knockout?.FadeRate != null;
-        TriangleMaterial material = new(shadow, dissolving ? TriangleBlend.QuarterAdd : TriangleBlend.Subtract, TriangleDepthComparison.GreaterEqual, false, 0, TriangleSampler.LinearClamp);
-        Vector3 color = dissolving ? environment.Light / 128 : new Vector3(64 * 2 * 0.6f / 255);
+        UnityRenderState pass = dissolving ? passes.Fade : passes.Shadow;
+        TriangleMaterial material = pass.Material with { Texture = shadow, Sampler = TriangleSampler.LinearClamp };
+        Vector3 color = dissolving ? environment.Light / 255 : new Vector3(64 * 2 * 0.6f / 255);
         Vector4 tint = new(color * pose.Intensity, 1);
         Span<CameraSpaceVertex> vertices = stackalloc CameraSpaceVertex[4];
         for (int i = 0; i < vertices.Length; i++)
@@ -193,7 +241,7 @@ public sealed partial class Ff9BattleRenderer
         for (int i = 0; i < Ff9Shadow.Indices.Length; i += 3)
         {
             int[] indices = Ff9Shadow.Indices;
-            CameraSpaceTriangleSubmission.Draw(renderer, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]], view.Width, view.Height, view.Focal, material);
+            CameraSpaceTriangleSubmission.Draw(renderer, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]], view.Width, view.Height, view.Focal, material, affine: true);
         }
     }
 }

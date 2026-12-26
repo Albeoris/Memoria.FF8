@@ -62,7 +62,7 @@ public sealed partial class Ff9FieldRenderer
             int windowIndex = state.OverlayWindows.GetValueOrDefault(i, overlay.Viewport);
             OverlayWindow window = state.ScrollWindows.GetValueOrDefault(windowIndex, OverlayWindow.Default);
             origin += motion.Offset(overlay, view.Center - cameraOrigin, state.Frame, window);
-            int depth = scene.Depth + position.Depth;
+            int depth = scene.OverlayDepth(position.Depth);
             Vector4 color = Shade(state.OverlayColors.GetValueOrDefault(i));
             if (state.Attachments.TryGetValue(i, out OverlayAttachment attachment))
             {

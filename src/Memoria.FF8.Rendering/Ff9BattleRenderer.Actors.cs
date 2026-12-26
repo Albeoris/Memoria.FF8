@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
 
@@ -8,7 +9,46 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff9BattleRenderer
 {
     private readonly UnitySkinCache skins = new();
-    private static readonly UnityRenderState SequenceBlend = new(0, new TriangleMaterial(null, TriangleBlend.QuarterAdd, TriangleDepthComparison.GreaterEqual, false, 0.5f, TriangleSampler.LinearWrap), true);
+    private readonly ActorPasses passes = new(resources);
+
+    private sealed class ActorPasses
+    {
+        private readonly Ff9Resources resources;
+        private TriangleDetail? stone;
+        public readonly UnityRenderState Body;
+        public readonly UnityRenderState Fade;
+        public readonly UnityRenderState Shadow;
+        public readonly int[] Queues;
+
+        public ActorPasses(Ff9Resources resources)
+        {
+            this.resources = resources;
+            Body = Pass("StatusEffect", 0.5f, true);
+            Fade = Pass("Abr_1", 0);
+            Shadow = Pass("Abr_2", 0);
+            Queues = new[] { Body.Queue, Fade.Queue, Shadow.Queue }.Distinct().Order().ToArray();
+
+            UnityRenderState Pass(string name, float threshold, bool signed = false)
+            {
+                UnityRenderState pass = UnityRenderState.From(resources.ReadShaderPass("PSX/BattleMap_" + name));
+                return pass with { Material = pass.Material with { MinimumAlpha = threshold, SignedAdd = signed } };
+            }
+        }
+
+        public UnityRenderState Surface(bool fade, bool petrified)
+        {
+            if (fade)
+            {
+                return Fade;
+            }
+            if (!petrified)
+            {
+                return Body;
+            }
+            stone ??= new TriangleDetail(UnityTextureCache.Decode(resources.ReadBattleDetail()), Vector2.One, Vector2.Zero, 0, 0.5f, 1) { Luminance = true };
+            return Body with { Material = Body.Material with { Detail = stone } };
+        }
+    }
 
     private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden, float Intensity)
     {
@@ -24,21 +64,50 @@ public sealed partial class Ff9BattleRenderer
         }
     }
 
-    private void DrawActor(ITriangleRenderer renderer, View view, Ff9Battle battle, BattleUnit unit)
+    private void DrawActor(ITriangleRenderer renderer, View view, Ff9Battle battle, BattleUnit unit, int queue)
     {
         Pose pose = Resolve(battle, unit);
-        UnityModel model = pose.Model;
-        Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
-        ProjectCountdown(view, unit, pose, effect);
-        UnityRenderState? state = unit.SequenceFade.HasValue || unit.Knockout?.FadeRate != null || effect?.Translucent == true ? SequenceBlend : null;
-        Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + victoryFrame.GetValueOrDefault());
-        Vector3 light = (actorLight + (effect?.ColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
-        int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId, unit.TranceModel) : unit.Monster!.ModelId;
-        textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
-        if (!pose.Hidden && unit.ShadowVisible)
+        bool dissolving = unit.Knockout?.FadeRate != null;
+        if (!pose.Hidden && unit.ShadowVisible && queue == (dissolving ? passes.Fade.Queue : passes.Shadow.Queue))
         {
             DrawShadow(renderer, view, unit, pose);
         }
+        Ff9BattleEffectPose? effect = effects.ActorPose(unit.Slot);
+        bool petrified = unit.Has(BattleCondition.Petrify);
+        UnityRenderState body = passes.Surface(unit.SequenceFade.HasValue || dissolving || effect?.Translucent == true, petrified);
+        UnityRenderState weaponState = passes.Surface(unit.SequenceFade.HasValue || effect?.WeaponTranslucent == true, petrified);
+        if (queue != body.Queue && queue != weaponState.Queue)
+        {
+            return;
+        }
+        Vector3 actorLight = ActorLight(unit, Math.Max(0, battle.Frame - 1) + victoryFrame.GetValueOrDefault());
+        if (body.Queue == queue)
+        {
+            ProjectCountdown(view, unit, pose, effect);
+            DrawBody(renderer, view, unit, pose, effect, Light(effect?.ColorOffset), body);
+        }
+        if (weaponState.Queue == queue && !pose.Hidden && unit.Weapon?.Model is string name && unit.Member is { } member)
+        {
+            if (!weapons.TryGetValue(name, out IReadOnlyList<UnityModelPart>? weapon))
+            {
+                weapons.Add(name, weapon = resources.ReadWeapon(name).Pose());
+            }
+            Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
+            Vector3 weaponLight = Light(effect?.WeaponColorOffset);
+            foreach (UnityModelPart part in weapon)
+            {
+                DrawMesh(renderer, view, part, weaponCamera, new Vector4(weaponLight, 1), Vector2.Zero, weaponState, affine: true);
+            }
+        }
+
+        Vector3 Light(Vector3? offset) => Vector3.Clamp(actorLight + offset.GetValueOrDefault(), Vector3.Zero, new Vector3(255)) * (pose.Intensity / 255);
+    }
+
+    private void DrawBody(ITriangleRenderer renderer, View view, BattleUnit unit, Pose pose, Ff9BattleEffectPose? effect, Vector3 light, UnityRenderState state)
+    {
+        UnityModel model = pose.Model;
+        int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId, unit.TranceModel) : unit.Monster!.ModelId;
+        textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + victoryFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
         Matrix4x4 camera = pose.World * view.Camera;
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
@@ -55,26 +124,12 @@ public sealed partial class Ff9BattleRenderer
             }
             if (!pose.Hidden && (unit.VanishedMeshes == 0 || Visible(model, part.NodeIndex, unit.VanishedMeshes)))
             {
-                DrawMesh(renderer, view, part, camera, light, state: state);
+                DrawMesh(renderer, view, part, camera, new Vector4(light, 1), Vector2.Zero, state, affine: true);
             }
         }
 
         Vector3 center = min.X <= max.X ? (min + max) * 0.5f : Vector3.Zero;
         centers[unit.Slot] = view.Project(Vector3.Transform(center, camera));
-        if (!pose.Hidden && unit.Weapon?.Model is string name && unit.Member is { } member)
-        {
-            if (!weapons.TryGetValue(name, out IReadOnlyList<UnityModelPart>? weapon))
-            {
-                weapons.Add(name, weapon = resources.ReadWeapon(name).Pose());
-            }
-            Matrix4x4 weaponCamera = pose.Bone(resources.Catalog.BattleModels.WeaponBone(member.SerialId)) * view.Camera;
-            Vector3 weaponLight = (actorLight + (effect?.WeaponColorOffset ?? Vector3.Zero)) * (pose.Intensity / 128);
-            UnityRenderState? weaponState = unit.SequenceFade.HasValue || effect?.WeaponTranslucent == true ? SequenceBlend : null;
-            foreach (UnityModelPart part in weapon)
-            {
-                DrawMesh(renderer, view, part, weaponCamera, weaponLight, state: weaponState);
-            }
-        }
     }
 
     private Pose Resolve(Ff9Battle battle, BattleUnit unit)

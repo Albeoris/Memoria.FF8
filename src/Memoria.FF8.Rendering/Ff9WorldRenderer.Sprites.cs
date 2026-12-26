@@ -11,18 +11,34 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff9WorldRenderer
 {
     private readonly Dictionary<(int Page, int Palette), PixelImage> spritePages = [];
+    private readonly WorldSprite coreRing = new() { Id = 25, Size = 72988 };
+    private readonly WorldSprite corePulse = new() { Id = 25 };
 
-    private void DrawSprites(ITriangleRenderer target, WorldResources world, WorldState state, View view)
+    private void DrawSprites(ITriangleRenderer target, WorldResources world, WorldState state, View view, int frameNumber)
     {
         foreach (WorldSprite sprite in state.Sprites.OrderBy(sprite => world.SpritePass(sprite.BlendRate).QueueIndex))
+        {
+            DrawSprite(sprite);
+        }
+        if (world.Disc == 4 && frameNumber >= 10)
+        {
+            coreRing.Position = world.Landmarks.Core;
+            corePulse.Position = world.Landmarks.Core;
+            corePulse.Size = WorldStorm.PulseSize(frameNumber);
+            DrawSprite(coreRing);
+            DrawSprite(corePulse);
+        }
+
+        void DrawSprite(WorldSprite sprite)
         {
             Matrix4x4 transform = sprite.Transform();
             Vector3 position = transform.Translation;
             position.X -= MathF.Round((position.X - view.Eye.X) / WorldGrid.Width) * WorldGrid.Width;
             position.Z -= MathF.Round((position.Z - view.Eye.Z) / WorldGrid.Depth) * WorldGrid.Depth;
-            if (!view.Visible(position) || sprite.Scale == 0)
+            int fade = state.SpriteFade(sprite.Id);
+            if (!view.Visible(position) || sprite.Scale == 0 || fade == 0)
             {
-                continue;
+                return;
             }
             transform.Translation = position;
             transform *= view.Transform;
@@ -46,7 +62,8 @@ public sealed partial class Ff9WorldRenderer
             {
                 SpsSprite primitive = frame[i];
                 float depthOffset = (frame.Length - i) / 100f;
-                Vector4 color = new(primitive.Color / 127, 1);
+                Vector3 rgb = primitive.Color * (fade / 256f);
+                Vector4 color = new(new Vector3((int)rgb.X, (int)rgb.Y, (int)rgb.Z) / 127, 1);
                 Vector2 min = primitive.Center - extent;
                 Vector2 max = primitive.Center + extent;
                 Vector2 uv = primitive.Uv / 256;

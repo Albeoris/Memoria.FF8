@@ -75,8 +75,11 @@ public sealed class WorldCameraTable(WorldCameraPose[] poses, WorldCameraChoice[
 
 public sealed class WorldFormTable(int[] thresholds, int[] selections, int[][] groups)
 {
-    public IReadOnlySet<int> Select(int disc, int scenario, byte flags)
+    public IReadOnlySet<int> Select(int disc, int scenario, byte flags) => Select(disc, scenario, flags, out _);
+
+    public IReadOnlySet<int> Select(int disc, int scenario, byte flags, out int forms)
     {
+        forms = 0;
         HashSet<int> active = [];
         int stage = Array.FindLastIndex(thresholds, t => t <= scenario);
         if (disc == 1 && stage >= 0)
@@ -91,16 +94,19 @@ public sealed class WorldFormTable(int[] thresholds, int[] selections, int[][] g
                         throw new InvalidDataException($"Invalid world form group {choice}.");
                     }
                     active.UnionWith(groups[choice - 1]);
+                    forms |= 1 << (choice - 1);
                 }
             }
         }
         if ((flags & 128) != 0)
         {
             active.UnionWith(groups[12]);
+            forms |= 1 << 12;
         }
         if ((flags & 64) != 0)
         {
             active.UnionWith(groups[7]);
+            forms |= 1 << 7;
         }
         return active;
     }

@@ -119,6 +119,9 @@ public static class FieldTests
         FieldOverlayPose[] poses = [new(true, 8, 0, 0), default, new(true, 0, 0, 80)];
         FieldFrame moved = FieldRenderer.Compose(background, 108, 36, atlas, 0, poses);
         Require(moved.Rgba.AsSpan(0, 4).SequenceEqual<byte>([0, 0, 255, 255]) && moved.Rgba.AsSpan(16 * 4, 4).SequenceEqual<byte>([255, 0, 0, 255]), "Runtime overlay placement");
+        poses[0] = poses[0] with { Depth = ushort.MaxValue };
+        FieldFrame front = FieldRenderer.Compose(background, 108, 36, atlas, 0, poses);
+        Require(front.Rgba.AsSpan(16 * 4, 4).SequenceEqual<byte>([255, 0, 0, 255]), "Signed local overlay depth");
         RejectInvalid(() => FieldRenderer.Render(background, 36, 36, new byte[36 * 36 * 4]));
         RejectInvalid(() => FieldBackground.Parse(data.AsSpan(0, data.Length - 1)));
         data[290] = 3;

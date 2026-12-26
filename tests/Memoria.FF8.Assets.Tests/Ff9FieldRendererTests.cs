@@ -88,6 +88,27 @@ public sealed class Ff9FieldRendererTests
     }
 
     [Fact]
+    public void TitleHighlightIsCloserThanItsShadowAcrossTheDepthWrap()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX field resources.");
+        using Ff9Resources resources = new(path);
+        FieldResources field = resources.LoadField(1000);
+        FieldState state = new() { Map = field.Id };
+        for (int i = 0; i < field.Background!.Overlays.Count; i++)
+        {
+            state.OverlayVisibility[i] = i is 12 or 13;
+        }
+        FieldCameraView view = new(new Vector2(168, 291), Vector2.Zero, Vector2.Zero);
+        Ff9FieldRenderer renderer = new(resources);
+        Capture capture = new();
+        renderer.DrawScene(capture, field, state, view);
+        float highlight = capture.Triangles.Where(t => t.Material.Blend == TriangleBlend.Add).Min(t => t.Vertex.Depth);
+        float shadow = capture.Triangles.Where(t => t.Material.Blend == TriangleBlend.Subtract).Min(t => t.Vertex.Depth);
+        Assert.True(highlight < shadow, $"Title {highlight} must precede shadow {shadow} in depth.");
+    }
+
+    [Fact]
     public void FloorAndLadderColorsUseTheModelProfileWithSignedLightAdjustments()
     {
         byte[] configuration =

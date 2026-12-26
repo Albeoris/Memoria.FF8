@@ -55,13 +55,13 @@ public static partial class WorldTests
         texture[60] = 1;
         texture[62] = 1;
         texture[64] = 0x21;
-        WorldTexture tim = new(texture);
+        IndexedTim tim = new(texture);
         Require(tim.Width == 4 && tim.Height == 1 && tim.DecodeRgba32().AsSpan().SequenceEqual(new byte[] { 248, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0 }), "4-bit TIM nibble order, opaque black, transparent zero and padding");
         texture[60] = 2;
-        RejectInvalid(() => new WorldTexture(texture));
+        RejectInvalid(() => new IndexedTim(texture));
         texture[60] = 1;
         texture[67] = 1;
-        RejectInvalid(() => new WorldTexture(texture));
+        RejectInvalid(() => new IndexedTim(texture));
     }
 
     private static void TestPackedWorld(WorldResources world)
@@ -139,7 +139,7 @@ public static partial class WorldTests
         WorldPack pack = new(data);
         for (int i = 0; i < pack.Count; i++)
         {
-            WorldTexture texture = new(pack[i]);
+            IndexedTim texture = new(pack[i]);
             byte[] rgba = texture.DecodeRgba32(texture.PaletteCount - 1);
             Require(rgba.Length == texture.Width * texture.Height * 4, "world TIM extent");
         }

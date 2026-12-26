@@ -24,6 +24,7 @@ public sealed partial class WorldState
     internal void ValidateNavigation(WorldResources world, byte[] globals)
     {
         Parameters.TryAdd(4, globals[100]);
+        ValidatePilot(world, world.DestinationFlags(globals));
         if (MapMode is < WorldMapMode.Hidden or > WorldMapMode.Full || !float.IsFinite(MapPointer.LengthSquared()) || Destination < -1 || Destination >= 0 && !world.HasDestination(Destination, world.DestinationFlags(globals)))
         {
             throw new InvalidDataException("Invalid world navigation state.");
@@ -88,10 +89,33 @@ public sealed partial class Ff9Session
         bool select = (pressed & SelectButton) != 0;
         if (state.MapMode == WorldMapMode.Full)
         {
-            if (select)
+            bool confirm = (pressed & ConfirmButton) != 0;
+            if (state.ConfirmDestination)
+            {
+                if ((pressed & CancelButton) != 0 || confirm && !state.AcceptDestination)
+                {
+                    state.ConfirmDestination = false;
+                }
+                else if (confirm)
+                {
+                    state.StartPilot(state.Destination);
+                    SetNavigationMode(WorldMapMode.Mini);
+                    State.UserControl = true;
+                }
+                else if ((pressed & 0xF0) != 0)
+                {
+                    state.AcceptDestination = !state.AcceptDestination;
+                }
+            }
+            else if (select)
             {
                 SetNavigationMode(WorldMapMode.Hidden);
                 State.UserControl = true;
+            }
+            else if (confirm && state.Destination >= 0 && !state.MapMarkersHidden && state.Control is 8 or 9 && Actor(Machine.ControlId).Index is 9 or 10)
+            {
+                state.ConfirmDestination = true;
+                state.AcceptDestination = true;
             }
             else
             {
@@ -117,6 +141,10 @@ public sealed partial class Ff9Session
         }
 
         SetNavigationMode(WorldMapMode.Full);
+        if (state.Control is 8 or 9)
+        {
+            DispatchWorldSound(22, 38, 0, 20);
+        }
         state.MapPointer = World!.FullMapPosition(Actor(Machine.ControlId).Position / WorldGrid.FixedPointScale);
         State.UserControl = false;
         State.LastButtons = input.Buttons;
@@ -125,6 +153,8 @@ public sealed partial class Ff9Session
         void SetNavigationMode(WorldMapMode mode)
         {
             state.Parameters[4] = (int)mode;
+            state.ConfirmDestination = false;
+            state.AcceptDestination = false;
             state.Destination = -1;
             state.MapMarkersHidden = false;
         }

@@ -15,7 +15,41 @@ public static class PartyTests
             PartyStateTests.Run(resources);
             TestMenu(resources);
             TestSupport(resources);
+            TestSupportEquipment(resources);
             TestMessages(resources);
+        }
+    }
+
+    private static void TestSupportEquipment(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        PartyCatalog catalog = resources.Party;
+        game.Progress.Party.Slots = [3, -1, -1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        PartyMember member = game.Progress.Party.Members[3];
+        int hp = member.MaxHp;
+        game.Progress.AddItem(194, 1);
+        Equip(194);
+        Require(member.ToggleSupport(catalog, SupportAbility.Hp10) && member.MaxHp == hp + hp / 10, "ability supplied by boots");
+        Equip(255);
+        Require(!member.HasSupport(SupportAbility.Hp10) && member.Capacity == member.MaxCapacity && member.MaxHp == hp, "removal drops unmastered support");
+
+        Equip(194);
+        int index = Array.FindIndex(catalog.Learnable[member.MenuType], row => row.Id == catalog.Abilities.Length + (int)SupportAbility.Hp10);
+        member.AbilityPoints[index] = catalog.Learnable[member.MenuType][index].MaxAp;
+        Require(member.ToggleSupport(catalog, SupportAbility.Hp10), "mastered support can be enabled");
+        Equip(255);
+        Require(member.HasSupport(SupportAbility.Hp10) && member.Capacity == member.MaxCapacity - 4, "removal preserves mastered support");
+
+        void Equip(int id)
+        {
+            PartyMenu menu = new() { Page = PartyPage.Equipment, Action = PartyAction.Equipment, Slot = 4 };
+            menu.Cursor = Array.IndexOf(menu.Choices(catalog, game.Progress), id);
+            Require(menu.Cursor >= 0, "valid accessory selection");
+            game.State.Menu = menu;
+            game.Tick(default);
+            game.Tick(new FieldInput(Ff9Session.ConfirmButton));
+            Require(member.Equipment[4] == id, "accessory change through the party menu");
         }
     }
 

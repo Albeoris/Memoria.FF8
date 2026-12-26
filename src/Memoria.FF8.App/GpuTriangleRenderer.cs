@@ -644,7 +644,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             {
                 effect.CurrentTechnique = effect.Techniques["DetailTriangleTechnique"];
                 effect.Parameters["DetailUv"].SetValue(new Vector4(detail.Scale.X, detail.Scale.Y, detail.Offset.X, detail.Offset.Y));
-                effect.Parameters["DetailParameters"].SetValue(new Vector3(detail.Range, detail.Strength, detail.Brightness));
+                effect.Parameters["DetailParameters"].SetValue(new Vector4(detail.Range, detail.Strength, detail.Brightness, detail.Luminance ? 1 : 0));
                 BindTexture(DetailSlot, detail.Texture, false);
             }
             if (pcTail is { } captured)
@@ -805,7 +805,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         float multiplier = material.Blend == TriangleBlend.HalfAdd ? -1f : material.Blend == TriangleBlend.QuarterAdd ? 0.25f : 1;
         effect.Parameters["MaterialParameters"].SetValue(new Vector4(material.Texture is not null || hasDeviceTexture ? 1 : 0, material.TextureSelectsAlpha ? 1 : 0, material.AlphaMultiplier, material.DepthMapping == TriangleDepthMapping.Positive ? 1 : 0));
         effect.Parameters["ActorOpacityParameters"].SetValue(new Vector2(material.ActorOpacity, material.ActorOpacityReplacesAlpha ? 1 : 0));
-        effect.Parameters["CoverageParameters"].SetValue(new Vector2(material.PremultiplyAlpha ? 1 : 0, material.MinimumCoveredColor));
+        effect.Parameters["CoverageParameters"].SetValue(new Vector3(material.PremultiplyAlpha ? 1 : 0, material.MinimumCoveredColor, material.SignedAdd ? 1 : 0));
         effect.Parameters["AlphaParameters"].SetValue(new Vector4(material.MinimumAlpha, material.MaximumAlpha, material.MinimumReciprocalW, multiplier));
         float alternatePaletteScale = 0;
         if (material.NativeAlternatePaletteShift is byte paletteShift)

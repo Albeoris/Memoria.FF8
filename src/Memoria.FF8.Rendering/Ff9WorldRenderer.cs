@@ -62,8 +62,18 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         View view = new(camera, width, height);
         DrawSky(target, world, camera.SkyCenter, state.CloudOffset, view);
         DrawTerrain(target, world, session.State.Frame, view);
+        bool lateTwister = world.TwisterActive && session.WorldPlayer is Vector3 position && Vector3.Distance(position, world.Landmarks.Twister) < 51.81f;
+        DrawLandmarks(target, world, state, session.State.Frame, view, lateTwister);
         DrawActors(target, session, view);
-        DrawSprites(target, world, state, view);
+        if (state.Storm != null && world.Disc == 4)
+        {
+            DrawStorm(target, world, state.Storm, session.State.Frame, view);
+        }
+        DrawSprites(target, world, state, view, session.State.Frame);
+        if (lateTwister)
+        {
+            DrawTwister(target, world, session.State.Frame, view);
+        }
         int strength = session.WorldRainStrength;
         if (strength > 0 && session.WorldPlayer is Vector3 player)
         {
@@ -78,10 +88,10 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 
     private void DrawTerrain(ITriangleRenderer target, WorldResources world, int frame, View view)
     {
-        int first = (int)MathF.Floor((view.Eye.X - view.Radius) / WorldGrid.BlockSize);
-        int last = (int)MathF.Floor((view.Eye.X + view.Radius) / WorldGrid.BlockSize);
-        int top = (int)MathF.Floor((-view.Eye.Z - view.Radius) / WorldGrid.BlockSize);
-        int bottom = (int)MathF.Floor((-view.Eye.Z + view.Radius) / WorldGrid.BlockSize);
+        int first = (int)MathF.Floor(view.GroundMin.X / WorldGrid.BlockSize);
+        int last = (int)MathF.Floor(view.GroundMax.X / WorldGrid.BlockSize);
+        int top = (int)MathF.Floor(-view.GroundMax.Y / WorldGrid.BlockSize);
+        int bottom = (int)MathF.Floor(-view.GroundMin.Y / WorldGrid.BlockSize);
         for (int row = top; row <= bottom; row++)
         {
             for (int column = first; column <= last; column++)
@@ -271,7 +281,7 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
         DrawMesh(target, view, transform, source, uvs, indices, color, flipV, scale, offset, material, view.Radius);
     }
 
-    private void DrawMesh(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, Vector4 color, bool flipV, Vector2 scale, Vector2 offset, TriangleMaterial material, float far)
+    private void DrawMesh(ITriangleRenderer target, View view, Matrix4x4 transform, Vector3[] source, Vector2[] uvs, int[] indices, Vector4 color, bool flipV, Vector2 scale, Vector2 offset, TriangleMaterial material, float far, bool cullReflected = false)
     {
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(source, uvs, transform, color, scale, offset, flipV);
 
@@ -280,6 +290,10 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             CameraSpaceVertex a = vertices[indices[i]];
             CameraSpaceVertex b = vertices[indices[i + 1]];
             CameraSpaceVertex c = vertices[indices[i + 2]];
+            if (cullReflected && Vector3.Dot(a.Position, Vector3.Cross(b.Position - a.Position, c.Position - a.Position)) <= 0)
+            {
+                continue;
+            }
             DrawTriangle(target, view, a, b, c, material, far);
         }
     }

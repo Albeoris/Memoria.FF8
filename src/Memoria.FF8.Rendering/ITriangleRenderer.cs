@@ -66,9 +66,12 @@ public enum SceneAlphaCoverage
     Blend
 }
 
-/// <summary>Multiplicative detail over the base UVs. The near-field weight is
-/// saturate(Range / cameraZ) with independent texture and brightness amounts.</summary>
-public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness);
+/// <summary>Detail over the base UVs. The near-field weight is saturate(Range / cameraZ).
+/// Luminance detail instead modulates the base brightness at any distance.</summary>
+public sealed record TriangleDetail(PixelImage Texture, Vector2 Scale, Vector2 Offset, float Range, float Strength, float Brightness)
+{
+    public bool Luminance { get; init; }
+}
 
 /// <summary>Fog density rises linearly below a horizontal plane. The camera height is relative to that plane.
 /// VerticalAxis projects camera-space Y and Z onto world height. A positive radial range adds a second fade.</summary>
@@ -82,6 +85,8 @@ public readonly record struct TriangleMaterial(PixelImage? Texture, TriangleBlen
     public float MaximumAlpha { get; init; } = 1;
     public float AlphaMultiplier { get; init; } = 1;
     public bool PremultiplyAlpha { get; init; }
+    /// <summary>Add vertex RGB relative to neutral gray instead of multiplying the texture.</summary>
+    public bool SignedAdd { get; init; }
     /// <summary>Discard a fragment when every RGB channel weighted by its alpha is below this threshold.</summary>
     public float MinimumCoveredColor { get; init; }
     public float ActorOpacity { get; init; } = 1;

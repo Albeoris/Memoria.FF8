@@ -616,6 +616,56 @@ internal sealed class WorldLiteralReader
 
     public int[] Sink() => Blob("w_movementSinkArray", 36, 2);
 
+    public WorldLandmarks Landmarks(PartyTableReader tables)
+    {
+        tables.Open("ff9", afterField: "w_worldLocDistance");
+        int[] x = tables.Values("Int32");
+        tables.Field(Stsfld, "w_worldLocX");
+        int[] z = tables.Values("Int32");
+        tables.Field(Stsfld, "w_worldLocZ");
+        int[] sound = tables.Values();
+        tables.Field(Stsfld, "w_worldLocSENum");
+        if (x.Length != 3 || z.Length != 3 || sound.Length != 3)
+        {
+            throw Invalid();
+        }
+        WorldSoundSource[] sources = new WorldSoundSource[3];
+        for (int i = 0; i < sources.Length; i++)
+        {
+            sources[i] = new WorldSoundSource(x[i], z[i], sound[i]);
+        }
+        code = initializer;
+        cursor = 0;
+        Find(Stsfld, Token(world, "w_effectModelRot"));
+        Vector3 mill = Location("w_effectMillPos");
+        Find(Stsfld, Token(world, "w_effectMillRot"));
+        Vector3 twister = Location("w_effectTwisPos");
+        Vector3 core = Location("w_effectLastPos");
+        Vector3 storm = Location("w_effectLastPos1");
+        return new WorldLandmarks(mill, twister, core, storm, sources, Blob("w_musicSet", 8, 1));
+
+        Vector3 Location(string field)
+        {
+            Vector3 position = new(Coordinate(), Coordinate(), Coordinate());
+            Expect(Newobj);
+            Take(4);
+            Expect(Stsfld);
+            if (Word() != Token(world, field))
+            {
+                throw Invalid();
+            }
+            return position / WorldGrid.FixedPointScale;
+        }
+
+        int Coordinate()
+        {
+            int value = Integer();
+            Expect(Call);
+            Take(4);
+            return value;
+        }
+    }
+
     public WorldFormTable Forms()
     {
         int[] schedule = Blob("w_worldFormDataTyming", 11, 2);
@@ -631,7 +681,7 @@ internal sealed class WorldLiteralReader
             int target = origin + Word();
             int resume = cursor;
             cursor = target;
-            groups[i] = ReadGroup();
+            groups[i] = ReadGroup(i);
             cursor = resume;
         }
 
@@ -652,11 +702,11 @@ internal sealed class WorldLiteralReader
             Expect(And);
             Expect(Brfalse);
             Take(4);
-            groups[group] = ReadGroup();
+            groups[group] = ReadGroup(group);
         }
         return new WorldFormTable(schedule, states, groups);
 
-        int[] ReadGroup()
+        int[] ReadGroup(int group)
         {
             List<int> indices = [];
             while (Next(Ldc_i4_s) || (uint)cursor < code.Length && code[cursor] >= (byte)Ldc_i4_0 && code[cursor] <= (byte)Ldc_i4_8)
@@ -669,6 +719,15 @@ internal sealed class WorldLiteralReader
                     throw Invalid();
                 }
                 indices.Add(column + row * WorldGrid.Columns);
+            }
+            if (indices.Count > 0)
+            {
+                Expect(Ldsfld);
+                if (Word() != Token(world, "w_worldFormFlag") || Integer() != group || Integer() != 1)
+                {
+                    throw Invalid();
+                }
+                Expect(Stelem_i1);
             }
             return indices.ToArray();
         }

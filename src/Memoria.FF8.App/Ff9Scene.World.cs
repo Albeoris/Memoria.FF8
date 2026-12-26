@@ -100,6 +100,18 @@ internal sealed partial class Ff9Scene
 
         if (full)
         {
+            if (state.ConfirmDestination)
+            {
+                string dialog = FieldMessages.PlainText(resources.InterfaceText["NavigateDialog"]).Replace("\\n", "\n", StringComparison.Ordinal);
+                string[] lines = dialog.Replace("{0}", map.DestinationName(state.Destination), StringComparison.Ordinal).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length >= 3)
+                {
+                    int selected = lines.Length - (state.AcceptDestination ? 2 : 1);
+                    lines[selected] = "▶  " + lines[selected];
+                }
+                DrawPanel(string.Join('\n', lines), bounds, bounds.Center.Y + (int)(128 * scale), Math.Max(4, (int)(24 * scale)), Math.Max(9, 40 * scale), Color.White, dialog: true);
+                return;
+            }
             Vector2 hand = Screen(state.PointerPosition(map)) + new Vector2(-57, 31) * scale;
             general.DrawRotated(batch, "cursor_hand_choice", hand, new Vector2(114, 62) * scale, 0, false);
             if (state.Destination >= 0)

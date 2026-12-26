@@ -10,6 +10,17 @@ public sealed partial class Ff9Resources
 
     public string BattleEffectPluginPath => Path.Combine(data, "Plugins", "FF9SpecialEffectPlugin.dll");
 
+    public PsgModel ReadEffectModel(string name) => PsgModel.Read(EffectAsset($"{name}.psg"));
+
+    public PshMotion ReadEffectMotion(string name, PsgModel model) => new(EffectAsset($"{name}.psh"), model.Bones.Length);
+
+    public IndexedTim ReadEffectTexture(string model, int index) => new(EffectAsset($"{model}_{index}.tim"));
+
+    private byte[] EffectAsset(string name)
+    {
+        return ReadBytes(Archive(Path.Combine(data, "resources.assets")), $"specialeffects/{name}");
+    }
+
     public ReadOnlyMemory<byte> BattleSequence(int battle)
     {
         if (sequenceBattle != battle)

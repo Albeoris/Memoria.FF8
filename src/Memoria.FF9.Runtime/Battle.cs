@@ -47,7 +47,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         public bool ReturnMagic => SpellCommand == 50;
     }
 
-    public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null)
+    public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1)
     {
         Resources = resources;
         Rig = new Ff9BattleEffectRig(resources.Assets);
@@ -63,7 +63,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _machine = new EventMachine(_program, this, globals, this);
         BattleSceneFlags flags = resources.Scene.Flags;
         Phase = flags.HasFlag(BattleSceneFlags.SpecialStart) ? ScriptPhase : ActivePhase;
-        PatternIndex = ChoosePattern(resources.Scene.Patterns);
+        // A scripted sub-map overrides the weighted draw after consuming it.
+        int rolled = ChoosePattern(resources.Scene.Patterns);
+        PatternIndex = pattern == -1 ? rolled : (uint)pattern < resources.Scene.Patterns.Count ? pattern : 0;
         bool ambush = flags.HasFlag(BattleSceneFlags.BackAttack);
         bool preemptive = false;
         if (Phase == ActivePhase)
@@ -200,8 +202,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _progress.TickTimer();
         if (_messageDuration > 0 && --_messageDuration == 0)
         {
-            BattleMessage = null;
-            ScannedSlot = null;
+            NextInspectionPage();
         }
 
         int pressed = input.Buttons & ~_previousButtons;
@@ -312,8 +313,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private void CheckDefeatedEnemies()
     {
-        bool defeated = true;
-        foreach (BattleUnit enemy in Units.Where(unit => !unit.IsPlayer))
+        // A script can remove a living opponent without defeating it. Only
+        // actors still in the battle list participate in the victory check.
+        bool defeated = (ActiveMask & 0xF0) != 0;
+        foreach (BattleUnit enemy in Units.Where(unit => !unit.IsPlayer && unit.Active))
         {
             if (enemy.Alive || Falling(enemy) || _machine.Objects.Any(actor => actor.BattleSlot == enemy.Slot && actor.Level <= 2) ||
                 _commands.Any(command => command.Slot == enemy.Slot && command.Kind == BattleActionKind.Death))

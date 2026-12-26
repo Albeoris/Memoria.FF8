@@ -222,7 +222,7 @@ public sealed class Ff9BattleKnockoutRenderingTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            if (material is { Blend: TriangleBlend.QuarterAdd, DepthComparison: TriangleDepthComparison.GreaterEqual })
+            if (material is { Blend: TriangleBlend.AlphaAdd, DepthComparison: TriangleDepthComparison.GreaterEqual, DepthWrite: true, MinimumAlpha: 0 })
             {
                 if (material.Sampler == TriangleSampler.LinearClamp)
                 {

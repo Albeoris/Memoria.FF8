@@ -59,13 +59,118 @@ internal static class BattleProgressTests
         public int ReadObject(int id, int property) => throw new InvalidOperationException();
     }
 
+    internal static void TestScriptedFormation(Ff9Resources resources)
+    {
+        BattleResources scene = resources.LoadBattle(298);
+        Ff9Battle weighted = Start(-1, out ulong normalState);
+        Ff9Battle explicitGroup = Start(7, out _);
+        Ff9Battle fallback = Start(scene.Scene.Patterns.Count, out ulong fallbackState);
+        Require(weighted.PatternIndex == 5 && fallback.PatternIndex == 0 && normalState == fallbackState, "the sub-map still consumes the regular roll and falls back to group zero out of range");
+        Require(explicitGroup.PatternIndex == 7 && explicitGroup.Units.Count == 2 && explicitGroup.Units[1].Monster == scene.Scene.Monsters[1], "the scripted group uses its own spawn list");
+        Require(((IEventHost)explicitGroup).ReadSystem(31) == 7 && explicitGroup.Rewards.AbilityPoints == 1, "scripts and rewards see the same effective group");
+        Require(Start(2, out _).PatternIndex == 2, "a zero-weight group may be selected explicitly");
+
+        Ff9Battle Start(int pattern, out ulong state)
+        {
+            GameProgress progress = new();
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [0, -1, -1, -1];
+            Ff9Battle battle = new(scene, progress, resources.Party, new byte[2048], seed: 1, pattern: pattern);
+            state = progress.Random.State;
+            return battle;
+        }
+    }
+
+    internal static void TestRemovedEnemy(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [3, 6, -1, -1];
+        Ff9Battle battle = new(resources.LoadBattle(271), progress, resources.Party, new byte[2048], 1);
+        IBattleEventHost script = battle;
+        for (int tick = 0; tick < 60 && battle.Phase != 4; tick++)
+        {
+            battle.Tick();
+        }
+        Require(battle.Phase == 4 && battle.ActiveMask == 51, "both Alexandria soldiers joined the fight");
+        script.WriteMember(4, 36, 39);
+        script.WriteMember(4, 33, 1);
+        battle.Tick();
+        Require(battle.ActiveMask == 35 && !battle.Finished && battle.Units[2].Alive, "one soldier left the battle while the other can still fight");
+        script.WriteMember(5, 36, 0);
+        for (int tick = 0; tick < 100 && !battle.Finished; tick++)
+        {
+            battle.Tick();
+        }
+        Require(battle.Finished && battle.Result == 1, "the only remaining soldier was defeated");
+        Require(battle.Rewards.Experience == battle.Units[3].Monster!.Experience, "an escaped enemy neither prevents victory nor awards experience");
+    }
+
+    internal static void TestInterrupt(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [3, 0, 1, 4];
+        foreach (PartyMember member in progress.Party.Members)
+        {
+            member.Hp = member.MaxHp = 600;
+            member.Level = 12;
+        }
+        Ff9Battle battle = new(resources.LoadBattle(74), progress, resources.Party, new byte[2048], 1);
+        string neutralized = battle.Resources.Messages[24];
+        for (int tick = 0; tick < 300 && battle.BattleMessage != neutralized && !battle.Finished; tick++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(battle.Actions.Any(action => action is { Slot: 4, TargetMask: 32, Program: 64 }), "one enemy has transferred power to its partner");
+        Require(battle.Actions.Last() is { Slot: < 4, TargetMask: 32, Damage: > 0 } && battle.BattleMessage == neutralized, "the attack reached the recipient and triggered the enemy script's interruption");
+    }
+
     internal static void TestInstalled(Ff9Resources resources)
     {
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_BATTLE_74") == "1")
+        {
+            TestInterrupt(resources);
+        }
+        TestScriptedFormation(resources);
+        TestRemovedEnemy(resources);
         TestRewards(resources);
+        TestSupportRewards(resources);
         TestStoryBattles(resources);
         TestAreaFormations(resources);
         TestSoloProgress(resources);
         TestTranceProgress(resources);
+    }
+
+    private static void TestSupportRewards(Ff9Resources resources)
+    {
+        GameProgress progress = Party(resources, 0, 1, 5);
+        PartyCatalog catalog = resources.Party;
+        progress.Party.Join(catalog, 5, true, 5, catalog.Categories[5], 5);
+        PartyMember leader = progress.Party.Members[0];
+        PartyMember blueMage = progress.Party.Members[5];
+        Learn(leader, SupportAbility.LevelUp);
+        Learn(leader, SupportAbility.AbilityUp);
+        Learn(blueMage, SupportAbility.Millionaire);
+        blueMage.Hp = 0;
+        int gil = progress.Gil;
+        int skill = Array.FindIndex(catalog.Learnable[leader.MenuType], row => row.Id == 101);
+        Ff9Battle battle = Fight(resources, 305, progress, 26);
+        Require(battle.Result == 1 && battle.Rewards.Paid, "support reward encounter completed");
+        Require(battle.Rewards.Members[0].Experience == 34 && battle.Rewards.Members[1].Experience == 23, "bonus uses the truncated individual experience share");
+        Require(leader.AbilityPoints[skill] == 2, "double equipment AP");
+        Require(!battle.Rewards.Members.ContainsKey(5) && progress.Gil == gil + 270 && battle.Rewards.Gil == 270, "party gil bonus includes a KO member without awarding them AP or experience");
+        progress.Party.ValidateAndRestore(catalog);
+        Require(leader.Capacity == leader.MaxCapacity - 10 && leader.HasSupport(SupportAbility.LevelUp), "level growth preserves both support costs");
+
+        void Learn(PartyMember member, SupportAbility ability)
+        {
+            PartyAbility[] skills = catalog.Learnable[member.MenuType];
+            int index = Array.FindIndex(skills, row => row.Id == catalog.Abilities.Length + (int)ability);
+            member.AbilityPoints[index] = skills[index].MaxAp;
+            progress.Party.Join(catalog, member.Slot, false, 255, 255, 255);
+            Require(member.ToggleSupport(catalog, ability), $"equip {ability}");
+        }
     }
 
     private static void TestRewards(Ff9Resources resources)

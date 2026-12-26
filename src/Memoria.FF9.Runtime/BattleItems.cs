@@ -9,8 +9,8 @@ public sealed partial class Ff9Battle
     /// <summary>Inventory still available to the menu after orders for other party members.</summary>
     public int AvailableItemCount(int id)
     {
-        int count = _progress.ItemCount(id) - _commands.Count(command => command.Kind == BattleActionKind.Item && command.Ability == id);
-        if (Performance is { ItemSpent: false, Timing.Kind: BattleActionKind.Item } active && active.Timing.Ability == id)
+        int count = _progress.ItemCount(id) - _commands.Count(command => command.Kind is BattleActionKind.Item or BattleActionKind.Throw && command.Ability == id);
+        if (Performance is { ItemSpent: false, Timing.Kind: BattleActionKind.Item or BattleActionKind.Throw } active && active.Timing.Ability == id)
         {
             count--;
         }
@@ -36,24 +36,28 @@ public sealed partial class Ff9Battle
 
     private static bool TargetsDead(ItemEffect item) => (item.Command & (1u << 29)) != 0;
 
-    private void UseItem(Command command)
+    private bool SpendItem(Command command)
     {
         BattlePerformance action = Performance ?? throw new InvalidOperationException("An item requires an active command.");
-        if (action.ItemSpent)
-        {
-            return;
-        }
-
-        ItemEffect item = BattleItem(command.Ability) ?? throw new InvalidDataException($"Unsupported battle item {command.Ability}.");
         BattleUnit target = Unit(BitOperations.TrailingZeroCount((uint)command.TargetMask));
-        if (!target.Active || !target.Targetable || _progress.ItemCount(command.Ability) == 0)
+        if (action.ItemSpent || !target.Active || !target.Targetable || _progress.ItemCount(command.Ability) == 0)
         {
-            return;
+            return false;
         }
-
         _currentCommand = command;
         _progress.RemoveItem(command.Ability, 1);
         action.ItemSpent = true;
+        return true;
+    }
+
+    private void UseItem(Command command)
+    {
+        ItemEffect item = BattleItem(command.Ability) ?? throw new InvalidDataException($"Unsupported battle item {command.Ability}.");
+        if (!SpendItem(command))
+        {
+            return;
+        }
+        BattleUnit target = Unit(BitOperations.TrailingZeroCount((uint)command.TargetMask));
         int previousHp = target.Hp;
         int previousMp = target.Mp;
         int? displayHp = null;

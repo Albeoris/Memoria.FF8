@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -10,10 +11,101 @@ public static class BattleTests
     {
         TestSceneLayout();
         TestEffectDirectory();
+        TestTexturePage();
+        TestMotion();
         if (gameRoot is not null)
         {
             TestInstalled(gameRoot);
+            TestModel(gameRoot);
         }
+    }
+
+    private static void TestTexturePage()
+    {
+        TestVram memory = new();
+        memory.Words[0] = 0x7fff;
+        memory.Words[1] = 0x8000;
+        memory.Words[PsxTexturePage.Width * 256] = 0x1110;
+        byte[] image = new byte[256 * 256 * 4];
+        PsxTexturePage.DecodeRgba32(memory, 0x90, 0x7fff, image);
+        Require(image.AsSpan(0, 8).SequenceEqual<byte>([248, 248, 248, 255, 0, 0, 0, 255]), "palette wraps from the final VRAM row and preserves high-bit black");
+        PsxTexturePage.DecodeRgba32(memory, 0, 0, image);
+        Require(image[3] == 0, "transparent zero in a four-bit palette");
+        PsxTexturePage.DecodeRgba32(memory, 0x10f, 0, image);
+        Require(image[64 * 4] == 248, "direct page wraps at the horizontal edge");
+    }
+
+    private sealed class TestVram : IPsxTextureSource
+    {
+        public ushort[] Words { get; } = new ushort[PsxTexturePage.Width * PsxTexturePage.Height];
+        public ReadOnlySpan<ushort> Row(int y) => Words.AsSpan(y * PsxTexturePage.Width, PsxTexturePage.Width);
+    }
+
+    private static void TestMotion()
+    {
+        byte[] bytes = new byte[43];
+        bytes[2] = 2;
+        bytes[4] = 36;
+        bytes[10] = 6;
+        bytes[12] = 20;
+        bytes[16] = 28;
+        bytes[20] = 40;
+        bytes[26] = 6;
+        bytes[28] = 42;
+        bytes[34] = 6;
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(36), -100);
+        bytes[38] = 80;
+        bytes[40] = 3;
+        bytes[41] = 4;
+        bytes[42] = 0xa7;
+        PshMotion clip = new(bytes, 1);
+        Require(clip.Translation(0).X == -100 && clip.Translation(1).X == 80, "signed translation keys");
+        Require(clip.Rotation(0, 0).X == 55 * (MathF.Tau / 4096) && clip.Rotation(1, 0).X == 74 * (MathF.Tau / 4096), "packed rotation keys");
+        try
+        {
+            _ = new PshMotion(bytes.AsMemory(0, 42), 1);
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Accepted a truncated PSH rotation track.");
+    }
+
+    private static void TestModel(string root)
+    {
+        using Ff9Resources resources = new(root);
+        const string name = "GEO_MON_B3_196";
+        PsgModel model = resources.ReadEffectModel(name);
+        Require(model.Meshes.Sum(mesh => mesh.Vertices.Length) == 399, "PSG vertex groups");
+        PsgFace[] faces = model.Meshes.SelectMany(mesh => mesh.Faces).ToArray();
+        Require(faces.Count(face => face.D.HasValue) == 60 && faces.Count(face => !face.D.HasValue) == 544, "PSG quad and triangle packets");
+        PshMotion clip = resources.ReadEffectMotion("ANH_MON_B3_196_000", model);
+        Require(clip.Frames == 1 && clip.Translation(0) == default && clip.Rotation(0, 0).X == 2047 * (MathF.Tau / 4096), "PSH static pose");
+        for (int i = 0; i < 3; i++)
+        {
+            IndexedTim texture = resources.ReadEffectTexture(name, i);
+            Require(texture is { Width: 128, Height: 128 } && texture.PaletteY == 224 + i && texture.DecodeRgba32().Length == 65536, "PSG texture sheet");
+        }
+
+        BattleEffectGroup group = BattleEffectArchive.Read(resources.ReadBattleEffect(179)!).Groups.Single();
+        PsgModelBank bank = group.ReadModels().Single();
+        Require(bank.Model.Bones.Length == 77 && bank.Motions.Select(m => m.Frames).SequenceEqual([21, 72, 63, 151, 30]), "PSH offsets from the texture directory into model data");
+        Require(bank.Pages[0] == new PsgPage(147, 128, 14736) && bank.Pages[1] == new PsgPage(147, 0, 14800), "PSG image bands and separate CLUT rows");
+        Require(bank.Textures.DecodeRgba32(bank.Pages[0].Page, bank.Pages[0].Palette).Count(value => value != 0) == 249240, "PSG packed page upload");
+        Require(group.ReadSupplements().Count() == 16, "effect supplement offsets end before the sector padding");
+        byte[] directory = group.Sections.Single(s => s.Kind == BattleEffectSectionKind.ModelTextures).Primary.ToArray();
+        ReadOnlyMemory<byte> geometry = group.Sections.Single(s => s.Kind == BattleEffectSectionKind.Model).Primary;
+        Array.Clear(directory, 384, 4);
+        try
+        {
+            PsgModelBank.Read(directory, geometry);
+        }
+        catch (InvalidDataException)
+        {
+            return;
+        }
+        throw new InvalidOperationException("Accepted a PSH motion overlapping the directory.");
     }
 
     private static void TestEffectDirectory()

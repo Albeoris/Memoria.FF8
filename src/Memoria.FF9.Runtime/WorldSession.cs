@@ -98,6 +98,10 @@ public sealed partial class Ff9Session
 
     private FieldResources LoadScene(int map, byte[] globals)
     {
+        if (World != null)
+        {
+            StopWorldSounds();
+        }
         if (map is < 9000 or > 9012)
         {
             World = null;
@@ -122,6 +126,8 @@ public sealed partial class Ff9Session
         World = resources.LoadWorld(map, state.Scenario >= 11090 ? 4 : 1, state.Scenario, state.FormFlags.Value, specialEncounterFlags);
         state.ValidateMotion(World);
         state.ValidateSprites(World);
+        state.ValidateTrails();
+        state.Storm?.Validate();
         state.ValidateWeather();
         state.ValidateNavigation(World, globals);
         return new FieldResources(map, resources.Catalog.Events[map], World.Script, null, null, null, World.Messages);
@@ -139,6 +145,18 @@ public sealed partial class Ff9Session
         state.Clock -= FieldTicksPerSecond;
         input = input with { Buttons = input.Buttons | state.PendingButtons };
         state.PendingButtons = 0;
+        if (worldSoundController == null)
+        {
+            if (state.CameraTransition)
+            {
+                worldSoundController = World!.Controllers[state.Control];
+                SelectWorldTrack(World.Controllers[0]);
+            }
+            else
+            {
+                StartWorldSounds(World!.Controllers[state.Control]);
+            }
+        }
         return !NavigateWorld(state);
     }
 
@@ -146,6 +164,11 @@ public sealed partial class Ff9Session
     {
         WorldState state = Progress.World!;
         UpdateWorldSprites(world, state);
+        if (world.Disc == 4)
+        {
+            state.Storm ??= new WorldStorm();
+            state.Storm.Advance(state.AmbientRandom, State.Frame + 1);
+        }
         state.AdvanceWeather(world, WorldPlayer);
         WorldMotionProfile profile = world.Controllers[state.Control];
         // The script reads encounter eligibility from the previous movement sample.
@@ -158,12 +181,13 @@ public sealed partial class Ff9Session
 
         FieldActor actor = Actor(Machine.ControlId);
         float distance = 0;
+        int trailSpeed = 0;
         if (controlled && profile.Kind != WorldMotionKind.Script && WorldPosition is WorldLocation start)
         {
             Vector3 position = actor.Position;
             int floor = actor.Floor;
             int triangle = actor.Triangle;
-            bool moved = MoveWorld(world, state, profile, actor, start, out float travelled);
+            bool moved = MoveWorld(world, state, profile, actor, start, out float travelled, out float speed);
             if (WorldContact(actor, position))
             {
                 actor.Position = position;
@@ -173,13 +197,17 @@ public sealed partial class Ff9Session
             else if (moved)
             {
                 state.Moved = true;
+                trailSpeed = (int)(Math.Abs(speed) * 4096) / profile.Speed;
                 Progress.Steps++;
                 if (worldEncounterEnabled)
                 {
                     distance = travelled;
                 }
             }
+            UpdateWorldTrails(state, profile, start.Terrain, actor, position, speed);
         }
+        state.UpdateTrailFade(trailSpeed);
+        UpdateWorldLandmarks(world, state, actor, controlled);
 
         if (WorldPosition is WorldLocation location)
         {
@@ -231,7 +259,7 @@ public sealed partial class Ff9Session
         {
             case 1:
             case 31:
-                Progress.World.ChangeController(World!, Machine.Globals[190]);
+                ChangeWorldVehicle(index == 31);
                 break;
             case >= 20 and <= 23:
                 DispatchWorldSound(index, parameters.GetValueOrDefault(16), parameters.GetValueOrDefault(17), parameters.GetValueOrDefault(18));
@@ -246,8 +274,13 @@ public sealed partial class Ff9Session
                 RefreshWorldSurfaces();
                 break;
             case 30:
-                Progress.World.CameraTransition = true;
-                Progress.World.ResetSpeed();
+                LandWorldVehicle();
+                break;
+            case 34:
+                Progress.World.StartPilot(Progress.World.Destination);
+                break;
+            case 38:
+                Progress.World.StopPilot();
                 break;
             case 37:
                 Progress.World.ResetSpeed();
@@ -290,12 +323,12 @@ public sealed partial class Ff9Session
             return;
         }
 
-        int attributes = sound.Attributes;
+        int attributes = command == 23 && duration > 0 ? duration : sound.Attributes;
         foreach (int id in sound.Ids)
         {
             FieldSound request = command switch
             {
-                20 => new FieldSound(0xd000, id, attributes, (byte)value, 127),
+                20 => new FieldSound(0xd000, id is 890 or 891 ? 2728 : id, attributes, 127, (byte)value),
                 21 => new FieldSound(0x9201, id, attributes, (byte)value, 0),
                 22 => new FieldSound(0xd301, id, attributes, (ushort)duration, (byte)value),
                 23 => new FieldSound(0x5100, id, attributes, 0, 0),

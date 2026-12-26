@@ -469,6 +469,99 @@ public sealed class Ff9BattleEffectRenderingTests
         }
     }
 
+    [Theory]
+    [InlineData(200, 0)]
+    [InlineData(273, 0)]
+    [InlineData(19, 5)]
+    [InlineData(119, 6)]
+    [InlineData(20, 7)]
+    [InlineData(231, 0)]
+    public void InstalledTheftCommandsMoveTheSelectedModel(int effect, int member)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_EFFECT_{effect}") == "1", "Select the installed FFIX thief effect.");
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        using Ff9BattleRenderer scene = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [member, -1, -1, -1];
+        PartyMember thief = progress.Party.Members[member];
+        if (effect == 273)
+        {
+            thief.Equipment[0] = 10;
+            thief.SerialId = 1;
+        }
+        int ability = effect == 231 ? 108 : 177;
+        thief.Abilities = [108];
+        thief.Mp = thief.MaxMp = 40;
+        progress.StealCount = 5;
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 1);
+        foreach (BattleUnit unit in battle.Units)
+        {
+            ((Memoria.FF9.Events.IBattleEventHost)battle).WriteMember(unit.Slot, 40, unit.IsPlayer ? 65535 : 0);
+        }
+        for (int tick = 0; tick < 20 && battle.ReadySlot == null; tick++)
+        {
+            battle.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        for (int i = 0; i < battle.Choices.Count && battle.SelectedAbility != ability; i++)
+        {
+            Press(0x40);
+        }
+        Assert.Equal(ability, battle.SelectedAbility);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+
+        BattleCommandTiming timing = Assert.IsType<BattleCommandTiming>(battle.CurrentTiming);
+        HashSet<(int Motion, int Frame)> poses = [];
+        HashSet<Vector3> roots = [];
+        Sink sink = new();
+        int visible = 0;
+        bool integrated = false;
+        while (battle.Frame <= timing.End && !battle.Finished)
+        {
+            sink.Clear();
+            effects.Draw(sink, battle, 320, 220, Center);
+            if (effects.ActorPose(0) is { Hidden: false } pose)
+            {
+                poses.Add((pose.Motion, pose.MotionFrame));
+                roots.Add(pose.Position);
+            }
+            visible += sink.Colored;
+            if (battle.Frame == timing.Impact + 1 || !integrated && sink.Colored > 0)
+            {
+                sink.Clear();
+                scene.Draw(sink, battle, 320, 220);
+                Assert.True(sink.Scene > 0);
+                Vector2 center = scene.ActorCenter(0);
+                Assert.True(float.IsFinite(center.X) && float.IsFinite(center.Y));
+                integrated |= sink.Colored > 0;
+            }
+            battle.Tick();
+        }
+        Assert.True(poses.Count > 1);
+        Assert.True(roots.Count > 1);
+        if (effect == 231)
+        {
+            Assert.True(visible > 0 && integrated);
+        }
+        else
+        {
+            // The five theft animations move the model without emitting primitives.
+            Assert.Equal(0, visible);
+        }
+        Assert.Equal(timing.Impact, Assert.Single(battle.Actions).Frame);
+
+        void Press(int buttons)
+        {
+            battle.Tick(new FieldInput(buttons));
+            battle.Tick();
+        }
+    }
+
     private static Vector2 Center(int slot)
     {
         return new Vector2(160, 110);

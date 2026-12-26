@@ -3,10 +3,10 @@ using System.Buffers.Binary;
 namespace Memoria.FF9.Formats;
 
 /// <summary>Texture and palette uploads from a TCB table shared by fields, the world and effects.</summary>
-public sealed class FieldTextureBank
+public sealed class FieldTextureBank : IPsxTextureSource
 {
-    private const int Width = 1024;
-    private const int Height = 512;
+    private const int Width = PsxTexturePage.Width;
+    private const int Height = PsxTexturePage.Height;
     private readonly ushort[] memory = new ushort[Width * Height];
 
     public static FieldTextureBank Parse(ReadOnlySpan<byte> data)
@@ -109,9 +109,9 @@ public sealed class FieldTextureBank
         return Upload(data, cursor, x, y, width, height);
     }
 
-    private int Upload(ReadOnlySpan<byte> data, int cursor, int x, int y, int width, int height)
+    internal int Upload(ReadOnlySpan<byte> data, int cursor, int x, int y, int width, int height)
     {
-        if (x + width > Width || y + height > Height || cursor > data.Length - width * height * 2)
+        if ((uint)x > Width || (uint)y > Height || (uint)width > Width - x || (uint)height > Height - y || cursor < 0 || cursor > data.Length - width * height * 2)
         {
             throw new InvalidDataException("Invalid field texture upload.");
         }
@@ -131,33 +131,10 @@ public sealed class FieldTextureBank
     /// <summary>Decode one 256 by 256 PSX page, using top-down texture coordinates.</summary>
     public byte[] DecodeRgba32(int page, int palette)
     {
-        int bits = 4 << ((page >> 7) & 3);
-        if (bits > 16)
-        {
-            throw new InvalidDataException("Reserved field texture page format.");
-        }
-
-        int baseX = (page & 15) * 64;
-        int baseY = (page & 16) * 16;
-        int clut = (palette & 0x7fff) * 16;
-        byte[] image = new byte[256 * 256 * 4];
-        for (int y = 0; y < 256; y++)
-        {
-            for (int x = 0; x < 256; x++)
-            {
-                int word = memory[(baseY + y) * Width + ((baseX + x * bits / 16) & (Width - 1))];
-                if (bits < 16)
-                {
-                    int index = (word >> (x * bits % 16)) & ((1 << bits) - 1);
-                    word = memory[(clut + index) & (memory.Length - 1)];
-                }
-                int destination = (y * 256 + x) * 4;
-                image[destination] = (byte)((word & 31) << 3);
-                image[destination + 1] = (byte)((word >> 5 & 31) << 3);
-                image[destination + 2] = (byte)((word >> 10 & 31) << 3);
-                image[destination + 3] = word == 0 ? (byte)0 : byte.MaxValue;
-            }
-        }
+        byte[] image = new byte[PsxTexturePage.Size * PsxTexturePage.Size * 4];
+        PsxTexturePage.DecodeRgba32(this, page, palette, image);
         return image;
     }
+
+    ReadOnlySpan<ushort> IPsxTextureSource.Row(int y) => memory.AsSpan(y * Width, Width);
 }

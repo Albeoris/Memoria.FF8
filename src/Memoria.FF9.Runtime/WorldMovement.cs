@@ -23,7 +23,7 @@ public sealed partial class WorldState
         {
             throw new InvalidDataException("Invalid world controller or camera.");
         }
-        if (CameraEyeHeight.HasValue != CameraAimHeight.HasValue || !float.IsFinite(CameraEyeHeight ?? 0) || !float.IsFinite(CameraAimHeight ?? 0))
+        if (CameraEyeHeight.HasValue != CameraAimHeight.HasValue || !float.IsFinite(CameraEyeHeight ?? 0) || !float.IsFinite(CameraAimHeight ?? 0) || !float.IsFinite(CameraShake.LengthSquared()) || CameraShake.LengthSquared() > 0.17f)
         {
             throw new InvalidDataException("Invalid world camera heights.");
         }
@@ -40,6 +40,7 @@ public sealed partial class WorldState
         {
             throw new InvalidDataException($"Invalid world controller {index}.");
         }
+        StopPilot();
         Control = index;
         CameraTransition = false;
         ResetSpeed();
@@ -99,11 +100,10 @@ public sealed partial class Ff9Session
         }
     }
 
-    private bool MoveWorld(WorldResources world, WorldState state, WorldMotionProfile profile, FieldActor actor, WorldLocation start, out float travelled)
+    private bool MoveWorld(WorldResources world, WorldState state, WorldMotionProfile profile, FieldActor actor, WorldLocation start, out float travelled, out float speed)
     {
         int facing = actor.Direction * 16 + actor.WalkRemainder;
         Vector2 direction;
-        float speed;
         int target;
         if (profile.Kind == WorldMotionKind.Ground)
         {
@@ -118,7 +118,23 @@ public sealed partial class Ff9Session
         else
         {
             int steering = Math.Sign(input.X);
+            int shoulders = input.Buttons & 0xC00;
+            if (profile.Flying && !state.CameraLocked)
+            {
+                if (shoulders == 0xC00 && state.PilotDestination >= 0)
+                {
+                    state.CameraLocked = true;
+                }
+                else if (shoulders != 0)
+                {
+                    steering = (shoulders & 0x800) != 0 ? 1 : -1;
+                }
+            }
             int throttle = (input.Buttons & ConfirmButton) != 0 ? 1 : (input.Buttons & SpecialButton) != 0 ? -1 : profile.Flying ? 0 : Math.Sign(input.Z);
+            if (steering != 0 || throttle < 0)
+            {
+                state.StopPilot();
+            }
             state.ForwardSpeed = Approach(state.ForwardSpeed, throttle * profile.Speed);
             state.VerticalSpeed = Approach(state.VerticalSpeed, -Math.Sign(input.Z) * profile.ClimbSpeed);
             state.Bank = Approach(state.Bank, steering * profile.RollSpeed);
@@ -127,11 +143,15 @@ public sealed partial class Ff9Session
             {
                 turn *= ((profile.Index == 8 ? 580 : 600) - state.ForwardSpeed / 2) / 256;
             }
+            speed = state.ForwardSpeed < 0 ? state.ForwardSpeed / 2 : state.ForwardSpeed;
+            if (state.PilotDestination >= 0)
+            {
+                state.FlyTo(world, actor.Position, facing, ref turn, ref speed);
+            }
             target = facing + (int)MathF.Round(turn);
             SetFacing(actor, target);
             (float sin, float cos) = MathF.SinCos(target * MathF.Tau / 4096);
             direction = new Vector2(-sin, -cos);
-            speed = state.ForwardSpeed < 0 ? state.ForwardSpeed / 2 : state.ForwardSpeed;
         }
 
         UpdateWorldCamera(state, profile, start.Terrain.AreaId, target, speed != 0);
@@ -167,10 +187,14 @@ public sealed partial class Ff9Session
         }
 
         int manual = ((input.Buttons & 0x800) >> 11) - ((input.Buttons & 0x400) >> 10);
+        if (profile.Flying && !state.CameraLocked)
+        {
+            manual = 0;
+        }
         int delta = SignedAngle(target - state.CameraYaw);
         if (manual != 0 || state.CameraLocked)
         {
-            state.CameraTurn = manual * 32;
+            state.CameraTurn = manual * (profile.Flying ? 16 : 32);
         }
         else if (profile.Kind != WorldMotionKind.Ground)
         {

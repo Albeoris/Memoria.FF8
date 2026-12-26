@@ -177,6 +177,10 @@ public sealed class Ff9AutoPlayController
                 facingSteps++;
                 return facing;
             }
+            if (!Ff9AutoPlayRoute.CanConfirm(session, scenario, pending))
+            {
+                return default;
+            }
             if (confirmations < 2 || Ff9AutoPlayRoute.WaitForTarget(field, scenario, pending))
             {
                 if (canConfirm)

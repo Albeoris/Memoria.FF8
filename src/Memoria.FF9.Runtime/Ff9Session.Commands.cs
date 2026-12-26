@@ -439,6 +439,7 @@ public sealed partial class Ff9Session
                 }
                 break;
             }
+            case 0xf3:
             case 0xf4:
             {
                 PartyMember? member = Progress.Party.Find(args.Byte());
@@ -449,7 +450,7 @@ public sealed partial class Ff9Session
                     int index = Array.FindIndex(learnable, row => row.Id == ability);
                     if (index >= 0)
                     {
-                        member.AbilityPoints[index] = learnable[index].MaxAp;
+                        member.AbilityPoints[index] = opcode == 0xf3 ? 0 : learnable[index].MaxAp;
                         member.Update(resources.Party, false, false, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals));
                     }
                 }
@@ -614,9 +615,11 @@ public sealed partial class Ff9Session
                 SetPathing(owner, args.Byte() != 0);
                 break;
             case 0x2a:
+            case 0x8c:
             {
-                int options = args.Byte();
-                StartFieldBattle(args.UInt16(), options);
+                int options = (byte)args.Byte();
+                int pattern = opcode == 0x8c ? (sbyte)args.Byte() : -1;
+                StartFieldBattle(args.UInt16(), options, pattern: pattern);
                 return EventResult.Stop;
             }
             case 0x9c:

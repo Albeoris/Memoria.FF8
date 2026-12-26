@@ -108,6 +108,16 @@ public sealed partial class Ff9Battle
         ((IBattleEventHost)this).WriteMember(timing.Slot, property, step.Value);
     }
 
+    private BattleAttack ResolveAbility(Command command)
+    {
+        if (command.Kind == BattleActionKind.Throw)
+        {
+            return _catalog.Abilities[_catalog.Commands[command.SpellCommand].Ability];
+        }
+        bool party = !command.ReturnMagic && command.Kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Spell;
+        return party ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
+    }
+
     private void BeginCommand(Command command)
     {
         BattleUnit actor = Unit(command.Slot);
@@ -123,13 +133,13 @@ public sealed partial class Ff9Battle
         {
             actor.FaceOpponent();
         }
-        if (command.Kind is BattleActionKind.Attack or BattleActionKind.Spell or BattleActionKind.EnemyCommand or BattleActionKind.Counter or BattleActionKind.Death)
+        if (command.Kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Spell or BattleActionKind.EnemyCommand or BattleActionKind.Counter or BattleActionKind.Death)
         {
-            BattleAttack ability = !command.ReturnMagic && command.Kind is BattleActionKind.Attack or BattleActionKind.Spell ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
+            BattleAttack ability = ResolveAbility(command);
             program = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Program : ability.Program;
             int cost = command.ReturnMagic ? 0 : actor.SpellCost(ability);
             command = command with { TargetMask = command.Reaction ? SelectTargets(command.TargetMask, false, false) : SelectTargets(command.TargetMask, ability) };
-            if (command.TargetMask == 0 || cost > actor.Mp || program == 63 && SwordPartner(actor) == null || actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
+            if (command.TargetMask == 0 || command.Kind == BattleActionKind.Throw && _progress.ItemCount(command.Ability) == 0 || cost > actor.Mp || program == 63 && SwordPartner(actor) == null || actor.Has(BattleCondition.Silence) && (ability.Category & 2) != 0)
             {
                 ReleaseGauge(command, actor);
                 return;
@@ -179,7 +189,7 @@ public sealed partial class Ff9Battle
             return;
         }
 
-        if (kind is BattleActionKind.Attack or BattleActionKind.Defend or BattleActionKind.EnemyCommand or BattleActionKind.Item or BattleActionKind.Spell)
+        if (kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Defend or BattleActionKind.EnemyCommand or BattleActionKind.Item or BattleActionKind.Spell)
         {
             actor.Queued = false;
             actor.Atb = 0;
@@ -203,7 +213,7 @@ public sealed partial class Ff9Battle
             return;
         }
         ReleaseGauge(current, actor);
-        if (actor.IsPlayer && timing.Kind is BattleActionKind.Attack or BattleActionKind.Spell or BattleActionKind.Item or BattleActionKind.Defend && actor.Has(BattleCondition.Trance))
+        if (actor.IsPlayer && timing.Kind is BattleActionKind.Attack or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Spell or BattleActionKind.Item or BattleActionKind.Defend && actor.Has(BattleCondition.Trance))
         {
             int cost = (300 - actor.Level) / Math.Max(1, actor.Spirit) * 10;
             if (_currentCommand?.SpellCommand is 21 or 23)
@@ -255,7 +265,12 @@ public sealed partial class Ff9Battle
             return;
         }
 
-        BattleAttack ability = !command.ReturnMagic && command.Kind is BattleActionKind.Attack or BattleActionKind.Spell ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
+        if (command.Kind == BattleActionKind.Throw && !SpendItem(command))
+        {
+            return;
+        }
+
+        BattleAttack ability = ResolveAbility(command);
         _currentCommand = command;
         int program;
         int power;
@@ -294,10 +309,20 @@ public sealed partial class Ff9Battle
             }
 
             int? result = null;
+            int? mpDamage = null;
             bool targetCritical = false;
-            if (command.Kind != BattleActionKind.Attack && program is not (8 or 100 or 107))
+            if (command.Kind == BattleActionKind.Steal)
             {
-                result = ApplyAbility(actor, target, ability);
+                result = Steal(actor, target, out bool success);
+                missed = !success;
+            }
+            else if (command.Kind == BattleActionKind.Throw)
+            {
+                result = ThrowDamage(actor, target, _catalog.Weapons[command.Ability]);
+            }
+            else if (command.Kind != BattleActionKind.Attack && program is not (8 or 100 or 107))
+            {
+                result = ApplyAbility(actor, target, ability, out mpDamage);
             }
             else if (program != 107 && target.Has(BattleCondition.Freeze) && !target.Has(BattleCondition.Petrify))
             {
@@ -338,6 +363,10 @@ public sealed partial class Ff9Battle
                 }
                 damage += amount;
                 target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
+                if (mpDamage is int mana)
+                {
+                    target.Mp = Math.Clamp(target.Mp - mana, 0, target.MaxMp);
+                }
                 target.UpdateHealth();
                 if (amount > 0 && !actor.IsPlayer && target.IsPlayer)
                 {
@@ -352,7 +381,10 @@ public sealed partial class Ff9Battle
                     }
                 }
             }
-            target.ShowImpact(Frame, result, targetCritical, ability.Type);
+            if (command.Kind != BattleActionKind.Steal || result.HasValue)
+            {
+                target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage);
+            }
 
             if (!target.IsPlayer)
             {
@@ -467,6 +499,47 @@ public sealed partial class Ff9Battle
         return _random.Word() % 100 < hit && (actor == target || _random.Word() % 100 >= evasion);
     }
 
+    private static int PhysicalStatusMultiplier(BattleUnit actor, BattleUnit target, int strength)
+    {
+        if (actor.Has(BattleCondition.Mini))
+        {
+            strength = 1;
+        }
+        else if (actor.Has(BattleCondition.Trance | BattleCondition.Berserk))
+        {
+            strength += strength / 2;
+        }
+        if (target.Has(BattleCondition.Defend | BattleCondition.Protect))
+        {
+            strength /= 2;
+        }
+        if (target.Has(BattleCondition.Sleep | BattleCondition.Mini))
+        {
+            strength += strength / 2;
+        }
+        return strength;
+    }
+
+    private int ThrowDamage(BattleUnit actor, BattleUnit target, ItemWeapon weapon)
+    {
+        if (target.Has(BattleCondition.Freeze) && !target.Has(BattleCondition.Petrify))
+        {
+            return target.Hp;
+        }
+        int strength = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
+        if (actor.Supports(SupportAbility.PowerThrow))
+        {
+            strength += strength / 2;
+        }
+        strength = PhysicalStatusMultiplier(actor, target, strength);
+        if ((target.Monster!.Category & 128) != 0)
+        {
+            strength += strength / 2;
+        }
+        int power = Math.Max(1, weapon.Power * 2 - target.Defense);
+        return Math.Min(9999, Math.Max(1, strength) * power);
+    }
+
     private int Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0)
     {
         int spread = (actor.Level + actor.Strength) >> (program is 8 or 100 or 102 or 107 ? 2 : 3);
@@ -497,24 +570,7 @@ public sealed partial class Ff9Battle
                 actor.Mp = cost == 0 ? 0 : Math.Max(0, actor.Mp - cost);
             }
         }
-        if (actor.Has(BattleCondition.Mini))
-        {
-            strength = 1;
-        }
-        else if (actor.Has(BattleCondition.Trance | BattleCondition.Berserk))
-        {
-            strength += strength / 2;
-        }
-
-        if (target.Has(BattleCondition.Defend | BattleCondition.Protect))
-        {
-            strength /= 2;
-        }
-
-        if (target.Has(BattleCondition.Sleep | BattleCondition.Mini))
-        {
-            strength += strength / 2;
-        }
+        strength = PhysicalStatusMultiplier(actor, target, strength);
 
         if (weaponStrike && actor.Member?.Slot == 3 && actor.Has(BattleCondition.Trance))
         {

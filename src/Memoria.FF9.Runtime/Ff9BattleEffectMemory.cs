@@ -1,12 +1,13 @@
 using System.Runtime.InteropServices;
+using Memoria.FF9.Formats;
 
 namespace Memoria.FF9.Runtime;
 
 /// <summary>One snapshot of effect video memory. Palettes and texture pages share the same 16-bit words.</summary>
-internal sealed class Ff9BattleEffectMemory
+internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
 {
-    private const int Width = 1024;
-    private const int Height = 512;
+    private const int Width = PsxTexturePage.Width;
+    private const int Height = PsxTexturePage.Height;
     private readonly short[][] rows;
 
     public Ff9BattleEffectMemory()
@@ -80,5 +81,5 @@ internal sealed class Ff9BattleEffectMemory
         }
     }
 
-    public ReadOnlySpan<short> Row(int y) => rows[y];
+    public ReadOnlySpan<ushort> Row(int y) => MemoryMarshal.Cast<short, ushort>(rows[y]);
 }

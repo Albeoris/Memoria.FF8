@@ -54,7 +54,7 @@ public sealed partial class Ff9Battle
                 BattleActionKind.Attack => 1,
                 BattleActionKind.Defend => 4,
                 BattleActionKind.Item => 14,
-                BattleActionKind.Spell => current.SpellCommand,
+                BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw => current.SpellCommand,
                 BattleActionKind.EnemyCommand => 47,
                 BattleActionKind.Counter => 53,
                 BattleActionKind.Death => 54,

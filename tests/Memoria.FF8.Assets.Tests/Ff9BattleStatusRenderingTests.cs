@@ -110,11 +110,51 @@ public sealed class Ff9BattleStatusRenderingTests
                 battle.Tick();
             }
             renderer.Draw(sink, battle, 320, 220);
-            int model = resources.Catalog.BattleModels.PlayerModel(battle.Units[0].Member!.SerialId);
-            Vector4 material = resources.ReadModel(model).Pose()[0].Material!.Color;
-            Vector3 tint = expected / 128 * new Vector3(material.X, material.Y, material.Z);
+            Vector3 tint = expected / 255;
             Assert.Contains(sink.Lights, actual => Vector3.Distance(tint, actual) < 0.0001f);
         }
+    }
+
+    [Fact]
+    public void InstalledArenaOverlaysKeepShaderCoverageAndInterpolation()
+    {
+        using Ff9Resources resources = Open("MEMORIA_FF9_TEST_ARENA_MATERIALS");
+        using Ff9BattleRenderer renderer = new(resources);
+        Sink sink = new();
+        Sample(12);
+        Assert.Contains(sink.Layers, layer => layer.Material is { Blend: TriangleBlend.Alpha, MinimumAlpha: 0, AlphaMultiplier: 110f / 255 } && layer.Vertex.ReciprocalW == 1);
+        Sample(56);
+        Assert.Contains(sink.Layers, layer => layer.Material is { Blend: TriangleBlend.Screen, ActorOpacityReplacesAlpha: true, DepthWrite: false } && layer.Vertex.Color.X == 0.5f && layer.Vertex.ReciprocalW != 1);
+        Sample(73);
+        Assert.Contains(sink.Layers, layer => layer.Material is { Blend: TriangleBlend.Screen, MinimumAlpha: 0, ActorOpacityReplacesAlpha: true } && layer.Vertex.ReciprocalW == 1);
+        Sample(937);
+        Assert.Contains(sink.Layers, layer => layer.Material is { Blend: TriangleBlend.AlphaAdd, ActorOpacityReplacesAlpha: true });
+        Assert.Contains(sink.Layers, layer => layer.Material is { Blend: TriangleBlend.Replace, ActorOpacityReplacesAlpha: true });
+
+        void Sample(int id)
+        {
+            Ff9Battle battle = new(resources.LoadBattle(id), Leader(resources), resources.Party, new byte[2048], seed: 26);
+            renderer.Draw(sink, battle, 640, 440);
+        }
+    }
+
+    [Fact]
+    public void InstalledPetrificationUsesTheDetailTextureOnlyOnTheAffectedUnit()
+    {
+        using Ff9Resources resources = Open("MEMORIA_FF9_TEST_STATUS_COLORS");
+        using Ff9BattleRenderer renderer = new(resources);
+        GameProgress progress = Leader(resources);
+        progress.Party.Slots[1] = 1;
+        progress.Party.Members[0].Status = 1;
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26);
+        battle.Tick();
+        Sink sink = new();
+        renderer.Draw(sink, battle, 640, 440);
+        TriangleDetail stone = Assert.Single(sink.Details);
+        Assert.True(stone.Luminance);
+        Assert.Equal(0.5f, stone.Strength);
+        Assert.Equal(resources.ReadBattleDetail().DecodeRgba32(), MemoryMarshal.AsBytes(stone.Texture.Pixels.AsSpan()).ToArray());
+        Assert.True(sink.BodyArea > sink.StoneArea && sink.StoneArea > 0);
     }
 
     [Fact]
@@ -307,6 +347,9 @@ public sealed class Ff9BattleStatusRenderingTests
         public int EffectTriangles { get; private set; }
         public float BodyArea { get; private set; }
         public float ShadowArea { get; private set; }
+        public float StoneArea { get; private set; }
+        public HashSet<TriangleDetail> Details { get; } = [];
+        public List<(TriangleMaterial Material, TriangleVertex Vertex)> Layers { get; } = [];
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
@@ -316,23 +359,38 @@ public sealed class Ff9BattleStatusRenderingTests
             EffectTriangles = 0;
             BodyArea = 0;
             ShadowArea = 0;
+            StoneArea = 0;
+            Details.Clear();
+            Layers.Clear();
         }
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
-            if (material.DepthComparison == TriangleDepthComparison.Always)
+            if (material.Texture != null && !material.SignedAdd && (Layers.Count == 0 || Layers[^1].Material != material))
+            {
+                Layers.Add((material, a));
+            }
+            if (material is { Texture: not null, DepthWrite: false, Blend: TriangleBlend.Subtract, Sampler: TriangleSampler.LinearClamp })
+            {
+                Assert.Equal(TriangleDepthComparison.Always, material.DepthComparison);
+                Assert.Equal(0, BodyArea);
+                ShadowArea += Area(a, b, c);
+            }
+            else if (material.DepthComparison == TriangleDepthComparison.Always)
             {
                 EffectTriangles++;
             }
-            else if (material is { Texture: { } texture, DepthWrite: true, Blend: TriangleBlend.Alpha })
+            else if (material is { Texture: { } texture, DepthWrite: true, Blend: TriangleBlend.Replace, SignedAdd: true })
             {
+                Assert.Equal(1, a.ReciprocalW);
                 BodyArea += Area(a, b, c);
+                if (material.Detail is { } detail)
+                {
+                    Details.Add(detail);
+                    StoneArea += Area(a, b, c);
+                }
                 Textures.Add(texture);
                 Lights.Add(new Vector3(a.Color.X, a.Color.Y, a.Color.Z));
-            }
-            else if (material is { Texture: not null, DepthWrite: false, Blend: TriangleBlend.Subtract, Sampler: TriangleSampler.LinearClamp })
-            {
-                ShadowArea += Area(a, b, c);
             }
         }
 

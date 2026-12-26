@@ -26,6 +26,8 @@ internal static class SessionTests
 
         using Ff9Resources resources = new(gameRoot);
         TestSceneTransition(resources);
+        TestBattleGroup(resources);
+        TestClearAbility(resources);
         TestScriptMenus(resources);
         TestPartySelection(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
@@ -173,6 +175,34 @@ internal static class SessionTests
         Require(diagonal.WithOffsetScroll(false, 128, 2, true, 12).Offset(overlay, Vector2.Zero, 15) == Vector2.Zero, "disabling diagonal motion stops the scroll");
         Vector4 clip = window.Clip(new Vector2(10, -5), 2, new Vector4(0, 0, 320, 224));
         Require(clip == new Vector4(50, 15, 320, 224), "scroll window is clipped to the rendered viewport");
+    }
+
+    private static void TestClearAbility(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        PartyMember member = game.Progress.Party.Find(2)!;
+        var entries = resources.Party.Learnable[member.MenuType];
+        int index = Array.FindIndex(entries, entry => entry.Id > 0 && entry.MaxAp > 0 && !member.Abilities.Contains(entry.Id));
+        byte ability = checked((byte)entries[index].Id);
+        MovementTests.Commands(game, [0xf4, 0, 2, ability, 4]).Tick();
+        Require(member.AbilityPoints[index] == entries[index].MaxAp && member.Abilities.Contains(ability), "the master command grants the selected unequipped ability");
+        game = Ff9Session.Restore(resources, game.Capture());
+        MovementTests.Commands(game, [0xf3, 2, 2, 0x7d, ability, 0, 0x7f, 0x26, 0, 21, 4]).Tick();
+        game = Ff9Session.Restore(resources, game.Capture());
+        member = game.Progress.Party.Find(2)!;
+        Require(member.AbilityPoints[index] == 0 && !member.Abilities.Contains(ability) && game.State.Actors[0].Speed == 21, "clear AP resolves the same ability by ID and continues after the expression");
+    }
+
+    private static void TestBattleGroup(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.State.Encounters.Danger = 36;
+        int speed = game.State.Actors[0].Speed;
+        MovementTests.Commands(game, [0x8c, 2, 3, 0x7d, 7, 0, 0x7f, 0x2a, 0x81, 0x26, 0, 23, 4]).Tick();
+        Require(game.Battle is { PatternIndex: 7, Resources.Id: 298 } && !game.RandomEncounter, "the extended encounter accepts an expression for the requested group");
+        Require(game.Progress.BattleFlags == 0x8000 && game.Progress.BattleOptions == 3 && game.State.Encounters.Danger == 0 && game.State.Actors[0].Speed == speed, "scripted battle preserves the encounter flag, clears danger and suspends the caller");
+        game.Tick();
+        Require(game.Battle is { PatternIndex: 7 }, "the first battle update uses the requested formation");
     }
 
     private static void TestSceneTransition(Ff9Resources resources)
