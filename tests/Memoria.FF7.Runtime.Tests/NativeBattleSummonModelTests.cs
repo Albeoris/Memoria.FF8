@@ -6,7 +6,7 @@ using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
-internal static class NativeBattleSummonModelTests
+internal static partial class NativeBattleSummonModelTests
 {
     public static void Run()
     {
@@ -137,7 +137,7 @@ internal static class NativeBattleSummonModelTests
         Console.WriteLine($"FFVII summon camera allocations for 1115 callbacks: active {active} bytes, retired {retired} bytes.");
     }
 
-    private static void RunCast(Ff7Installation installation, Ff7Session original, Ff7BattleSummonModelResources models, Ff7BattleSummonCameraResources cameras, byte selected)
+    private static void RunCast(Ff7Installation installation, Ff7Session original, Ff7BattleSummonModelResources models, Ff7BattleSummonCameraResources cameras, byte selected, Action<Ff7BattleSession>? observe = null, int protectedTarget = -1)
     {
         byte attack = selected == 0x61 ? (byte)0x3D : selected;
         bool coldRestore = true;
@@ -159,6 +159,10 @@ internal static class NativeBattleSummonModelTests
         Ff7BattleSnapshot snapshot = captured.Battle! with { Intro = null };
         Ff7BattleActorState caster = snapshot.Actors[0];
         snapshot.Actors[0] = caster with { AwaitingTurn = true, Gauge = ushort.MaxValue, Actor = caster.Actor with { MagicPoints = 999, MaxMagicPoints = 999 } };
+        if (protectedTarget >= 0)
+        {
+            snapshot = snapshot with { Actors = snapshot.Actors.Select(actor => actor.Actor.Slot == protectedTarget ? actor with { StatusProtection = Ff7NativeBattleActionResolver.Death } : actor).ToArray() };
+        }
         if (selected == 0x61)
         {
             snapshot = snapshot with { Actors = snapshot.Actors.Select(actor => actor.Actor.Slot >= 4 ? actor with { StatusProtection = Ff7NativeBattleActionResolver.Death } : actor).ToArray() };
@@ -191,6 +195,9 @@ internal static class NativeBattleSummonModelTests
         int restoredCues = 0;
         int? firstDraw = null;
         int? releasedAt = null;
+        int knightStrikes = 0;
+        int knightAge = -1;
+        bool restoredPair = false;
         bool released = false;
         bool complete = false;
         Ff7Session? restored = null;
@@ -199,6 +206,7 @@ internal static class NativeBattleSummonModelTests
             for (int update = 0; update < 6400; update++)
             {
                 battle.Advance(waitForCommand: true);
+                observe?.Invoke(battle);
                 Ff7BattleSoundReceipt[] requests = battle.DrainSoundRequests();
                 foreach (Ff7BattleSoundReceipt request in requests)
                 {
@@ -270,9 +278,15 @@ internal static class NativeBattleSummonModelTests
                         }
                     }
                     released |= state.Returning;
-                    if (attack == 0x47 && !state.Returning)
+                    if (attack == 0x47 && knightAge != action.Summon!.Age)
                     {
-                        Check(action.PendingDamagePopups is { Length: 26 } && !battle.DamagePopups().Any(), "Thirteen resolved Knights contacts per enemy must wait for the summon release.");
+                        knightAge = action.Summon.Age;
+                        if (!restoredPair && action.Summon.Model?.Companion is not null)
+                        {
+                            restored = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(host.Capture()))!);
+                            restoredPair = true;
+                        }
+                        knightStrikes += CheckKnightStrike(battle, action, knightAge - 16, knightStrikes);
                     }
                     if (state.Returning)
                     {
@@ -311,7 +325,7 @@ internal static class NativeBattleSummonModelTests
         }
         Check(selected != 0x39 || restoredCues == 2 && cached.SequenceEqual(Enumerable.Range(612, 11).Select(id => (ushort)id)), $"Shiva must preserve the two-voice cached row across restores on both sides of its dispatch. Restores={restoredCues}, played={string.Join(",", cached)}.");
         Check(selected != 0x3D || cached.Count(id => id == 583) == 3, "Odin's repeated charge must restart its cached sound three times.");
-        Check(sawFocalChange == (selected is 0x3F or 0x43 or 0x46 or 0x47), $"Summon 0x{selected:X2} must apply the original lens changes.");
+        Check(sawFocalChange == (selected is 0x3F or 0x43 or 0x46 or 0x47 or 0x61), $"Summon 0x{selected:X2} must apply the original lens changes.");
         Check(attack != 0x39 || firstDraw == 50 && releasedAt == 251, "Shiva must enter on her actor callback and strike after the actor has left.");
         Check(attack != 0x42 || firstDraw == 90, "Phoenix body playback must wait for the original entrance.");
         Check(shown.SequenceEqual(models.Banks(selected)) && complete && !coldRestore, $"Summon 0x{selected:X2} must show each original bank, release the party, and complete its action. Banks={string.Join(", ", shown)}; released={releasedAt}; complete={complete}.");
@@ -319,7 +333,7 @@ internal static class NativeBattleSummonModelTests
         Check(attack != 0x47 || releasedAt == 1146, "Knights must release at the original final controller boundary after the common fade.");
         if (attack == 0x47)
         {
-            Check(battle.Capture().ReleasedDamagePopups is { Length: 26 } popups && popups.GroupBy(popup => popup.Hit.Target).All(group => group.Select(popup => popup.Sequence).SequenceEqual(Enumerable.Range(0, 13))), "Release thirteen individually staggered Knights popups on each enemy.");
+            Check(firstDraw == 132 && knightStrikes == 13 && restoredPair && !battle.DamagePopups().Any(), $"Knights must show all thirteen attacks, restore an overlapping pair, and finish without replaying damage. First model {firstDraw}, strikes {knightStrikes}, pair {restoredPair}.");
         }
     }
 

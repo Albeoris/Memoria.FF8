@@ -63,6 +63,8 @@ internal static class NativeToyBoxTests
         int drawn = 0;
         int[] contacts = new int[7];
         int[] damage = new int[7];
+        int[] finalHealth = new int[7];
+        int target = -1;
         NativeCaitSlotsTests.CheckPresentations(0x6F, battle =>
         {
             if (battle.Action?.Command.ToyEffect is byte effect && selector != effect)
@@ -70,8 +72,14 @@ internal static class NativeToyBoxTests
                 selector = effect;
                 previous = -1;
                 Check(battle.Action is { Animation: 0x3D, Command.AttackId: 0x6F, EffectRowCount: 1 }, "Toy Box lost its selected action.");
-                damage[selector - 0x46] = battle.LastHit!.Damage.Damage;
+                Ff7BattleHit hit = battle.LastHit!;
+                target = hit.Target;
+                damage[selector - 0x46] = hit.Damage.Damage;
                 started |= 1 << (selector - 0x46);
+            }
+            if (battle.Action is null && selector != -1)
+            {
+                finalHealth[selector - 0x46] = checked((int)battle.Actors.Single(actor => actor.Actor.Slot == target).Actor.HitPoints);
             }
             if (battle.PrimaryEffects is not { } state || state.Tick == previous || selector == -1)
             {
@@ -99,6 +107,8 @@ internal static class NativeToyBoxTests
             contacts[selector - 0x46] += state.TargetReactions.Count;
         });
         Check(started == 127 && drawn == 127 && contacts.All(value => value == 1) && damage.All(value => value > 0), $"Toy Box routes {started:X2} drew {drawn:X2}, contacts {string.Join(',', contacts)}, damage {string.Join(',', damage)}.");
+        Check(finalHealth.SequenceEqual(damage.Select(value => Math.Max(0, 500 - value))), $"Toy Box dealt {string.Join(',', damage)}, final HP {string.Join(',', finalHealth)}.");
+        Console.WriteLine($"Toy Box selected powers 32..80, damage {string.Join(',', damage)}, final HP {string.Join(',', finalHealth)}.");
     }
 
     private static void Check(bool condition, string message)

@@ -13,8 +13,19 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawReviveModel(ITriangleRenderer renderer, Ff7BattlePrimaryReviveModelDraw draw, CameraView view)
     {
-        Ff7BattleSummonAnimation animation = reviveAnimation ??= Ff7BattleSummonAnimation.Load(MagicArchive(), "angeldat");
+        Ff7BattleSummonAnimation animation = EffectActorAnimation(draw.Actor);
         DrawEffectActor(renderer, view, animation, draw.Position, draw.Yaw, draw.ScriptAge, draw.FadeOut, draw.Transparency);
+    }
+
+    private Ff7BattleSummonAnimation EffectActorAnimation(Ff7BattleEffectActor actor)
+    {
+        return actor switch
+        {
+            Ff7BattleEffectActor.Angel => reviveAnimation ??= Ff7BattleSummonAnimation.Load(MagicArchive(), "angeldat"),
+            Ff7BattleEffectActor.ToySoldiers => toySoldierAnimation ??= Ff7BattleSummonAnimation.Load(MagicArchive(), "toydat"),
+            Ff7BattleEffectActor.Mog => mogAnimation ??= Ff7BattleSummonAnimation.Load(MagicArchive(), "mogdat"),
+            _ => throw new InvalidDataException("Unknown FFVII effect actor.")
+        };
     }
 
     private void DrawEffectActor(ITriangleRenderer renderer, CameraView view, Ff7BattleSummonAnimation animation, Ff7BattleBraverPoint position, short yaw, int scriptAge, int fadeOut, int? actorTransparency = null, short pitch = 0, short roll = 0)

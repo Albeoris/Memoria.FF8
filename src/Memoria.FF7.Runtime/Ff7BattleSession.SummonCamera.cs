@@ -70,6 +70,22 @@ public sealed partial class Ff7BattleSession
             view = camera.Position.Motion == Ff7BattleSummonCameraMotion.Preserve
                 ? summon.CameraView
                 : new Ff7BattleCameraView(World(camera.Position), World(camera.Focus)) { FocalLength = camera.FocalLength };
+            if (attack == 0x3D && summon.Age >= 274 && summon.Age < 274 + context.VariableDelay && OdinController() is { Eye: { } eye, Focus: { } target })
+            {
+                view = new Ff7BattleCameraView(new(eye.X, eye.Y, eye.Z), new(target.X, target.Y, target.Z)) { FocalLength = camera.FocalLength };
+            }
+            if (attack == 0x61 && view is { } lance)
+            {
+                int age = summon.Age - 15;
+                ushort? focal = age switch
+                {
+                    >= 261 and < 279 => 128,
+                    >= 339 and < 354 => 256,
+                    >= 279 => 512,
+                    _ => camera.FocalLength
+                };
+                view = lance with { FocalLength = focal };
+            }
         }
         return camera;
 
@@ -78,8 +94,22 @@ public sealed partial class Ff7BattleSession
         Ff7BattleCameraPoint World(Ff7BattleSummonCameraTrack track)
         {
             Ff7BattleCameraPoint point = track.Point;
+            int age = summon.Age - 15;
+            int shakeX = attack == 0x3B ? Ff7BattlePrimaryEffects.RamuhCameraShake(age) : 0;
+            int shakeY = attack == 0x3C ? Ff7BattlePrimaryEffects.TitanShake(age) : 0;
+            int shakeZ = 0;
+            if (attack == 0x41)
+            {
+                (shakeY, shakeZ) = Ff7BattlePrimaryEffects.AlexanderShake(age);
+            }
+            if (attack == 0x61 && age is >= 365 and < 375)
+            {
+                int index = age - 365;
+                int offset = 200 * (4096 - index * 4096 / 10) >> 12;
+                shakeY = (index & 1) == 0 ? -offset : offset;
+            }
             Ff7BattleCameraPoint origin = track.Actor < 0 ? new((short)x, 0, (short)summon.TargetZ) : SummonJoint(track.Bone);
-            return new(unchecked((short)(origin.X + point.X * sign)), unchecked((short)(origin.Y + point.Y)), unchecked((short)(origin.Z + point.Z * sign)));
+            return new(unchecked((short)(origin.X + point.X * sign + shakeX)), unchecked((short)(origin.Y + point.Y + shakeY)), unchecked((short)(origin.Z + point.Z * sign + shakeZ)));
         }
 
         Ff7BattleCameraPoint SummonJoint(int bone)
@@ -95,6 +125,21 @@ public sealed partial class Ff7BattleSession
             }
             return CameraPoint(SummonPoint(live, bone, Vector3.Zero));
         }
+    }
+
+    private Ff7BattlePrimaryOdinController? OdinController()
+    {
+        if (state.PrimaryEffects is { } primary)
+        {
+            for (int i = 0; i < primary.Slots.Count; i++)
+            {
+                if (primary.Slots[i] is Ff7BattlePrimaryOdinController controller)
+                {
+                    return controller;
+                }
+            }
+        }
+        return null;
     }
 
     private Vector3 ActiveSummonPoint(int bone, Vector3 local)

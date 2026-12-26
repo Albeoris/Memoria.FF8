@@ -6,7 +6,7 @@ using Microsoft.Xna.Framework;
 namespace Memoria.FF8.App.Tests;
 
 [Collection("GPU rendering")]
-public sealed class Ff7BattleSummonTests
+public sealed partial class Ff7BattleSummonTests
 {
     [Fact]
     public void OriginalSummonModelsDrawTheirNativeMeshesAndClips()

@@ -11,6 +11,7 @@ public sealed partial class Ff7BattleSession
         {
             0x69 => StartSharedEffect(action, Ff7BattleCommand.Magic, 0x18),
             0x6A => StartSharedEffect(action, Ff7BattleCommand.EnemySkill, 0x13),
+            0x6B or 0x6D => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleSlotActor(EnsurePrimaryEffects(), command.ActorSlot, command.TargetMask, command.AttackId == 0x6D)),
             0x6C => StartTargetEffect(action, Ff7BattlePrimaryEffects.ScheduleLuckyGirl(EnsurePrimaryEffects(), command.ActorSlot, command.TargetMask)),
             0x6E => StartCaitTransform(action),
             0x6F when command.ToyEffect is byte effect => StartToyBox(action, effect),

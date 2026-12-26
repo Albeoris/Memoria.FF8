@@ -7,8 +7,17 @@ public sealed record Ff7BattlePrimaryReviveController(ushort Targets, Ff7BattleB
 public sealed record Ff7BattlePrimaryReviveEmitter(Ff7BattleBraverPoint Position, int Radius, bool Group, ushort Clut) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryReviveParticle(short X, short Y, short Z, short StepX, short StepY, short StepZ, int Acceleration, int Scale, bool Group, ushort Clut) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryReviveParticleDraw(short X, short Y, short Z, int Scale, int Frame, ushort Clut) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattlePrimaryReviveModelDraw(Ff7BattleBraverPoint Position, short Yaw, int ScriptAge, int FadeOut = -1, int? Transparency = null) : Ff7BattlePrimaryDraw;
-public sealed record Ff7BattleReviveFade(Ff7BattleBraverPoint Position, short Yaw, short Life2Step = 0) : Ff7BattleSecondaryCallback;
+public sealed record Ff7BattlePrimaryReviveModelDraw(Ff7BattleBraverPoint Position, short Yaw, int ScriptAge, int FadeOut = -1, int? Transparency = null) : Ff7BattlePrimaryDraw
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleEffectActor Actor { get; init; }
+}
+
+public sealed record Ff7BattleReviveFade(Ff7BattleBraverPoint Position, short Yaw, short Life2Step = 0) : Ff7BattleSecondaryCallback
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleEffectActor Actor { get; init; }
+}
 
 public static partial class Ff7BattlePrimaryEffects
 {
@@ -162,6 +171,17 @@ public static partial class Ff7BattleSecondaryEffects
         {
             model = null;
             return null;
+        }
+        if (fade.Actor != Ff7BattleEffectActor.Angel)
+        {
+            int scriptAge = fade.Actor switch
+            {
+                Ff7BattleEffectActor.ToySoldiers => 66,
+                Ff7BattleEffectActor.Mog => 44,
+                _ => throw new InvalidDataException("Unknown FFVII effect actor.")
+            };
+            model = new(fade.Position, fade.Yaw, scriptAge + fade.Age, fade.Age) { Actor = fade.Actor };
+            return fade with { Age = fade.Age + 1 };
         }
         if (fade.Life2Step != 0)
         {

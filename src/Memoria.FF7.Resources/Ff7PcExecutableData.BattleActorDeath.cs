@@ -20,6 +20,10 @@ public sealed record Ff7BattleActorModelResources(Ff7BattleActorDeathResources D
     public Lazy<IReadOnlyList<short>>? SuperNovaCamera { get; init; }
     public Lazy<IReadOnlyList<short>>? FinalDissolveFlashes { get; init; }
     public Lazy<Ff7BattleTentacleGround>? TentacleGround { get; init; }
+    public Lazy<IReadOnlyList<Ff7BattleParticlePoint>>? IfritFlight { get; init; }
+    public Lazy<Ff7BattleSummonTerrain>? RamuhRock { get; init; }
+    public Lazy<Ff7BattleHadesField>? HadesField { get; init; }
+    public Lazy<IReadOnlyList<Ff7BattleParticlePoint>>? NeoBahamutRim { get; init; }
     public Lazy<Ff7BattleBetaField>? BetaField { get; init; }
     public Lazy<Ff7BattleShadowFlareTables>? ShadowFlareTables { get; init; }
 }
@@ -52,6 +56,10 @@ public sealed partial class Ff7PcExecutableData
             SuperNovaCamera = new(() => ReadSummonCamera(image, 0x7D7248, 808)),
             FinalDissolveFlashes = new(() => ReadFinalDissolveFlashes(image)),
             TentacleGround = new(() => LoadBattleTentacleGround(installation)),
+            IfritFlight = new(() => LoadBattleIfritFlight(installation)),
+            RamuhRock = new(() => LoadBattleRamuhRock(installation)),
+            HadesField = new(() => LoadBattleHadesField(installation)),
+            NeoBahamutRim = new(() => LoadBattleNeoBahamutRim(installation)),
             ShadowFlareTables = new(() => LoadBattleShadowFlareTables(installation)),
             BetaField = new(() => LoadBattleBeta(installation)),
             Ice3Tables = new(() => LoadBattleIce3Tables(installation))

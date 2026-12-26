@@ -65,6 +65,10 @@ public sealed partial class Ff7BattleSession
         }
         Vector3 position = model?.Position?.ToVector() ?? home.Position;
         int yaw = model?.FacingYaw ?? home.Yaw;
+        if (state.Action is { ResolvedSummonAttack: 0x3B, Summon: { } ramuh } cast && (cast.EffectHitMask & (1 << slot)) != 0)
+        {
+            position.X += Ff7BattlePrimaryEffects.RamuhTargetShake(ramuh.Age - 16);
+        }
         if (state.Action is { } action && action.Command.ActorSlot == slot)
         {
             return home with { Position = action.Motion?.Position.ToVector() ?? position, Yaw = action.FacingYaw ?? yaw };
@@ -90,7 +94,7 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleActorState actor = Actor(slot);
         Ff7BattleActorModelState? modelState = FindActorModelState(slot);
-        if ((IsGuestActorPosePaused(slot) || IsFinalHeavenPosePaused()) && modelState?.Render is { } held)
+        if (IsActorPosePaused(slot) && modelState?.Render is { } held)
         {
             return (held.Clip, held.Frame);
         }

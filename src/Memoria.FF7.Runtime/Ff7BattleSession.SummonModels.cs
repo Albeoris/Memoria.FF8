@@ -14,8 +14,6 @@ public sealed partial class Ff7BattleSession
     public Ff7BattleSummonAnimation? RenderSummonAnimation => state.Action?.Summon?.Model is { } model ? animations?.GetSummonAnimation(model.ArchivePrefix) : null;
 
     // TODO(TD-028) Stage changes and secondary geometry still belong to individual summon controllers.
-    private static ReadOnlySpan<int> KnightModelEntries => [115, 169, 228, 272, 336, 387, 429, 493, 536, 652, 718, 779, 895];
-
     private readonly record struct SummonTiming(int Show, int Hide, int Contact, int Distance);
 
     private static SummonTiming SummonController(byte attack, int delay) => attack switch
@@ -50,11 +48,6 @@ public sealed partial class Ff7BattleSession
         }
         byte attack = action.ResolvedSummonAttack!.Value;
         int cinematicAge = summon.Age - 15;
-        if (summon.Camera is null)
-        {
-            summon = BeginModelCamera(action, summon, attack, cinematicAge);
-            visual = summon.NativeModel!;
-        }
         SummonTiming timing = SummonController(attack, visual.VariableDelay);
         Ff7BattleSummonModelDraw? model = null;
         if (cinematicAge >= timing.Show && cinematicAge < timing.Hide)
@@ -67,6 +60,14 @@ public sealed partial class Ff7BattleSession
         Ff7BattleSummonCameraState camera = AdvanceSummonCamera(summon, attack, model, out Ff7BattleCameraView? view);
         bool soundsFinished = EmitSummonFrame(attack, cinematicAge, visual.VariableDelay);
         bool completed = visual.Returning && camera.Retired && cinematicAge >= timing.Hide && soundsFinished && NativeActorModelsReady;
+        if (attack == 0x47)
+        {
+            int strike = Ff7BattleKnights.Strikes.IndexOf(cinematicAge);
+            if (strike >= 0)
+            {
+                action = PublishKnightContacts(action, strike);
+            }
+        }
         if (!visual.Returning && cinematicAge >= timing.Contact)
         {
             if (attack == 0x3D)
@@ -75,10 +76,15 @@ public sealed partial class Ff7BattleSession
                 if (index % 15 == 0)
                 {
                     int target = SummonTarget(action.Command.TargetMask, index / 15);
-                    action = PublishTargetReactions(action, [target]);
+                    // A successful cut hides the model in the effect controller three passes
+                    // later. Only misses use the ordinary impact and its damage display.
+                    if ((action.EffectHitMask & (1 << target)) == 0)
+                    {
+                        action = PublishTargetReaction(action, target);
+                    }
                 }
             }
-            else
+            else if (attack != 0x47)
             {
                 action = PublishTargetReactions(action, SummonTargets(action.Command.TargetMask));
             }
@@ -130,26 +136,6 @@ public sealed partial class Ff7BattleSession
         return model;
     }
 
-    private Ff7BattleSummonModelDraw? AdvanceKnightsModels(Ff7BattleSummonPresentation summon, ref Ff7BattleModelSummonPresentation visual, IReadOnlyList<string> banks, int cinematicAge)
-    {
-        ReadOnlySpan<int> entries = KnightModelEntries;
-        int bankIndex = visual.BankIndex;
-        if (bankIndex + 1 < entries.Length && cinematicAge == entries[bankIndex + 1])
-        {
-            bankIndex++;
-        }
-        int localFrame = cinematicAge - entries[bankIndex];
-        string bank = banks[bankIndex];
-        var resource = animations!.GetSummonAnimation(bank);
-        int clip = resource.Sequence.Clips[0];
-        Ff7BattleSummonModelDraw? model = localFrame >= 0 && localFrame < resource.Model.BodyClips[clip].FrameCount ? PlaceSummonModel(summon, bank, clip, localFrame, 0x47, localFrame) : null;
-        if (visual.BankIndex != bankIndex || visual.Frame != (model?.Frame ?? 0))
-        {
-            visual = visual with { BankIndex = bankIndex, Frame = model?.Frame ?? 0 };
-        }
-        return model;
-    }
-
     private void RestoreSummonParty(ushort partyVisible)
     {
         foreach (Ff7BattleActorState member in state.Actors.Where(actor => (partyVisible & (1 << actor.Actor.Slot)) != 0))
@@ -178,6 +164,14 @@ public sealed partial class Ff7BattleSession
         if (summon.Model is not { } model)
         {
             return true;
+        }
+        if (identity == 0x47 && model.KnightBasis is not null)
+        {
+            return IsValidKnightPose(model, banks, visual.BankIndex);
+        }
+        if (model.KnightBasis is not null || model.Companion is not null || model.KnightTurn != default)
+        {
+            return false;
         }
         if (model.ModelBank is not { } bank || !banks.Contains(bank, StringComparer.Ordinal) || model.FatChocobo || model.Yaw is < 0 or >= 4096 || model.Scale is <= 0 or > short.MaxValue || model.Transparency is < 0 or > 4096 || model.Frame < 0)
         {

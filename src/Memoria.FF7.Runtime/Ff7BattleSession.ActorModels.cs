@@ -31,6 +31,12 @@ public sealed record Ff7BattleActorModelState(int Slot, short Action = 0, Battle
 
 public sealed partial class Ff7BattleSession
 {
+    private bool IsActorPosePaused(int slot)
+    {
+        return IsGuestActorPosePaused(slot) || IsFinalHeavenPosePaused() ||
+            state.Action?.ResolvedSummonAttack == 0x3D && OdinController() is { } odin && (odin.PausedMask & (1 << slot)) != 0;
+    }
+
     private int actorModelCursor;
     private readonly HashSet<int> deferredActorSubmissions = [];
     private readonly HashSet<int> actorDeferAfterSubmission = [];
@@ -238,7 +244,7 @@ public sealed partial class Ff7BattleSession
     {
         foreach (Ff7BattleActorModelState model in state.ActorModels)
         {
-            if (IsGuestActorPosePaused(model.Slot) || IsFinalHeavenPosePaused())
+            if (IsActorPosePaused(model.Slot))
             {
                 if (model.Pose is null && !model.Reaction)
                 {
@@ -263,7 +269,7 @@ public sealed partial class Ff7BattleSession
         }
         for (int slot = minimum; slot < maximum && slot < Ff7NativeAtb.SlotCount; slot++)
         {
-            if (FindActorModelState(slot) is not { Reaction: true } previous || previous.PendingSince >= PresentationTick || IsGuestActorPosePaused(slot) || IsFinalHeavenPosePaused())
+            if (FindActorModelState(slot) is not { Reaction: true } previous || previous.PendingSince >= PresentationTick || IsActorPosePaused(slot))
             {
                 continue;
             }

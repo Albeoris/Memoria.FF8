@@ -554,6 +554,12 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryTimeDamageDraw timeDamage:
                     DrawTimeDamage(renderer, timeDamage, view);
                     break;
+                case Ff7BattlePrimaryNeoBahamutTerrainDraw:
+                    // Submitted with the arena below the actors.
+                    break;
+                case Ff7BattlePrimaryKjataGroundDraw:
+                    // This surface replaces the floor beneath the actors.
+                    break;
                 case Ff7BattlePrimaryWhirlsandSurfaceDraw whirlsandSurface:
                     if (whirlsandSurface.Layer != 0)
                     {
@@ -772,6 +778,84 @@ public sealed partial class Ff7BattleRenderer
                     break;
                 case Ff7BattlePrimaryLuckyGirlDraw luckyGirl:
                     DrawLuckyGirl(renderer, luckyGirl, view);
+                    break;
+                case Ff7BattlePrimarySlotActorDraw slotActor:
+                    DrawSlotActor(renderer, slotActor, view);
+                    break;
+                case Ff7BattlePrimaryShivaDraw shiva:
+                    DrawShiva(renderer, shiva, view);
+                    break;
+                case Ff7BattlePrimaryShivaFlakesDraw shivaFlakes:
+                    DrawShiva(renderer, shivaFlakes, view);
+                    break;
+                case Ff7BattlePrimaryShivaSparksDraw shivaSparks:
+                    DrawShiva(renderer, shivaSparks, view);
+                    break;
+                case Ff7BattlePrimaryShivaShatterDraw shivaShatter:
+                    DrawShiva(renderer, shivaShatter, view);
+                    break;
+                case Ff7BattlePrimaryBahamutModelDraw bahamutModel:
+                    DrawBahamut(renderer, bahamutModel, view);
+                    break;
+                case Ff7BattlePrimaryBahamutSpriteDraw bahamutSprite:
+                    DrawBahamut(renderer, bahamutSprite, view);
+                    break;
+                case Ff7BattlePrimaryBahamutRaysDraw bahamutRays:
+                    DrawBahamut(renderer, bahamutRays, view);
+                    break;
+                case Ff7BattlePrimaryIfritDraw ifrit:
+                    DrawIfrit(renderer, ifrit, view);
+                    break;
+                case Ff7BattlePrimaryIfritMeshDraw ifritMesh:
+                    DrawIfrit(renderer, ifritMesh, view);
+                    break;
+                case Ff7BattlePrimaryIfritEmberDraw ifritEmber:
+                    DrawIfrit(renderer, ifritEmber, view);
+                    break;
+                case Ff7BattlePrimaryIfritCaptureDraw ifritCapture:
+                    DrawIfrit(renderer, ifritCapture, view);
+                    break;
+                case Ff7BattlePrimaryTitanDraw titan:
+                    DrawTitan(renderer, titan, view);
+                    break;
+                case Ff7BattlePrimaryKjataDraw kjata:
+                    DrawKjata(renderer, kjata, view);
+                    break;
+                case Ff7BattlePrimaryKjataFieldDraw kjataField:
+                    DrawKjata(renderer, kjataField, view);
+                    break;
+                case Ff7BattlePrimaryRamuhDraw ramuh:
+                    DrawRamuh(renderer, ramuh, view);
+                    break;
+                case Ff7BattlePrimaryOdinDraw odin:
+                    DrawOdin(renderer, odin, view);
+                    break;
+                case Ff7BattlePrimaryKjataTrailDraw kjataTrail:
+                    DrawKjata(renderer, kjataTrail, view);
+                    break;
+                case Ff7BattlePrimaryNeoBahamutDraw neoBahamut:
+                    DrawNeoBahamut(renderer, neoBahamut, view);
+                    break;
+                case Ff7BattlePrimaryAlexanderDraw alexander:
+                    DrawAlexander(renderer, alexander, view);
+                    break;
+                case Ff7BattlePrimaryAlexanderGroundDraw alexanderGround:
+                    DrawAlexander(renderer, alexanderGround, view);
+                    break;
+                case Ff7BattlePrimaryAlexanderBeamDraw alexanderBeam:
+                    DrawAlexander(renderer, alexanderBeam, view);
+                    break;
+                case Ff7BattlePrimaryGungnirDraw gungnir:
+                    DrawGungnir(renderer, gungnir, view);
+                    break;
+                case Ff7BattlePrimaryHadesDraw hades:
+                    DrawHades(renderer, hades, view);
+                    break;
+                case Ff7BattlePrimaryHadesSmokeDraw hadesSmoke:
+                    DrawHades(renderer, hadesSmoke, view);
+                    break;
+                case Ff7BattlePrimaryHadesTrailDraw hadesTrail:
+                    DrawHades(renderer, hadesTrail, view);
                     break;
                 case Ff7BattleElectromagMeshDraw electromagMesh:
                     DrawElectromagMesh(renderer, electromagMesh, view);

@@ -7,7 +7,7 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleSummonModelDraw PlaceSummonModel(Ff7BattleSummonPresentation summon, string bank, int clip, int clipFrame, byte attack, int frame)
     {
         int sign = summon.Yaw == 0 ? 1 : -1;
-        int yaw = attack is 0x44 or 0x46 or 0x47 ? summon.Yaw : summon.Yaw ^ 0x800;
+        int yaw = attack is 0x44 or 0x46 ? summon.Yaw : summon.Yaw ^ 0x800;
         int pitch = 0;
         int scale = 4096;
         int transparency = 0;
@@ -21,8 +21,14 @@ public sealed partial class Ff7BattleSession
                 scale = 6144;
                 y = -3000 + (Math.Min(74, frame) * 4096 / 75 * 2000 >> 12);
                 break;
+            case 0x3A:
+                int crouch = Math.Clamp(frame - 129, 0, 15);
+                int leap = Math.Clamp(frame - 144, 0, 3);
+                y = frame < 148 ? -2000 * Math.Min(frame, 29) / 30 - 10 * crouch + 1000 * leap : 500;
+                z = frame < 148 ? -20 * crouch + 2000 * leap : -5000 + 30000 * (frame - 148) / 20;
+                break;
             case 0x3B:
-                y = -139;
+                y = (int)(animations.ActorResources?.RamuhRock?.Value.Position(27, 55).Y ?? throw new InvalidOperationException("FFVII Ramuh requires the raised rock."));
                 break;
             case 0x3D:
                 (y, z, transparency) = OdinMotion(frame, summon.NativeModel!.VariableDelay);
@@ -52,7 +58,8 @@ public sealed partial class Ff7BattleSession
                 }
                 break;
             case 0x42:
-                y = -1000;
+                // The rise starts on the pass after the model is requested.
+                y = -1000 - 1500 * Math.Clamp(frame - 1, 0, 44) / 45;
                 break;
             case 0x43:
                 if (frame < 222)

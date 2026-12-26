@@ -4,7 +4,7 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
 
-public sealed record Ff7BattleSummonModelDraw(bool FatChocobo, int Clip, int Frame, Ff7BattleSummonPosition Position, int Yaw)
+public sealed partial record Ff7BattleSummonModelDraw(bool FatChocobo, int Clip, int Frame, Ff7BattleSummonPosition Position, int Yaw)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ModelBank { get; init; }
@@ -16,7 +16,14 @@ public sealed record Ff7BattleSummonModelDraw(bool FatChocobo, int Clip, int Fra
     [System.Text.Json.Serialization.JsonIgnore]
     public string ArchivePrefix => ModelBank ?? Ff7BattleSummonModel.ChocoMogBank(FatChocobo);
 
-    public Matrix4x4 WorldTransform() => Matrix4x4.CreateRotationX(Pitch * (MathF.Tau / 4096)) * BattleRigidPose.WorldTransform(Position.ToVector(), Yaw * (MathF.Tau / 4096), new(Scale: Scale / 4096f));
+    public Matrix4x4 WorldTransform()
+    {
+        if (KnightBasis is not null)
+        {
+            return Matrix4x4.CreateScale(Scale / 4096f) * KnightRotation() * Matrix4x4.CreateTranslation(Position.ToVector());
+        }
+        return Matrix4x4.CreateRotationX(Pitch * (MathF.Tau / 4096)) * BattleRigidPose.WorldTransform(Position.ToVector(), Yaw * (MathF.Tau / 4096), new(Scale: Scale / 4096f));
+    }
 }
 public readonly record struct Ff7BattleSummonPosition(int X, int Y, int Z)
 {

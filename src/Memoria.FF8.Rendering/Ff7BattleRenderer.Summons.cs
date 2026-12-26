@@ -17,9 +17,15 @@ public readonly record struct Ff7BattleSummonBlend(Ff7BattleSummonModelDraw Prev
             return (Fraction == 0 ? Previous : current).WorldTransform();
         }
         Vector3 position = Vector3.Lerp(Previous.Position.ToVector(), current.Position.ToVector(), Fraction);
+        float scale = float.Lerp(Previous.Scale, current.Scale, Fraction) / 4096f;
+        if (Previous.KnightBasis is not null && current.KnightBasis is not null)
+        {
+            Quaternion from = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Previous.KnightRotation()));
+            Quaternion to = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(current.KnightRotation()));
+            return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(from, to, Fraction)) * Matrix4x4.CreateTranslation(position);
+        }
         float yaw = Angle(Previous.Yaw, current.Yaw, Fraction);
         float pitch = Angle(Previous.Pitch, current.Pitch, Fraction);
-        float scale = float.Lerp(Previous.Scale, current.Scale, Fraction) / 4096f;
         return Matrix4x4.CreateRotationX(pitch) * BattleRigidPose.WorldTransform(position, yaw, new(Scale: scale));
     }
 
@@ -36,6 +42,11 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawSummonModel(ITriangleRenderer renderer, Ff7BattleSummonModelDraw draw, CameraView view, Ff7BattleSummonAnimation? animation, Ff7BattleSummonBlend? blend)
     {
+        if (draw.Companion is { } companion)
+        {
+            Ff7BattleSummonBlend? companionBlend = blend is { Previous.Companion: { } previous } pair && previous.ModelBank == companion.ModelBank ? new(previous, pair.Fraction) : null;
+            DrawSummonModel(renderer, companion, view, null, companionBlend);
+        }
         if (draw.Transparency == 4096)
         {
             return;

@@ -59,6 +59,7 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     public bool SuppressCritical { get; init; }
     public bool Reflectable { get; init; }
     internal bool GuestGroupPetrifyMiss { get; init; }
+    internal bool ShowStatusMiss { get; init; }
     public ushort NativeElements { get; init; }
     public bool IsItem { get; init; }
     public Ff7MateriaCommandEffect LinkedMateriaEffects { get; init; }

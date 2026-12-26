@@ -5,12 +5,15 @@ using System.Numerics;
 namespace Memoria.FF7.Resources;
 
 public readonly record struct Ff7BattleExplosionCorner(ushort Index, byte U, byte V, byte Red, byte Green, byte Blue);
-public readonly record struct Ff7BattleExplosionFace(Ff7BattleExplosionCorner A, Ff7BattleExplosionCorner B, Ff7BattleExplosionCorner C, Ff7BattleExplosionCorner D, bool Quad, bool Textured, bool Translucent);
+public readonly record struct Ff7BattleExplosionFace(Ff7BattleExplosionCorner A, Ff7BattleExplosionCorner B, Ff7BattleExplosionCorner C, Ff7BattleExplosionCorner D, bool Quad, bool Textured, bool Translucent)
+{
+    public bool AlternatePalette { get; init; }
+}
 public sealed record Ff7BattleExplosionMesh(ImmutableArray<Vector3> Vertices, ImmutableArray<Ff7BattleExplosionFace> Faces, ushort Clut);
 
 public sealed partial class Ff7PcExecutableData
 {
-    private static Ff7BattleExplosionMesh ReadExplosionMesh(ReadOnlySpan<byte> table, bool expectsTextures = true)
+    private static Ff7BattleExplosionMesh ReadExplosionMesh(ReadOnlySpan<byte> table, bool expectsTextures = true, ushort? alternateClut = null, ushort expectedBlend = 0x20)
     {
         int size = BinaryPrimitives.ReadInt32LittleEndian(table);
         if (size <= 0 || size > table.Length - 20 || (size & 7) != 0)
@@ -19,7 +22,7 @@ public sealed partial class Ff7PcExecutableData
         }
         ImmutableArray<Vector3> vertices = ReadEffectPositions(table.Slice(4, size));
         table = table[(size + 4)..];
-        if ((BinaryPrimitives.ReadUInt16LittleEndian(table[2..]) & 0x60) != 0x20)
+        if ((BinaryPrimitives.ReadUInt16LittleEndian(table[2..]) & 0x60) != expectedBlend)
         {
             throw new InvalidDataException("Unsupported FFVII effect mesh texture blend mode.");
         }
@@ -43,17 +46,19 @@ public sealed partial class Ff7PcExecutableData
             for (int face = 0; face < count; face++)
             {
                 ReadOnlySpan<byte> row = table[..stride];
+                bool alternate = false;
                 if (textured)
                 {
                     ushort palette = BinaryPrimitives.ReadUInt16LittleEndian(row[10..]);
                     clut ??= palette;
-                    if (clut != palette)
+                    alternate = palette == alternateClut;
+                    if (clut != palette && !alternate)
                     {
                         throw new InvalidDataException("FFVII effect mesh changed palette within a draw.");
                     }
                 }
                 int modeOffset = textured ? quad ? 19 : 7 : 11;
-                faces.Add(new(Corner(row, 0), Corner(row, 1), Corner(row, 2), quad ? Corner(row, 3) : default, quad, textured, (row[modeOffset] & 2) != 0));
+                faces.Add(new(Corner(row, 0), Corner(row, 1), Corner(row, 2), quad ? Corner(row, 3) : default, quad, textured, (row[modeOffset] & 2) != 0) { AlternatePalette = alternate });
                 table = table[stride..];
             }
 

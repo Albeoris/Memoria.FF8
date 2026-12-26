@@ -287,8 +287,13 @@ public static class Ff7NativeBattleActionResolver
             RemovePartyTarget = !receipt.Damage.Missed && record is { AdditionalEffect: 0x11 or 0x12 },
             ToggleTargetRow = !receipt.Damage.Missed && record is { AdditionalEffect: 0x19 },
             TheftEffect = !receipt.Damage.Missed && record is { AdditionalEffect: 0x06 or 0x07 } ? record.AdditionalEffect : null,
-            SuppressNumericPopup = action.Formula == 0xB0 || record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0
+            SuppressNumericPopup = !(action.ShowStatusMiss && receipt.Damage.Missed) && SuppressesNumbers(record, action)
         };
+
+    private static bool SuppressesNumbers(Ff7BattleAttack? record, Ff7BattleDamageAction action)
+    {
+        return action.Formula == 0xB0 || record is { AdditionalEffect: 0x06 or 0x07, Power: 0 } || (record is { Power: 0 } || action.Formula == 0x83) && action.Power == 0 && action.BaseDamage is null && action.FixedDamage is null && action.FractionDenominator == 0;
+    }
 
     private static Ff7BattleActionReceipt ApplyConditionImmunity(Ff7BattleActionVitals source, Ff7BattleDamageActor targetStats, Ff7BattleActionVitals target, Ff7BattleDamageAction action, Ff7BattleActionReceipt receipt)
     {
@@ -411,6 +416,12 @@ public static class Ff7NativeBattleActionResolver
         if (marker == -2)
         {
             statuses |= Death;
+        }
+        // A successful accuracy roll alone cannot admit a death-only strike.
+        // The individual row drives both the group fallback and its contact effects.
+        if (!guestContact && !originOperation && !targetEffect && mode == 0 && mask == Death && action.Formula == 0x22 && action.Power == 0 && damage.Damage == 0 && marker is null && (statuses & Death) == 0)
+        {
+            return new(source, target, new(true, false, 0), 0, 0);
         }
         if (!action.RequiresKnockedOutTarget && (target.Statuses & (Petrify | Peerless)) != 0)
         {

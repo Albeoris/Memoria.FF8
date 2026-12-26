@@ -750,6 +750,12 @@ public sealed partial class Ff7BattleSession
             active = BeginActionPresentation(active, command, (ushort)(initialMasks.Targetable & ~initialMasks.KnockedOut));
             command = active.Command;
             Ff7BattleHit? hit = active.RemainingStrikes is not null ? capturedDamageContacts![0] : state.LastHit is { } current && current.Tick == Tick ? current : null;
+            // A later status-only contact can be silent. The single-popup path must
+            // keep the one visible row, even when that row belongs to an earlier target.
+            if (hit is { SuppressNumericPopup: true } && capturedDamageContacts is [var visible])
+            {
+                hit = visible;
+            }
             active = active with { Applied = true, PendingDisplayHit = hit, PendingDamagePopups = FinishDamagePopupCapture(), ResourceProjectilePending = hit is not null && command.CommandId is (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw };
         }
         Ff7BattleAnimationResources? presentation = active.Animation >= 0 ? animations : null;

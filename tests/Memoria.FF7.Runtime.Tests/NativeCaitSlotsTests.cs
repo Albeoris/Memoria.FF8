@@ -20,12 +20,14 @@ internal static class NativeCaitSlotsTests
             return;
         }
         Ff7Installation installation = Ff7Installation.Discover(root);
-        Ff7CaitSlotResources resources = Ff7PcExecutableData.LoadCaitSlots(installation);
-        CheckReels(resources);
         using Ff7Session original = Ff7Session.NewGame(installation);
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-        CheckSummons(kernel[2].Data.Span);
-        CheckBattleExit(installation, original);
+        if (!selection.HasValue)
+        {
+            CheckReels(Ff7PcExecutableData.LoadCaitSlots(installation));
+            CheckSummons(kernel[2].Data.Span);
+            CheckBattleExit(installation, original);
+        }
         Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
         SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == 300);
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
@@ -140,6 +142,7 @@ internal static class NativeCaitSlotsTests
             if (toy.HasValue)
             {
                 int index = Enumerable.Range(0, 256).First(i => kernel[2].Data.Span[0xE1C + i] * 7 >> 8 == toy.Value);
+                // The two guards consume one word each between the selected reels and the queued action.
                 Ff7BattleRng preview = new(kernel[2].Data.Span, queued.Random);
                 preview.NextWord();
                 preview.NextWord();

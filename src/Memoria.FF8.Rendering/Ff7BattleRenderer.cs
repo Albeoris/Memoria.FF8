@@ -242,11 +242,17 @@ public sealed partial class Ff7BattleRenderer
         actorBounds.Clear();
         bool captureEscape = PrepareEscapeCapture(primary);
         PreparePandoraCapture(primary);
+        PrepareAlexanderCapture(renderer, primary);
+        PrepareTitanCapture(renderer, primary);
         Ff7BattlePrimaryWhirlsandSurfaceDraw? whirlsand = PrepareWhirlsandCapture(renderer, primary);
+        Ff7BattlePrimaryKjataGroundDraw? kjataGround = PrepareKjataCapture(renderer, primary);
+        Ff7BattlePrimaryNeoBahamutTerrainDraw? neoGround = PrepareNeoBahamutCapture(renderer, primary);
         PrepareTifaCapture(renderer, primary);
         PrepareTentacleCapture(renderer, primary);
         PrepareTimeDamageCapture(primary);
+        PrepareIfritCapture(primary);
         CameraView view = CameraView.Create(frame.Camera, width, height);
+        PrepareOdinCapture(renderer, primary, frame, view);
         ITriangleRenderer world = renderer;
         if (guestEffects.FirstOrDefault(effect => effect.NativeSceneProjection) is { Memory.PrimitiveProcess.Depth: { } sourceDepth } nativeScene)
         {
@@ -257,13 +263,21 @@ public sealed partial class Ff7BattleRenderer
         {
             if (primary?.HideScene != true || captureEscape)
             {
-                if (!guestEffects.Any(effect => effect.HideArena))
+                if (neoGround is not { Frame: >= 43 and < 534 } && !guestEffects.Any(effect => effect.HideArena))
                 {
                     DrawArena(world, view, stageTint, guestStageColor, frame.SuppressArenaPrimitives.Count == 0 ? null : frame.SuppressArenaPrimitives, primary);
+                }
+                if (neoGround is not null)
+                {
+                    DrawNeoGround(world, neoGround, view);
                 }
                 if (whirlsand is not null)
                 {
                     DrawWhirlsandSurface(world, whirlsand, view);
+                }
+                if (kjataGround is { Age: >= 13 })
+                {
+                    DrawKjata(world, kjataGround, view);
                 }
                 if (tentacleArena is not null)
                 {

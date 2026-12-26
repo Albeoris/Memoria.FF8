@@ -49,6 +49,10 @@ public sealed partial class Ff7BattleSession
             ShadowParameters = slot => animations!.ShadowParameters(ActorModel(slot)),
             EffectPose = ReadEffectPose,
             TentacleGround = animations?.ActorResources?.TentacleGround is { } ground ? () => ground.Value : null,
+            IfritFlight = animations?.ActorResources?.IfritFlight is { } flight ? () => flight.Value : null,
+            RamuhRock = animations?.ActorResources?.RamuhRock is { } rock ? () => rock.Value : null,
+            HadesField = animations?.ActorResources?.HadesField is { } hades ? () => hades.Value : null,
+            NeoBahamutRim = animations?.ActorResources?.NeoBahamutRim is { } rim ? () => rim.Value : null,
             FinalDissolveFlashes = animations?.ActorResources?.FinalDissolveFlashes is { } flashes ? () => flashes.Value : null,
             ActorRoot = slot => VisualPlacement(slot).Position,
             ActorHomeYaw = slot => (short)HomePlacement(slot).Yaw,
@@ -56,6 +60,7 @@ public sealed partial class Ff7BattleSession
             JointRotation = CurrentJointRotation,
             WeaponRotation = CurrentLimitWeaponRotation,
             SummonPoint = ActiveSummonPoint,
+            SummonRoot = () => state.Action?.Summon?.Model?.Position.ToVector() ?? throw new InvalidOperationException("FFVII summon root requires a live model."),
             CurrentCamera = () => RenderCameraOutput,
             SuperNovaProjection = ReadSuperNovaProjection,
             PointPan = SoundPointPan,
@@ -151,6 +156,10 @@ public sealed partial class Ff7BattleSession
             return;
         }
         AdvanceActorFades();
+        if (state.Action is { Applied: true, Command.GuestAttack: false, Summon: { Completed: false, NativeModel: not null, Camera: null, Age: >= 15 } summon } summoning)
+        {
+            PrepareModelSummon(summoning, summon);
+        }
         Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.Advance(EnsurePrimaryEffects(), PrimaryContext());
         state = state with { PrimaryEffects = primary, StageFade = primary.ResolveStageFade(state.StageFade), SearchScopeScaleCounter = primary.SearchScopeCounter, SilkDirection = primary.SilkLines.Direction };
         foreach (Ff7BattleActorModelWrite write in primary.ActorWrites)

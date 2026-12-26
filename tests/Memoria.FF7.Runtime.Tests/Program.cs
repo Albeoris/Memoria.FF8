@@ -3042,6 +3042,24 @@ if (args.Contains("--native-player-control-commands-only", StringComparer.Ordina
     return 0;
 }
 
+if (args.Contains("--native-odin-only", StringComparer.Ordinal))
+{
+    NativeBattleSummonModelTests.RunOdin();
+    return 0;
+}
+
+if (args.Contains("--native-titan-only", StringComparer.Ordinal))
+{
+    NativeBattleSummonModelTests.RunTitan();
+    return 0;
+}
+
+if (args.Contains("--native-knights-only", StringComparer.Ordinal))
+{
+    NativeBattleSummonModelTests.RunKnights();
+    return 0;
+}
+
 if (args.Contains("--native-summon-models-only", StringComparer.Ordinal))
 {
     NativeBattleSummonModelTests.Run();
@@ -3477,6 +3495,7 @@ var tests = new (string Name, Action Run)[]
     ("native toy box", NativeToyBoxTests.Run),
     ("native cait slot effects", NativeCaitSlotEffectsTests.Run),
     ("native lucky girl", NativeLuckyGirlTests.Run),
+    ("native slot actor", NativeSlotActorTests.Run),
     ("native super nova burst", NativeSuperNovaBurstTests.Run),
     ("native aero3", NativeAero3Tests.Run),
     ("native grudge", NativeGrudgeTests.Run),
@@ -3527,6 +3546,14 @@ var tests = new (string Name, Action Run)[]
     ("native dynamite", NativeDynamiteTests.Run),
     ("native hyper jump", NativeHyperJumpTests.Run),
     ("native tifa", NativeTifaTests.Run),
+    ("native shiva", NativeBattleSummonModelTests.RunShiva),
+    ("native neobahamut", NativeBattleSummonModelTests.RunNeoBahamut),
+    ("native kjata", NativeBattleSummonModelTests.RunKjata),
+    ("native alexander", NativeBattleSummonModelTests.RunAlexander),
+    ("native ifrit", NativeBattleSummonModelTests.RunIfrit),
+    ("native ramuh", NativeBattleSummonModelTests.RunRamuh),
+    ("native hades", NativeBattleSummonModelTests.RunHades),
+    ("native bahamut", NativeBattleSummonModelTests.RunBahamut),
     ("native death magic", NativeDeathMagicTests.Run),
     ("native death sentence", NativeDeathSentenceTests.Run),
     ("native chocobuckle", NativeChocobuckleTests.Run),

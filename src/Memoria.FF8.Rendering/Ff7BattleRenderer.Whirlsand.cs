@@ -28,9 +28,8 @@ public sealed partial class Ff7BattleRenderer
         return null;
     }
 
-    private PixelImage CaptureArenaPage(ITriangleRenderer renderer, Vector3 position, Vector3 right, Vector3 up, int height = 256, float depth = 0.25f)
+    private PixelImage CaptureArenaPage(ITriangleRenderer renderer, Vector3 position, Vector3 right, Vector3 up, int height = 256, float depth = 0.25f, int width = 128)
     {
-        const int width = 128;
         CameraView overhead = new(position, right, up, new(0, depth, 0), width, height, 512, Vector2.Zero, 512);
         renderer.Begin(width, height, new(0, 0, 0, 1), 0);
         try
