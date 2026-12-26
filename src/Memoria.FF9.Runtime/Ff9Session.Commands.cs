@@ -314,8 +314,13 @@ public sealed partial class Ff9Session
             case 0x39:
             case 0x3a:
             {
-                FieldActor target = Actor(args.ObjectId());
-                int mesh = args.Byte();
+                int id = args.ObjectId();
+                // The script shifts a 32-bit value and stores the result in a 16-bit mask.
+                int mesh = args.Byte() & 31;
+                if (mesh >= 16 || !State.Actors.TryGetValue(id, out FieldActor? target))
+                {
+                    break;
+                }
                 if (opcode == 0x3a)
                 {
                     target.HiddenMeshes.Add(mesh);

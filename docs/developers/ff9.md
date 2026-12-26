@@ -23,11 +23,11 @@ The button names below refer to actions in the controls profile. The on-screen h
 
 ## Command line
 
-These PowerShell commands run from the distribution root. Set `MEMORIA_FF9_GAME_DIR` to the installation directory or pass `--game-dir` to each command. For a build from source, replace `.\Data\Memoria.FF8.exe` with `dotnet run --project src/Memoria.FF8.App -c Release --`.
+These PowerShell commands run from the distribution root. Set `MEMORIA_FF9_GAME_DIR` to the installation directory or pass `--game-dir` to each command. For a build from source, replace `.\Data\Memoria.FF8.exe` with `dotnet run --project src/Memoria.FF8.App -c Release --`. Keep standalone saves outside the source tree. They can contain data from the selected game.
 
 ```powershell
 .\Data\Memoria.FF8.exe --ff9 --language US
-.\Data\Memoria.FF8.exe --ff9 --resume .\field.ffsave --output .\next.ffsave
+.\Data\Memoria.FF8.exe --ff9 --resume "$HOME/field.ffsave" --output "$HOME/next.ffsave"
 ```
 
 With a new game, `--language` selects US English (`US`, the default), British English (`UK`), French (`FR`), German (`GR`), Italian (`IT`), Spanish (`ES`) or Japanese (`JP`). On resume the engine reads this value from the save. An explicitly specified language must match.
@@ -37,8 +37,8 @@ With a new game, `--language` selects US English (`US`, the default), British En
 For an unattended run, place `--auto-play` before `--ff9`. This runs without a window, using the installed event scripts, combat data and command timing. The controller sends gameplay input. It can stop at an unsupported operation or on defeat. A step budget limits the number of game ticks. Without a budget the controller runs until the session ends or the process stops.
 
 ```powershell
-.\Data\Memoria.FF8.exe --auto-play --ff9 --language US --output .\route.ffsave
-.\Data\Memoria.FF8.exe --auto-play --ff9 --resume .\route.ffsave --output .\next.ffsave --max-steps 10000
+.\Data\Memoria.FF8.exe --auto-play --ff9 --language US --output "$HOME/route.ffsave"
+.\Data\Memoria.FF8.exe --auto-play --ff9 --resume "$HOME/route.ffsave" --output "$HOME/next.ffsave" --max-steps 10000
 ```
 
 Use a separate output file. The engine updates that file at field transitions and when the requested budget ends, including during battle. It retains the preceding save on defeat. The console reports the tick, field, battle and ending phase. Exit code 0 also covers reaching a step limit. Check the ending phase to distinguish completion. Exit code 2 reports a data or execution error during play and 3 reports game over.
@@ -46,7 +46,7 @@ Use a separate output file. The engine updates that file at field transitions an
 To watch a run, place `--auto-play` **after** `--ff9`. This opens the graphical host, where pause, focus and speed settings apply.
 
 ```powershell
-.\Data\Memoria.FF8.exe --ff9 --auto-play --resume .\route.ffsave
+.\Data\Memoria.FF8.exe --ff9 --auto-play --resume "$HOME/route.ffsave"
 ```
 
 ## Compatibility

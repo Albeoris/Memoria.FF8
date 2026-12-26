@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Runtime;
@@ -68,12 +67,7 @@ public sealed partial class Ff9FieldRenderer
             foreach (UnityModelPart part in skins.Update(pose.Model, pose.Transforms))
             {
                 UnityModelNode node = pose.Model.Nodes[part.NodeIndex];
-                if (!Ff9ModelVisibility.Visible(node.Path, false, actor.ShortHair))
-                {
-                    continue;
-                }
-
-                if (node.Name.StartsWith("mesh", StringComparison.Ordinal) && int.TryParse(node.Name.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int meshIndex) && actor.HiddenMeshes.Contains(meshIndex))
+                if (!Ff9ModelVisibility.FieldVisible(node.Path, actor))
                 {
                     continue;
                 }

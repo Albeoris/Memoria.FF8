@@ -44,19 +44,7 @@ public sealed class Ff9FieldRendererTests
         Assert.Equal(original.Vertex, reloaded.Vertex);
 
         field.Unload();
-        byte[] globals = session.Machine.Globals;
-        BinaryPrimitives.WriteUInt16LittleEndian(globals, 2540);
-        globals[92] = 4;
-        globals[100] = 1;
-        BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(64), 311341);
-        BinaryPrimitives.WriteInt16LittleEndian(globals.AsSpan(67), -864);
-        BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(69), -191812);
-        globals[72] = 28;
-        session.ChangeField(9002);
-        for (int tick = 0; tick < 16; tick++)
-        {
-            session.Tick();
-        }
+        EnterWorldOnFoot(session);
         world.Draw(capture, session);
         var first = capture.Triangles.First(item => item.Material.Texture != null);
         TriangleMaterial water = capture.Triangles.First(item => item.Material is { Texture.Width: 128, Texture.Height: 64, Detail: not null }).Material;
@@ -87,6 +75,24 @@ public sealed class Ff9FieldRendererTests
                 session.Tick();
             }
             field.Draw(capture, session);
+        }
+    }
+
+    internal static void EnterWorldOnFoot(Ff9Session session)
+    {
+        // Start on foot at the landing coordinates written by the field exit.
+        byte[] globals = session.Machine.Globals;
+        BinaryPrimitives.WriteUInt16LittleEndian(globals, 2540);
+        globals[92] = 4;
+        globals[100] = 1;
+        BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(64), 311341);
+        BinaryPrimitives.WriteInt16LittleEndian(globals.AsSpan(67), -864);
+        BinaryPrimitives.WriteInt32LittleEndian(globals.AsSpan(69), -191812);
+        globals[72] = 28;
+        session.ChangeField(9002);
+        for (int tick = 0; tick < 16; tick++)
+        {
+            session.Tick();
         }
     }
 

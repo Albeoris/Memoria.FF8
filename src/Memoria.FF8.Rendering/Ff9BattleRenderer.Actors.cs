@@ -142,7 +142,7 @@ public sealed partial class Ff9BattleRenderer
         Vector3 max = new(float.MinValue);
         foreach (UnityModelPart part in skins.Update(model, pose.Transforms))
         {
-            if (hiddenMeshes == ushort.MaxValue || !Ff9ModelVisibility.Visible(model.Nodes[part.NodeIndex].Path, true, shortHair, unit.Member?.SerialId != 1) || !Visible(model, part.NodeIndex, hiddenMeshes))
+            if (hiddenMeshes == ushort.MaxValue || !Ff9ModelVisibility.BattleVisible(model.Nodes[part.NodeIndex].Path, shortHair, unit.Member?.SerialId != 1) || !Visible(model, part.NodeIndex, hiddenMeshes))
             {
                 continue;
             }
@@ -258,7 +258,8 @@ public sealed partial class Ff9BattleRenderer
             {
                 return false;
             }
-            if (node.Name.StartsWith("mesh", StringComparison.Ordinal) && int.TryParse(node.Name.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out int mesh) && mesh < 32 && (hiddenMeshes & (1 << mesh)) != 0)
+            int mesh = Ff9ModelVisibility.MeshIndex(node.Name);
+            if (mesh is >= 0 and < 32 && (hiddenMeshes & (1 << mesh)) != 0)
             {
                 return false;
             }

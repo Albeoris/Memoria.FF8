@@ -37,14 +37,19 @@ public sealed class Ff9BattleTargetTests
             string[] nodes = model.Renderers.Select(renderer => model.Nodes[renderer.NodeIndex].Path).ToArray();
             Assert.Contains("long_hair", nodes);
             Assert.Contains("short_hair", nodes);
-            Assert.True(Ff9ModelVisibility.Visible("long_hair/rubber_band", combat, before));
-            Assert.False(Ff9ModelVisibility.Visible("short_hair", combat, before));
-            Assert.False(Ff9ModelVisibility.Visible("long_hair/rubber_band", combat, after));
-            Assert.True(Ff9ModelVisibility.Visible("short_hair", combat, after));
-            Assert.Equal(combat, Ff9ModelVisibility.Visible("battle_model/battle_model0", combat, null));
-            Assert.Equal(!combat, Ff9ModelVisibility.Visible("field_model", combat, null));
-            Assert.False(Ff9ModelVisibility.Visible("battle_model/battle_model1", combat, null, battleEquipment: false));
+            Assert.True(Visible("long_hair/rubber_band", before));
+            Assert.False(Visible("short_hair", before));
+            Assert.False(Visible("long_hair/rubber_band", after));
+            Assert.True(Visible("short_hair", after));
+            Assert.Equal(combat, Visible("battle_model/battle_model0", null));
+            Assert.Equal(!combat, Visible("field_model", null));
+
+            bool Visible(string node, bool? shortHair)
+            {
+                return combat ? Ff9ModelVisibility.BattleVisible(node, shortHair) : Ff9ModelVisibility.FieldVisible(node, new FieldActor { ShortHair = shortHair });
+            }
         }
+        Assert.False(Ff9ModelVisibility.BattleVisible("battle_model/battle_model1", null, battleEquipment: false));
     }
 
     [Theory]

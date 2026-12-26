@@ -200,15 +200,11 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             }
             foreach (UnityModelPart part in skins.Update(model, pose.Bones))
             {
-                string name = model.Nodes[part.NodeIndex].Name;
                 UnityTexture2D? texture = part.Texture;
-                if (name.StartsWith("mesh", StringComparison.Ordinal) && int.TryParse(name.AsSpan(4), out int index))
+                if (actor.Index is >= 3 and <= 7)
                 {
-                    if (actor.HiddenMeshes.Contains(index))
-                    {
-                        continue;
-                    }
-                    if (actor.Index is >= 3 and <= 7 && index is >= 0 and <= 2)
+                    int index = Ff9ModelVisibility.MeshIndex(model.Nodes[part.NodeIndex].Name);
+                    if (index is >= 0 and <= 2)
                     {
                         texture = session.World!.ChocoboTexture(actor.Index, index);
                     }

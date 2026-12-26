@@ -33,6 +33,7 @@ internal static class SessionTests
         TestSceneTransition(resources);
         FieldGazeTests.Run(resources);
         TestMapName(resources);
+        TestMeshVisibility(resources);
         TestBattleGroup(resources);
         TestClearAbility(resources);
         TestFrogCount(resources);
@@ -263,6 +264,19 @@ internal static class SessionTests
         Require(game.MapName == original && game.State.Actors[0].Speed == 12, "resetting the field name consumes no operand flags");
         MovementTests.Commands(game, [0xb0, 1, 0x7d, low, high, 0x7f, 0x26, 0, 13, 4]).Tick();
         Require(game.State.MapNameMessage == message && game.State.Actors[0].Speed == 13, "field name accepts an expression and stops after its terminator");
+    }
+
+    private static void TestMeshVisibility(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources, false);
+        FieldActor owner = game.State.Actors[0];
+        MovementTests.Commands(game, [0x39, 0, 23, 7, 0x3a, 2, 23, 0x7d, 15, 0, 0x7f, 0x26, 0, 21, 4]).Tick();
+        Require(owner.Speed == 21 && owner.HiddenMeshes.Count == 0 && !game.State.Actors.ContainsKey(23), "missing mesh targets consume the index including an expression and leave the caller untouched");
+
+        MovementTests.Commands(game, [0x3a, 0, 0, 15, 0x3a, 0, 0, 16, 0x3a, 0, 0, 32, 0x3a, 0, 0, 255, 4]).Tick();
+        Require(owner.HiddenMeshes.SetEquals([0, 15]), "hide applies the five-bit shift count before truncating to a sixteen-bit mask");
+        MovementTests.Commands(game, [0x39, 0, 0, 32, 0x39, 0, 0, 255, 4]).Tick();
+        Require(owner.HiddenMeshes.SetEquals([15]), "show index 32 restores mesh zero and 255 leaves mesh fifteen hidden");
     }
 
     private static void TestBattleGroup(Ff9Resources resources)
