@@ -119,6 +119,19 @@ internal static class ShopTests
         Visit(1456, 6208, 9);
         Require(game.Progress.ItemCount(4) == 1 && game.Progress.Gil == 50, "the village weapon purchase remains affordable");
 
+        foreach ((ushort scenario, int potions, int feathers, int tents) in new (ushort, int, int, int)[] { (11615, 18, 36, 3), (11660, 12, 32, 3), (11765, 15, 32, 7) })
+        {
+            game = Ff9Session.NewGame(resources, false);
+            game.Progress.Inventory.Clear();
+            // The second return caps the stack at 32 but still reserves
+            // the price of 36 before spending the balance on Hi-Potions.
+            int reserve = scenario == 11660 ? 4 * resources.Party.Items[240].Price : 0;
+            game.Progress.Gil = reserve + potions * resources.Party.Items[237].Price + feathers * resources.Party.Items[240].Price + tents * resources.Party.Items[253].Price;
+            Visit(2803, scenario, 30);
+            Require(game.Progress.ItemCount(237) == potions && game.Progress.ItemCount(240) == feathers && game.Progress.ItemCount(253) == tents, $"leave room for revival and camp supplies at Daguerreo during scenario {scenario}");
+            Require(game.Progress.Gil == reserve, "preserve the unspent travel budget");
+        }
+
         void Visit(int field, ushort scenario, int shop)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(game.Machine.Globals, scenario);

@@ -523,7 +523,16 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         bool compatible = dynamicBoundary ? pendingMaterial == material :
             (pendingMaterial with { Texture = material.Texture, Sampler = perSlotSampler ? material.Sampler : pendingMaterial.Sampler }) == material &&
             (pendingMaterial.Texture is null) == (material.Texture is null);
-        long bytes = material.Texture is { } image ? RgbaTextureBytes(image) : 0;
+        // A compatible binding has already reserved its entire mip chain.
+        // Avoid resolving texture metadata for every face in the same mesh.
+        if (slot >= 0 && compatible && pendingPrimitiveType == kind && !full)
+        {
+            pendingMaterial = material;
+            return slot;
+        }
+
+        long baseBytes = material.Texture is { } image ? RgbaTextureBytes(image) : 0;
+        long bytes = baseBytes;
         int reserved = material.Detail == null ? 0 : 1;
         if (material.Detail is { } detail)
         {
@@ -559,7 +568,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             slot = bindingCount - firstPendingBinding;
             bindings[bindingCount] = material.Texture;
             bindingSamplers[bindingCount++] = material.Sampler;
-            pendingTextureBytes += RgbaTextureBytes(material.Texture);
+            pendingTextureBytes += baseBytes;
         }
         return Math.Max(0, slot);
     }

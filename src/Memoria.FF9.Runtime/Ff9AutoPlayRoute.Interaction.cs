@@ -231,13 +231,13 @@ internal static partial class Ff9AutoPlayRoute
             (2204, 9812, 2, 262) => 3,
             (2204, 9812, 2, 252) => 1,
             (2351, 9950, 15, 239) => 1,
-            (2800, 11100 or 11615 or 11765, 24, 111) => 0,
+            (2800, 11100 or 11615 or 11620 or 11660 or 11765, 24, 111) => 0,
             (2802, 11765, 29, 131) when NeedsLiftRepair(session) => session.State.Actors[19].Position.Y >= 1000 ? 3 : 2,
             (2802, 11765, 29, 131) => session.State.Actors[17].Position.Y >= 1000 ? 3 : 0,
-            (2750, 11100 or 11615 or 11765, 1, 79) => ChangeCrew(session.Progress.Party) ? 1 : 0,
+            (2750, 11100 or 11615 or 11620 or 11660 or 11765, 1, 79) => ChangeCrew(session.Progress.Party) ? 1 : 0,
             (2712, 10980, 16, 348) or (2713, 10980, 6, 348) => 0,
             (2655, 10903, 8, 3) or (2706, 10960, 5, 3) => GearPurchase(session, BranBalShop) >= 0 ? 3 : 6,
-            (2504, 10600, 15, 3) => GearPurchase(session, IpsenShop) >= 0 ? 3 : 6,
+            (2504, 10510 or 10600, 15, 3) => GearPurchase(session, IpsenShop) >= 0 ? 3 : 6,
             // Think, then push once more when the same choices return.
             (2508, 10540, 8, 227) when repeated => 2,
             (2508, 10540, 8, >= 224 and <= 228) => dialog.TextId - 223,
@@ -246,7 +246,7 @@ internal static partial class Ff9AutoPlayRoute
             (2151, 9370, 2, 102 or 103) => 2,
             (2925, 11765 or 11770, 4, 455) => scenario == 11765 && RestockBeforeMemoria(session) ? 3 : NeedsTent(session) ? 1 : 4,
             (2925, 11765 or 11770, 4, 456 or 458) => 0,
-            (2916, 11700, 4, 454) => 2,
+            (2916, 11700, 4, 454) when ChangingEquipment(session.Progress) => 2,
             (2905 or 2909 or 2916, _, _, 454 or 455) => NeedsTent(session) ? 1 : dialog.ChoiceCount - 1,
             (2905 or 2909 or 2916, _, _, 458) => 0,
             (1553, 6300, 7, 3) => NeedsTent(session) ? 1 : 6,
@@ -269,19 +269,27 @@ internal static partial class Ff9AutoPlayRoute
         // Crystal World awards AP but no experience. Train near the last
         // staircase with a rest point, keeping supplies for the bosses.
         GameProgress progress = session.Progress;
-        return TrainingStage(session) &&
-            progress.Party.Find(0) is { Level: < 62 } && progress.ItemCount(Tent) >= 3 &&
-            progress.ItemCount(PhoenixDown) >= 15 && (progress.ItemCount(HiPotion) >= 15 || progress.Gil < 3000);
+        if (!TrainingStage(session) || progress.Party.Find(0) is not { Level: < 62 } || progress.ItemCount(PhoenixDown) < 15)
+        {
+            return false;
+        }
+        // Regeneration keeps most of the party healthy between strikes.
+        // Train until another supply trip will cover a full camp budget.
+        if (PartyMenu.Members(progress).Count(member => member.HasSupport(SupportAbility.AutoRegen)) >= 3 && progress.Gil < DaguerreoSupplyReserve)
+        {
+            return true;
+        }
+        return progress.ItemCount(Tent) >= 3 && (progress.ItemCount(HiPotion) >= 15 || progress.Gil < 3000);
     }
 
     private static bool NeedsTent(Ff9Session session)
     {
-        if (session.Progress.ItemCount(Tent) == 0 || session.Progress.Party.Find(1) is not { } vivi)
+        if (session.Progress.ItemCount(Tent) == 0 || session.Progress.Party.Find(1) is not { Hp: > 0 } vivi)
         {
             return false;
         }
         // Fill up at the last rest point before a boss or a series of battles.
-        if (session.State.Map is 1553 or 2925 or 2926 || session.State.Map == 2909 && BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 11765)
+        if (session.State.Map is 1553 or 2909 or 2925 or 2926 || session.State.Map == 2916 && BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 11700)
         {
             return vivi.Mp < vivi.MaxMp;
         }
@@ -301,7 +309,7 @@ internal static partial class Ff9AutoPlayRoute
 
     internal static bool WaitForTarget(FieldState field, int scenario, string interaction)
     {
-        return (field.Map, scenario, interaction) is (657, 3700, "4/3" or "22/3") or (1202, 5075 or 5120, "14/3" or "16/3") or (1202, 5100, "15/3") or (2504, 10600, "15/3") or (2655, 10903, "8/3") or (2706, 10960, "5/3");
+        return (field.Map, scenario, interaction) is (657, 3700, "4/3" or "22/3") or (1202, 5075 or 5120, "14/3" or "16/3") or (1202, 5100, "15/3") or (2504, 10510 or 10600, "15/3") or (2655, 10903, "8/3") or (2706, 10960, "5/3");
     }
 
     internal static FieldInput? FaceInteraction(FieldState field, int scenario, string interaction)
@@ -356,7 +364,7 @@ internal static partial class Ff9AutoPlayRoute
             (2221, 9825) when FlagSet(0xdea) && !FlagSet(0xde2) => new Vector3(-2230, 0, 400),
             (2925, 11765 or 11770) when scenario == 11765 && RestockBeforeMemoria(session) || NeedsTent(session) => new Vector3(-436, 1330, 1831),
             (2916, 11700) when ChangingEquipment(session.Progress) => new Vector3(790, -1131, 1338),
-            (2916, 11765) when NeedsTent(session) => new Vector3(790, -1131, 1338),
+            (2916, 11700 or 11765) when NeedsTent(session) => new Vector3(790, -1131, 1338),
             (2905, 11630 or 11765) when NeedsTent(session) => new Vector3(386, 0, 589),
             (2909, 11660 or 11765) when NeedsTent(session) => new Vector3(476, -1100, 4474),
             (2222, 9825) when session.State.Actors.ContainsKey(3) && !FlagSet(0xde8) => new Vector3(-2820, 890, 2490),
@@ -369,8 +377,16 @@ internal static partial class Ff9AutoPlayRoute
         FieldState field = session.State;
         return (field.Map, scenario) switch
         {
+            // The reverse exit lies directly below the upper walkway.
+            (2903, 11620 or 11660) when RestockBeforeMemoria(session) && field.Actors[session.Machine.ControlId].Position.Y < -500 => new Vector3(59, 0, -50),
             // Walk past the lever prompt to stand on the lift.
             (2802, 11765) when !NeedsLiftRepair(session) && field.Actors[17].Position.Y >= 1000 && field.Actors[session.Machine.ControlId].Position is { X: > -300, Y: > -700 } => new Vector3(-490, 0, 226),
+            // Bracing for three consecutive fights requires both the heavier
+            // dagger and enough HP for a single physical strike. Stay on the
+            // bridge while the party has the means to recover.
+            (2604, 10850) when session.Progress.Party.Find(0) is { Level: < 36 } && session.Progress.Gil < 28000 &&
+                session.Progress.ItemCount(PhoenixDown) >= 3 && session.Progress.ItemCount(HiPotion) >= 8 =>
+                field.Actors[session.Machine.ControlId].Position.X < 2600 ? new Vector3(4850, -775, 7710) : new Vector3(710, -1127, 5050),
             (2916, 11765) when TrainAtRestPoint(session) => field.Actors[session.Machine.ControlId].Position.Z < -450 ? new Vector3(671, -1131, 888) : new Vector3(-1220, -442, -2033),
             (116, 1155) => field.Actors.GetValueOrDefault(2)?.Position,
             (153, 1190) when field.Actors.ContainsKey(3) => new Vector3(-1648, -616, 242),

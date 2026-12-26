@@ -83,6 +83,24 @@ public sealed class PartyMenu
         return candidates.ToArray();
     }
 
+    public static PartyLearning[] EquipmentAbilities(PartyCatalog catalog, PartyMember member, int item)
+    {
+        if (item == 255)
+        {
+            return [];
+        }
+
+        List<PartyLearning> result = [];
+        foreach (int ability in catalog.Items[item].Abilities)
+        {
+            if (member.Learning(catalog, ability) is { } learning)
+            {
+                result.Add(learning);
+            }
+        }
+        return result.ToArray();
+    }
+
     internal void Validate(PartyCatalog catalog, GameProgress progress)
     {
         if (!Enum.IsDefined(Page) || !Enum.IsDefined(Action) || (uint)Character >= Members(progress).Length || (uint)Slot >= PartyMember.EquipmentTypes.Length || Cursor < 0)
@@ -262,31 +280,53 @@ public sealed class PartyMenu
         return true;
     }
 
-    private static bool UseItem(int id, PartyCatalog catalog, GameProgress progress, PartyMember member)
+    public static bool CanUseItem(int id, PartyCatalog catalog, PartyMember member)
+    {
+        return ApplicableItem(id, catalog, member) != null;
+    }
+
+    private static ItemEffect? ApplicableItem(int id, PartyCatalog catalog, PartyMember member)
     {
         int index = id - (catalog.Items.Length - catalog.ItemEffects.Length);
         if ((uint)index >= catalog.ItemEffects.Length || (catalog.Items[id].Type & 1) == 0)
         {
-            return false;
+            return null;
         }
         ItemEffect effect = catalog.ItemEffects[index];
-        bool canHeal = FieldMagic.CanRecover(member);
+        bool applicable = effect.Program switch
+        {
+            69 => FieldMagic.CanRecover(member) && member.Hp < member.MaxHp,
+            70 => FieldMagic.CanRecover(member) && member.Mp < member.MaxMp,
+            71 => FieldMagic.CanRecover(member) && (member.Hp < member.MaxHp || member.Mp < member.MaxMp),
+            72 => FieldMagic.CanRevive(member),
+            62 or 73 => (member.Status & (byte)effect.Status) != 0,
+            _ => false
+        };
+        return applicable ? effect : null;
+    }
+
+    private static bool UseItem(int id, PartyCatalog catalog, GameProgress progress, PartyMember member)
+    {
+        if (ApplicableItem(id, catalog, member) is not { } effect)
+        {
+            return false;
+        }
         switch (effect.Program)
         {
-            case 69 when canHeal && member.Hp < member.MaxHp:
+            case 69:
                 member.Hp = Math.Min(member.MaxHp, member.Hp + 10 * effect.Power);
                 return true;
-            case 70 when canHeal && member.Mp < member.MaxMp:
+            case 70:
                 member.Mp = Math.Min(member.MaxMp, member.Mp + 10 * effect.Power);
                 return true;
-            case 71 when canHeal && (member.Hp < member.MaxHp || member.Mp < member.MaxMp):
+            case 71:
                 member.Hp = member.MaxHp;
                 member.Mp = member.MaxMp;
                 return true;
-            case 72 when FieldMagic.CanRevive(member):
+            case 72:
                 member.Hp = Math.Min(member.MaxHp, 1 + progress.Random.Byte() % 10);
                 return true;
-            case 62 or 73 when (member.Status & (byte)effect.Status) != 0:
+            case 62 or 73:
                 member.Status &= ~(byte)effect.Status;
                 return true;
             default:

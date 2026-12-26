@@ -20,14 +20,21 @@ internal static partial class Ff9AutoPlayRoute
         return progress.Party.Find(5) is { Available: true } quina && quina.Equipment[3] == GaiaGear && progress.ItemCount(154) > 0;
     }
 
+    private static bool NeedsFloat(GameProgress progress)
+    {
+        return !BorrowGaiaGear(progress) && progress.ItemCount(GaiaGear) == 0 &&
+            progress.Party.Find(1)?.Equipment[3] != GaiaGear && progress.Party.Find(4) is { Available: true } freya &&
+            freya.Abilities.Contains(192 + (int)SupportAbility.AutoFloat);
+    }
+
     private static bool ChangingEquipment(GameProgress progress)
     {
-        return BorrowGaiaGear(progress) || progress.Party.Slots.Contains(5);
+        return BorrowGaiaGear(progress) || progress.Party.Slots.Contains(5) || NeedsFloat(progress) && !progress.Party.Slots.Contains(4);
     }
 
     internal static int SelectParty(Ff9Session session, PartySelection selection)
     {
-        if (session.State.Map is 2209 or 2706 or 2750 or 2856 or 2916 && selection.Required == PartySelection.PartySize)
+        if (session.State.Map is 2209 or 2600 or 2706 or 2750 or 2856 or 2916 && selection.Required == PartySelection.PartySize)
         {
             // Bring a second physical attacker to Oeilvert, where magic is sealed.
             // Regroup for Pandemonium and the flight to the Iifa Tree.
@@ -37,7 +44,8 @@ internal static partial class Ff9AutoPlayRoute
                 // enemies with Amarant's projectiles. Vivi can cast in the palace.
                 2209 when session.Progress.ItemCount(PhoenixDown) == 0 && session.Progress.ItemCount(HiPotion) < 20 && session.Progress.Party.Find(7) is { Available: true } => [0, 7, 3, 6],
                 2916 when BorrowGaiaGear(session.Progress) => [0, 6, 5, 1],
-                2750 or 2916 => AirshipParty,
+                2916 when NeedsFloat(session.Progress) => [0, 4, 3, 1],
+                2600 or 2750 or 2916 => AirshipParty,
                 2856 => [0, 1, 2, 3],
                 _ => [0, 1, 3, 6]
             };
@@ -122,7 +130,12 @@ internal static partial class Ff9AutoPlayRoute
         {
             return new FieldInput(run);
         }
-        PartyMember? actor = battle.Units.First(unit => unit.Slot == slot).Member;
+        BattleUnit runner = battle.Units.First(unit => unit.Slot == slot);
+        if (runner.Has(BattleCondition.Heat) || battle.HeatPending(runner))
+        {
+            return new FieldInput(run);
+        }
+        PartyMember? actor = runner.Member;
         int button = Ff9Session.CancelButton;
         if (actor?.Abilities.Contains(flee) == true)
         {
@@ -152,9 +165,7 @@ internal static partial class Ff9AutoPlayRoute
             {
                 continue;
             }
-            var skills = session.Catalog.Learnable[learner.MenuType];
-            int index = Array.FindIndex(skills, skill => skill.Id == ability);
-            if (index >= 0 && learner.AbilityPoints[index] < skills[index].MaxAp)
+            if (learner.Learning(session.Catalog, ability) is { Required: > 0, Mastered: false })
             {
                 if (member.CharacterId == id)
                 {
@@ -190,28 +201,33 @@ internal static partial class Ff9AutoPlayRoute
                 (11765, 3) => [27, 145, 108, 187, TrainingAccessory(session, member)],
                 (11765, 6) => [255, 130, 92, 255, TrainingAccessory(session, member)],
                 (11765, _) => [],
-                (11700, 0 or 1) => [255, 255, 92, GaiaGear],
+                (11700, 0) => [255, 131, 96, GaiaGear],
+                (11700, 1) => [255, 255, 92, GaiaGear],
                 (11700, 5) => [255, 255, 255, 154],
                 (11700, 3) => [255, 255, 255, 182],
                 (11700, _) => [],
-                (11690, 0 or 1) => [255, 255, 90],
-                (11690, _) => [],
-                (11645, 0) => [255, 255, 255, 155],
+                (11690, 0) => [255, 131, 90],
+                (11690, 1) => [255, 130, 90],
+                (11645, 0) => [255, 129, 255, 155],
                 (11645, 1) => [255, 255, 255, 157],
                 (11645, 3) => [255, 255, 255, 177],
                 (11645, _) => [],
-                (11615, 1) => [255, 255, 255, 155],
+                (11615, 0) => [255, 131, 96],
+                (11615, 1) => [255, 255, 92, 155],
                 (11615, 3) => [255, 255, 255, 182],
                 (11615, _) => [],
                 // Keep Gaia Gear's physical defence, halve Tidal Wave with the armlet.
                 (11100, 0) => [255, 255, 90],
+                // Eiko's Ribbon already absorbs water. Transfer her armlet
+                // to Zidane and reinforce her physical defence.
+                (11100, 6) when member.Equipment[4] == 221 => [255, 255, 92, 154],
                 (11100, _) => [],
                 (10960, 0) => [6, 129, 255, GaiaGear, 210],
                 (10960, 1) => [76, 129],
                 (10960, 3) => [255, 255, 255, 177],
                 (10960, 6) => [255, 255, 255, 255, 221],
                 (10960, _) => [],
-                (10950, 0) => [6, 130, 255, GaiaGear, 210],
+                (10950, 0) => [6, session.Progress.ItemCount(131) > 0 || member.Equipment[1] == 131 ? 131 : 130, 255, GaiaGear, 210],
                 (10950, _) => [],
                 // The Earth Guardian also casts single-target elemental spells.
                 (10670, 0) => [5, 255, 255, GaiaGear, 221],
@@ -232,6 +248,7 @@ internal static partial class Ff9AutoPlayRoute
                 (9950, 3) => [255, 255, 102],
                 (9950, _) => [],
                 // The palace guardian uses elemental magic against the reserve party.
+                (9825, 1) => [255, 255, 96],
                 (9825, 4) => [255, 136, 107, 183, 207],
                 (9825, 5) => [255, 126, 95, 154, 206],
                 (9825, 7) => [255, 118, 96, 151, 199],
@@ -348,7 +365,11 @@ internal static partial class Ff9AutoPlayRoute
             {
                 return SupportAbility.ManEater;
             }
-            if (member.HasSupport(SupportAbility.AutoPotion) && member.HasSupport(SupportAbility.AutoRegen))
+            // Trade Auto-Potion for Regen as soon as the freed stones
+            // cover it. This also keeps Heat from triggering an item turn.
+            bool canSwitch = member.Abilities.Contains(catalog.Abilities.Length + (int)SupportAbility.AutoRegen) && member.CharacterId is 0 or 1 or 3 &&
+                member.Capacity + catalog.Support[(int)SupportAbility.AutoPotion].Cost >= catalog.Support[(int)SupportAbility.AutoRegen].Cost;
+            if (member.HasSupport(SupportAbility.AutoPotion) && (member.HasSupport(SupportAbility.AutoRegen) || canSwitch))
             {
                 return SupportAbility.AutoPotion;
             }
@@ -377,8 +398,11 @@ internal static partial class Ff9AutoPlayRoute
             (11765, 0 or 1) => [SupportAbility.AutoLife, SupportAbility.AutoRegen, SupportAbility.BirdKiller, SupportAbility.AutoPotion, SupportAbility.HighTide],
             (11765, 3) => [SupportAbility.AutoLife, SupportAbility.AutoRegen, SupportAbility.Hp20],
             (11765, 6) => [SupportAbility.AutoLife, SupportAbility.AbilityUp],
-            (11700, _) => [SupportAbility.Antibody, SupportAbility.Locomotion],
+            (11700, 4) => [SupportAbility.AutoFloat, SupportAbility.Antibody, SupportAbility.Counter],
+            (11700, _) => [SupportAbility.Antibody, SupportAbility.Locomotion, SupportAbility.Hp20],
             (11765, _) => [],
+            (11615, 0) => [SupportAbility.Hp20],
+            (11615, _) => [],
             (11100, 1) => [SupportAbility.ReturnMagic],
             (11100, _) => [],
             (10960, 0) => [SupportAbility.Distract, SupportAbility.ManEater, SupportAbility.HighTide, SupportAbility.Locomotion],
@@ -386,8 +410,9 @@ internal static partial class Ff9AutoPlayRoute
             (10960, 3) => [SupportAbility.BirdKiller, SupportAbility.AutoLife],
             (10960, 6) => [SupportAbility.AutoRegen, SupportAbility.Locomotion],
             (10960, _) => [],
-            (10950, 0) => [SupportAbility.Distract, SupportAbility.HighTide],
+            (10950, 0) => [SupportAbility.Hp20, SupportAbility.Distract, SupportAbility.HighTide, SupportAbility.Antibody, SupportAbility.AutoPotion],
             (10950, _) => [],
+            (10850, _) => [SupportAbility.Antibody],
             (10670, 0) => [SupportAbility.HighTide, SupportAbility.Distract],
             (10670, 5) => [SupportAbility.HighTide],
             (5900, 0) => [SupportAbility.ManEater],
@@ -397,10 +422,10 @@ internal static partial class Ff9AutoPlayRoute
             (9950, 2 or 3) => [SupportAbility.Antibody],
             (9950, _) => [],
             (9835, _) => [SupportAbility.Locomotion, SupportAbility.Insomniac],
-            (9825, 4) => [SupportAbility.HighTide, SupportAbility.RestoreHp],
-            (9825, 5) => [SupportAbility.HighTide],
+            (9825, 4) => [SupportAbility.HighTide, SupportAbility.RestoreHp, SupportAbility.Antibody],
+            (9825, 5) => [SupportAbility.HighTide, SupportAbility.Antibody],
             (9825, 7) => [SupportAbility.Locomotion, SupportAbility.Counter],
-            (9825, _) => [SupportAbility.Locomotion],
+            (9825, _) => [SupportAbility.Locomotion, SupportAbility.Antibody],
             (9750, 0) => [SupportAbility.ClearHeaded, SupportAbility.AutoPotion],
             (9750, 3) => [SupportAbility.ClearHeaded, SupportAbility.BirdKiller, SupportAbility.AutoLife],
             (9750, 6) => [SupportAbility.ClearHeaded, SupportAbility.AutoRegen],
@@ -426,6 +451,10 @@ internal static partial class Ff9AutoPlayRoute
         PartyCatalog catalog = session.Catalog;
         int blocking = member.Status & (int)(BattleCondition.Petrify | BattleCondition.Zombie);
         int ailments = blocking | member.Status & (int)(BattleCondition.Trouble | BattleCondition.Venom);
+        if (session.State.Map == 2604)
+        {
+            ailments |= member.Status & (int)BattleCondition.Virus;
+        }
         if ((member.Status & (int)BattleCondition.Silence) != 0 && member.Abilities.Any(id => (uint)id < catalog.Abilities.Length && catalog.Abilities[id].Program is 9 or 10))
         {
             ailments |= (int)BattleCondition.Silence;
@@ -530,7 +559,7 @@ internal static partial class Ff9AutoPlayRoute
             return Press(life);
         }
         // Rest points restore MP, so spend it before drawing down supplies.
-        if ((scenario == 11765 && field.Map is >= 2901 and <= 2926 || scenario is 9605 or 9615 or 9700 or 9750) && CureInput(session) is > 0 and var restCure)
+        if ((scenario == 11765 && field.Map is >= 2901 and <= 2926 || scenario is 10850 or 9605 or 9615 or 9700 or 9750) && CureInput(session) is > 0 and var restCure)
         {
             return Press(restCure);
         }
@@ -545,7 +574,7 @@ internal static partial class Ff9AutoPlayRoute
                 {
                     continue;
                 }
-                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1 or 2) or (_, 5510, 2) or (1414 or 1425, 5900, 1) or (1463, 6170, 1 or 2) or (1554, 6300 or 6305, 1) or (2050, 8000, 11) or (9005, 9605 or 9615, 1) or (_, 9825, 2) or (2503 or 2504 or 2505 or 2506 or 2507 or 2508, 10540, 1 or 3 or 6) or (2714, 10980, 3) or (2901, 11615, 1 or 6) or (2904, 11615, 3) or (2919, 11720, 6);
+                bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1 or 2) or (_, 5510, 2) or (1414 or 1425, 5900, 1) or (1463, 6170, 1 or 2) or (1554, 6300 or 6305, 1) or (2050, 8000, 11) or (9005, 9605 or 9615, 1) or (_, 9825, 1 or 2) or (2361, 9950, 1 or 3) or (2503 or 2504 or 2505 or 2506 or 2507 or 2508, 10540, 1 or 3 or 6) or (2714, 10980, 3) or (2901, 11615, 1 or 6) or (2904, 11615, 0 or 3) or (2919, 11720, 6);
                 bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
                 bool restoreCaster = (field.Map, scenario, member.CharacterId) is (2915, 11690, 1 or 6) or (2919, 11720, 1) && member.Hp > 0 && member.Mp * 4 < member.MaxMp * 3 && progress.ItemCount(Elixir) > 0;
                 int item = restoreCaster ? Elixir : RecoveryItem(session, member, restoreMagic);
@@ -633,7 +662,7 @@ internal static partial class Ff9AutoPlayRoute
         bool earthGuardian = field.Map == 2916 && scenario == 11700 && !ChangingEquipment(session.Progress);
         bool finalGuardian = field.Map == 2926 && scenario == 11765;
         bool finalParty = field.Map == 2926 && scenario == 11770 && !camping;
-        if (finalParty || finalGuardian || beforeGauntlet || earthGuardian || crystalWorld || waterGuardian || fireGuardian || airship || lowerShaft || palace || scenario is 4510 or 5900 or 6810 or 8000 or 9605 or 9615 or 9750 or 9835 or 10670 or 10950 or 10960)
+        if (finalParty || finalGuardian || beforeGauntlet || earthGuardian || crystalWorld || waterGuardian || fireGuardian || airship || lowerShaft || palace || scenario is 4510 or 5900 or 6810 or 8000 or 9605 or 9615 or 9750 or 9835 or 10670 or 10850 or 10950 or 10960)
         {
             PartyMember[] members = PartyMenu.Members(session.Progress);
             // Put physical attackers up front before Oeilvert seals magic.
@@ -641,8 +670,9 @@ internal static partial class Ff9AutoPlayRoute
             {
                 6810 => Array.FindIndex(members, member => member.CharacterId == 0),
                 8000 => Array.FindIndex(members, member => member.CharacterId == 3),
-                11690 or 11700 or 11765 => Array.FindIndex(members, member => finalGuardian && member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario, finalGuardian).HasValue),
-                11615 => Array.FindIndex(members, member => member.CharacterId == 0 && member.Row == 0),
+                11700 => Array.FindIndex(members, member => member.CharacterId is 0 or 3 && member.Row == 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                11690 or 11765 => Array.FindIndex(members, member => (finalGuardian || crystalWorld) && member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario, finalGuardian).HasValue),
+                11615 => Array.FindIndex(members, member => member.CharacterId == 0 && (member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue)),
                 // The next three battles have no access to the field menu.
                 // Keep the entire party in the back against physical sweeps.
                 5030 or 10980 => Array.FindIndex(members, member => member.Row != 0),
@@ -650,19 +680,20 @@ internal static partial class Ff9AutoPlayRoute
                 9950 => Array.FindIndex(members, member => member.CharacterId == 2 && member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
                 9825 => Array.FindIndex(members, member => member.Row == 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
                 9750 => Array.FindIndex(members, member => member.Row != 0 || SupportUpgrade(session.Catalog, member, scenario).HasValue),
-                4510 or 5900 or 9835 or 10670 or 10950 or 10960 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario).HasValue),
+                4510 or 5900 or 9835 or 10670 or 10850 or 10950 or 10960 => Array.FindIndex(members, member => SupportUpgrade(session.Catalog, member, scenario).HasValue),
                 _ => Array.FindIndex(members, member => member.CharacterId is 0 or 3 && member.Row == 0)
             };
             if (index >= 0)
             {
                 PartyMember member = members[index];
-                SupportAbility? support = scenario is 5030 or 9605 or 9615 or 10980 or 11615 ? null : SupportUpgrade(session.Catalog, member, scenario, finalGuardian);
+                SupportAbility? support = scenario is 5030 or 9605 or 9615 or 10980 ? null : SupportUpgrade(session.Catalog, member, scenario, finalGuardian);
                 bool changeRow = scenario switch
                 {
-                    4510 or 5900 or 9835 or 10670 or 10950 or 10960 => false,
+                    4510 or 5900 or 9835 or 10670 or 10850 or 10950 or 10960 => false,
                     9605 or 9615 or 9825 => member.Row == 0,
-                    11690 or 11700 or 11765 => finalGuardian && member.Row != 0,
-                    11615 => member.Row == 0,
+                    11700 => member.CharacterId is 0 or 3 && member.Row == 0,
+                    11690 or 11765 => (finalGuardian || crystalWorld) && member.Row != 0,
+                    11615 => member.Row != 0,
                     11100 => member.Row != 0,
                     9950 => member.CharacterId == 2 && member.Row != 0,
                     _ => member.Row != 0

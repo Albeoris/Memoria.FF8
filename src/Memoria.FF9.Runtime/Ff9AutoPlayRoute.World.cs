@@ -154,7 +154,7 @@ internal static partial class Ff9AutoPlayRoute
                 return default;
             }
 
-            if (world.Control == 9 && scenario is 11100 or 11615 or 11765 && ChangeCrew(session.Progress.Party))
+            if (world.Control == 9 && scenario is 11100 or 11615 or 11620 or 11660 or 11765 && ChangeCrew(session.Progress.Party))
             {
                 return (field.LastButtons & Ff9Session.MenuButton) == 0 ? new FieldInput(Ff9Session.MenuButton) : default;
             }
@@ -162,7 +162,7 @@ internal static partial class Ff9AutoPlayRoute
             // Ipsen needs open ground for landing. The four shrines and the portal use
             // the descent button over their airborne interaction prompts.
             bool toIpsen = scenario == 10400 || scenario == 10600 && GearPurchase(session, IpsenShop) >= 0;
-            bool toDaguerreo = scenario is 11100 or 11615 or 11765 && RestockBeforeMemoria(session);
+            bool toDaguerreo = scenario is 11100 or 11615 or 11620 or 11660 or 11765 && RestockBeforeMemoria(session);
             Vector2 destination = scenario switch
             {
                 _ when toIpsen => new(50000, -119950),
@@ -175,7 +175,7 @@ internal static partial class Ff9AutoPlayRoute
                 // crosses the mountains. Approach the landing from the north.
                 11100 when toDaguerreo && position.X > 180700 => new(180000, -98000),
                 _ when toDaguerreo => new(100865, -262400),
-                11100 or 11615 or 11765 => new(196158, -81825),
+                11100 or 11615 or 11620 or 11660 or 11765 => new(196158, -81825),
                 _ => default
             };
             if (destination == default)
@@ -194,7 +194,7 @@ internal static partial class Ff9AutoPlayRoute
             }
             return world.SteerVehicle(session.World!.Controllers[world.Control], airship, delta.X, delta.Y);
         }
-        if ((field.Map == 9007 && scenario == 10600 && GearPurchase(session, IpsenShop) < 0 || field.Map == 9008 && scenario is 11100 or 11615 or 11765 && !RestockBeforeMemoria(session)) && field.Actors.GetValueOrDefault(6) is { } airshipOnGround)
+        if ((field.Map == 9007 && scenario == 10600 && GearPurchase(session, IpsenShop) < 0 || field.Map == 9008 && scenario is 11100 or 11615 or 11620 or 11660 or 11765 && !RestockBeforeMemoria(session)) && field.Actors.GetValueOrDefault(6) is { } airshipOnGround)
         {
             if (session.TouchingWorldActor(airshipOnGround))
             {
@@ -238,7 +238,7 @@ internal static partial class Ff9AutoPlayRoute
             (9002, 4390) => (326089, -243870, 0x9d9d),
             (9000, 4600) => (231307, -199773, 0x9871),
             (9003, 5990 or 6000 or 6212) => (231339, -90610, 0x8b71),
-            (9008, 11100 or 11615 or 11765) => (98048, -262144, 0xa02d),
+            (9008, 11100 or 11615 or 11620 or 11660 or 11765) => (98048, -262144, 0xa02d),
             (9003, 6130 or 9400) => (244139, -99541, 0x8c75),
             (9003, 9450) => (313344, -64188, 0x8799),
             (9003, 9910) => (96512, -61714, 0x872d),

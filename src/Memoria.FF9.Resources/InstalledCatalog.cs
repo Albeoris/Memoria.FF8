@@ -16,6 +16,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
     public GeometryCatalog Geometry { get; private init; } = null!;
     public IReadOnlyList<string> CharacterNames { get; private init; } = [];
     public IReadOnlyList<string> Portraits { get; private init; } = [];
+    public IReadOnlyList<int> PartyStatusIcons { get; private init; } = [];
     public IReadOnlyDictionary<int, string> Icons { get; private init; } = new Dictionary<int, string>();
     public IReadOnlyDictionary<int, string> TutorialIcons { get; private init; } = new Dictionary<int, string>();
     public IReadOnlyDictionary<string, string> LocalizedIcons { get; private init; } = new Dictionary<string, string>();
@@ -31,6 +32,14 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         Initializer models = new(pe, metadata, "ModelFactory");
         Initializer interfaceData = new(pe, metadata, "FF9UIDataTool", "Assets.Sources.Scripts.UI.Common");
         PartyTableReader party = new(pe);
+        Dictionary<int, string> icons = interfaceData.Strings("IconSpriteName");
+        party.Open("FF9UIDataTool", afterField: "activeBitmapNewIconList");
+        int[] statusIcons = party.Values("Int32");
+        party.Field(ILOpCode.Stsfld, "status_id");
+        if (statusIcons.Length is 0 or > 8 || statusIcons.Any(id => !icons.ContainsKey(id)))
+        {
+            throw new InvalidDataException("Invalid party status icon table.");
+        }
         GeometryCatalog geometry = new(battle.Strings("GEO"), models.Names("upscaleTable"), models.Names("revertUpscaleTable"), party);
         return new InstalledCatalog(events.Strings("EventDB"), fields.Strings("eventIDToFBGID"), fields.Numbers("eventIDToMESID"), events.Strings("MesDB"), events.Strings("AnimationDB"), movies.MovieTable())
         {
@@ -40,7 +49,8 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
             BattleModels = new BattleModelCatalog(pe, battle.Names("MapModel"), geometry, battle.Strings("Animation"), models.NamedNumbers("defaultWeaponTable"), models.NamedNumbers("defaultWeaponBoneTable")),
             CharacterNames = party.CharacterNames(language),
             Portraits = party.Portraits(),
-            Icons = interfaceData.Strings("IconSpriteName"),
+            PartyStatusIcons = statusIcons,
+            Icons = icons,
             TutorialIcons = interfaceData.Strings("TutorialIconSpriteName"),
             LocalizedIcons = interfaceData.Names("iconLocalizeList"),
             ExpressionGuard = party.ReadFieldExpressionGuard(),

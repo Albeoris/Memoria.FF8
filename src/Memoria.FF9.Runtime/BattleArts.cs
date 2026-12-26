@@ -200,7 +200,7 @@ public sealed partial class Ff9Battle
         int ability = target.Monster!.BlueMagicId;
         PartyMember member = actor.Member!;
         PartyAbility[] skills = _catalog.Learnable[member.MenuType];
-        int index = ability == 0 ? -1 : Array.FindIndex(skills, row => row.Id == ability);
+        int index = member.AbilityIndex(_catalog, ability);
         if (index >= 0 && member.AbilityPoints[index] < skills[index].MaxAp)
         {
             member.AbilityPoints[index] = skills[index].MaxAp;

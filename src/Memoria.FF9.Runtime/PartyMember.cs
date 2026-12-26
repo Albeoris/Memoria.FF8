@@ -2,6 +2,11 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
+public readonly record struct PartyLearning(int Ability, int Points, int Required)
+{
+    public bool Mastered => Required > 0 && Points >= Required;
+}
+
 public sealed class PartyMember
 {
     internal static ReadOnlySpan<int> EquipmentTypes => [128, 32, 64, 16, 8];
@@ -45,6 +50,35 @@ public sealed class PartyMember
     public ushort CapacityGrowth { get; set; }
 
     public bool UsesAbilityPoints => (Category & 16) == 0 && MenuType < 8;
+
+    public PartyLearning? Learning(PartyCatalog catalog, int ability)
+    {
+        int index = AbilityIndex(catalog, ability);
+        if (index < 0)
+        {
+            return null;
+        }
+        int required = UsesAbilityPoints ? catalog.Learnable[MenuType][index].MaxAp : 0;
+        int points = Math.Min(required, AbilityPoints.ElementAtOrDefault(index));
+        return new PartyLearning(ability, points, required);
+    }
+
+    internal int AbilityIndex(PartyCatalog catalog, int ability)
+    {
+        if (ability == 0 || (uint)MenuType >= catalog.Learnable.Length)
+        {
+            return -1;
+        }
+        PartyAbility[] skills = catalog.Learnable[MenuType];
+        for (int i = 0; i < skills.Length; i++)
+        {
+            if (skills[i].Id == ability)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     public bool HasSupport(SupportAbility ability)
     {

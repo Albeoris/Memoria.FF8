@@ -66,9 +66,9 @@ internal static partial class Ff9AutoPlayRoute
             (BranBalShop, HiPotion) => field == 2706 ? 26 : 28,
             (BranBalShop, 129) => field == 2706 ? 2 : 0,
             (BranBalShop, Tent) => field == 2706 ? 2 : 0,
-            (IpsenShop, GaiaGear) => 2,
+            (IpsenShop, GaiaGear) => 1,
             (IpsenShop, HiPotion) => 36,
-            (IpsenShop, PhoenixDown) => 15,
+            (IpsenShop, PhoenixDown) => scenario == 10600 ? 28 : 15,
             (EstoGazaShop, HiPotion) => 38,
             (EstoGazaShop, PhoenixDown) => 16,
             (OeilvertShop, HiPotion) => 50,
@@ -105,6 +105,7 @@ internal static partial class Ff9AutoPlayRoute
 
     private static int GearPurchase(Ff9Session session, int shop)
     {
+        int scenario = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
         ReadOnlySpan<int> priorities = shop switch
         {
             // Water protection for the two current light-armour users and the marsh recruit.
@@ -115,7 +116,11 @@ internal static partial class Ff9AutoPlayRoute
             MadainShop => [157, Potion],
             // Golden Hairpins and Carabini Mail teach Auto-Regen.
             DaguerreoWeaponShop => [128, 27, 187, 145, 108],
+            BranBalShop when session.State.Map == 2655 => [6, 131, PhoenixDown, HiPotion, Tent],
             BranBalShop => [6, 129, PhoenixDown, HiPotion, Tent],
+            // On the way in, replenish battle supplies. Save the armour
+            // purchase for the return trip after collecting the mirrors.
+            IpsenShop when scenario == 10510 => [PhoenixDown, HiPotion],
             IpsenShop => [GaiaGear, HiPotion, PhoenixDown],
             EstoGazaShop => [76, 5, 53, PhoenixDown, HiPotion],
             // Magic is sealed inside the ruins. Protect all four party members
@@ -136,7 +141,7 @@ internal static partial class Ff9AutoPlayRoute
             {
                 budget = OeilvertBudget(session, id);
             }
-            if (session.Catalog.Shops[shop].Contains(id) && session.Catalog.Items[id].Price <= budget && MissingStock(session.Progress, shop, id, session.State.Map) > 0)
+            if (session.Catalog.Shops[shop].Contains(id) && session.Catalog.Items[id].Price <= budget && MissingStock(session.Progress, shop, id, session.State.Map, scenario) > 0)
             {
                 return id;
             }
@@ -167,6 +172,18 @@ internal static partial class Ff9AutoPlayRoute
             (VillageItemShop, _) => VillageWeaponShop,
             _ => -1
         };
+        if (shop == DaguerreoItemShop && System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 11765)
+        {
+            return ReserveBudget(session, item, budget, [(PhoenixDown, 32), (HiPotion, 15), (Tent, 7)]);
+        }
+        if (shop == DaguerreoItemShop && System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) is 11615 or 11620 or 11660)
+        {
+            // Reserve enough for the subsequent guardians. A full stack of
+            // Hi-Potions can otherwise take the budget for revivals and camp.
+            int scenario = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
+            int tents = StockTarget(shop, Tent, session.State.Map, scenario);
+            return ReserveBudget(session, item, budget, [(Tent, tents), (PhoenixDown, 36)]);
+        }
         if (nextShop < 0)
         {
             return budget;
@@ -181,7 +198,11 @@ internal static partial class Ff9AutoPlayRoute
         {
             return budget;
         }
-        ReadOnlySpan<(int Item, int Count)> essentials = [(242, 3), (PhoenixDown, 12), (HiPotion, 12), (Potion, 20)];
+        return ReserveBudget(session, item, budget, [(242, 3), (PhoenixDown, 12), (HiPotion, 12), (Potion, 20)]);
+    }
+
+    private static int ReserveBudget(Ff9Session session, int item, int budget, ReadOnlySpan<(int Item, int Count)> essentials)
+    {
         foreach ((int id, int count) in essentials)
         {
             if (id == item)
@@ -202,7 +223,7 @@ internal static partial class Ff9AutoPlayRoute
         {
             return Antidote;
         }
-        if (shop == DaguerreoItemShop && scenario == 11765 && session.Progress.ItemCount(Tent) < 7 && session.Catalog.Shops[shop].Contains(Tent) && session.Progress.Gil >= session.Catalog.Items[Tent].Price)
+        if (shop == DaguerreoItemShop && scenario == 11765 && session.Progress.ItemCount(Tent) < 7 && session.Catalog.Shops[shop].Contains(Tent) && SupplyBudget(session, shop, Tent) >= session.Catalog.Items[Tent].Price)
         {
             return Tent;
         }
@@ -278,8 +299,8 @@ internal static partial class Ff9AutoPlayRoute
                 1460 => [3, 17, 16, 151, 149, 112, 90, 116, 88],
                 2706 => [5, 157, 125, 106],
                 2250 => [3, 4, 70, 72, 116, 150, 154],
-                2803 => [1, 2, 16, 57, 70, 73, 88, 89, 102, 112, 114, 137, 149, 150, 178, 125, 92],
-                _ => [20, 159, 64, 75, 4, 154, 106, 157, 17, 3, 118, 116, 117, 73, 137, 178, 2, 16, 1, 70, 149, 150, 125]
+                2803 => [1, 2, 16, 57, 70, 73, 88, 89, 102, 112, 114, 137, 149, 150, 178, 125, 92, 117, 199],
+                _ => [20, 159, 64, 75, 4, 9, 114, 57, 102, 92, 154, 106, 157, 17, 3, 118, 116, 117, 73, 137, 178, 2, 16, 1, 70, 149, 150, 125]
             };
             foreach (int id in spare)
             {
@@ -309,8 +330,8 @@ internal static partial class Ff9AutoPlayRoute
         {
             (2655, 10903, BranBalShop) or (2706, 10960, BranBalShop) => GearPurchase(session, menu.Shop),
             (2802, 11765, DaguerreoWeaponShop) => GearPurchase(session, menu.Shop),
-            (2803, 11100 or 11615 or 11765, DaguerreoItemShop) => SupplyPurchase(session, menu.Shop, scenario),
-            (2504, 10600, IpsenShop) => GearPurchase(session, menu.Shop),
+            (2803, 11100 or 11615 or 11620 or 11660 or 11765, DaguerreoItemShop) => SupplyPurchase(session, menu.Shop, scenario),
+            (2504, 10510 or 10600, IpsenShop) => GearPurchase(session, menu.Shop),
             (2303, 9950, EstoGazaShop) => GearPurchase(session, menu.Shop),
             (2250, 9700, OeilvertShop) => GearPurchase(session, menu.Shop),
             (354, 2610, WeaponShop) => WeaponPurchase(session),
@@ -354,7 +375,7 @@ internal static partial class Ff9AutoPlayRoute
         {
             needed = Math.Min(needed, OeilvertBudget(session, item) / session.Catalog.Items[item].Price);
         }
-        if (sale < 0 && menu.Shop is VillageItemShop or CleyraItemShop && session.Catalog.Items[item].Price > 0)
+        if (sale < 0 && menu.Shop is VillageItemShop or CleyraItemShop or DaguerreoItemShop && session.Catalog.Items[item].Price > 0)
         {
             needed = Math.Min(needed, SupplyBudget(session, menu.Shop, item) / session.Catalog.Items[item].Price);
         }

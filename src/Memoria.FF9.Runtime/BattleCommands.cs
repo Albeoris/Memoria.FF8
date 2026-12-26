@@ -877,9 +877,40 @@ public sealed partial class Ff9Battle
         return Resources.Scene.Flags.HasFlag(BattleSceneFlags.ReverseAttack) ? Math.Max(1, 60 - power) : power;
     }
 
+    private static bool IsWeaponStrike(int program) => program is >= 1 and <= 7;
+
+    private static int PhysicalSpread(BattleUnit actor, int program)
+    {
+        return (actor.Level + actor.Strength) >> (program is 8 or 100 or 102 or 107 ? 2 : 3);
+    }
+
+    private static int PhysicalStrength(BattleUnit actor, BattleUnit target, int program, int strength)
+    {
+        strength = PhysicalStatusMultiplier(actor, target, strength);
+        if (IsWeaponStrike(program) && program != 6 && actor.Member?.Slot == 3 && actor.Has(BattleCondition.Trance))
+        {
+            strength *= 2;
+        }
+        if (program != 19 && actor.Heading == target.Heading)
+        {
+            strength += strength / 2;
+        }
+        return strength;
+    }
+
+    private static int RowStrength(BattleUnit actor, BattleUnit target, int strength, bool shortRange)
+    {
+        return shortRange && !actor.Supports(SupportAbility.LongReach) && Math.Abs(actor.Row - target.Row) > 1 ? strength / 2 : strength;
+    }
+
+    private static int PhysicalAmount(int strength, int power, int defense)
+    {
+        return Math.Min(9999, Math.Max(1, power - defense) * Math.Max(1, strength));
+    }
+
     private int Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0)
     {
-        int spread = (actor.Level + actor.Strength) >> (program is 8 or 100 or 102 or 107 ? 2 : 3);
+        int spread = PhysicalSpread(actor, program);
         int variation = _random.Word() % (spread + 1);
         int basis = program switch
         {
@@ -892,7 +923,7 @@ public sealed partial class Ff9Battle
         };
 
         int strength = basis + variation;
-        bool weaponStrike = program is >= 1 and <= 7;
+        bool weaponStrike = IsWeaponStrike(program);
         if (weaponStrike)
         {
             power = WeaponPower(actor, power);
@@ -903,16 +934,7 @@ public sealed partial class Ff9Battle
                 actor.Mp = cost == 0 ? 0 : Math.Max(0, actor.Mp - cost);
             }
         }
-        strength = PhysicalStatusMultiplier(actor, target, strength);
-
-        if (weaponStrike && program != 6 && actor.Member?.Slot == 3 && actor.Has(BattleCondition.Trance))
-        {
-            strength *= 2;
-        }
-        if (program != 19 && actor.Heading == target.Heading)
-        {
-            strength += strength / 2;
-        }
+        strength = PhysicalStrength(actor, target, program, strength);
 
         bool recovery = false;
         int defense = target.Defense;
@@ -925,10 +947,7 @@ public sealed partial class Ff9Battle
             critical = false;
             return 0;
         }
-        if (shortRange && !actor.Supports(SupportAbility.LongReach) && Math.Abs(actor.Row - target.Row) > 1)
-        {
-            strength /= 2;
-        }
+        strength = RowStrength(actor, target, strength, shortRange);
 
         int criticalRange = actor.Spirit / 4;
         critical = program is not (19 or 100 or 102 or 107) && criticalRange > 0 && _random.Word() % criticalRange > _random.Word() % 100;
@@ -937,7 +956,7 @@ public sealed partial class Ff9Battle
             strength *= 2;
         }
 
-        int amount = Math.Min(9999, Math.Max(1, power - defense) * Math.Max(1, strength));
+        int amount = PhysicalAmount(strength, power, defense);
         if (program == 6)
         {
             return IsUndead(target) ? -amount : amount;

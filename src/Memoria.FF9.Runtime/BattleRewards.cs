@@ -118,12 +118,7 @@ public sealed partial class BattleRewards
 
             foreach (int ability in catalog.Items[item].Abilities)
             {
-                if (ability == 0)
-                {
-                    continue;
-                }
-
-                int index = Array.FindIndex(skills, skill => skill.Id == ability);
+                int index = member.AbilityIndex(catalog, ability);
                 if (index >= 0 && skills[index].MaxAp > member.AbilityPoints[index])
                 {
                     member.AbilityPoints[index] = Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + points);

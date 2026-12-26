@@ -43,6 +43,24 @@ public sealed partial class Ff9Battle
         }
     }
 
+    // An order entered while a spell is playing can start behind a
+    // pending Heat sweep. The same risk applies to Defend and Flee.
+    internal bool HeatPending(BattleUnit actor)
+    {
+        if (CurrentTiming is { Kind: BattleActionKind.EnemyCommand or BattleActionKind.Counter } hit &&
+            hit.Impact >= Frame && (hit.TargetMask & actor.Mask) != 0 && InflictsHeat(hit.Ability))
+        {
+            return true;
+        }
+        return _commands.Any(command => command.Kind == BattleActionKind.EnemyCommand && (command.TargetMask & actor.Mask) != 0 &&
+            (command.TargetMask & (command.TargetMask - 1)) != 0 && !CommandBlocked(command) && InflictsHeat(command.Ability));
+
+        bool InflictsHeat(int attack)
+        {
+            return (_catalog.AddedStatuses[Resources.Scene.Attacks[attack].AddedStatus] & (uint)BattleCondition.Heat) != 0;
+        }
+    }
+
     private FieldInput PlanCommand(BattleUnit actor, bool allowTent)
     {
         // A command dispatched under Heat kills its user. Use the same
@@ -54,6 +72,11 @@ public sealed partial class Ff9Battle
                 return PressMenu(Ff9Session.CancelButton);
             }
             return _readyOrder.Count > 1 ? PressMenu(Ff9Session.MenuButton) : default;
+        }
+
+        if (HeatPending(actor))
+        {
+            return default;
         }
 
         // Against Heat, queueing the healer before another enemy turn can
@@ -76,7 +99,7 @@ public sealed partial class Ff9Battle
             // Meteor and unavoidable physical sweeps can leave the entire
             // party unable to act before an already queued order can start.
             bool sweep = threat.Program is 18 or 100 && (incoming.TargetMask & (incoming.TargetMask - 1)) != 0;
-            if (nearTrance || canHeal || sweep || threat.Program == 93 || (_catalog.AddedStatuses[threat.AddedStatus] & (uint)BattleCondition.Heat) != 0)
+            if (nearTrance || canHeal || sweep || threat.Program == 93)
             {
                 return default;
             }
@@ -141,6 +164,10 @@ public sealed partial class Ff9Battle
         {
             return opening;
         }
+        if (enemy != null && PrepareForLastHit(enemy) is FieldInput restock)
+        {
+            return restock;
+        }
         if (enemy != null && PlanEther(actor, enemy) is FieldInput ether)
         {
             return ether;
@@ -149,12 +176,20 @@ public sealed partial class Ff9Battle
         {
             return projectile;
         }
+        // Auto-Potion may not be enough to survive the next sweep. Wait for
+        // the reaction before deciding how much more healing is needed.
+        bool alone = !Units.Any(unit => unit.IsPlayer && unit != actor && unit.Active && unit.Alive);
+        bool autoRecovery = alone && actor.Supports(SupportAbility.AutoPotion) &&
+            _actions.LastOrDefault(action => action.Kind == BattleActionKind.EnemyCommand) is { Program: 100 } lastHit && (lastHit.TargetMask & actor.Mask) != 0;
+        if (autoRecovery && RestorativePending(actor) && actor.Hp * 2 <= actor.MaxHp)
+        {
+            return default;
+        }
         // The last actor cannot rely on someone else to heal or revive.
         // A potion may be insufficient after a devastating party-wide hit
         // or a command that leaves a single hit point.
         if (actor.Hp * 2 <= actor.MaxHp && !actor.Has(BattleCondition.Zombie | BattleCondition.Petrify) &&
-            !Units.Any(unit => unit.IsPlayer && unit != actor && unit.Active && unit.Alive) &&
-            !RestorativePending(actor) && (FindItem(69) < 0 || _actions.LastOrDefault() is { Program: 18 or 22 or 25 or 27 or 100, Kind: BattleActionKind.EnemyCommand }))
+            alone && !RestorativePending(actor) && (FindItem(69) < 0 || autoRecovery || _actions.LastOrDefault() is { Program: 18 or 22 or 25 or 27 or 100, Kind: BattleActionKind.EnemyCommand }))
         {
             int elixir = FindItem(71);
             if (elixir >= 0)
@@ -215,7 +250,10 @@ public sealed partial class Ff9Battle
             // A caster can finish a short encounter. In a long fight let
             // another party member restore the team while the caster attacks.
             bool casterReady = enemy != null && Units.Any(unit => unit.IsPlayer && unit.CanAct && ExploitsWeakness(unit, enemy));
-            if (fallen != null && (prolonged || !casterReady))
+            // If an immediate sweep has repeatedly knocked the revived ally
+            // out before their turn, use one of the survivor's turns to attack.
+            bool retry = fallen != null && alone && FailedRevivals(actor, fallen);
+            if (fallen != null && (prolonged || !casterReady) && !retry)
             {
                 return Aim(fallen.Slot, -1);
             }
@@ -291,6 +329,88 @@ public sealed partial class Ff9Battle
         }
 
         return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
+    }
+
+    // A monster with a death script may get one more physical sweep.
+    // With time for one recovery and one attack, keep at least one
+    // ally healthy enough to survive that last hit.
+    private FieldInput? PrepareForLastHit(BattleUnit enemy)
+    {
+        if ((enemy.Monster!.Flags & 1) == 0)
+        {
+            return null;
+        }
+        BattleAttack? sweep = Resources.Scene.Attacks.Where(attack => attack is { Program: 100, Element: 0, Cursor: 7 }).MaxBy(attack => attack.Power);
+        if (sweep == null)
+        {
+            return null;
+        }
+        int elixir = FindItem(71);
+        if (elixir < 0 || Units.Any(unit => unit.IsPlayer && unit.Active && unit.Has(BattleCondition.AutoLife)) ||
+            enemy.Hp > 2 * Units.Where(unit => unit.IsPlayer && unit.CanAct).Sum(unit => ExpectedDamage(unit, enemy, null)) + PendingHits(enemy))
+        {
+            return null;
+        }
+        BattleUnit? survivor = null;
+        int margin = 0;
+        foreach (BattleUnit unit in Units)
+        {
+            if (!unit.IsPlayer || !unit.CanFight || !CanUseBattleItem(elixir, unit) || IsUndead(unit))
+            {
+                continue;
+            }
+            int strength = PhysicalStrength(enemy, unit, sweep.Program, enemy.Strength + PhysicalSpread(enemy, sweep.Program));
+            int defense = unit.Supports(SupportAbility.GambleDefense) ? 0 : unit.Defense;
+            int damage = PhysicalAmount(RowStrength(enemy, unit, strength, shortRange: true), sweep.Power, defense);
+            if (unit.Hp > damage)
+            {
+                return null;
+            }
+            if (unit.MaxHp - damage > margin)
+            {
+                margin = unit.MaxHp - damage;
+                survivor = unit;
+            }
+        }
+        if (survivor == null || RestorativePending(survivor))
+        {
+            return null;
+        }
+        // An item order is redirected when its intended recipient dies.
+        // Wait for earlier enemy commands against that ally to resolve.
+        if (CurrentTiming is { Kind: BattleActionKind.EnemyCommand } hit && hit.Impact >= Frame && (hit.TargetMask & survivor.Mask) != 0 ||
+            _commands.Any(command => command.Kind == BattleActionKind.EnemyCommand && (command.TargetMask & survivor.Mask) != 0))
+        {
+            return default(FieldInput);
+        }
+        return ChooseItem(elixir, survivor);
+    }
+
+    private bool FailedRevivals(BattleUnit actor, BattleUnit fallen)
+    {
+        int count = 0;
+        for (int i = _actions.Count - 1; i >= 0; i--)
+        {
+            BattleAction action = _actions[i];
+            if (action.Slot == fallen.Slot)
+            {
+                return false;
+            }
+            if (action.Slot != actor.Slot || action.Kind == BattleActionKind.Item && action.Program == 69)
+            {
+                continue;
+            }
+            if (action.Kind != BattleActionKind.Item || action.Program != 72 || action.TargetMask != fallen.Mask)
+            {
+                break;
+            }
+            count++;
+            if (count >= 2)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private bool ReserveMagic(BattleUnit actor, BattleUnit enemy, int spell)
@@ -452,9 +572,11 @@ public sealed partial class Ff9Battle
                 continue;
             }
 
-            // Keep the item shortcut when a Phoenix Down is available.
-            // Otherwise a caster can still rescue a fallen ally from the menu.
-            bool revive = !patient.Alive && !patient.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.AutoLife) && FindItem(72) < 0;
+            // A Phoenix Down is cheap, but only grants a few HP. If the
+            // recipient keeps falling before their turn, try the greater
+            // recovery from Life before spending another feather.
+            bool revive = !patient.Alive && !patient.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.AutoLife) &&
+                (FindItem(72) < 0 || FailedRevivals(actor, patient));
             uint curable = incapacitating;
             if (patient.Strength > patient.Magic && !patient.HealsWithWeapon)
             {
@@ -827,10 +949,7 @@ public sealed partial class Ff9Battle
             // A regular strike faces the opponent before its damage is evaluated.
             multiplier += multiplier / 2;
         }
-        if (ability == null && (weapon.Category & 3) == 1 && !actor.Supports(SupportAbility.LongReach) && Math.Abs(actor.Row - enemy.Row) > 1)
-        {
-            multiplier /= 2;
-        }
+        multiplier = RowStrength(actor, enemy, multiplier, ability == null && (weapon.Category & 3) == 1);
         int element = ability?.Program is 9 or 63 or 85 ? ability.Element : weapon.Element;
         bool absorbed = false;
         bool hits = ability?.Program is 9 or 63 or 85
