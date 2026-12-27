@@ -15,7 +15,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Native Rinoa Limit menu requires both original kernel24 records.");
         }
-        if ((actor.ActiveNativeLimitFamily is null or BattleLimitFamily.Combine) && (flags & 0x10) == 0 && HasExpandedCombine(actor))
+        if ((actor.ActiveNativeLimitFamily is null or BattleLimitFamily.Combine) && NativeBattleLimitRules.AllowsAngelo(flags, definition.NativeSavedBattleFlagsKnownMask) && HasExpandedCombine(actor))
         {
             NativeLimitProgress progress = definition.LimitProgress ?? throw new NotSupportedException("Combine requires the actual saved Angelo learned flags.");
             progress.Validate();
@@ -32,7 +32,7 @@ public sealed partial class BattleSession
                 yield return finisher with { Name = limit.InvocationChoices[0].Name };
             }
         }
-        if ((actor.ActiveNativeLimitFamily is null or BattleLimitFamily.AngelWing) && (flags & 0x20) != 0 && HasExpandedAngelWing(actor))
+        if ((actor.ActiveNativeLimitFamily is null or BattleLimitFamily.AngelWing) && NativeBattleLimitRules.AllowsAngelWing(flags, definition.NativeSavedBattleFlagsKnownMask) && HasExpandedAngelWing(actor))
         {
             yield return FindInstalledNativeAction(19, 4) with { Name = limit.InvocationChoices[1].Name };
         }

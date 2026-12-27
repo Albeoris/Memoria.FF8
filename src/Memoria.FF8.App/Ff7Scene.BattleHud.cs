@@ -166,6 +166,8 @@ internal sealed partial class Ff7Scene
         string value = option.Command switch
         {
             Ff7BattleCommand.Summon => $"{option.Cost} MP  ×{option.RemainingUses}",
+            Ff7BattleCommand.Technique when option.RemainingUses.HasValue => $"×{option.RemainingUses}",
+            Ff7BattleCommand.Technique when option.Cost > 0 => $"{option.Cost} MP",
             Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill when !guest => option.Cost > 0 ? $"{option.Cost} MP" : "",
             Ff7BattleCommand.Magic when option.Category is "GF" => $"{option.Cost} HP",
             Ff7BattleCommand.Magic when option.Category is not (null or "Magic") => "",

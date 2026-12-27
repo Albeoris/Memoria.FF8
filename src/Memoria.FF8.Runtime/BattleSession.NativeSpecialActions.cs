@@ -35,7 +35,11 @@ public sealed partial class BattleSession
             return new(null, null, null, true);
         }
         BattleNativeEnemySpecial data = target.NativeSpecial ?? throw new NotSupportedException("Card and Devour require their target's original DAT special-action records.");
-        uint? immunity = attackType == 17 ? definition.StatusTimingPolicy?.CardImmunityMask : definition.StatusTimingPolicy?.DevourImmunityMask;
+        if (attackType == 19)
+        {
+            return PrepareDevourTarget(target, data);
+        }
+        uint? immunity = definition.StatusTimingPolicy?.CardImmunityMask;
         if (!target.IsPlayer && immunity is uint mask && (NativeBattleStatusBits(target) & mask) != 0)
         {
             return new(null, null, null, true);
@@ -61,6 +65,15 @@ public sealed partial class BattleSession
             NativeCardInventory next = inventory.Acquire(selected, out int acquisitionResult);
             nativeCards = next;
             return new(selected, null, null, acquisitionResult != 0);
+        }
+        throw new NotSupportedException("The selected action does not have a special target operation.");
+    }
+
+    private BattleNativeSpecialContext PrepareDevourTarget(BattleCombatant target, BattleNativeEnemySpecial data)
+    {
+        if (!target.IsPlayer && definition.StatusTimingPolicy?.DevourImmunityMask is uint mask && (NativeBattleStatusBits(target) & mask) != 0)
+        {
+            return new(null, null, null, true);
         }
         if (data.DevourEffects.IsDefault || data.DevourEffects.Length != 3 || target.NativeAi is not { } ai)
         {

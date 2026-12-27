@@ -29,6 +29,8 @@ public enum BattleScanButton
 }
 
 /// <summary>Live combat controls and settings for the current game.</summary>
+public readonly record struct BattleSpellSelection(int Id, bool Group);
+
 public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? ActorId = null, string? TargetId = null, BattleAtbMode Mode = BattleAtbMode.Normal, bool FullCombat = false, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false, bool? RandomEncounters = null, byte? NativeSeed = null, BattleGunbladeMode GunbladeMode = BattleGunbladeMode.Manual)
 {
     internal bool StrategicEmergencyCure { get; init; }
@@ -38,6 +40,7 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
     public string? DrawCastTargetId { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GroupMagic { get; init; }
+    public BattleSpellSelection? SecondSpell { get; init; }
     public System.Collections.Immutable.ImmutableArray<string> MagicTargets { get; init; } = [];
     public BattleScanButton? ScanButton { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -71,6 +74,10 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
         if (GroupMagic && (Kind != BattleInputKind.Action || Ability != BattleAbility.Magic))
         {
             throw new InvalidDataException("A spell is required for group magic.");
+        }
+        if (SecondSpell is { } second && (second.Id <= 0 || MagicTargets.IsDefault || MagicTargets.Length != 2))
+        {
+            throw new InvalidOperationException("The second spell requires a pair of selected targets.");
         }
         if (MagicTargets.IsDefault || MagicTargets.Length > 3 || !MagicTargets.IsEmpty && (Kind != BattleInputKind.Action || Ability != BattleAbility.Magic || MagicTargets[0] != TargetId || MagicTargets.Any(target => string.IsNullOrWhiteSpace(target) || target.Length > 128)))
         {

@@ -12,6 +12,7 @@ internal sealed class CrossoverUnityActor
 {
     // PlayerMotionIndex selects a column of the installed btl_mot table, not a Unity clip ID.
     private const int Idle = 0;
+    private const int Weakened = 1;
     private const int Damage = 2;
     private const int HeavyDamage = 3;
     private const int Disabled = 4;
@@ -32,6 +33,7 @@ internal sealed class CrossoverUnityActor
         }
         return motion switch
         {
+            Weakened => CrossoverMotion.Weakened,
             Damage or HeavyDamage => CrossoverMotion.Hit,
             Disabled => CrossoverMotion.Knockout,
             Attack => CrossoverMotion.Attack,
@@ -64,13 +66,13 @@ internal sealed class CrossoverUnityActor
         return Heights.GetValue(model, static key => new Height(CrossoverActorMesh.Measure(key.Pose().SelectMany(part => part.Vertices)))).Value;
     }
 
-    internal CrossoverUnityActor(Ff9Resources resources, PartyMember member, bool battle, IEnumerable<int>? visibleModels = null)
+    internal CrossoverUnityActor(Ff9Resources resources, PartyMember member, bool battle, IEnumerable<int>? visibleModels = null, bool trance = false)
     {
         textures = new Ff9ModelTextures(resources);
         BattleModelCatalog models = resources.Catalog.BattleModels;
         GeometryCatalog catalog = resources.Catalog.Geometry;
         int serial = member.SerialId;
-        int geometry = models.PlayerGeometry(serial);
+        int geometry = models.PlayerGeometry(serial, battle && trance);
         battleEquipment = battle && serial != 1;
         if (!battle && catalog.TryPartyField(member.CharacterId, out int fieldModel, out string stem, geometry, visibleModels))
         {
@@ -113,11 +115,15 @@ internal sealed class CrossoverUnityActor
         idle = field ? clips[CrossoverMotion.Standing] : resources.ReadAnimation(models.PlayerMotion(serial, Idle));
         if (battle)
         {
+            clips.Add(CrossoverMotion.Weakened, resources.ReadAnimation(models.PlayerMotion(serial, Weakened)));
             clips.Add(CrossoverMotion.Hit, resources.ReadAnimation(models.PlayerMotion(serial, Damage)));
             clips.Add(CrossoverMotion.Attack, resources.ReadAnimation(models.PlayerMotion(serial, Attack)));
+            clips.Add(CrossoverMotion.Mug, clips[CrossoverMotion.Attack]);
             clips.Add(CrossoverMotion.Knockout, resources.ReadAnimation(models.PlayerMotion(serial, Disabled)));
             clips.Add(CrossoverMotion.Cast, resources.ReadAnimation(models.PlayerMotion(serial, Magic)));
+            clips.Add(CrossoverMotion.Summon, resources.ReadAnimation(models.PlayerMotion(serial, Chant)));
             clips.Add(CrossoverMotion.Item, resources.ReadAnimation(models.PlayerMotion(serial, Item)));
+            clips.Add(CrossoverMotion.Throw, clips[CrossoverMotion.Item]);
             clips.Add(CrossoverMotion.Guard, resources.ReadAnimation(models.PlayerMotion(serial, Defence)));
             clips.Add(CrossoverMotion.Escape, resources.ReadAnimation(models.PlayerMotion(serial, Escape)));
             clips.Add(CrossoverMotion.Victory, resources.ReadAnimation(models.PlayerMotion(serial, Win)));
@@ -137,17 +143,18 @@ internal sealed class CrossoverUnityActor
         height = CrossoverActorMesh.Measure(Body(model.Transforms(idle)).SelectMany(part => part.Positions));
     }
 
-    internal CrossoverActorMesh Sample(CrossoverMotion motion, long frame)
+    internal CrossoverActorMesh Sample(CrossoverMotion motion, long frame) => Sample(new(motion, frame));
+
+    internal CrossoverActorMesh Sample(CrossoverPose pose)
     {
+        CrossoverMotion motion = pose.Motion;
         UnityAnimationClip clip = clips.GetValueOrDefault(motion, idle);
-        bool loop = motion.Loops();
-        if (motion == CrossoverMotion.Victory && frame >= clip.FrameCount && victoryLoop is not null)
+        if (motion == CrossoverMotion.Victory && pose.Frame >= clip.FrameCount && victoryLoop is not null)
         {
-            frame -= clip.FrameCount;
+            pose = new(CrossoverMotion.Battle, pose.Frame - clip.FrameCount);
             clip = victoryLoop;
-            loop = true;
         }
-        float time = Ff9BattleEffectRig.SampleTime(clip, (int)Math.Min(int.MaxValue, frame), loop);
+        float time = Ff9BattleEffectRig.SampleTime(clip, pose.Index(clip.FrameCount), pose.Motion.Loops());
         Matrix4x4[] transforms = model.Transforms(clip, time);
         List<CrossoverActorPart> parts = Body(transforms);
         foreach (UnityModelPart part in weapon)

@@ -5,6 +5,21 @@ namespace Memoria.FF9.Runtime;
 
 public static partial class Ff9BattleProfile
 {
+    internal static bool SupportsVisitorTargeting(BattleAttack attack) => attack.Cursor is not (9 or 10 or 14 or 15);
+
+    public static CombatContact? DescribeContact(BattleAttack attack, uint statuses)
+    {
+        if (!SupportsVisitorTargeting(attack) || DescribeSpell(attack, statuses) is not { } effect)
+        {
+            return null;
+        }
+        int power = effect.Operation == CombatOperation.FixedDamage ? attack.Power * 100 + attack.Rate : attack.Power;
+        return new(effect, Targets(attack), power, attack.Rate)
+        {
+            Reflectable = (attack.Category & 1) != 0
+        };
+    }
+
     public static SpellEffect? DescribeSpell(BattleAttack attack, uint statuses)
     {
         // Program selects the operation in the source interpreter, independent of the ability and visual identities.

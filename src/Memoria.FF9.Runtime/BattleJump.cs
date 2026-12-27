@@ -49,16 +49,6 @@ public sealed partial class Ff9Battle
     private int SpearDamage(BattleUnit actor, BattleUnit target, BattleAttack attack)
     {
         bool multi = attack.Program == 83;
-        int variation = _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
-        int strength = variation + (multi ? _random.Word() % actor.Strength : actor.Strength);
-        strength = actor.Supports(SupportAbility.HighJump) ? strength * 2 : strength + strength / 2;
-        if (actor.Has(BattleCondition.Mini))
-        {
-            strength /= 2;
-        }
-        strength = TargetStatusMultiplier(target, strength);
-        int power = Math.Max(1, actor.Weapon!.Power - target.Defense);
-        int damage = multi ? power * Math.Max(4, strength) / Units.Count(IsEnemyTarget) : power * Math.Max(1, strength);
-        return Math.Min(9999, damage);
+        return SpearDamage(actor.Level, actor.Strength, actor.Weapon!.Power, actor.Supports(SupportAbility.HighJump), multi, (BattleCondition)actor.Status, (BattleCondition)target.Status, target.Defense, multi ? Units.Count(IsEnemyTarget) : 1, _random.Word);
     }
 }

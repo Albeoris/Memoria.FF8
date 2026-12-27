@@ -52,6 +52,16 @@ public sealed class CrossoverGuestLimitProcessTests
     }
 
     [Fact]
+    public void PartialStoryFlagsDoNotUnlockCombineOrHideKnownAngelWing()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Combine", 4, 4, nativeProcess: true);
+        fixture.ProcessProvider.BindLimitProcessOwners(255, 0x20, 0x21);
+        IReadOnlyList<Ff7BattleCommandOption> commands = fixture.CommandsAtCrisis();
+        Assert.DoesNotContain(commands, choice => choice.Command == Ff7BattleCommand.Magic && choice.Argument is >= 0x1300 and <= 0x1303);
+        Assert.Contains(commands, choice => choice.Command == Ff7BattleCommand.Magic && choice.Argument == 0x1304);
+    }
+
+    [Fact]
     public void Automatic_Duel_uses_source_UI_random_and_finishes_its_native_timer()
     {
         using CrossoverCompositeActionTests.Fixture fixture = new("Duel", 1, 4, nativeProcess: true);

@@ -168,6 +168,10 @@ public sealed partial class BattleHudController
         {
             return MagicActionChoices();
         }
+        if (command == BattleAbility.Technique)
+        {
+            return session.TechniqueChoices(actor).ToArray();
+        }
         if (command is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
             return session.GetNativePlayerActionChoices(actor.Id, command == BattleAbility.LimitBreak, SelectedNativeCommand, requestedLimitLevel);
@@ -406,7 +410,7 @@ public sealed partial class BattleHudController
             SelectingAction = false;
             selectedDrawSourceId = null;
             session.CloseNativeActionMenu();
-            selectedMagicTargets.Clear();
+            ClearMagicSelection();
             ClearMultiItemSelection();
         }
         return view;
@@ -621,7 +625,7 @@ public sealed partial class BattleHudController
                 ShowCommandError(error.Message);
                 return;
             }
-            selectedMagicTargets.Clear();
+            ClearMagicSelection();
             magicCastCount = 1;
             magicCastCountSelected = false;
             selectedDrawSourceId = null;
@@ -652,6 +656,16 @@ public sealed partial class BattleHudController
             if (SelectedCommand == BattleAbility.Magic && actor.MagicPoints is { } pool && SelectedAction is { } spell && !pool.Quote(spell.Id).Allowed)
             {
                 ShowCommandError(spell.Available ? pool.Quote(spell.Id).Reason! : $"{spell.Name} has no compatible FFVIII battle operation.");
+                return;
+            }
+            if (firstSpell is { } first && SelectedCommand == BattleAbility.Magic && SelectedAction is { } next && actor.MagicPoints?.CanPair(first.Spell, new(next.Id, false)) != true)
+            {
+                ShowCommandError(SystemText("battle.ui.magic.cannotpair", "These spells cannot be cast together with the available MP."));
+                return;
+            }
+            if (SelectedAction is { Ability: BattleAbility.Technique } technique && session.TechniqueUnavailable(actor, technique.Id) is { } reason)
+            {
+                ShowCommandError(reason);
                 return;
             }
             if (SelectedAction is { Available: false } || SelectedCommand == BattleAbility.Magic && SelectedAction is { } magicAction && !session.QuoteMagic(actor.Id, magicAction.Id).Allowed)
@@ -726,7 +740,7 @@ public sealed partial class BattleHudController
         SelectingTarget = false;
         SelectingAction = false;
         session.CloseNativeActionMenu();
-        selectedMagicTargets.Clear();
+        ClearMagicSelection();
         selectedDrawSourceId = null;
         ClearMultiItemSelection();
         Message = confirmation;
@@ -786,6 +800,12 @@ public sealed partial class BattleHudController
 
     private string ChoiceLabel(BattleActionDefinition action)
     {
+        if (action.Ability == BattleAbility.Technique && SelectedActor is { } actor)
+        {
+            var technique = actor.Technique(action.Id);
+            string cost = technique.Stock is { } item ? $" ×{session.TechniqueStock(item)}" : technique.Cost > 0 ? $"  {technique.Cost} MP" : "";
+            return FormatBattleText(technique.Name) + cost;
+        }
         if (SelectedCommand == BattleAbility.Magic && SelectedActor?.MagicPoints is { } pool)
         {
             return pool.Spells.GetValueOrDefault(action.Id)?.Name ?? action.Name;
@@ -810,7 +830,7 @@ public sealed partial class BattleHudController
             SelectingGuardianFormAction = false;
             guardianFormMenuActorId = null;
             ClearMultiItemSelection();
-            selectedMagicTargets.Clear();
+            ClearMagicSelection();
             magicCastCount = 1;
             magicCastCountSelected = false;
             SelectingAction = false;
@@ -977,6 +997,17 @@ public sealed partial class BattleHudController
             SoundRequested?.Invoke(MenuSound.Cancel);
             return;
         }
+        if (SelectingAction && firstSpell.HasValue)
+        {
+            if (!SelectingTarget)
+            {
+                firstSpell = null;
+            }
+            SelectingTarget = false;
+            SetSystemMessage(() => FormatSystemText("battle.ui.canceltarget.choose", "Choose {0}.", CommandLabel(SelectedCommand)));
+            SoundRequested?.Invoke(MenuSound.Cancel);
+            return;
+        }
         if (SelectingTarget && selectedMagicTargets.Count != 0)
         {
             selectedMagicTargets.RemoveAt(selectedMagicTargets.Count - 1);
@@ -999,7 +1030,7 @@ public sealed partial class BattleHudController
             if (SelectingAction)
             {
                 SelectingTarget = false;
-                selectedMagicTargets.Clear();
+                ClearMagicSelection();
                 SetSystemMessage(() => FormatSystemText("battle.ui.canceltarget.choose", "Choose {0}.", CommandLabel(SelectedCommand)));
                 SoundRequested?.Invoke(MenuSound.Cancel);
                 return;
@@ -1009,7 +1040,7 @@ public sealed partial class BattleHudController
         SelectingTarget = false;
         SelectingAction = false;
         session.CloseNativeActionMenu();
-        selectedMagicTargets.Clear();
+        ClearMagicSelection();
         SetSystemMessage(() => SystemText("battle.ui.canceltarget.choose.a.command.when.a.character.is", "Choose a command when a character is ready."));
     }
 

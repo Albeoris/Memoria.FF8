@@ -15,6 +15,10 @@ public sealed partial class Ff9Battle
             Performance = null;
             _currentCommand = null;
         }
+        if (_interaction != null)
+        {
+            return;
+        }
         if (Performance == null && _pendingResult == null && _escapeQueued)
         {
             BeginEscape();
@@ -23,7 +27,7 @@ public sealed partial class Ff9Battle
         {
             BeginCommand(command);
         }
-        if (Performance is not BattlePerformance performance)
+        if (_interaction != null || Performance is not BattlePerformance performance)
         {
             return;
         }
@@ -301,12 +305,23 @@ public sealed partial class Ff9Battle
 
             if (guest != null)
             {
-                if (!CommitGuestCommand(actor, guest, command.TargetMask))
+                if (!CommitGuestCommand(actor, guest, command))
                 {
                     RejectCommand(command, actor);
                     return;
                 }
-                guest = _guestCast!.Current;
+                if (_guestCast == null)
+                {
+                    actor.Mp -= cost;
+                    FinishWithoutPerformance(command, actor, executed: true);
+                    return;
+                }
+                guest = _guestCast.Current;
+                if (guest.SelectOwnTargets)
+                {
+                    BattleGuestSelection selection = new(actor, Units, command.TargetMask, _random.Byte);
+                    command = command with { TargetMask = selection.Targets(guest) };
+                }
                 if (command.Kind != BattleActionKind.Attack)
                 {
                     ability = guest.Attack;
@@ -356,7 +371,7 @@ public sealed partial class Ff9Battle
             }
         }
 
-        StartPerformance(command, actor, program, reflection);
+        StartContact(command, actor, program, reflection, true);
     }
 
     private void StartPerformance(Command command, BattleUnit actor, int program, BattleReflection? reflection)
@@ -393,7 +408,12 @@ public sealed partial class Ff9Battle
         {
             Land(actor);
         }
-        FinishOrder(command, actor, executed: false);
+        FinishWithoutPerformance(command, actor, executed: false);
+    }
+
+    private void FinishWithoutPerformance(Command command, BattleUnit actor, bool executed)
+    {
+        FinishOrder(command, actor, executed);
         if (!actor.Queued)
         {
             actor.CancelStance();
@@ -709,6 +729,10 @@ public sealed partial class Ff9Battle
                     int multiplier = reflection.Counts[target.Slot] * (actor.Supports(SupportAbility.ReflectDouble) ? 2 : 1);
                     amount = (int)Math.Clamp((long)amount * multiplier, -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
                 }
+                if (!directHp && target.Guest is { } recipient)
+                {
+                    amount = recipient.Modifiers.Incoming(amount);
+                }
                 if (!directHp && target.Has(BattleCondition.Petrify))
                 {
                     showZeroHp = amount != 0;
@@ -758,7 +782,7 @@ public sealed partial class Ff9Battle
                 {
                     if (target.Alive && amount > 0)
                     {
-                        target.Guest?.EnemyDamage?.Invoke(amount, target.MaxHp);
+                        target.Guest?.Gauge?.ReceiveHit(amount, target.MaxHp, target.Status, _random.Word);
                     }
                     if (!counter && command.Kind == BattleActionKind.EnemyCommand)
                     {
@@ -889,6 +913,7 @@ public sealed partial class Ff9Battle
     private bool Hits(BattleUnit actor, BattleUnit target)
     {
         int hit = _guestCast?.Current.Accuracy ?? actor.Guest?.Accuracy ?? 100;
+        hit = actor.Guest?.Modifiers.Accuracy(hit) ?? hit;
         if (actor.Has(BattleCondition.Blind | BattleCondition.Confuse))
         {
             hit /= 2;
@@ -913,24 +938,29 @@ public sealed partial class Ff9Battle
 
     private static int PhysicalStatusMultiplier(BattleUnit actor, BattleUnit target, int strength)
     {
-        if (actor.Has(BattleCondition.Mini))
+        return PhysicalStatusMultiplier((BattleCondition)actor.Status, (BattleCondition)target.Status, strength);
+    }
+
+    private static int PhysicalStatusMultiplier(BattleCondition actor, BattleCondition target, int strength)
+    {
+        if ((actor & BattleCondition.Mini) != 0)
         {
             strength = 1;
         }
-        else if (actor.Has(BattleCondition.Trance | BattleCondition.Berserk))
+        else if ((actor & (BattleCondition.Trance | BattleCondition.Berserk)) != 0)
         {
             strength = BattleTrance.Boost(strength);
         }
         return TargetStatusMultiplier(target, strength);
     }
 
-    private static int TargetStatusMultiplier(BattleUnit target, int strength)
+    private static int TargetStatusMultiplier(BattleCondition target, int strength)
     {
-        if (target.Has(BattleCondition.Defend | BattleCondition.Protect))
+        if ((target & (BattleCondition.Defend | BattleCondition.Protect)) != 0)
         {
             strength /= 2;
         }
-        if (target.Has(BattleCondition.Sleep | BattleCondition.Mini))
+        if ((target & (BattleCondition.Sleep | BattleCondition.Mini)) != 0)
         {
             strength += strength / 2;
         }
@@ -939,23 +969,27 @@ public sealed partial class Ff9Battle
 
     private int ThrowDamage(BattleUnit actor, BattleUnit target, ItemWeapon weapon)
     {
-        int variation = _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
+        int variation = StrengthVariation(actor.Level, actor.Strength, _random.Word());
         return ThrowDamage(actor, target, weapon, variation);
     }
 
     private static int ThrowDamage(BattleUnit actor, BattleUnit target, ItemWeapon weapon, int variation)
     {
-        int strength = actor.Strength + variation;
-        if (actor.Supports(SupportAbility.PowerThrow))
+        return ThrowDamage(actor.Strength + variation, actor.Supports(SupportAbility.PowerThrow), weapon.Power, (BattleCondition)actor.Status, (BattleCondition)target.Status, target.Defense, (target.Monster!.Category & 128) != 0);
+    }
+
+    private static int ThrowDamage(int strength, bool powerThrow, int weaponPower, BattleCondition actor, BattleCondition target, int defense, bool flying)
+    {
+        if (powerThrow)
         {
             strength += strength / 2;
         }
         strength = PhysicalStatusMultiplier(actor, target, strength);
-        if ((target.Monster!.Category & 128) != 0)
+        if (flying)
         {
             strength += strength / 2;
         }
-        int power = Math.Max(1, weapon.Power * 2 - target.Defense);
+        int power = Math.Max(1, weaponPower * 2 - defense);
         return Math.Min(9999, Math.Max(1, strength) * power);
     }
 

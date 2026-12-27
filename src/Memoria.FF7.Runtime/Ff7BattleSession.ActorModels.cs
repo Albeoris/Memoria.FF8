@@ -49,7 +49,8 @@ public sealed partial class Ff7BattleSession
     {
         Ff7BattleActorModelState model = ActorModelState(slot);
         Ff7BattleActorModelModifiers modifiers = model.Render?.Modifiers ?? LiveActorModelOutput(model);
-        return modifiers.Visible && Actor(slot).RemovedFromParty && !HasRemovalPresentation(slot) ? modifiers with { Visible = false } : modifiers;
+        Ff7BattleActorState actor = Actor(slot);
+        return modifiers.Visible && (actor.VisitorJump != null || actor.RemovedFromParty && !HasRemovalPresentation(slot)) ? modifiers with { Visible = false } : modifiers;
     }
     public (int Clip, int Frame) RenderActorPose(int slot) => ActorModelState(slot).Render is { } render ? (render.Clip, render.Frame) : VisualPose(slot);
     public Ff7BattlePlacement RenderActorPlacement(int slot) => ActorModelState(slot).Render is { } render ? new(render.Position.ToVector(), render.Yaw) : PosedActorPlacement(slot);

@@ -18,17 +18,12 @@ public static partial class Ff9BattleProfile
         }
 
         SpellEffect effect = contact.Effect;
+        if (effect.Incompatibility(Profile) is { } reason)
+        {
+            return Unavailable(name, cost, reason);
+        }
         BattleCondition statuses = (BattleCondition)Conditions.Write(effect.Conditions);
-        if (effect.Operation == CombatOperation.Remove ? statuses == 0 : Conditions.Read((uint)statuses) != effect.Conditions)
-        {
-            return Unavailable(name, cost, "This status has no FFIX counterpart.");
-        }
         byte element = Elements(effect.Elements);
-        bool fraction = effect.Operation is CombatOperation.MaximumHpFraction or CombatOperation.CurrentHpFraction;
-        if (Elements(element) != effect.Elements && !(fraction && effect.Elements == CombatElement.Gravity))
-        {
-            return Unavailable(name, cost, "This element has no FFIX counterpart.");
-        }
         int power = contact.Power;
         int rate = contact.Chance;
         int program = effect.Operation switch
@@ -68,11 +63,15 @@ public static partial class Ff9BattleProfile
         BattleAttack attack = new(targeting, (byte)program, (byte)Math.Clamp(power, 0, 255), element, (byte)Math.Clamp(rate, 0, 100), category, 0, (byte)Math.Min(cost, 255), 0, 0, 0);
         return new BattleGuestCommand(name, attack, cost, statuses)
         {
+            Accuracy = contact.Accuracy,
+            ForceCritical = contact.ForceCritical,
             RandomTarget = contact.Targets.Scope == TargetScope.Random,
             RequiresReach = contact.RequiresReach,
             TargetLevelMultiple = contact.TargetLevelMultiple,
             IgnoreDefense = contact.IgnoreDefense,
             MagicDamage = contact.MagicDamage,
+            Fraction = contact.Fraction,
+            AlwaysHits = contact.AlwaysHits,
             FixedDamage = fixedDamage,
             DamageLimit = contact.DamageLimit
         };

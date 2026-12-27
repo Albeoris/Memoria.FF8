@@ -42,7 +42,8 @@ public enum BattleAbility
     Item,
     EnemyAbility,
     NativeCommand,
-    LimitBreak
+    LimitBreak,
+    Technique
 }
 
 public enum BattleActionEffect
@@ -59,6 +60,7 @@ public enum BattleActionEffect
 
 public sealed record BattleActionDefinition(BattleAbility Ability, int Id, string Name, BattleActionEffect Effect, int Power, bool Allies, bool AllTargets = false, BattleStatusKind[]? Statuses = null, int DrawResist = 0, int Element = 0, int LevelPowerCoefficient = 0, int ConstantPower = 0, int Level = 1, int DamagePercent = 0, bool Available = true, string? DisplayName = null)
 {
+    internal int RecipientCount { get; init; } = 1;
     public byte? NativeAttackFlags { get; init; }
     public BattleNativeAction? NativeAction { get; init; }
     public bool? NativeGuardianBoostAvailable { get; init; }
@@ -86,6 +88,8 @@ public enum BattleStatusKind
 public sealed record BattleCombatantDefinition
 {
     [JsonIgnore]
+    public ImmutableArray<BattleTechnique> Techniques { get; init; } = [];
+    public CombatModifiers Modifiers { get; init; }
     public CombatGaugeRules? GaugeRules { get; init; }
     public BattleMagicPoints? MagicPoints { get; init; }
     [JsonIgnore]
@@ -381,6 +385,7 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
 }
 public sealed record BattleActionPresentation(string ActorId, string TargetId, BattleActionPhase Phase, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
 {
+    internal BattleAttackCommand? FollowUp { get; init; }
     internal ImmutableArray<AngelWingTacticCast> AngelWingCasts { get; init; } = [];
     [JsonIgnore]
     internal bool StrategicPhoenix { get; init; }
@@ -470,6 +475,7 @@ public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {
     [JsonIgnore]
     public CombatGauge? Gauge { get; init; }
+    public int? AirborneTicks { get; init; }
     public int? MagicPoints { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableDictionary<int, int>? GroupMagicUses { get; init; }
@@ -492,6 +498,7 @@ public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 
 public sealed record BattleSnapshot
 {
+    public ImmutableDictionary<int, int> TechniqueDebits { get; init; } = ImmutableDictionary<int, int>.Empty;
     public ImmutableDictionary<string, NativeBattleVector> ReadPresentationInitialPositions()
     {
         return PresentationContinuation?.Resources.NativeGraphics?.Bindings.Where(binding => binding.InitialPosition.HasValue)
@@ -699,14 +706,16 @@ public sealed partial class BattleCombatant
         get => (nativeCombatantFlags & 1) != 0;
         internal set => SetNativeCombatantFlag(1, value);
     }
+    internal bool NativeHidden => (nativeCombatantFlags & 2) != 0;
+    internal bool NativeUntargetable => (nativeCombatantFlags & 0x40) != 0;
     public bool Hidden
     {
-        get => (nativeCombatantFlags & 2) != 0;
+        get => AirborneTicks.HasValue || NativeHidden;
         internal set => SetNativeCombatantFlag(2, value);
     }
     public bool Untargetable
     {
-        get => (nativeCombatantFlags & 0x40) != 0;
+        get => AirborneTicks.HasValue || NativeUntargetable;
         internal set => SetNativeCombatantFlag(0x40, value);
     }
     public bool Suspended
@@ -956,10 +965,8 @@ public sealed partial class BattleCombatant
     public int? MagicRecordId => definition.MagicRecordId;
     // The story row still identifies an occupant for scripts and results. Its junctions belong to the resident.
     internal int? LoadoutRow => MagicPoints is null ? MagicRecordId : null;
-    internal NativeMagicStock[] NativeMagicInventory => MagicOwner is not null && MagicRecordId is int row ? MagicOwner().Records[MagicOwner().MagicSystem.SharedMagicStock ? 0 : row].MagicInventory : nativeMagicInventory;
-    public IReadOnlyList<BattleStock> MagicStocks => MagicPoints is { } pool
-        ? pool.Spells.Keys.Order().Select(id => new BattleStock(id, Math.Min(100, pool.Quote(id).Available))).ToArray()
-        : (MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
+    internal NativeMagicStock[] NativeMagicInventory => MagicOwner is not null && LoadoutRow is int row ? MagicOwner().Records[MagicOwner().MagicSystem.SharedMagicStock ? 0 : row].MagicInventory : nativeMagicInventory;
+    public IReadOnlyList<BattleStock> MagicStocks => (MagicOwner is not null && LoadoutRow is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
     public IReadOnlyList<NativeMagicStock> NativeMagicSlots => Array.AsReadOnly(NativeMagicInventory);
     public IReadOnlyList<BattleDrawSpell> DrawSpells => nativeDrawSlots.Where(slot => slot.Id is > 0 and < 64).Select(slot => new BattleDrawSpell(slot.Id, slot.Resistance)).ToArray();
     public NativeBattleMugDefinition? NativeMug => definition.NativeTemplate?.NativeMug ?? definition.NativeMug;

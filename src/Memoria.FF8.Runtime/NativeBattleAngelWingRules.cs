@@ -2,6 +2,15 @@ namespace Memoria.FF8.Runtime;
 
 public static class NativeBattleAngelWingRules
 {
+    public static int? DamageMultiplier(BattleNativeAction? action, NativeBattleDamageStages? stages, bool stockAngelWingMultiplies = true)
+    {
+        if (stages?.AngelWingDamageMultiplier is int configured)
+        {
+            return configured;
+        }
+        return action?.Command == 2 && stockAngelWingMultiplies ? 5 : null;
+    }
+
     public static bool CanAddTacticStatuses(BattleNativeAction action)
     {
         return action.UsesMagicDamageFormula;

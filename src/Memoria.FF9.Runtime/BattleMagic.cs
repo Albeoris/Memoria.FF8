@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.Battle;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -51,20 +52,23 @@ public sealed partial class Ff9Battle
             case 17:
             case 91:
             {
-                if (target.Has(BattleCondition.EasyKill) || !MagicHits(actor, target, ability))
+                BattleGuestCommand? contact = _guestCast?.Current;
+                bool physical = contact != null && (ability.Category & 8) != 0;
+                if (target.Has(BattleCondition.EasyKill) || (physical ? !contact!.AlwaysHits && !Hits(actor, target) : !MagicHits(actor, target, ability)))
                 {
                     return null;
                 }
-                int percent = ability.Power;
+                CombatFraction fraction = contact?.Fraction ?? new(ability.Power, 100);
+                int numerator = fraction.Numerator;
                 bool absorbed = false;
                 int defense = 0;
-                symbols = ApplyMagicElement(actor, target, ability.Element, ref percent, ref defense, ref absorbed);
+                symbols = ApplyMagicElement(actor, target, ability.Element, ref numerator, ref defense, ref absorbed);
                 if (symbols != BattleImpactSymbol.None)
                 {
                     return null;
                 }
                 int baseHp = ability.Program == 17 ? target.MaxHp : target.Hp;
-                int amount = Math.Min(HitPointLimit(absorbed), baseHp * Math.Min(100, percent) / 100);
+                int amount = Math.Min(HitPointLimit(absorbed), (fraction with { Numerator = Math.Min(fraction.Denominator, numerator) }).Of(baseHp));
                 return absorbed ? -amount : amount;
             }
             case 19:
@@ -75,7 +79,7 @@ public sealed partial class Ff9Battle
                     symbols = BattleImpactSymbol.Guard;
                     return null;
                 }
-                int damage = Damage(actor, target, 19, weapon.Power * ability.Power / 10, false, out _, weapon.Element);
+                int damage = Damage(actor, target, 19, WeaponSkillPower(weapon.Power, ability.Power), false, out _, weapon.Element);
                 if (ability.Rate > _random.Word() % 100)
                 {
                     symbols |= AlterStatus(target, ability) & BattleImpactSymbol.Death;
@@ -207,11 +211,9 @@ public sealed partial class Ff9Battle
             case 65:
                 return Eat(actor, target, ability);
             case 66:
-                return _progress.FrogCount == 0 ? 1 : Math.Min(9999, actor.Level * _progress.FrogCount);
             case 67:
-                return Math.Min(9999, _progress.StealCount * actor.Dexterity / 2);
             case 68:
-                return Math.Min(9999, _progress.DragonCount * _progress.DragonCount);
+                return ProgressDamage(ability.Program, _progress, actor.Level, actor.Dexterity);
             case 84:
                 if (!MagicHits(actor, target, ability))
                 {

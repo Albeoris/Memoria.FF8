@@ -32,8 +32,8 @@ public sealed partial class Ff9Battle
     private int? WeaponSkill(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, ref BattleImpactSymbol symbols)
     {
         mpDamage = null;
-        int strength = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
-        int power = actor.Weapon!.Power * ability.Power / 10;
+        int strength = actor.Strength + StrengthVariation(actor.Level, actor.Strength, _random.Word());
+        int power = WeaponSkillPower(actor.Weapon!.Power, ability.Power);
         int defense = target.Defense;
         if (ability.Program == 39)
         {
@@ -47,14 +47,7 @@ public sealed partial class Ff9Battle
         if (!recoil)
         {
             defense = target.MagicDefense;
-            if (actor.Has(BattleCondition.Mini))
-            {
-                strength /= 2;
-            }
-            if (target.Has(BattleCondition.Shell))
-            {
-                strength /= 2;
-            }
+            strength = MagicSkillMultiplier((BattleCondition)actor.Status, (BattleCondition)target.Status, strength);
         }
 
         bool absorbed = false;

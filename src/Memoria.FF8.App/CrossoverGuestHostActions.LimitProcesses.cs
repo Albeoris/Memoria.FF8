@@ -39,6 +39,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     public void ClearProcessFailure() => ProcessFailure = null;
     private byte? sourceShotFlags;
     private byte sourceBattleFlags;
+    private byte sourceBattleFlagsKnownMask = byte.MaxValue;
     private ushort processButtons;
     private ushort previousProcessButtons;
     private readonly Queue<(ushort Pulse, ushort Held)> pendingDuelPulses = new();
@@ -109,11 +110,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private bool ProcessInvocationTargetIsLegal(ushort ability, int target) => !StartsLimitSelectionWithoutTarget(ability) || target == ActorSlot;
 
-    public void BindLimitProcessOwners(byte? shotFlags, byte battleFlags)
+    public void BindLimitProcessOwners(byte? shotFlags, byte battleFlags, byte knownMask = byte.MaxValue)
     {
         sourceShotFlags = shotFlags;
         encounter.LimitLearning = encounter.LimitLearning.Bind(shotFlags, originLimitProgress?.SpecialMagicFlags);
         sourceBattleFlags = battleFlags;
+        sourceBattleFlagsKnownMask = knownMask;
         capabilityVersion++;
     }
 
@@ -141,27 +143,17 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         if (shotChoices)
         {
             result.RemoveAll(choice => choice.Command == 14);
-            foreach (BattleNativeAction shot in assets.NativeActions.Where(action => action.Command == 14 && action.ActionId < 8))
+            foreach (BattleNativeAction shot in CrossoverGuestShot.Choices(assets.NativeActions, encounter.Items, encounter.LimitLearning.CurrentShot))
             {
-                bool ammo = encounter.Items?.Slots.Any(stock => stock.ItemId == shot.ActionId + 101 && stock.Count != 0) == true;
-                if (ammo || encounter.LimitLearning.CurrentShot is byte learned && (learned & (1 << shot.ActionId)) != 0)
-                {
-                    result.Add(new(CrossoverGuestAbilityCatalog.Key(14, shot.ActionId), 14, "Shot", shot.Name ?? "Shot", null, 1, null));
-                }
+                result.Add(new(CrossoverGuestAbilityCatalog.Key(14, shot.ActionId), 14, "Shot", shot.Name ?? "Shot", null, 1, null));
             }
         }
         if (rinoaChoices && limitSelection is { } rinoa)
         {
-            result.RemoveAll(choice => choice.Command == 19);
-            if (kit.ReadLimitFamily(BattleLimitFamily.Combine) is { } combine && (sourceBattleFlags & 0x10) == 0 && originLimitProgress is { } learned)
+            CrossoverGuestAbilityCatalog.ExpandPartnerLimits(result, kit, originLimitProgress, rinoa.Crisis, sourceBattleFlags, sourceBattleFlagsKnownMask, (family, _, choice) => choice with
             {
-                ushort id = NativeBattleLimitRules.AngeloActionId(rinoa.Crisis, (byte)(learned.AngeloFlags >> 4));
-                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, id), 19, "Limit", combine.InvocationChoices[0].Name, null, 1, familyResourceFailures.GetValueOrDefault(BattleLimitFamily.Combine)));
-            }
-            if (kit.ReadLimitFamily(BattleLimitFamily.AngelWing) is { } wing && (sourceBattleFlags & 0x20) != 0)
-            {
-                result.Add(new(CrossoverGuestAbilityCatalog.Key(19, 4), 19, "Limit", wing.InvocationChoices[1].Name, null, 1, familyResourceFailures.GetValueOrDefault(BattleLimitFamily.AngelWing) ?? AngelWingUnavailableReason()));
-            }
+                RuleUnsupportedReason = choice.RuleUnsupportedReason ?? familyResourceFailures.GetValueOrDefault(family) ?? (family == BattleLimitFamily.AngelWing ? AngelWingUnavailableReason() : null)
+            });
         }
         if (processAction is { } action)
         {
@@ -190,7 +182,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return "Shot requires the original source learned-ammunition flags.";
         }
-        if (choice.Command == 14 && (encounter.Items?.Slots.Any(stock => stock.ItemId == 101 + (choice.Key & 255) && stock.Count != 0) != true))
+        if (choice.Command == 14 && ReadProcessShotAmmunition((byte)(choice.Key & 255)) == 0)
         {
             return "No ammunition remains for this Shot selection.";
         }
@@ -215,11 +207,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         previousProcessButtons = processButtons;
         if (choice.Command == 11)
         {
-            BattleNativeLimitDefinition duel = kit.ReadLimitFamily(BattleLimitFamily.Duel)!;
-            byte moveSet = NativeBattleDuelRules.InitialMoveSet(duel, crisis);
-            short timer = NativeBattleDuelRules.Timer(duel, crisis);
-            mixedDuel = new(moveSet, ReadMixedLimitTarget(target), timer, timer, BattleNativeDuelPhase.Opening) { Ui = new(BattleTimedInputUiPhase.Opening) };
-            byte opening = NativeBattleDuelRules.ActionId(duel, moveSet);
+            mixedDuel = CrossoverGuestDuel.Start(kit, encounter.Tuning, crisis, ReadMixedLimitTarget(target), out byte opening);
             pendingDuelOpening = opening;
             BattleNativeAction first = assets.NativeActions.Single(action => action.Command == 241 && action.ActionId == opening);
             QueueProcessAction(first with { Command = 11, ActionId = 0, AttackType = 0, Power = 0, HitCount = 1, AttackFlags = 3, DamagePresentation = 0, Element = 0, Statuses0 = 0, Statuses1 = 0, CrisisLevel = crisis, Name = choice.Name }, true);
@@ -227,8 +215,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         else if (choice.Command == 14)
         {
             byte id = checked((byte)(ability & 255));
-            short timer = checked((short)(4 * kit.ReadLimitFamily(BattleLimitFamily.Shot)!.ShotTimers[crisis - 1]));
-            byte ammo = encounter.Items!.Slots.First(stock => stock.ItemId == 101 + id && stock.Count != 0).Count;
+            short timer = CrossoverGuestShot.Timer(kit, encounter.Tuning, crisis);
+            byte ammo = ReadProcessShotAmmunition(id);
             mixedShot = new(id, ReadMixedLimitTarget(target), timer, timer, ammo, BattleNativeShotPhase.Opening) { Ui = new(BattleTimedInputUiPhase.Opening) };
             SelectProcessAction(14, id);
         }
@@ -337,23 +325,19 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private BattleNativeSlotsRoll RollProcessSlots(byte crisis, ref NativeBattleRandomState random)
     {
-        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(kit.ReadLimitFamily(BattleLimitFamily.Slot)!, kit.Level, crisis, random, out NativeBattleRandomState next, encounter.Tuning.Slots, kit.Weapon);
+        BattleNativeSlotsRoll roll = CrossoverGuestSlots.Roll(kit, crisis, encounter.Tuning.Slots, ref random);
         _ = SlotsCastAction(roll);
-        random = next;
         return roll;
     }
 
     private void BeginProcessSlotsDeal(byte crisis)
     {
-        ImmutableArray<BattleNativeSlotsRoll>.Builder candidates = ImmutableArray.CreateBuilder<BattleNativeSlotsRoll>(2 * crisis + 1);
-        NativeBattleRandomState random = limitSelection!.Random;
-        for (int index = 0; index < candidates.Capacity; index++)
+        BattleNativeSlotsDeal deal = CrossoverGuestSlots.Deal(ActorSlot, kit, crisis, encounter.Tuning.Slots, limitSelection!.Random, encounter.GlobalRandom, out NativeBattleRandomState random, out NativeGlobalRandomState global);
+        foreach (BattleNativeSlotsRoll candidate in deal.Candidates)
         {
-            candidates.Add(RollProcessSlots(crisis, ref random));
+            _ = SlotsCastAction(candidate);
         }
-        NativeGlobalRandomState global = encounter.GlobalRandom.Draw(out ushort reveal);
-        int revealMask = reveal & ((1 << candidates.Count) - 1);
-        mixedSlotsDeal = new(Guid.NewGuid(), $"guest-{ActorSlot}", crisis, candidates.MoveToImmutable(), revealMask, null) { CharacterLevel = kit.Level };
+        mixedSlotsDeal = deal;
         limitSelection = limitSelection with { Random = random };
         encounter.GlobalRandom = global;
     }
@@ -469,38 +453,33 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                 return;
             }
             duelCapabilitySelection = null;
-            mixedDuel = TryQueueProcessDuelChoice(pendingChoice.Choice) ? pendingChoice.Selected : ReopenDuelChoice(pendingChoice.Before, pendingChoice.Selected);
+            mixedDuel = TryQueueProcessDuelChoice(pendingChoice.Choice) ? pendingChoice.Selected : CrossoverGuestDuel.Reopen(pendingChoice.Before, pendingChoice.Selected);
         }
         long callbacks = AdvanceSourceWidgetClock(before, now);
         const int polls = BattlePresentationTiming.NativeUiServicePollsPerCallback;
-        bool automatic = (limitOptions!.Value & 2) != 0;
         for (long callback = 0; callback < callbacks; callback++)
         {
             for (int poll = 0; poll < polls && mixedDuel is { WidgetClosed: false } duel; poll++)
             {
                 IReadOnlyList<BattleNativeDuelChoice> choices = DuelProcessChoices;
                 (ushort rawPulse, ushort held) = pendingDuelPulses.TryDequeue(out var pending) ? pending : ((ushort)0, processButtons);
-                BattleNativeDuelState next = NativeBattleDuelRules.AdvanceWidget(duel with { PreviousButtons = held }, poll == polls - 1, rawPulse, automatic, choices, DrawDuelUiRandom, encounter.Tuning.DuelManualLearnedMask, encounter.Tuning.DuelChordWindowPolls);
-                if (!processCancelling && duel.Selection1D28DEF == 254 && next.Selection1D28DEF is byte selection && selection != 254)
+                BattleNativeDuelState next = CrossoverGuestDuel.Advance(duel, poll == polls - 1, rawPulse, held, limitOptions!.Value, encounter.Tuning, choices, DrawDuelUiRandom, out BattleNativeDuelChoice? choice, out bool expired);
+                if (!processCancelling && expired)
                 {
-                    if (selection == 255)
+                    QueueProcessAction(NativeBattleDuelRules.Control(65532, 0), true);
+                }
+                else if (!processCancelling && choice != null)
+                {
+                    BattleNativeAction action = DuelChoiceAction(choice);
+                    if (ProcessCapabilityStatus(ProcessActionUnsupportedReason(action, processUi: true, prioritize: true)) is not null)
                     {
-                        QueueProcessAction(NativeBattleDuelRules.Control(65532, 0), true);
+                        duelCapabilitySelection = new(choice, duel, next);
+                        CaptureConfirmedDuelProbe(action);
+                        return;
                     }
-                    else
+                    if (!TryQueueProcessDuelChoice(choice))
                     {
-                        BattleNativeDuelChoice choice = choices.First(candidate => candidate.MoveSetId == selection);
-                        BattleNativeAction action = DuelChoiceAction(choice);
-                        if (ProcessCapabilityStatus(ProcessActionUnsupportedReason(action, processUi: true, prioritize: true)) is not null)
-                        {
-                            duelCapabilitySelection = new(choice, duel, next);
-                            CaptureConfirmedDuelProbe(action);
-                            return;
-                        }
-                        if (!TryQueueProcessDuelChoice(choice))
-                        {
-                            next = ReopenDuelChoice(duel, next);
-                        }
+                        next = CrossoverGuestDuel.Reopen(duel, next);
                     }
                 }
                 mixedDuel = next;
@@ -510,11 +489,6 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                 }
             }
         }
-    }
-
-    private static BattleNativeDuelState ReopenDuelChoice(BattleNativeDuelState before, BattleNativeDuelState selected)
-    {
-        return selected with { MoveSetId = before.MoveSetId, Selection1D28DEF = 254, Phase = BattleNativeDuelPhase.Ready, WidgetPhase = 4, WidgetRevealQ12 = before.WidgetRevealQ12, InputRing = before.InputRing, InputCursor = before.InputCursor, InputAgePolls = before.InputAgePolls, Ui = before.Ui };
     }
 
     private ushort DrawDuelUiRandom()
@@ -577,20 +551,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                 bool frame33 = poll == polls - 1;
                 byte availableAmmo = ReadProcessShotAmmunition(shot.ActionId);
                 shot = shot with { RemainingAmmo = availableAmmo };
-                bool fired = callback == 0 && poll == 0 && requestFire && availableAmmo > 0;
-                bool close = availableAmmo == 0 || processCancelling || (callback == 0 && poll == 0 && requestClose);
-                byte ammunition = fired ? checked((byte)(shot.RemainingAmmo - 1)) : shot.RemainingAmmo;
-                NativeBattleShotWidgetStep step = widget.Advance(frame33, fired, close, ammunition);
+                bool fired = callback == 0 && poll == 0 && requestFire;
+                bool close = processCancelling || (callback == 0 && poll == 0 && requestClose);
+                NativeBattleShotWidgetStep step = CrossoverGuestShot.Poll(widget, frame33, availableAmmo, fired, close, () => TryCommitProcessShot(shot.ActionId));
                 if (step.Fired)
                 {
-                    if (TryCommitProcessShot(shot.ActionId))
-                    {
-                        shot = shot with { RemainingAmmo = ammunition, Phase = BattleNativeShotPhase.AwaitingEffect };
-                    }
-                    else
-                    {
-                        step = widget.Advance(frame33, fired: false, close, shot.RemainingAmmo);
-                    }
+                    shot = shot with { RemainingAmmo = ReadProcessShotAmmunition(shot.ActionId), Phase = BattleNativeShotPhase.AwaitingEffect };
                 }
                 PublishProcessShotWidget(shot, step);
             }
@@ -599,7 +565,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private byte ReadProcessShotAmmunition(byte actionId)
     {
-        return encounter.Items?.Slots.FirstOrDefault(stock => stock.ItemId == 101 + actionId)?.Count ?? 0;
+        return CrossoverGuestShot.Count(encounter.Items, actionId);
     }
 
     private bool TryCommitProcessShot(byte actionId)
@@ -609,16 +575,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             ProcessFailure = "No ammunition remains for this Shot selection.";
             return false;
         }
-        BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 237 && action.ActionId == actionId);
+        BattleNativeAction action = CrossoverGuestShot.Contact(assets.NativeActions, actionId);
         if (ProcessActionUnsupportedReason(action) is { } unsupported)
         {
             ProcessFailure = unsupported;
             return false;
         }
         int target = System.Numerics.BitOperations.TrailingZeroCount((uint)processTarget);
-        ushort ammo = checked((ushort)(101 + actionId));
-        Ff7BattleGuestItemSelection selection = new(host.RequestId, host.Tick, ActorSlot, target, ammo);
-        encounter.Items = encounter.Items!.Reserve(selection).Complete(ActorSlot, target, ammo, false);
+        encounter.Items = CrossoverGuestShot.Consume(encounter.Items!, actionId, host.RequestId, host.Tick, ActorSlot, target);
         acceptedShotDebits++;
         QueueProcessAction(action);
         return true;
@@ -689,7 +653,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         return ProcessActionUnsupportedReason(DuelChoiceAction(choice), processUi: true);
     }
 
-    private BattleNativeAction DuelChoiceAction(BattleNativeDuelChoice choice) => assets.NativeActions.Single(action => action.Command == (choice.Finisher ? 239 : 241) && action.ActionId == choice.ActionId);
+    private BattleNativeAction DuelChoiceAction(BattleNativeDuelChoice choice) => CrossoverGuestDuel.Action(assets.NativeActions, choice);
     private BattleNativeAction SlotsCastAction(BattleNativeSlotsRoll slots) => assets.NativeActions.Single(action => action.Command == 16 && action.ActionId == slots.MagicId);
 
     private string? ProcessActionUnsupportedReason(BattleNativeAction action, bool processUi = false, bool prioritize = false)
@@ -1093,10 +1057,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             return;
         }
 
-        NativeCharacterVitals owner = encounter.Working;
-        (NativeMagicStock[] inventory, bool logical) = NativeBattleAngelWingRules.ReadStock(owner.Records[kit.RecordRow].MagicInventory, owner, kit.RecordRow);
-        byte? selected = encounter.AngelWingRules?.Weapons is { } weapons ? weapons.SelectSpell(kit.Weapon, () => ProcessRandomByte()) :
-            NativeBattleAngelWingRules.SelectStockSpell(inventory, logical, spell => NativeBattleAngelWingRules.IsStockSpellEligible(spell, owner, kit.RecordRow, id => ReadAngelWingSpell((ushort)id)?.TargetFlags ?? 0), () => ProcessRandomByte());
+        byte? selected = CrossoverAngelWingRules.SelectSpell(encounter.Working, kit, encounter.AngelWingRules?.Weapons, ReadAngelWingSpell, ProcessRandomByte);
         if (selected is not byte spellId)
         {
             SelectAngelWingFallback(enemies);

@@ -7,6 +7,17 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Battle commands whose caster spends a shared MP pool instead of individual stocks.</summary>
 public sealed record BattleMagicPoints(int Current, int Maximum, ImmutableDictionary<int, CombatSpell> Spells)
 {
+    // The lower word remains the installed action. The upper word distinguishes menu selections sharing it.
+    public static IEnumerable<int> AdditionalSlots(int action)
+    {
+        ushort template = checked((ushort)action);
+        for (int ordinal = 1; ordinal <= short.MaxValue; ordinal++)
+        {
+            yield return (ordinal << 16) | template;
+        }
+    }
+
+    public ImmutableDictionary<int, int> Templates { get; init; } = ImmutableDictionary<int, int>.Empty;
     internal bool GaugeActive { get; init; }
     internal ImmutableDictionary<int, int> GroupUses { get; init; } = Spells.Where(pair => pair.Value.GroupUses.HasValue).ToImmutableDictionary(pair => pair.Key, pair => pair.Value.GroupUses!.Value);
     internal ImmutableDictionary<int, int> Uses { get; init; } = Spells.Where(pair => pair.Value.Uses.HasValue).ToImmutableDictionary(pair => pair.Key, pair => pair.Value.Uses!.Value);
@@ -43,7 +54,7 @@ public sealed record BattleMagicPoints(int Current, int Maximum, ImmutableDictio
         {
             return new(0, 0, false, "The character's special gauge is inactive.");
         }
-        int uses = Uses.TryGetValue(spell, out int charges) ? checked(charges + RepeatUses.GetValueOrDefault(spell)) : int.MaxValue;
+        int uses = Supply(spell).Available;
         int available = source.Cost == 0 ? uses : Math.Min(uses, Current / source.Cost);
         int maximum = source.Uses is int initial ? checked(initial + source.RepeatUses) : int.MaxValue;
         if (source.Cost > 0)
@@ -53,12 +64,32 @@ public sealed record BattleMagicPoints(int Current, int Maximum, ImmutableDictio
         return new(available, Math.Max(1, maximum), available > 0, uses == 0 ? "No uses remain." : available == 0 ? "Not enough MP." : null);
     }
 
+    private CombatCastSupply Supply(int spell)
+    {
+        return new(Uses.TryGetValue(spell, out int charges) ? charges : null, RepeatUses.GetValueOrDefault(spell), GroupUses.TryGetValue(spell, out int groups) ? groups : null);
+    }
+
     internal bool Repeats(int spell) => RepeatUses.GetValueOrDefault(spell) > 0;
 
     internal int ContactCount(int spell)
     {
         CombatSpell source = Spells[spell];
         return checked(source.Contacts * (Repeats(spell) ? source.Repetitions : 1));
+    }
+
+    public bool CanPair(int spell)
+    {
+        return Spells.GetValueOrDefault(spell) is { } source && (source.DoubleCast || GaugeActive && source.DoubleCastWhileActive);
+    }
+
+    public bool CanPair(BattleSpellSelection first, BattleSpellSelection second)
+    {
+        if (!CanPair(first.Id) || !CanPair(second.Id) || !Quote(first.Id).Allowed || first.Group && !CanGroup(first.Id))
+        {
+            return false;
+        }
+        BattleMagicPoints remaining = Spend(first.Id, first.Group);
+        return remaining.Quote(second.Id).Allowed && (!second.Group || remaining.CanGroup(second.Id));
     }
 
     public bool CanGroup(int spell, int casts = 1)
@@ -74,21 +105,13 @@ public sealed record BattleMagicPoints(int Current, int Maximum, ImmutableDictio
         {
             throw new InvalidOperationException(quote.Reason);
         }
-        ImmutableDictionary<int, int> remaining = GroupUses;
-        if (group && remaining.TryGetValue(spell, out int uses))
-        {
-            if (uses <= 0)
-            {
-                throw new InvalidOperationException("No group casts remain.");
-            }
-            remaining = remaining.SetItem(spell, uses - 1);
-        }
+        CombatCastSupply remaining = Supply(spell).Spend(group);
         return this with
         {
             Current = Current - Spells[spell].Cost,
-            GroupUses = remaining,
-            RepeatUses = Repeats(spell) ? RepeatUses.SetItem(spell, RepeatUses[spell] - 1) : RepeatUses,
-            Uses = !Repeats(spell) && Uses.TryGetValue(spell, out int charges) ? Uses.SetItem(spell, charges - 1) : Uses
+            GroupUses = remaining.Groups is int groups ? GroupUses.SetItem(spell, groups) : GroupUses,
+            RepeatUses = Repeats(spell) ? RepeatUses.SetItem(spell, remaining.Repeats) : RepeatUses,
+            Uses = remaining.Charges is int charges ? Uses.SetItem(spell, charges) : Uses
         };
     }
 }
@@ -123,6 +146,15 @@ public sealed partial class BattleCombatant
         restored = restored with { GaugeActive = Gauge?.Active == true };
         restored.Validate();
         MagicPoints = restored;
+    }
+
+    internal void SpendTechniquePoints(int cost)
+    {
+        if (MagicPoints is not { } pool || cost < 0 || cost > pool.Current)
+        {
+            throw new InvalidOperationException("The selected action exceeds available MP.");
+        }
+        MagicPoints = pool with { Current = pool.Current - cost };
     }
 
     internal void SpendMagicPoints(int spell, bool group)

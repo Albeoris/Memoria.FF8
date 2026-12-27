@@ -41,23 +41,35 @@ public sealed partial class Ff7BattleRenderer
         return CaptureActorPoseGeometry(actor).Materialize();
     }
 
-    internal Ff7BattleActorVisual[] ReadActionPoses(Ff7BattleActorVisual actor, int action)
+    internal (Ff7BattleActorVisual[] Frames, int? Contact) ReadActionPoses(Ff7BattleActorVisual actor, int action, Func<BattleActionInstruction, byte?> reactionDelay)
     {
         BattleActionBank bank = BattleActionBank.Read(Read(archive, actor.ModelPrefix + "ab"));
         BattleActionSequence sequence = BattleActionSequence.Read(bank, LoadActor(actor.ModelPrefix).Data, action);
         BattleActionPoseState pose = new();
         HashSet<BattleActionPoseState> visited = [];
         List<Ff7BattleActorVisual> frames = [];
+        int? contact = null;
         while (!pose.Completed && visited.Add(pose))
         {
-            // Only project the body and weapon poses. The host already owns movement and contact timing.
-            pose = sequence.Advance(pose, effectReady: true).State;
+            BattleActionPoseUpdate update = sequence.Advance(pose, effectReady: true);
+            pose = update.State;
+            foreach (BattleActionInstruction instruction in update.Events)
+            {
+                if (reactionDelay(instruction) is byte delay)
+                {
+                    contact = Math.Min(contact ?? int.MaxValue, frames.Count + delay);
+                }
+            }
             if (!pose.Completed && pose.ClipIndex >= 0)
             {
                 frames.Add(actor with { ClipIndex = pose.ClipIndex, ClipFrame = pose.ClipFrame });
             }
         }
-        return frames.Count > 0 ? frames.ToArray() : throw new InvalidDataException($"The FFVII action {action} has no body clip.");
+        if (frames.Count == 0)
+        {
+            throw new InvalidDataException($"The FFVII action {action} has no body clip.");
+        }
+        return (frames.ToArray(), contact < frames.Count ? contact : null);
     }
 
     public Ff7BattleActorGeometry CaptureActorPoseGeometry(Ff7BattleActorVisual actor)

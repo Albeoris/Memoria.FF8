@@ -43,7 +43,7 @@ public sealed partial class Ff7BattleSession
         }
         if (command.CommandId == (byte)Ff7BattleCommand.Magic)
         {
-            byte selector = ReadKernelAttack(command.Argument).AttackEffect;
+            byte selector = ReadCasterSpell(command.ActorSlot, command.Argument, command.ActiveVisitorMenu).AttackEffect;
             Ff7BattleCureKind? kind = selector switch
             {
                 0x00 => Ff7BattleCureKind.Cure,

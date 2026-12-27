@@ -21,6 +21,7 @@ public sealed record BattleMagicCastInvocation
     public BattleTargetSelection PreflightSelection { get; }
     public BattleActorReference FallbackAnchor { get; }
     public BattleRosterSlot? PreflightSlot { get; init; }
+    public int? Spell { get; init; }
 }
 
 public sealed partial class BattleSession
@@ -42,7 +43,13 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        if (bindingTargetFlags == null && action.Ability == BattleAbility.Magic && actor.MagicPoints?.Spells.GetValueOrDefault(action.Id)?.Targets is { } targets)
+        var sourceTargets = action.Ability switch
+        {
+            BattleAbility.Magic => actor.MagicPoints?.Spells.GetValueOrDefault(action.Id)?.Targets,
+            BattleAbility.Technique => actor.Technique(action.Id).Targets,
+            _ => null
+        };
+        if (bindingTargetFlags == null && sourceTargets is { } targets)
         {
             return targets.CanSelect(target.Id == actor.Id, actor.IsPlayer == target.IsPlayer);
         }
@@ -71,7 +78,7 @@ public sealed partial class BattleSession
     private uint MagicRepetitionStatuses(BattleCombatant actor, int spellId, bool encounter = false)
     {
         uint statuses = encounter ? EncounterMulticastStatusBits(actor) : ProjectDoubleStatus(NativeBattleStatusBits(actor));
-        if (actor.MagicPoints?.Spells.GetValueOrDefault(spellId) is { } spell && (spell.DoubleCast || actor.Gauge?.Active == true && spell.DoubleCastWhileActive))
+        if (actor.MagicPoints?.CanPair(spellId) == true)
         {
             statuses |= 0x20000;
         }
@@ -89,32 +96,46 @@ public sealed partial class BattleSession
     {
         BattleCombatant actor = GetActor(actorId);
         int available = GetAvailableMagicCasts(actorId, spellId);
+        if (available == 1 && actor.MagicPoints is { } pool && pool.CanPair(spellId) && pool.Spells.Keys.Any(id => pool.CanPair(new(spellId, false), new(id, false))))
+        {
+            available = 2;
+        }
         return NativeBattleMagicRepetition.PlayerCounts(MagicRepetitionStatuses(actor, spellId), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
     }
 
-    private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets, bool groupMagic)
+    private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets, bool groupMagic, BattleSpellSelection? second)
     {
         if (targets is null)
         {
             return [];
         }
-        if (action.Ability != BattleAbility.Magic || action.NativeAction is not { Command: 2 } || actor.TargetFlags(action, groupMagic) is not byte flags || targets.Count is < 1 or > 3 || targets[0] != firstTarget ||
+        if (second is { } other && (targets.Count != 2 || actor.MagicPoints?.CanPair(new(action.Id, groupMagic), other) != true))
+        {
+            throw new InvalidOperationException("The selected spells cannot be cast together.");
+        }
+        if (second == null && actor.MagicPoints is { } pool && pool.Quote(action.Id).Available < targets.Count)
+        {
+            throw new InvalidOperationException("The caster cannot afford this spell sequence.");
+        }
+        if (action.Ability != BattleAbility.Magic || action.NativeAction is not { Command: 2 } || targets.Count is < 1 or > 3 || targets[0] != firstTarget ||
             !(actor.IsPlayer && GetPlayerMagicCastCounts(actor.Id, action.Id).Any(count => targets.Count <= count)))
         {
             throw new InvalidOperationException("Magic target groups require the current native Double/Triple status, sufficient stock and one installed spell.");
         }
         ImmutableArray<BattleMagicCastInvocation>.Builder casts = ImmutableArray.CreateBuilder<BattleMagicCastInvocation>(targets.Count);
-        foreach (string targetId in targets)
+        for (int index = 0; index < targets.Count; index++)
         {
-            BattleCombatant target = GetActor(targetId);
-            if (!IsValidSelectedActionTarget(actor, action, target))
+            BattleSpellSelection choice = index == 1 && second.HasValue ? second.Value : new(action.Id, groupMagic);
+            BattleActionDefinition selected = choice.Id == action.Id ? action : FindAction(BattleAbility.Magic, choice.Id);
+            BattleCombatant target = GetActor(targets[index]);
+            if (actor.TargetFlags(selected, choice.Group) is not byte flags || choice.Id != action.Id && !SupportsExpandedAction(selected) || !IsValidSelectedActionTarget(actor, selected, target))
             {
                 throw new InvalidOperationException("Every selected magic target must satisfy the original spell's target contract.");
             }
             BattleTargetRequest request = CreatePlayerTargetRequest(actor, target, flags);
             BattleActorReference anchor = TargetActorReference(target);
             BattleRosterSlot slot = target.Slot ?? throw new InvalidOperationException("Repeated magic requires an occupied target slot.");
-            casts.Add(new(request, new BattleTargetSelection.Explicit([anchor]), anchor) { PreflightSlot = slot });
+            casts.Add(new(request, new BattleTargetSelection.Explicit([anchor]), anchor) { PreflightSlot = slot, Spell = choice.Id == action.Id ? null : choice.Id });
         }
         return targets.Count == 1 ? [] : casts.MoveToImmutable();
     }
@@ -154,13 +175,14 @@ public sealed partial class BattleSession
         string? reservationId = command.MagicReservationId;
         int reserved = reservationId is null ? count : magicVitals!.MagicSystem.Reservations.FirstOrDefault(reservation => reservation.ActionId == reservationId)?.Count ?? 0;
         int completed = 0;
-        bool group = command.TargetRequest.Selection is BattleTargetSelection.SideGroup;
         try
         {
             for (int index = 0; index < count; index++)
             {
                 int cost = NativeBattleMagicRepetition.Cost(index + 1, passives);
-                if (cost > reserved || actor.IsPlayer && GetAvailableMagicCasts(actor.Id, command.ActionId, reservationId) == 0)
+                BattleMagicCastInvocation invocation = command.MagicCasts[index];
+                int spell = invocation.Spell ?? command.ActionId;
+                if (cost > reserved || actor.IsPlayer && GetAvailableMagicCasts(actor.Id, spell, reservationId) == 0)
                 {
                     break;
                 }
@@ -170,18 +192,23 @@ public sealed partial class BattleSession
                     break;
                 }
                 nativeAffinityAction = null;
-                if (!publish(command.MagicCasts[index], index))
+                if (!publish(invocation, index))
                 {
                     break;
                 }
                 completed++;
+                if (actor.MagicPoints != null)
+                {
+                    actor.SpendMagicPoints(spell, invocation.Targets.Selection is BattleTargetSelection.SideGroup);
+                    continue;
+                }
                 //486A10 returns FF on the last debit;485610 then skips this cast's affinity loop.
                 bool sharesFirstUse = castsForFirstUse > 1 && completed <= castsForFirstUse;
                 if (bloodMagic)
                 {
                     PayBloodMagicCost(actor);
                 }
-                else if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost, group))
+                else if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost))
                 {
                     break;
                 }
@@ -190,12 +217,16 @@ public sealed partial class BattleSession
                 // Apply all casts covered by the first use before removing its junctioned stock.
                 if (sharesFirstUse && completed == castsForFirstUse)
                 {
-                    SpendMagicGroupStock(actor, command.ActionId, reservationId, 1, group);
+                    SpendMagicGroupStock(actor, command.ActionId, reservationId, 1);
                 }
             }
-            if (completed > 0 && completed < castsForFirstUse)
+            if (completed > 0 && actor.MagicPoints != null)
             {
-                SpendMagicGroupStock(actor, command.ActionId, reservationId, 1, group);
+                CompleteGaugeCommand(actor, command, completed);
+            }
+            else if (completed > 0 && completed < castsForFirstUse)
+            {
+                SpendMagicGroupStock(actor, command.ActionId, reservationId, 1);
             }
         }
         finally
@@ -206,16 +237,11 @@ public sealed partial class BattleSession
 
     private static BattleActionPresentation MagicGroupInvocation(BattleActionPresentation command, BattleActionDefinition action, BattleTargetRequest targets, BattleCombatant target)
     {
-        return command with { TargetId = target.Id, TargetRequest = targets, MagicCasts = [], NativeMagicCastMode = 0, NativeAction = action.NativeAction };
+        return command with { ActionId = command.Ability == BattleAbility.Magic ? action.Id : command.ActionId, TargetId = target.Id, TargetRequest = targets, MagicCasts = [], NativeMagicCastMode = 0, NativeAction = action.NativeAction };
     }
 
-    private bool SpendMagicGroupStock(BattleCombatant actor, int spell, string? reservationId, int completed, bool group)
+    private bool SpendMagicGroupStock(BattleCombatant actor, int spell, string? reservationId, int completed)
     {
-        if (actor.MagicPoints is not null)
-        {
-            actor.SpendMagicPoints(spell, group);
-            return actor.MagicPoints.Quote(spell).Allowed;
-        }
         if (reservationId is not null)
         {
             CommitMagicReservation(reservationId, completed);
@@ -235,9 +261,11 @@ public sealed partial class BattleSession
         bool slots = command.NativeSlots is not null;
         BattleActionDefinition action = slots ? ExpandedLimitDefinition(actor, command.NativeAction!) : FindAction(BattleAbility.Magic, command.ActionId);
         bool producedContacts = false;
+        List<ExpandedBattleContact>? linkedContacts = null;
         bool missingTarget = false;
         int firstOperation = expandedOperationCursor.Operations.Length;
-        bool groupCasts = actor.IsPlayer || HasEncounterPolicy(actor);
+        bool mixed = command.MagicCasts.Any(cast => cast.Spell.HasValue);
+        bool groupCasts = !mixed && (actor.IsPlayer || HasEncounterPolicy(actor));
         List<NativeMagicReflectionReceipt>? reflections = groupCasts ? [] : null;
 
         //485610 produces the whole group before484180 post-action status work or pending reactions.
@@ -250,6 +278,7 @@ public sealed partial class BattleSession
         {
             ResolveMagicGroupInvocations(actor, command, action, (invocation, _) =>
             {
+                BattleActionDefinition selectedAction = invocation.Spell is int id ? FindAction(BattleAbility.Magic, id) : action;
                 BattleCombatant selected = GetActor(invocation.FallbackAnchor.ActorId);
                 BattleTargetRequest targets = invocation.Targets;
                 BattleCombatant? target;
@@ -276,7 +305,7 @@ public sealed partial class BattleSession
                     {
                         return false;
                     }
-                    target = SelectMagicGroupTarget(invocation, candidate => IsValidSelectedActionTarget(actor, action, candidate), targets.Selection is BattleTargetSelection.SideGroup);
+                    target = SelectMagicGroupTarget(invocation, candidate => IsValidSelectedActionTarget(actor, selectedAction, candidate), targets.Selection is BattleTargetSelection.SideGroup);
                 }
                 if (target is null)
                 {
@@ -287,8 +316,9 @@ public sealed partial class BattleSession
                 {
                     targets = new(new BattleTargetSelection.Explicit([TargetActorReference(target)]), targets.Eligibility, targets.AllowsKnockedOutAllies, targets.Replacement, targets.DeathCallbackSelf);
                 }
-                BattleActionPresentation cast = MagicGroupInvocation(command, action, targets, target);
-                (bool hasContacts, bool completed, bool empty) = PublishExpandedMagicGroupInvocation(actor, cast, action, reflections);
+                BattleActionPresentation cast = MagicGroupInvocation(command, selectedAction, targets, target);
+                List<ExpandedBattleContact>? linked = NeedsWeaponFollowUp(actor, cast) ? linkedContacts ??= [] : null;
+                (bool hasContacts, bool completed, bool empty) = PublishExpandedMagicGroupInvocation(actor, cast, selectedAction, reflections, linkedContacts: linked);
                 missingTarget |= empty;
                 producedContacts |= hasContacts;
                 return completed;
@@ -328,7 +358,12 @@ public sealed partial class BattleSession
             return;
         }
 
-        ActiveAction = command with { Phase = BattleActionPhase.Recovery, MagicReservationId = null };
+        ActiveAction = command with
+        {
+            Phase = BattleActionPhase.Recovery,
+            MagicReservationId = null,
+            FollowUp = PrepareWeaponFollowUp(actor, linkedContacts)
+        };
     }
 
     private bool TryGroupNativeMagicCasts(int firstOperation, BattleNativeAction native, byte command = 2)
@@ -377,7 +412,7 @@ public sealed partial class BattleSession
             catalog[action.MagicId - 1] is { Entry: not 0 } binding && binding.Effect == action.MagicId;
     }
 
-    private (bool HasContacts, bool Completed, bool MissingTarget) PublishExpandedMagicGroupInvocation(BattleCombatant actor, BattleActionPresentation cast, BattleActionDefinition action, List<NativeMagicReflectionReceipt>? reflections, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[]? preparedHits = null)
+    private (bool HasContacts, bool Completed, bool MissingTarget) PublishExpandedMagicGroupInvocation(BattleCombatant actor, BattleActionPresentation cast, BattleActionDefinition action, List<NativeMagicReflectionReceipt>? reflections, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[]? preparedHits = null, List<ExpandedBattleContact>? linkedContacts = null)
     {
         BattleNativeAction native = action.NativeAction!;
         if (cast.NativeSlots is not null)
@@ -419,10 +454,15 @@ public sealed partial class BattleSession
             return (false, false, false);
         }
         ImmutableArray<ExpandedBattleContact> contacts = ToHostedContacts(produced);
+        bool completed = !produced.RepeatAborted && produced.PublishedCount != 0;
+        if (completed)
+        {
+            linkedContacts?.AddRange(contacts);
+        }
         if (reflections is not null)
         {
             StageExpandedHostedInvocation(cast, hostedHeader, contacts, TakePendingHostedEnemyDraw());
-            return (true, !produced.RepeatAborted && produced.PublishedCount != 0, false);
+            return (true, completed, false);
         }
 
         (BattleActionPresentation? reflection, ImmutableArray<ExpandedBattleContact> reflectedContacts, NativeBattleActionHeaderPreparation? reflectionHeader) =
@@ -433,7 +473,7 @@ public sealed partial class BattleSession
             StageExpandedHostedInvocation(reflection, reflectionHeader!, reflectedContacts, null);
         }
         // Preserve contacts from a partial invocation, while leaving its stock and affinity uncommitted.
-        return (true, !produced.RepeatAborted && produced.PublishedCount != 0, false);
+        return (true, completed, false);
     }
 
     private BattleCombatant? SelectMagicGroupTarget(BattleMagicCastInvocation invocation, Func<BattleCombatant, bool> eligible, bool groupTarget = false)
@@ -468,11 +508,24 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved repeated magic lacks its original spell and logical recipient order.");
         }
+        if (casts.Any(cast => cast.Spell.HasValue) && (casts.Length != 2 || casts[0].Spell.HasValue || casts[1].Spell is not int alternate || actor.MagicPoints is not { } pool ||
+            !pool.Spells.ContainsKey(actionId) || !pool.Spells.ContainsKey(alternate) || !SupportsExpandedAction(FindAction(BattleAbility.Magic, alternate))))
+        {
+            throw new InvalidDataException("A mixed cast requires two learned spells and their installed actions.");
+        }
         foreach (BattleMagicCastInvocation cast in casts)
         {
             if (compiledEnemy && cast.PreflightSelection is BattleTargetSelection.Explicit explicitActors &&
                 !explicitActors.Actors.IsEmpty && explicitActors.Actors[0] == cast.FallbackAnchor && explicitActors.Actors.All(reference => FindTargetActor(reference) is not null))
             {
+                continue;
+            }
+            if (actor.MagicPoints?.Spells.GetValueOrDefault(cast.Spell ?? actionId)?.Targets is { } sourceTargets)
+            {
+                if (cast.PreflightSelection is not BattleTargetSelection.Explicit { Actors: [var anchor] } || cast.FallbackAnchor != anchor || FindTargetActor(anchor) is not { } recipient || !sourceTargets.CanSelect(actor == recipient, actor.IsPlayer == recipient.IsPlayer))
+                {
+                    throw new InvalidDataException("A saved spell targets a side unavailable to its caster.");
+                }
                 continue;
             }
             if (cast.PreflightSelection is not BattleTargetSelection.Explicit { Actors: [var selected] } || cast.FallbackAnchor != selected || FindTargetActor(selected) is not { } target ||

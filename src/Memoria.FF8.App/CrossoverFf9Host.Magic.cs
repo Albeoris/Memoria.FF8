@@ -14,10 +14,8 @@ internal sealed partial class CrossoverFf9Host
     private BattleGuestCommand SevenSpell(CrossoverFf7Guest member, CrossoverFf7Guest.SpellSource source)
     {
         Ff7BattleAttack record = source.Attack;
-        int groupUses = source.GroupUses;
-        int uses = source.Uses;
         Ff7LinkedCommandEffect link = source.Link;
-        int quadraUses = link.QuadraMagicUses;
+        CombatCastSupply supply = source.Supply;
         if (source.Contacts <= 0)
         {
             return Unavailable(source.Name, record.CastingCost, "This action has no source contact.");
@@ -30,11 +28,8 @@ internal sealed partial class CrossoverFf9Host
             FollowUps = AddedCut(member, link),
             ActivateLinks = grouped =>
             {
-                bool quadra = quadraUses > 0;
-                if (quadra)
-                {
-                    quadraUses--;
-                }
+                bool quadra = supply.Repeating;
+                supply = supply.Spend(grouped);
                 return new BattleGuestLinks(quadra ? link.QuadraMagicCasts : 1,
                     amount => source.ScaleDamage(amount, quadra, grouped),
                     (amount, hp, mp) => Ff7NativeBattleActionResolver.LinkedRecovery(link.Effects, amount, hp, mp));
@@ -44,25 +39,11 @@ internal sealed partial class CrossoverFf9Host
         {
             return command with
             {
-                Stock = () => uses + quadraUses,
-                Spend = () =>
-                {
-                    if (quadraUses == 0 && uses != byte.MaxValue)
-                    {
-                        uses--;
-                    }
-                    return true;
-                }
+                Stock = () => (supply.Charges ?? byte.MaxValue) + supply.Repeats,
+                Spend = () => supply.Available > 0
             };
         }
-        return groupUses == 0 ? command : command with
-        {
-            GroupUses = () => groupUses,
-            SpendGroupUse = () =>
-            {
-                groupUses--;
-            }
-        };
+        return source.GroupUses == 0 ? command : command with { GroupUses = () => supply.Groups!.Value };
     }
 
     private BattleDrawPolicy? DrawPolicy => appearance!.Ff8Host?.GameplayPolicy.DrawPolicy;
@@ -75,23 +56,8 @@ internal sealed partial class CrossoverFf9Host
         }
         if (ability.GuardianSummon is { } summon)
         {
-            if (summon.RequireLearnedLimit || summon.Attacks.Any(attack => attack.SummonEffect?.Kind == GuardianEffectKind.Howl))
-            {
-                return Unavailable(ability.Name, 0, "This summon needs the FFVIII effect selection process.");
-            }
-            BattleGuestCommand[] steps = summon.Attacks.Select(attack => EightContact(kit, ability, attack)).ToArray();
-            if (steps.FirstOrDefault(step => step.UnavailableReason != null) is { } failed)
-            {
-                return failed;
-            }
-            if (steps.Any(step => step.Attack.Cursor != steps[0].Attack.Cursor || step.Attack.TargetsDead != steps[0].Attack.TargetsDead || step.RequiresReach != steps[0].RequiresReach))
-            {
-                return Unavailable(ability.Name, 0, "The summon requires a second target selection.");
-            }
-            BattleGuestCommand invocation = summon.Mode == GuardianEffectMode.Random
-                ? steps[0] with { SelectContact = random => steps[summon.SelectAttackIndex(0, random)] }
-                : steps[0] with { FollowUps = steps[1..] };
-            return Guardian(kit, ability.NativeAction, invocation, resources);
+            BattleGuestCommand invocation = GuardianSequence(summon, document!.Limits.AngeloFlags, attack => EightContact(kit, ability, attack));
+            return invocation.UnavailableReason == null ? Guardian(kit, ability.NativeAction, invocation, resources) : invocation;
         }
         BattleGuestCommand command = EightContact(kit, ability, ability.NativeAction);
         if (ability.Command == 254 && command.UnavailableReason == null)
@@ -129,7 +95,12 @@ internal sealed partial class CrossoverFf9Host
 
     private BattleGuestCommand EightContact(CrossoverFf8BattleKit kit, CrossoverGuestAbility ability, BattleNativeAction spell)
     {
-        CombatContact? contact = Ff8CombatActions.DescribeContact(spell, kit.Attack, kit.HasGunblade, ability.AbilityLevel ?? kit.Level, ability.DamagePercent, ability.GuardianForceDamageLimit);
+        GuardianBoost? boost = null;
+        if (ability.NativeGuardianBoostAvailable == true && Ff8CombatActions.Guardian(spell.AttackType) && GuardianEffectRules.UsesBoost(spell))
+        {
+            boost = CreateBoost(spell);
+        }
+        CombatContact? contact = Ff8CombatActions.DescribeContact(spell, kit.Attack, kit.HasGunblade, ability.AbilityLevel ?? kit.Level, ability.DamagePercent, ability.GuardianForceDamageLimit, boost == null ? null : () => boost.Percent);
         BattleGuestCommand command = Ff9BattleProfile.BindContact(ability.Name, 0, contact);
         if (contact is null || command.UnavailableReason != null)
         {
@@ -140,7 +111,7 @@ internal sealed partial class CrossoverFf9Host
         {
             attack = attack with { Category = (byte)(attack.Category & ~2) };
         }
-        command = command with { Attack = attack, Contacts = spell.HitCount, RandomTarget = command.RandomTarget || (spell.TargetFlags & 2) != 0 };
+        command = command with { Attack = attack, Contacts = spell.HitCount, RandomTarget = command.RandomTarget || (spell.TargetFlags & 2) != 0, BeginInteraction = boost == null ? null : boost.Start };
         if (Ff8CombatActions.UsesWeapon(ability.Command))
         {
             BattleCondition blind = ability.Command == EngineGuardianAbilities.SightUnseeingCommand ? BattleCondition.Blind : 0;
@@ -180,13 +151,18 @@ internal sealed partial class CrossoverFf9Host
         }
         NativeCharacterVitals reserved = MagicCastingService.Reserve(working!, kit.RecordRow, spell, MagicCastContext.Battle, action, characterId: kit.CharacterId, preservesStock: DrawPolicy?.PreservesStock(kit.StatusPassives) == true);
         working = MagicCastingService.Commit(reserved, action);
+        ReprojectKits();
+        ordinal++;
+        return true;
+    }
+
+    private void ReprojectKits()
+    {
         using BattleAssets resources = new(options.GameDirectory, appearance!.Ff8!.Resources, appearance.Ff8Host);
         foreach (int slot in eight.Keys.ToArray())
         {
-            eight[slot] = eight[slot].Reproject(working, resources);
+            eight[slot] = eight[slot].Reproject(working!, resources);
         }
-        ordinal++;
-        return true;
     }
 
     private static BattleGuestCommand Unavailable(string name, int cost, string reason)

@@ -11,8 +11,12 @@ internal readonly struct CrossoverFf8Motions(ImmutableArray<byte> commands)
     private readonly byte attack = NativeBattleActionGraphics.ResolvePlayerSequence(1, 0, 0, commands);
     private readonly byte magic = NativeBattleActionGraphics.ResolvePlayerSequence(2, 0, 0, commands);
     private readonly byte item = NativeBattleActionGraphics.ResolvePlayerSequence(4, 0, 0, commands);
+    private readonly byte summon = NativeBattleActionGraphics.ResolvePlayerSequence(254, 0, 0, commands);
+    internal const byte MugCommand = 12;
+    private readonly byte mug = NativeBattleActionGraphics.ResolvePlayerSequence(MugCommand, 0, 0, commands);
     private const byte Hit = 4;
     private static byte Knockout => NativeBattleGraphicsModels.PlayerStandingSequence(2);
+    internal static byte Weakened => NativeBattleGraphicsModels.PlayerStandingSequence(0x1000);
     private readonly GameAssets? game;
     private readonly BattleWeaponProfile? weaponProfile;
 
@@ -60,20 +64,33 @@ internal readonly struct CrossoverFf8Motions(ImmutableArray<byte> commands)
             {
                 return CrossoverMotion.Item;
             }
+            if (sequence == summon)
+            {
+                return CrossoverMotion.Summon;
+            }
+            if (sequence == Weakened)
+            {
+                return CrossoverMotion.Weakened;
+            }
         }
         return CrossoverMotion.Battle;
     }
 
-    internal byte? Clip(NativeBattleGraphicsResource resource, CrossoverMotion motion)
+    internal (byte? Pose, int? Contact) Clip(NativeBattleGraphicsResource resource, CrossoverMotion motion)
     {
-        return motion switch
+        if (motion is CrossoverMotion.Attack or CrossoverMotion.Mug)
         {
-            CrossoverMotion.Attack => NativeBattleSequenceDependencies.ReadPlayerAttackPose(resource, attack),
+            return NativeBattleSequenceDependencies.ReadPlayerAttackTiming(resource, motion == CrossoverMotion.Mug ? mug : attack);
+        }
+        byte? pose = motion switch
+        {
             CrossoverMotion.Cast => NativeBattleSequenceDependencies.ReadPlayerHeldPose(resource, magic),
-            CrossoverMotion.Item => NativeBattleSequenceDependencies.ReadPlayerHeldPose(resource, item),
+            CrossoverMotion.Summon => NativeBattleSequenceDependencies.ReadPlayerHeldPose(resource, summon),
+            CrossoverMotion.Item or CrossoverMotion.Throw => NativeBattleSequenceDependencies.ReadPlayerHeldPose(resource, item),
             CrossoverMotion.Knockout => NativeBattleSequenceDependencies.ReadPlayerReactionPose(resource, Knockout, knockedOut: true),
             CrossoverMotion.Hit => NativeBattleSequenceDependencies.ReadPlayerReactionPose(resource, Hit, knockedOut: false),
             _ => null
         };
+        return (pose, null);
     }
 }

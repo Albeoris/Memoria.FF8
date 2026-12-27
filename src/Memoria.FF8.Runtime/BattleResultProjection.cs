@@ -1,3 +1,5 @@
+using Memoria.Battle;
+
 namespace Memoria.FF8.Runtime;
 
 public sealed record BattleCharacterRewardPresentation(byte Row, uint PreviousExperience, uint FinalExperience, int PreviousLevel, int FinalLevel, uint PreviousExperienceToNextLevel, uint ExperienceToNextLevel);
@@ -70,6 +72,7 @@ public static partial class BattleResultProjection
         byte[] entryRows = party;
         (byte[] participatingRows, byte[] finalRows, int[] finalSlots) = ReadPartyOccupancy(result, sourceVitals, admittedBattle, entryRows);
         Dictionary<byte, int> visitingLevels = [];
+        List<BattleTechnique>? participatingTechniques = result.TechniqueDebits.IsEmpty ? null : [];
         foreach (BattlePartyResult member in result.Party)
         {
             BattleCombatantDefinition? actor = admittedBattle?.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.MagicRecordId == member.Row) ?? admittedBattle?.PartyReplacementCandidates.GetValueOrDefault(member.Row);
@@ -84,6 +87,7 @@ public static partial class BattleResultProjection
                     throw new InvalidDataException("A visiting party result exceeds the admitted HP or MP range.");
                 }
                 visitingLevels.Add(member.Row, actor.Level);
+                participatingTechniques?.AddRange(actor.Techniques);
             }
             else if (member.MagicPointsAfter.HasValue)
             {
@@ -93,6 +97,10 @@ public static partial class BattleResultProjection
         if (!participatingRows.SequenceEqual(result.Party.Select(member => member.Row)))
         {
             throw new InvalidDataException($"Battle result party does not match its admitted character rows: recorded [{string.Join(",", result.Party.Select(member => $"{member.Row}:{member.CharacterId}"))}], current [{string.Join(",", participatingRows.Select(row => $"{row}:{sourceVitals.Records[row].CharacterId}"))}].");
+        }
+        if (participatingTechniques is not null)
+        {
+            _ = new TechniqueInventory(participatingTechniques).Restore(result.TechniqueDebits);
         }
         if (admittedBattle is not null && sourceVitals.AdditionalCombatParty is null)
         {

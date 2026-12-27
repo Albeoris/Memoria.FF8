@@ -1,5 +1,6 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.Battle;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -14,6 +15,47 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverAppearanceTests
 {
+    [Fact]
+    public void TechniquePoseFollowsTheContactAndStockContract()
+    {
+        BattleTechnique technique = new("A", "B", default);
+        Assert.Equal(CrossoverMotion.Attack, CrossoverMotions.Technique(technique));
+        CombatContact contact = new(new(CombatOperation.Damage), default, 0, 100);
+        Assert.Equal(CrossoverMotion.Cast, CrossoverMotions.Technique(technique with { Contact = contact }));
+        Assert.Equal(CrossoverMotion.Attack, CrossoverMotions.Technique(technique with { Contact = contact with { Physical = true } }));
+        Assert.Equal(CrossoverMotion.Throw, CrossoverMotions.Technique(technique with { Contact = contact, Stock = new(7, 1) }));
+        Assert.Equal(CrossoverMotion.Steal, CrossoverMotions.Technique(technique with { Theft = CombatTheft.Steal }));
+        Assert.Equal(CrossoverMotion.Mug, CrossoverMotions.Technique(technique with { Theft = CombatTheft.Mug }));
+    }
+
+    [Fact]
+    public void DeliveryFrameMatchesTheContactAndRecoveryStillReachesTheEnd()
+    {
+        CrossoverPose pose = new(CrossoverMotion.Attack, 0, 9, 3);
+        Assert.Equal(0, pose.Index(12, 8));
+        Assert.Equal(8, (pose with { Frame = 3 }).Index(12, 8));
+        Assert.Equal(11, (pose with { Frame = 8 }).Index(12, 8));
+        Assert.Equal(11, (pose with { Frame = long.MaxValue }).Index(12, 8));
+        Assert.Equal(8, (pose with { FrameCount = 1, Contact = 0 }).Index(12, 8));
+        Assert.Equal(6, (pose with { Frame = 4 }).Index(12));
+        Assert.Equal(3, (pose with { Motion = CrossoverMotion.Battle, Frame = 15 }).Index(12, 8));
+    }
+
+    [Fact]
+    public void NinthGuestWithoutAResidentClipUsesTheCurrentCommandAndItsOwnContact()
+    {
+        CrossoverPose idle = new(CrossoverMotion.Battle, 12);
+        BattleCommandTiming timing = new(BattleActionKind.Spell, 1, 0, 4, 104, 107, 114);
+        BattleGuestCommand spell = new("Spell", new(2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
+        Assert.Equal(new CrossoverPose(CrossoverMotion.Cast, 3, 10, 3), Ff9BattleRenderer.GuestPose(idle, 1, 107, timing, spell, null));
+        Assert.Equal(new CrossoverPose(CrossoverMotion.Attack, 3, 10, 3), Ff9BattleRenderer.GuestPose(idle, 1, 107, timing, spell with { UseWeapon = true }, null));
+        Assert.Equal(new CrossoverPose(CrossoverMotion.Summon, 7), Ff9BattleRenderer.GuestPose(idle, 1, 107, timing, spell, 7));
+        Assert.Equal(idle, Ff9BattleRenderer.GuestPose(idle, 0, 107, timing, spell, null));
+        Assert.Equal(idle, Ff9BattleRenderer.GuestPose(idle, 1, 114, timing, spell, null));
+        CrossoverPose hit = new(CrossoverMotion.Hit, 1, 6);
+        Assert.Equal(hit, Ff9BattleRenderer.GuestPose(hit, 1, 107, timing, spell, 7));
+    }
+
     [Fact]
     public void ScriptedMotionAndMissingRunClipUseTheSameSelectionAsTheHost()
     {
@@ -55,6 +97,45 @@ public sealed class CrossoverAppearanceTests
             Assert.NotEmpty(pose);
             Assert.Equal(appearance.Sample(role, CrossoverMotion.Running, 1).Parts.Sum(part => part.Indices.Length / 3), moving.Count);
             Assert.False(pose.Select(triangle => triangle.A.Position).SequenceEqual(moving.Select(triangle => triangle.A.Position)));
+        }
+    }
+
+    [Fact]
+    public void InstalledHighwayRiderRetainsHisSceneTransformWithEitherGuest()
+    {
+        string? seventh = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? eighth = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? ninth = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(seventh) && Directory.Exists(eighth) && Directory.Exists(ninth), "Select installed FFVII, FFVIII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(seventh!);
+        using Ff7HighwayResources resources = Ff7HighwayResources.OpenSelection(installation);
+        using GameAssets game = new(eighth!);
+        using Ff9Resources unity = new(ninth!);
+        CombinedSessionSave saved = new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff9Payload = Ff9Session.NewGame(unity).Capture(),
+            Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff9, 0, CharacterMappingAssociations.GuestProfile)]
+        };
+        using CrossoverAppearance? ninthGuest = CrossoverAppearance.Create(saved, new LaunchOptions { Ff9GameDirectory = ninth });
+        Assert.NotNull(ninthGuest);
+        IFf7ActorAppearance? eighthGuest = Ff7AppearanceSelection.Create([new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, Ff7ModelAppearance.GeneralFieldProfileVersion)], installation, game);
+        Assert.NotNull(eighthGuest);
+        Ff7WorldCharacterDescriptor rider = new("caaa.hrc", 512, ["dgaa.a", "egaa.a", "fgaa.a", "ggaa.a"]);
+        Ff7FieldModelResources model = resources.ReadModel(new(rider.HrcName, 0, rider.HrcName, "1", [], 0, rider.Animations));
+        Ff7WorldModelAdapter adapter = new(rider, model);
+        var native = adapter.CreateScene(0, 0, 0, new(0), 1, Matrix4x4.Identity, Matrix4x4.Identity, null);
+        foreach (IFf7ActorAppearance guest in new[] { eighthGuest, ninthGuest.ForFf7Field(null) })
+        {
+            var start = adapter.CreateScene(0, 0, 0, new(0), 1, Matrix4x4.Identity, Matrix4x4.Identity, guest);
+            Assert.NotEmpty(start);
+            Assert.NotEqual(native.Count, start.Count);
+            Vector3 offset = new(230, -16, 512);
+            var translated = adapter.CreateScene(0, 0, 0, new(0), 1, Matrix4x4.CreateTranslation(offset), Matrix4x4.Identity, guest);
+            Assert.Equal(start.Count, translated.Count);
+            Assert.True(Vector3.Distance(offset, translated[0].A.Position - start[0].A.Position) < 0.001f);
+            var strike = adapter.CreateScene(0, 0, 2, new(16), 1, Matrix4x4.Identity, Matrix4x4.Identity, guest);
+            Assert.False(start.Select(triangle => triangle.A.Position).SequenceEqual(strike.Select(triangle => triangle.A.Position)));
         }
     }
 
@@ -130,6 +211,11 @@ public sealed class CrossoverAppearanceTests
             Assert.Contains(portrait.Pixels, pixel => pixel.A > 0);
             Assert.Null(appearance.Portrait(1));
             Assert.Equal(expected, appearance.GuestName(0));
+            CrossoverPose idle = new(CrossoverMotion.Battle, 1);
+            Vector3[] normal = appearance.Sample(0, idle).Parts.SelectMany(part => part.Positions).ToArray();
+            Vector3[] trance = appearance.Sample(0, idle with { Trance = true }).Parts.SelectMany(part => part.Positions).ToArray();
+            Assert.False(normal.SequenceEqual(trance));
+            Assert.Equal(normal, appearance.Sample(0, idle).Parts.SelectMany(part => part.Positions));
             if (host == SessionGame.Ff7)
             {
                 var identity = Ff7CharacterPresentationIdentity.FromSave(saved, null, guests: appearance);
@@ -163,6 +249,11 @@ public sealed class CrossoverAppearanceTests
     {
         NativeBattleGraphicsResource attack = new([1, 0, 4, 0, 7, 0xA0, 11, 0xB9, 0xAA, 0xA0, 12, 0xAA, 13, 0xA2]);
         Assert.Equal(12, NativeBattleSequenceDependencies.ReadPlayerAttackPose(attack, 1));
+        NativeBattleGraphicsResource timed = new([1, 0, 4, 0, 0xA0, 0, 0xB9, 3, 0xBA, 0xAA, 0xA2]) { AnimationFrames = [9] };
+        Assert.Equal(4, NativeBattleSequenceDependencies.ReadPlayerAttackTiming(timed, 1).Contact);
+        Assert.Equal(2, NativeBattleSequenceDependencies.ReadPlayerAttackTiming(timed with { AnimationFrames = [3] }, 1).Contact);
+        NativeBattleGraphicsResource repeated = new([1, 0, 4, 0, 0xA0, 0, 0xAA, 0xB9, 3, 0xAA, 0xA2]) { AnimationFrames = [9] };
+        Assert.Null(NativeBattleSequenceDependencies.ReadPlayerAttackTiming(repeated, 1).Contact);
         Assert.Equal(11, NativeBattleSequenceDependencies.ReadPlayerHeldPose(attack, 1));
         Assert.Equal(9, NativeBattleSequenceDependencies.ReadPlayerVictoryPose(new([1, 0, 4, 0, 9, 9, 0xA2]), 1));
         Assert.Throws<NotSupportedException>(() => NativeBattleSequenceDependencies.ReadPlayerVictoryPose(attack, 1));
@@ -196,7 +287,7 @@ public sealed class CrossoverAppearanceTests
             Assert.NotEmpty(appearance.Sample(slot, CrossoverMotion.Running, 3).Parts);
             CrossoverActorMesh idle = appearance.Sample(slot, CrossoverMotion.Battle, 0);
             Assert.NotNull(appearance.Portrait(slot));
-            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Cast, CrossoverMotion.Item, CrossoverMotion.Victory, CrossoverMotion.Escape })
+            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Cast, CrossoverMotion.Summon, CrossoverMotion.Steal, CrossoverMotion.Mug, CrossoverMotion.Throw, CrossoverMotion.Item, CrossoverMotion.Victory, CrossoverMotion.Escape })
             {
                 AssertDistinctPose(idle, appearance.Sample(slot, motion, 2));
             }
@@ -220,10 +311,15 @@ public sealed class CrossoverAppearanceTests
         {
             int character = (int)profile.Character;
             int weapon = assets.WeaponDefinitions.First(item => item.CharacterId == character).Id;
-            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Cast, CrossoverMotion.Item, CrossoverMotion.Victory })
+            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Weakened, CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Cast, CrossoverMotion.Summon, CrossoverMotion.Item, CrossoverMotion.Victory })
             {
-                var poses = BattleLoadoutModelPreview.PrepareMotion(assets, character, 0, weapon, motion, motions);
+                var (poses, contact) = BattleLoadoutModelPreview.PrepareMotion(assets, character, 0, weapon, motion, motions);
                 Assert.NotEmpty(poses);
+                if (contact.HasValue)
+                {
+                    Assert.Equal(CrossoverMotion.Attack, motion);
+                    Assert.InRange(contact.Value, 0, poses.Length - 1);
+                }
                 Assert.NotEmpty(CrossoverFf8BattleActorRenderer.CaptureActorGeometry(poses[^1]).GuestFaces);
             }
         }
@@ -383,7 +479,14 @@ public sealed class CrossoverAppearanceTests
                 if (battle)
                 {
                     Vector3[] idle = mesh.Parts.SelectMany(part => part.Positions).ToArray();
-                    foreach (CrossoverMotion motion in new[] { CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Attack, CrossoverMotion.Cast, CrossoverMotion.Item, CrossoverMotion.Victory, CrossoverMotion.Guard, CrossoverMotion.Escape })
+                    if (resources.Catalog.BattleModels.HasTranceModel(member.SerialId))
+                    {
+                        CrossoverUnityActor trance = new(resources, member, true, trance: true);
+                        CrossoverActorMesh transformed = trance.Sample(CrossoverMotion.Battle, 1);
+                        Assert.NotEmpty(transformed.Parts);
+                        Assert.False(idle.SequenceEqual(transformed.Parts.SelectMany(part => part.Positions)));
+                    }
+                    foreach (CrossoverMotion motion in new[] { CrossoverMotion.Weakened, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Attack, CrossoverMotion.Cast, CrossoverMotion.Summon, CrossoverMotion.Item, CrossoverMotion.Victory, CrossoverMotion.Guard, CrossoverMotion.Escape })
                     {
                         CrossoverActorMesh action = source.Sample(motion, 2);
                         Assert.False(idle.SequenceEqual(action.Parts.SelectMany(part => part.Positions)));

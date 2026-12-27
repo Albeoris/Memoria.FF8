@@ -102,7 +102,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private AngelWingTacticScores ScoreAngelWingTargets(BattleNativeAction action, ushort targets, AngelWingPolicy policy, bool randomTarget, Dictionary<int, AngelWingRecipientScore>? recipientScores = null)
     {
-        Ff7BattleGuestPhysicalHit hit = AmplifyAngelWingMagic(DescribeOriginAction(action), tactics: true);
+        Ff7BattleGuestPhysicalHit hit = AmplifyAngelWingMagic(action, DescribeOriginAction(action), tactics: true);
         Ff7BattleAiActor[] recipients = host.Actors.Where(actor => (targets & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor).ToArray();
         return AngelWingTacticPlanner.ScoreTargets(recipients, ReadScore, randomTarget);
 
@@ -118,9 +118,10 @@ internal sealed partial class CrossoverGuestHostActions
         }
     }
 
-    private static Ff7BattleGuestPhysicalHit AmplifyAngelWingMagic(Ff7BattleGuestPhysicalHit hit, bool tactics)
+    private Ff7BattleGuestPhysicalHit AmplifyAngelWingMagic(BattleNativeAction action, Ff7BattleGuestPhysicalHit hit, bool tactics)
     {
-        return tactics && hit.Attack.Healing ? hit : hit with { Attack = hit.Attack with { OriginDamageMultiplier = 5 } };
+        int? multiplier = NativeBattleAngelWingRules.DamageMultiplier(action, assets.NativeDamageStages, !tactics || !hit.Attack.Healing);
+        return multiplier is int value ? hit with { Attack = hit.Attack with { OriginDamageMultiplier = value } } : hit;
     }
 
     private AngelWingRecipientScore ScoreAngelWingRecipient(BattleNativeAction action, Ff7BattleGuestPhysicalHit hit, Ff7BattleAiActor target, AngelWingPolicy policy)

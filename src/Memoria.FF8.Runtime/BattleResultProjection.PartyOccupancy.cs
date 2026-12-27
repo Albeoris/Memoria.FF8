@@ -26,9 +26,9 @@ public static partial class BattleResultProjection
             if (change.IncomingRow is byte incoming)
             {
                 NativeCharacterVital saved = vitals.Records[incoming];
-                ushort status = releasedStatuses.GetValueOrDefault(incoming, saved.Status);
-                if (slots.Contains(incoming) || (saved.MemberFlags & 1) == 0 || (status & 1) != 0 ||
-                    !admitted.PartyReplacementCandidates.TryGetValue(incoming, out BattleCombatantDefinition? candidate) ||
+                ushort? releasedStatus = releasedStatuses.TryGetValue(incoming, out ushort status) ? status : null;
+                if (slots.Contains(incoming) || !admitted.PartyReplacementCandidates.TryGetValue(incoming, out BattleCombatantDefinition? candidate) ||
+                    !BattleSession.CanEnterAsReplacement(saved, candidate, releasedStatus) ||
                     !candidate.IsPlayer || candidate.MagicRecordId != incoming || candidate.ModelId != saved.CharacterId)
                 {
                     throw new InvalidDataException("A party occupancy receipt requires an installed, eligible and currently unallocated reserve.");

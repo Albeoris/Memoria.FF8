@@ -72,16 +72,9 @@ internal sealed class CrossoverFf9Guest : IDisposable
             OnHitChance = weaponStatus != 0 ? Math.Clamp((int)weapon.Rate, 0, 100) : 0
         };
 
-        SpellTemplate? Describe(int id)
-        {
-            BattleAttack action = session.Catalog.Abilities[id];
-            uint mask = action.AddedStatus < session.Catalog.AddedStatuses.Length ? session.Catalog.AddedStatuses[action.AddedStatus] : 0;
-            if (action.Cursor is 9 or 10 or 14 or 15)
-            {
-                return null;
-            }
-            return Ff9BattleProfile.DescribeSpell(action, mask) is { } effect ? new(effect, action.Power) : null;
-        }
+        CombatContact? Contact(int id) => Ff9BattleProfile.DescribeContact(session.Catalog, id);
+
+        SpellTemplate? Describe(int id) => Contact(id) is { } contact ? new(contact.Effect, contact.Power) : null;
 
         int[] commands = trance ? session.Catalog.TranceMenus[member.MenuType] : session.Catalog.Menus[member.MenuType];
         SpellTemplate[] catalog = commands.SelectMany(id => session.Catalog.Commands[id].Abilities)
@@ -91,11 +84,16 @@ internal sealed class CrossoverFf9Guest : IDisposable
         foreach (BattleChoice choice in session.LearnedSpells(member, trance).DistinctBy(choice => choice.Ability))
         {
             string name = session.SpellName(choice.Ability);
+            if (Ff9Session.IsVisitorTechnique(session.Catalog.Abilities[choice.Ability]))
+            {
+                continue;
+            }
             if (Describe(choice.Ability) is { } template)
             {
                 spells.Add(CombatSpell.Learn(name, choice.Cost, template, catalog) with
                 {
                     SourceId = choice.Ability,
+                    Contact = Contact(choice.Ability),
                     DoubleCast = Ff9Battle.DoubleCast(choice.CommandId),
                     Targets = Ff9BattleProfile.Targets(session.Catalog.Abilities[choice.Ability])
                 });
@@ -105,8 +103,15 @@ internal sealed class CrossoverFf9Guest : IDisposable
                 unsupported.Add(name);
             }
         }
-        return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, (weapon.Category & 1) == 0, equipment, spells, unsupported) { Theft = Theft(slot, trance) };
+        return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, (weapon.Category & 1) == 0, equipment, spells, unsupported)
+        {
+            Theft = Theft(slot, trance),
+            TheftName = session.StealName,
+            Techniques = session.VisitorTechniques(member, trance)
+        };
     }
+
+    internal void Spend(IReadOnlyDictionary<int, int> spent) => session.SpendVisitorWeapons(spent);
 
     internal void Apply(int slot, int hp, int mp, int experience, int abilityPoints, BattleCondition statuses, BattleCondition transferred, CombatGauge? gauge = null, bool expelled = false)
     {

@@ -1,6 +1,8 @@
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8;
@@ -61,7 +63,9 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
 
     public string? Name(int storySlot) => names.GetValueOrDefault(storySlot);
 
-    public BattleGuest? Enter(PartyMember story)
+    public BattleGuest? Enter(PartyMember story) => Enter(story, null, null);
+
+    public BattleGuest? Enter(PartyMember story, BattleResources? scene, BattlePattern? formation)
     {
         if (!mappings.TryGetValue(story.Slot, out CharacterAppearanceMapping? mapping))
         {
@@ -78,14 +82,19 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         GameAssets game = appearance!.Ff8!;
         if (working == null)
         {
-            encounter = $"mixed:{Guid.NewGuid():N}";
+            Guid id = Guid.NewGuid();
+            encounter = $"mixed:{id:N}";
+            limitLearning = new CrossoverGuestLimitLearningSettlement(id, ShotBefore: document!.Progression?.Collections.ShotAvailability, SlotsBefore: document.Limits.SpecialMagicFlags);
+            shotRequest++;
+            shotTick = 0;
+            slotsGlobal = document.Progression?.Clocks.GlobalRandom;
             working = MagicCastingService.BeginEncounter(EightVitals(game).DeepCopy(), encounter);
             ordinal = 0;
         }
         using BattleAssets resources = new(options.GameDirectory, game.Resources, appearance.Ff8Host);
         CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(working, resources, identity, source: document);
         eight.Add(story.Slot, kit);
-        return FromEight(story.Slot, kit, resources);
+        return FromEight(story.Slot, kit, resources, scene, formation);
     }
 
     public IReadOnlyDictionary<int, BattleMemberReward> Settle(IReadOnlyList<BattleGuestResult> results, bool victory)
@@ -102,7 +111,7 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
             int slot = result.StorySlot;
             if (seven.TryGetValue(slot, out CrossoverFf7Guest? member))
             {
-                Ff7SessionSave settled = member.Apply(next.Ff7!, result.Hp, result.Mp, result.Experience, result.AbilityPoints);
+                Ff7SessionSave settled = member.Apply(next.Ff7!, result.Hp, result.Mp, result.Experience, result.AbilityPoints, result.Gauge);
                 Ff7CharacterState actor = settled.Progress.Characters.Single(character => character.Id == member.Character.Id);
                 earned.Add(slot, new BattleMemberReward(checked((int)(actor.Experience - member.Character.Experience)), actor.Level - member.Character.Level, []));
                 next = next with { Ff7 = settled };
@@ -122,6 +131,20 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
                 updated = AwardEight(updated, results, earned);
             }
             settledDocument = document! with { Characters = GameplaySaveCharacters.Capture(updated) };
+            settledDocument = CrossoverBattleVitalsSettlement.ApplyDrawDiscoveries(settledDocument, [.. discoveries]);
+            if (shotItems is { HasSettledChanges: true } inventory)
+            {
+                CrossoverGuestItemInventory restored = inventory.Restore(document!.Economy, shotRequest, eight.Keys.ToArray(), shotTick);
+                settledDocument = settledDocument with { Economy = settledDocument.Economy with { Items = restored.Slots } };
+            }
+            if (slotsGlobal != null && settledDocument.Progression is { } progression && progression.Clocks.GlobalRandom != slotsGlobal)
+            {
+                settledDocument = settledDocument with { Progression = progression with { Clocks = progression.Clocks with { GlobalRandom = slotsGlobal } } };
+            }
+            if (limitLearning is { HasChanges: true } learned)
+            {
+                settledDocument = CrossoverBattleVitalsSettlement.ApplyLimitLearning(document!, settledDocument, learned, learned.EncounterId, eight.Values.Select(kit => (int)kit.CharacterId).ToArray());
+            }
             next = CrossoverSaveAdapter.WithFf8(next, settledDocument);
         }
         // Publish both source worlds together. Menu and result repaints never run settlement.
@@ -130,9 +153,14 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         field.Clear();
         working = null;
         encounter = null;
+        limitLearning = null;
+        shotItems = null;
+        slotsGlobal = null;
         seven.Clear();
         eight.Clear();
         summoned.Clear();
+        discoveries.Clear();
+        exhausted.Clear();
         return earned;
     }
 

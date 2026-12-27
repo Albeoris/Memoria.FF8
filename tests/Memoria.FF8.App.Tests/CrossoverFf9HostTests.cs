@@ -13,6 +13,25 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverFf9HostTests
 {
+    internal static void SelectGuestOrder(Ff9Battle target, Func<BattleGuestCommand, bool> match)
+    {
+        void Press(int button)
+        {
+            target.Tick(new FieldInput(button));
+            target.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        for (int i = 0; i < target.Choices.Count && (target.SelectedGuestCommand is not { } ability || !match(ability)); i++)
+        {
+            Press(0x40);
+        }
+        Assert.NotNull(target.SelectedGuestCommand);
+        Assert.True(match(target.SelectedGuestCommand));
+        Press(Ff9Session.ConfirmButton);
+        Assert.True(target.ChoosingTarget);
+        Press(Ff9Session.ConfirmButton);
+    }
+
     [Fact]
     public void SharedMasksRoundTripWithoutGivingUnknownBitsNewMeanings()
     {
@@ -132,14 +151,14 @@ public sealed class CrossoverFf9HostTests
         Assert.False(limit.Spend!.Invoke());
         for (int i = 0; i < 10 && !limit.Visible(); i++)
         {
-            guest.EnemyDamage!.Invoke(guest.Stats.MaxHp / 2, guest.Stats.MaxHp);
+            guest.Gauge!.ReceiveHit(guest.Stats.MaxHp / 2, guest.Stats.MaxHp, 0, () => throw new InvalidOperationException());
         }
         Assert.True(limit.Visible());
         Assert.Null(limit.UnavailableReason);
         Assert.True(limit.Spend());
         Assert.False(limit.Visible());
-        guest.EnemyDamage!.Invoke(guest.Stats.MaxHp / 2, guest.Stats.MaxHp);
-        visitors.Settle([new(0, guest.Stats.Hp, guest.Stats.Mp, 0, 0, 0)], false);
+        guest.Gauge!.ReceiveHit(guest.Stats.MaxHp / 2, guest.Stats.MaxHp, 0, () => throw new InvalidOperationException());
+        visitors.Settle([new(0, guest.Stats.Hp, guest.Stats.Mp, 0, 0, 0) { Gauge = guest.Gauge.Current }], false);
         Assert.True(visitors.Current.Ff7!.Progress.Characters[0].NativeRecord[15] > 0);
         Assert.Equal(0, saved.Progress.Characters[0].NativeRecord[15]);
     }
@@ -295,25 +314,6 @@ public sealed class CrossoverFf9HostTests
         NativeCharacterVitals afterSummon = CrossoverSaveAdapter.ReadFf8(provider.Current).RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
         Assert.Equal(3, afterSummon.GetMagicCount(row, 1));
         Assert.True(afterSummon.Records[row].GuardianForceCompatibility![2] < result.Records[row].GuardianForceCompatibility![2]);
-
-        static void SelectGuestOrder(Ff9Battle target, Func<BattleGuestCommand, bool> match)
-        {
-            void Press(int button)
-            {
-                target.Tick(new FieldInput(button));
-                target.Tick();
-            }
-            Press(Ff9Session.MenuButton);
-            for (int i = 0; i < target.Choices.Count && (target.SelectedGuestCommand is not { } ability || !match(ability)); i++)
-            {
-                Press(0x40);
-            }
-            Assert.NotNull(target.SelectedGuestCommand);
-            Assert.True(match(target.SelectedGuestCommand));
-            Press(Ff9Session.ConfirmButton);
-            Assert.True(target.ChoosingTarget);
-            Press(Ff9Session.ConfirmButton);
-        }
 
         int UseItem(int program, int recipient)
         {

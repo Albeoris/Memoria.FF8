@@ -10,6 +10,13 @@ public sealed partial class BattleHudController
     private int magicCastCount = 1;
     private bool magicCastCountSelected;
     private readonly List<string> selectedMagicTargets = [];
+    private (BattleSpellSelection Spell, string Target)? firstSpell;
+
+    private void ClearMagicSelection()
+    {
+        selectedMagicTargets.Clear();
+        firstSpell = null;
+    }
 
     public int MagicCastCount => magicCastCount;
     internal BattleWaitInteraction WaitInteraction => BattleMenuInteraction.Read(SelectingTarget, SelectingAction, SelectedCommand == BattleAbility.Magic && magicCastCountSelected, SelectingNativeSlots);
@@ -19,7 +26,7 @@ public sealed partial class BattleHudController
         session.PublishWaitInteraction(WaitInteraction);
     }
     private bool CanGroupMagic => SelectingTarget && SelectedCommand == BattleAbility.Magic && SelectedAction is { } spell &&
-        SelectedActor?.MagicPoints?.CanGroup(spell.Id, magicCastCount) == true;
+        SelectedActor?.MagicPoints is { } pool && (firstSpell is { } first ? pool.CanPair(first.Spell, new(spell.Id, true)) : pool.CanGroup(spell.Id, pool.CanPair(spell.Id) ? 1 : magicCastCount));
     internal string? GroupMagicHint => CanGroupMagic ? MagicConfirmBindingHint + " · " + (groupMagic ? SystemText("battle.ui.magic.single", "Single target") : SystemText("battle.ui.magic.group", "Group")) : null;
     public bool CanConfirmMagicTargets => SelectingTarget && SelectedCommand == BattleAbility.Magic && selectedMagicTargets.Count > 0;
     public string MagicConfirmBindingHint { get; set; } = new KeyboardInput().BindingPrompt(ControlAction.Card);
@@ -75,7 +82,7 @@ public sealed partial class BattleHudController
 
     private void ChangeMagicCastCount(int direction)
     {
-        if (SelectedActor is not { } actor || SelectedAction is not { } action)
+        if (firstSpell.HasValue || SelectedActor is not { } actor || SelectedAction is not { } action)
         {
             return;
         }
@@ -101,7 +108,7 @@ public sealed partial class BattleHudController
     private void BeginMagicTargetSelection(BattleCombatant actor)
     {
         selectedMagicTargets.Clear();
-        if (SelectedCommand == BattleAbility.Magic && SelectedAction is { } action)
+        if (firstSpell == null && SelectedCommand == BattleAbility.Magic && SelectedAction is { } action)
         {
             IReadOnlyList<int> choices = session.GetPlayerMagicCastCounts(actor.Id, action.Id);
             magicCastCount = BattleMagicMenu.ResolveCastCount(choices, magicCastCount, magicCastCountSelected);
@@ -113,6 +120,19 @@ public sealed partial class BattleHudController
         if (SelectedCommand != BattleAbility.Magic || magicCastCount == 1)
         {
             return true;
+        }
+        if (magicCastCount == 2 && SelectedActor?.MagicPoints is { } pool && SelectedAction is { } choice && pool.CanPair(choice.Id))
+        {
+            if (firstSpell.HasValue)
+            {
+                return true;
+            }
+            firstSpell = (new(choice.Id, groupMagic && CanGroupMagic), target.Id);
+            SelectingTarget = false;
+            groupMagic = false;
+            SetSystemMessage(() => FormatSystemText("battle.ui.magic.second", "{0} • Choose a second spell.", ChoiceLabel(choice)));
+            SoundRequested?.Invoke(MenuSound.Confirm);
+            return false;
         }
         selectedMagicTargets.Add(target.Id);
         if (selectedMagicTargets.Count < magicCastCount)
@@ -127,6 +147,17 @@ public sealed partial class BattleHudController
     private BattleInput WithMagicTargets(BattleInput input)
     {
         input = input with { GroupMagic = groupMagic && CanGroupMagic };
+        if (firstSpell is { } first)
+        {
+            return input with
+            {
+                TargetId = first.Target,
+                ActionId = first.Spell.Id,
+                GroupMagic = first.Spell.Group,
+                MagicTargets = [first.Target, input.TargetId!],
+                SecondSpell = new(input.ActionId, input.GroupMagic)
+            };
+        }
         return selectedMagicTargets.Count == 0 ? input : input with { TargetId = selectedMagicTargets[0], MagicTargets = selectedMagicTargets.ToImmutableArray() };
     }
 }

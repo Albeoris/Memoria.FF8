@@ -12,6 +12,14 @@ internal sealed record CrossoverGuestDrawPolicy([property: JsonRequired] BattleD
     [JsonIgnore]
     public int MaximumQuantity => NativeBattleDrawRules.MaximumQuantity(Rules?.Quantity, Bonus);
 
+    public int Quantity(CrossoverFf8BattleKit kit, NativeCharacterVitals vitals, int sourceLevel, int spellResistance, int slotResistance, int random)
+    {
+        BattleDrawQuantityRule? rule = Rules?.Quantity;
+        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && vitals.Records[kit.RecordRow].Junction.GuardianForceAssignments.Contains(gf);
+        int quantity = NativeBattleDrawRules.Quantity(kit.Level, sourceLevel, kit.Stats.Magic, spellResistance, slotResistance, random, rule, assignedGuardianForce);
+        return quantity > 0 ? Math.Min(100, quantity + Bonus) : 0;
+    }
+
     public void Validate()
     {
         if (Bonus is < 0 or > 100)

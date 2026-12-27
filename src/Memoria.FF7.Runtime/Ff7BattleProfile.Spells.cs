@@ -8,7 +8,7 @@ public static partial class Ff7BattleProfile
     public static SpellTemplate? DescribeSpell(Ff7BattleAttack attack)
     {
         Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(attack);
-        if (action.TargetsMagicPoints || action.UsePhysicalStats || attack.AdditionalEffect != byte.MaxValue || (attack.TargetFlags & 0x80) != 0)
+        if (action.TargetsMagicPoints || action.UsePhysicalStats || attack.AdditionalEffect != byte.MaxValue)
         {
             return null;
         }
@@ -63,6 +63,7 @@ public static partial class Ff7BattleProfile
         bool revival = action.RequiresKnockedOutTarget || record != null && Ff7NativeBattleActionResolver.IsRevival(record);
         int power = action.Power;
         int rate = mask == 0 ? 0 : record == null ? 100 : StatusChance(record.StatusChange);
+        CombatFraction? fraction = null;
         CombatOperation operation;
         if (revival)
         {
@@ -82,7 +83,8 @@ public static partial class Ff7BattleProfile
             operation = damage;
             if (operation is CombatOperation.MaximumHpFraction or CombatOperation.CurrentHpFraction)
             {
-                power = power * 100 / 32;
+                fraction = new(power, 32);
+                power = fraction.Value.Of(100);
                 rate = Math.Min(100, (int)action.Accuracy);
             }
             else if (operation == CombatOperation.FixedDamage)
@@ -92,6 +94,7 @@ public static partial class Ff7BattleProfile
         }
         return new CombatContact(new(operation, Elements(elements), conditions), Targets(flags, revival), power, rate)
         {
+            Fraction = fraction,
             Accuracy = action.Accuracy,
             ForceCritical = action.ForceCritical,
             Physical = action.UsePhysicalStats,

@@ -48,6 +48,7 @@ public sealed partial class Ff9Session
         int slot = member.Slot;
         return new CombatGaugeRules(new CombatGauge(checked((byte)member.Trance), false), ReceiveHit, Spend, gauge => BattleTrance.Exit(gauge.Value, gauge.Active), gauge => clear ? gauge with { Active = false } : gauge)
         {
+            ActiveCondition = CombatCondition.Trance,
             WeaponPower = (gauge, conditions, power) => gauge.Active
                 ? BattleTrance.Weapon(slot, (conditions & (CombatCondition.Mini | CombatCondition.Berserk)) == 0 ? BattleTrance.Boost(power) : power)
                 : power

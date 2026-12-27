@@ -63,7 +63,9 @@ public sealed partial class Ff9Session : IEventHost
         return Ff9Battle.LearnedSpells(Catalog, member, trance, HighSpellCost, null);
     }
 
-    public bool CanSteal(PartyMember member, bool trance) => Ff9Battle.ActiveCommands(Catalog, member, trance).Contains(2);
+    private const int StealCommand = 2;
+    public string StealName => FieldMessages.PlainText(resources.CommandNames[StealCommand]);
+    public bool CanSteal(PartyMember member, bool trance) => Ff9Battle.ActiveCommands(Catalog, member, trance).Contains(StealCommand);
 
     public FieldResources Field { get; private set; }
     public string MapName => State.MapNameMessage is int message

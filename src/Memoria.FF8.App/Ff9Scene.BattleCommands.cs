@@ -9,6 +9,45 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
+    private void DrawBattleInteraction(IBattleGuestInteraction interaction, KeyboardInput keyboard, Rectangle bounds)
+    {
+        HudViewport viewport = new(bounds);
+        BattleMenuFrame frame = resources.BattleCommands.Commands;
+        DrawMenuFrame(viewport, frame);
+        HudLabel title = frame.Captions[0];
+        DrawHudLabel(viewport, title, default, $"{interaction.Name}   {interaction.Value}", Color.White);
+        if (interaction is IBattleInteractionHints prompts)
+        {
+            int line = 0;
+            foreach (string hint in prompts.Hints(keyboard))
+            {
+                DrawHudLabel(viewport, title, new Point2(0, -title.Bounds.Size.Y * ++line), hint, Color.LightBlue);
+            }
+            return;
+        }
+        if (interaction is IBattleGuestChoice choice)
+        {
+            string choices = $"{keyboard.BindingHint(ControlAction.Cancel)} ↩";
+            if (choice.CanCycle)
+            {
+                choices = $"{keyboard.BindingHint(ControlAction.Card)} ↻   {choices}";
+            }
+            if (interaction.AcceptsInput)
+            {
+                choices = $"{keyboard.BindingHint(ControlAction.Confirm)} OK   {choices}";
+            }
+            DrawHudLabel(viewport, title, new Point2(0, -title.Bounds.Size.Y * 2), choices, interaction.Warning ? Color.Red : Color.LightBlue);
+            return;
+        }
+        string controls = keyboard.BindingHint(ControlAction.Card);
+        if (interaction.RequiresMenu)
+        {
+            controls = $"{keyboard.BindingHint(ControlAction.Menu)} + {controls}";
+        }
+        string action = interaction.Warning ? "×" : interaction.AcceptsInput ? controls : "…";
+        DrawHudLabel(viewport, title, new Point2(0, -title.Bounds.Size.Y * 2), action, interaction.Warning ? Color.Red : Color.LightBlue);
+    }
+
     private void DrawBattleCommands(Ff9Battle battle, GameProgress progress, KeyboardInput keyboard, Rectangle bounds, int gap, string confirm, string cancel)
     {
         HudViewport viewport = new(bounds);
@@ -57,7 +96,7 @@ internal sealed partial class Ff9Scene
             general.Draw(batch, "cursor_hand_choice", new Rectangle(bounds.Left + (int)anchor.X - 4 * gap, bounds.Top + (int)anchor.Y - gap, 4 * gap, 2 * gap));
         }
 
-        string action = battle.SelectedGuestCommand?.Name ?? ActionName(progress, battle.SelectedAction, battle.SelectedAbility);
+        string action = battle.SelectedGuestCommand?.DisplayName ?? ActionName(progress, battle.SelectedAction, battle.SelectedAbility);
         string back = shortcut ? FieldMessages.PlainText(resources.CommandNames[4]) : "↩";
         string hint = $"{confirm}  {action}     {cancel}  {back}";
         if (battle.MenuSwitchTarget?.Member is { } next)
@@ -182,7 +221,7 @@ internal sealed partial class Ff9Scene
             }
 
             Color? color = selected == i ? Color.White : null;
-            DrawHudLabel(viewport, list.Name, origin, choice.Guest?.Name ?? ActionName(progress, choice.Kind, choice.Ability), color);
+            DrawHudLabel(viewport, list.Name, origin, choice.Guest?.DisplayName ?? ActionName(progress, choice.Kind, choice.Ability), color);
             int cost = items ? battle.AvailableItemCount(choice.Ability) : choice.Guest?.Stock != null && choice.Cost == 0 ? choice.Guest.Stock() : choice.Cost;
             string label = choice.Guest?.CompletionHpCost != null ? $"{cost} HP" : cost.ToString(CultureInfo.InvariantCulture);
             DrawHudLabel(viewport, list.Cost, origin, label, color);

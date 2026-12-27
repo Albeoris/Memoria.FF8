@@ -4,6 +4,8 @@ namespace Memoria.FF7.Runtime;
 
 public static partial class Ff7BattleProfile
 {
+    public static CombatProfile Profile => new(Conditions, AvailableElements);
+
     public static ConditionMap Conditions { get; } = new(
         (Ff7NativeBattleActionResolver.Death, CombatCondition.Death),
         (Ff7NativeBattleActionResolver.Sleep, CombatCondition.Sleep),
@@ -85,7 +87,9 @@ public static partial class Ff7BattleProfile
             (uint)Conditions.Write(value.OnHit), (uint)Conditions.Write(value.Prevented), (uint)Conditions.Write(value.Initial), (uint)Conditions.Write(value.Permanent), null);
     }
 
-    public static CombatElement Elements(ushort mask) => mask == ushort.MaxValue ? CombatElement.None : (CombatElement)(mask & 0x1FF);
+    public const CombatElement AvailableElements = (CombatElement)0x1FF;
 
-    public static ushort Elements(CombatElement mask) => (ushort)((int)mask & 0x1FF);
+    public static CombatElement Elements(ushort mask) => mask == ushort.MaxValue ? CombatElement.None : (CombatElement)mask & AvailableElements;
+
+    public static ushort Elements(CombatElement mask) => (ushort)(mask & AvailableElements);
 }

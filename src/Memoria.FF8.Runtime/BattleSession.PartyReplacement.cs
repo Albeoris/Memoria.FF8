@@ -37,6 +37,25 @@ public sealed partial class BattleSession
         }
         RetainPhysicalAiLocals(actor);
         actor.BindRosterSlot(null);
+        if (actor.MagicPoints is null)
+        {
+            magicVitals = SaveDepartingResident(vitals, actor, change);
+        }
+        PartyOccupancyChanges = PartyOccupancyChanges.Add(change);
+        StopTurnAdvance();
+        if (bind is not null && dispatch is not null)
+        {
+            pendingPartyReplacements = pendingPartyReplacements.Add(bind);
+            SetNativeBattleClockActive(false);
+            process.CommitDispatch(dispatch);
+        }
+        process.RefreshPartyRosterUi();
+        Log("Ejected", null, actor.Id, 0, $"{actor.Name} leaves battle.");
+    }
+
+    private static NativeCharacterVitals SaveDepartingResident(NativeCharacterVitals vitals, BattleCombatant actor, BattlePartyOccupancyChange change)
+    {
+        byte outgoing = change.OutgoingRow;
         NativeCharacterVital[] records = vitals.Records.ToArray();
         ushort hp = checked((ushort)actor.HumanHitPoints);
         NativeCharacterVital saved = records[outgoing];
@@ -52,17 +71,20 @@ public sealed partial class BattleSession
             DeathCount = actor.NativeDeathCount,
             GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray()
         };
-        magicVitals = vitals with { Records = records };
-        PartyOccupancyChanges = PartyOccupancyChanges.Add(change);
-        StopTurnAdvance();
-        if (bind is not null && dispatch is not null)
+        return vitals with { Records = records };
+    }
+
+    internal static bool CanEnterAsReplacement(NativeCharacterVital saved, BattleCombatantDefinition candidate, ushort? releasedStatus)
+    {
+        if ((saved.MemberFlags & 1) == 0)
         {
-            pendingPartyReplacements = pendingPartyReplacements.Add(bind);
-            SetNativeBattleClockActive(false);
-            process.CommitDispatch(dispatch);
+            return false;
         }
-        process.RefreshPartyRosterUi();
-        Log("Ejected", null, actor.Id, 0, $"{actor.Name} leaves battle.");
+        if (releasedStatus is ushort status)
+        {
+            return (status & 1) == 0;
+        }
+        return candidate.MagicPoints is null ? (saved.Status & 1) == 0 : candidate.CurrentHp > 0 && (candidate.NativeStatus0 & 1) == 0;
     }
 
     private byte? SelectPartyReplacement(NativeCharacterVitals vitals, byte outgoing)
@@ -76,7 +98,8 @@ public sealed partial class BattleSession
         for (byte row = 0; row < NativeCharacterVitals.NativeRecordCount; row++)
         {
             NativeCharacterVital saved = vitals.Records[row];
-            if (row == outgoing || vitals.CombatParty.Contains(row) || (saved.MemberFlags & 1) == 0 || (saved.Status & 1) != 0 || !definition.PartyReplacementCandidates.ContainsKey(row) ||
+            if (row == outgoing || vitals.CombatParty.Contains(row) || !definition.PartyReplacementCandidates.TryGetValue(row, out BattleCombatantDefinition? candidate) ||
+                !CanEnterAsReplacement(saved, candidate, byId.GetValueOrDefault(candidate.Id)?.NativeStatus0) ||
                 allies.Any(actor => actor.Slot is not null && actor.MagicRecordId == row) || pendingPartyReplacements.Any(pending => pending.Change.IncomingRow == row))
             {
                 continue;
@@ -163,7 +186,8 @@ public sealed partial class BattleSession
 
     private void InitializePartyReplacementActor(BattleCombatant actor, BattleCombatantDefinition source, NativeCharacterVital saved)
     {
-        BattleCombatant initial = CreateCombatant(source with
+        // The guest actor remains in the battle roster while its story slot is vacant.
+        BattleCombatant initial = CreateCombatant(actor.MagicPoints is null ? source with
         {
             CurrentHp = saved.HitPoints.Minimum,
             NativeStatus0 = saved.Status,
@@ -173,6 +197,13 @@ public sealed partial class BattleSession
             NativeKillCount = saved.KillCount,
             NativeDeathCount = saved.DeathCount,
             GuardianForceCompatibility = saved.GuardianForceCompatibility
+        } : source with
+        {
+            CurrentHp = actor.HumanHitPoints,
+            NativeStatus0 = actor.NativeStatus0,
+            NativeRetainedStatusBits = 0,
+            NativeKillCount = actor.NativeKillCount,
+            NativeDeathCount = actor.NativeDeathCount
         });
         initial.BindRosterSlot(actor.Slot, bindNative: actor.NativeActorIndex.HasValue);
         initial.LastNativeAction = new(0, null, null, null, null, 0);

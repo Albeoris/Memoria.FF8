@@ -6,7 +6,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverAppearance
 {
-    private Func<CrossoverMotion, long, CrossoverActorMesh> Ff8FieldCharacter(int character)
+    private Func<CrossoverPose, CrossoverActorMesh> Ff8FieldCharacter(int character)
     {
         var (_, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character, ff8Save?.Progression?.FieldContinuation?.Actors);
         FieldModel model = target with { Animations = Ff8!.ResolveNativeFieldClips(entry, target) };
@@ -33,15 +33,15 @@ internal sealed partial class CrossoverAppearance
         Matrix4x4 basis = Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateRotationX(MathF.PI / 2);
         float height = CrossoverActorMesh.Measure(model.Pose(0, 0).Select(vertex => Vector3.Transform(vertex, basis)));
         CrossoverActorMesh mesh = new(surfaces.Select(surface => surface.Part).ToArray(), height);
-        return (motion, frame) =>
+        return pose =>
         {
-            int clip = motion switch
+            int clip = pose.Motion switch
             {
                 CrossoverMotion.Running when model.Animations.Count > 2 => 2,
                 CrossoverMotion.Walking or CrossoverMotion.Running when model.Animations.Count > 1 => 1,
                 _ => 0
             };
-            Vector3[] posed = model.Pose(clip, frame % model.Animations[clip].Frames.Count);
+            Vector3[] posed = model.Pose(clip, pose.Index(model.Animations[clip].Frames.Count));
             foreach ((CrossoverActorPart part, int[] vertices) in surfaces)
             {
                 for (int i = 0; i < vertices.Length; i++)

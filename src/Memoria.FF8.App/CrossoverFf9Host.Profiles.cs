@@ -41,7 +41,12 @@ internal sealed partial class CrossoverFf9Host
         PartyMember stats = SevenStats(member);
         stats.Status = (int)CrossoverFf9Affinity.NineStatuses(equipment.InitialStatuses);
         List<BattleGuestCommand> commands = [];
-        commands.AddRange(member.Limits().Select(limit => SevenLimit(member, limit)));
+        BattleGuestGauge? gauge = null;
+        if (member.LimitRules is { } rules)
+        {
+            gauge = new(rules);
+            commands.AddRange(member.Limits().Select(limit => SevenLimit(member, limit, gauge)));
+        }
         commands.AddRange(member.ReadSpells().Select(spell => SevenSpell(member, spell)));
         Ff7BattlePlayerStats player = member.BattleStats;
         foreach (byte grant in sheet.GrantedCommands.Distinct())
@@ -57,8 +62,8 @@ internal sealed partial class CrossoverFf9Host
         return new BattleGuest(member.Name, stats, commands)
         {
             WeaponCommand = primary == Ff7BattleCommand.Attack && link.Effects == 0 ? null : SevenCommand(member, player, primary),
-            EnemyDamage = member.TakeEnemyHit,
-            KnockedOut = member.KnockOut,
+            Modifiers = member.Modifiers,
+            Gauge = gauge,
             Elements = new BattleElementDefense(CrossoverFf9Affinity.NineElements(equipment.NullElements), CrossoverFf9Affinity.NineElements(equipment.AbsorbElements), CrossoverFf9Affinity.NineElements(equipment.HalfElements), CrossoverFf9Affinity.NineElements(equipment.WeakElements)),
             WeaponElements = CrossoverFf9Affinity.NineElements(sheet.WeaponAttackElements),
             WeaponStatuses = (BattleCondition)CrossoverFf9Affinity.NineStatuses(equipment.AttackStatuses),
@@ -92,12 +97,13 @@ internal sealed partial class CrossoverFf9Host
         };
     }
 
-    private BattleGuest FromEight(int slot, CrossoverFf8BattleKit kit, BattleAssets? resources)
+    private BattleGuest FromEight(int slot, CrossoverFf8BattleKit kit, BattleAssets? resources, FF9.Resources.BattleResources? scene = null, BattlePattern? formation = null)
     {
         BattlePlayerStats sheet = kit.Stats;
         PartyMember stats = EightStats(kit, working!.Records[kit.RecordRow]);
         stats.Status = (int)CrossoverFf9Affinity.FromEight(kit.Statuses.Saved, kit.Statuses.Battle);
         List<BattleGuestCommand> commands = [];
+        Action<BattleGuestSelection, int>? ready = null;
         if (resources != null)
         {
             NativePocketStationState? pocket = document!.Progression?.Collections.PocketStation is { } saved
@@ -108,7 +114,15 @@ internal sealed partial class CrossoverFf9Host
                 : null;
             foreach (CrossoverGuestAbility ability in CrossoverGuestAbilityCatalog.Read(resources, working!, kit, null, 0, DrawPolicy, limits, pocket))
             {
-                commands.Add(EightAbility(kit, ability, resources));
+                if (ability.Command != 6 || scene == null)
+                {
+                    commands.Add(EightAbility(kit, ability, resources));
+                }
+            }
+            if (scene != null && formation != null)
+            {
+                AddDrawCommands(commands, kit, resources, scene, formation);
+                ready = AddLimits(commands, kit, resources, scene.Id);
             }
         }
         Dictionary<BattleCondition, int> resistances = [];
@@ -131,7 +145,8 @@ internal sealed partial class CrossoverFf9Host
         {
             CanGainExperience = kit.Level < working!.MaximumCharacterLevel,
             SeparateAbilityPointRecipients = true,
-            Reproject = () => FromEight(slot, eight[slot], null),
+            Ready = ready,
+            Reproject = () => FromEight(slot, eight[slot], null) with { Ready = ready },
             Elements = Defense(sheet.ElementDefenses),
             ElementPercent = (element, status) => ElementPercent(sheet.ElementDefenses, element, status),
             WeaponElements = Ff9BattleProfile.Elements(Ff8BattleProfile.Elements((byte)sheet.ElementAttack)),

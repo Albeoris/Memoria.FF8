@@ -42,6 +42,9 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     internal readonly record struct Command(BattleActionKind Kind, int Slot, int TargetMask, int Ability, int CommandId = 0, bool ShortSummon = false)
     {
+        // Guest battles have no live snapshot contract. The source order belongs only to this turn.
+        [System.Text.Json.Serialization.JsonIgnore]
+        public BattleGuestCommand? GuestOrder { get; init; }
         public byte CurseElement { get; init; }
         public bool MeteorMiss { get; init; }
         public bool Reaction => CommandId is 49 or 50 or 51 or 52;
@@ -65,7 +68,6 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _progress = progress;
         _catalog = catalog;
         _guestProvider = guests;
-        _abilities = BindGuestAbilities(guests);
         _program = EventProgram.Parse(resources.Script);
         _random = progress.Random;
         if (seed is int initial)
@@ -97,6 +99,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         bool preemptive = StartType == BattleStartType.Preemptive;
 
         BattlePattern formation = resources.Scene.Patterns[PatternIndex];
+        _abilities = BindGuestAbilities(guests, formation);
         Rewards.AbilityPoints = checked((int)formation.AbilityPoints);
 
         if (progress.Party.Slots.Length != 4)
@@ -241,6 +244,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         // A direct simulation step (including a headless resume) leaves the camera.
         entryStage = EntryStage.None;
+        if (TickGuestInteraction(input))
+        {
+            return;
+        }
         TickStances();
         _progress.TickTimer(Ff9Session.FieldTicksPerBattleTick);
         if (_messageDuration > 0)
@@ -252,15 +259,18 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             }
         }
 
-        CheckEscape(input.Buttons);
-        int pressed = input.Buttons & ~_previousButtons;
-        if (Dialog is { } dialog)
+        if (ActiveSeries == null)
         {
-            TickDialog(dialog, pressed);
-        }
-        else if (ReadySlot is int slot)
-        {
-            SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z), input.Buttons);
+            CheckEscape(input.Buttons);
+            int pressed = input.Buttons & ~_previousButtons;
+            if (Dialog is { } dialog)
+            {
+                TickDialog(dialog, pressed);
+            }
+            else if (ReadySlot is int slot)
+            {
+                SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z), input.Buttons);
+            }
         }
 
         _previousButtons = input.Buttons;
@@ -268,6 +278,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         AdvanceGuestCharge();
         TickCommand();
+        if (_interaction != null)
+        {
+            return;
+        }
         TickSequence();
         TickCamera();
 
@@ -438,7 +452,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         int? current = ReadySlot;
         foreach (BattleUnit unit in Units)
         {
-            int rate = unit.Has(BattleCondition.Haste) ? NormalAtbRate * 3 / 2 : unit.Has(BattleCondition.Slow) ? NormalAtbRate * 2 / 3 : NormalAtbRate;
+            int rate = StatusRate((BattleCondition)unit.Status);
             TickStatuses(unit, rate);
 
             if (!unit.Charging || unit.Queued)
@@ -462,6 +476,12 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             }
             else if (!_awaitingSummon && !_readyOrder.Contains(unit.Slot))
             {
+                if (unit.AutomaticAbility is int ability)
+                {
+                    QueueAutomaticOrder(unit, ability);
+                    continue;
+                }
+                unit.Guest?.Ready?.Invoke(new BattleGuestSelection(unit, Units, 0, _random.Byte), Frame);
                 _readyOrder.Add(unit.Slot);
             }
         }

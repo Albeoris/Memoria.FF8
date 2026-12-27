@@ -1,4 +1,6 @@
-﻿namespace Memoria.FF8.Runtime;
+using Memoria.Battle;
+
+namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
@@ -31,7 +33,7 @@ public sealed partial class BattleSession
         return (power + (weapon?.AddPower ?? 0), action);
     }
 
-    private (int Damage, bool Blocked) ReadNativePercentageDamage(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, int power, int level)
+    private (int Damage, bool Blocked) ReadNativePercentageDamage(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, int power, int level, CombatContact? source = null)
     {
         NativeBattleDamagePreparation? rules = definition.NativeDamagePreparation;
         if (BlocksPercentageDamage(target))
@@ -40,9 +42,11 @@ public sealed partial class BattleSession
         }
         bool maximum = action.AttackType == 20 || (!actor.IsPlayer && rules?.MaximumHp.Any(rule => rule.AttackType == action.AttackType && (NativeSavedStatusBits(actor) & rule.CasterSavedStatus) != 0) == true);
         int hitPoints = maximum ? target.MaximumHp : target.CurrentHp;
-        int damage = action.AttackType == 20
-            ? unchecked(level * hitPoints) / ((action.PowerModifier ?? 0) - (action.LevelModifier ?? 0) + 100)
-            : unchecked(power * hitPoints) / 16;
+        int damage = source is { Effect.Operation: CombatOperation.CurrentHpFraction or CombatOperation.MaximumHpFraction }
+            ? (source.Fraction ?? new CombatFraction(source.Power, 100)).Of(hitPoints)
+            : action.AttackType == 20
+                ? unchecked(level * hitPoints) / ((action.PowerModifier ?? 0) - (action.LevelModifier ?? 0) + 100)
+                : unchecked(power * hitPoints) / 16;
         return (rules?.ApplyPercentageResistance(damage, action.AttackType, NativeSavedStatusBits(target), !target.IsPlayer) ?? damage, false);
     }
     private bool BlocksPercentageDamage(BattleCombatant target)

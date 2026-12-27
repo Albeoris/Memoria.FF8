@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
@@ -13,6 +14,8 @@ internal sealed partial class BattleScenePresentation
 {
     private readonly BattleAssets? assets;
     private readonly CrossoverFf8Motions motions;
+    private readonly NativeBattleCommandVariant[] variants = [];
+    private readonly ConditionalWeakTable<NativeBattleGraphicsResource, Dictionary<CrossoverMotion, (byte? Pose, int? Contact)>> guestClips = new();
     private readonly NativeBattleEffectTextureSource? recordingEffectTextures;
     private readonly Func<NativeBattlePcUiIconResources>? recordingIcons;
     private BattleRenderer.NativeModelTexturePublication? modelTexturePublication;
@@ -68,6 +71,7 @@ internal sealed partial class BattleScenePresentation
             throw new NotSupportedException("A battle scene requires its installed stage identity.");
         }
         this.assets = assets;
+        variants = definition.NativeCommandVariants ?? [];
         if (!definition.NativeCommandSequences.IsDefaultOrEmpty)
         {
             motions = new CrossoverFf8Motions(definition.NativeCommandSequences);
@@ -191,22 +195,57 @@ internal sealed partial class BattleScenePresentation
             return source;
         }
         Dictionary<string, CrossoverBattleBody> mapped = [];
-        BattleActorModels actorModels = session.Presentation!.Graphics.ActorModels;
+        BattlePresentationProcess presentation = session.Presentation!;
+        BattleActorModels actorModels = presentation.Graphics.ActorModels;
         foreach (NativeBattlePreparedActor actor in prepared.Actors)
         {
             if (!actor.IsPlayer || actor.GuardianFormVisual.HasValue || !provider.HasCharacter(actor.ModelId))
             {
                 continue;
             }
-            if (actorModels.TryGet(new BattlePartyActorModel(new(actor.Id)), out NativeBattleGraphicsModel? model) && model.GeometryWorldMatrix is { } world && model.GeometryBounds52 is { } bounds && bounds.Maximum.Y > bounds.Minimum.Y)
+            BattlePartyActorModel owner = new(new(actor.Id));
+            if (actorModels.TryGet(owner, out NativeBattleGraphicsModel? model) && model.GeometryWorldMatrix is { } world && model.GeometryBounds52 is { } bounds && bounds.Maximum.Y > bounds.Minimum.Y)
             {
-                bool fallen = session.Combatants.Any(combatant => combatant.Id == actor.Id && !combatant.IsAlive);
-                CrossoverMotion motion = !fallen && session.Outcome == BattleOutcome.Victory && NativeBattleVictoryResources.IsVictoryPose(model) ? CrossoverMotion.Victory : motions.Motion(model.Sequence, fallen);
-                CrossoverActorMesh mesh = provider.Sample(actor.ModelId, motion, motion == CrossoverMotion.Battle ? prepared.Frame : model.SequenceFrame);
+                BattleCombatant combatant = session.Combatants.Single(item => item.Id == actor.Id);
+                CrossoverMotion motion = combatant.IsAlive && session.Outcome == BattleOutcome.Victory && NativeBattleVictoryResources.IsVictoryPose(model) ? CrossoverMotion.Victory : motions.Motion(model.Sequence, !combatant.IsAlive);
+                CrossoverPose pose = GuestPose(presentation, owner, model, motion, prepared.Frame);
+                if (pose.Motion is CrossoverMotion.Attack or CrossoverMotion.Cast or CrossoverMotion.Item && session.ActiveAction is { } action && action.ActorId == actor.Id)
+                {
+                    CrossoverMotion gesture = action switch
+                    {
+                        { Ability: BattleAbility.Technique } => CrossoverMotions.Technique(combatant.Technique(action.ActionId)),
+                        { NativeQueuedCommand: CrossoverFf8Motions.MugCommand } => CrossoverMotion.Mug,
+                        { NativeQueuedCommand: byte command } when variants.Any(rule => rule.Kind == NativeBattleCommandVariantKind.Theft && rule.Command == command) => CrossoverMotion.Steal,
+                        _ => pose.Motion
+                    };
+                    pose = pose with { Motion = gesture };
+                }
+                CrossoverActorMesh mesh = provider.Sample(actor.ModelId, pose with { Trance = combatant.Gauge?.Active == true });
                 mapped.Add(actor.Id, CrossoverBattleBody.Capture(mesh, world, bounds));
             }
         }
         return source with { AppearanceBodies = mapped };
+    }
+
+    private CrossoverPose GuestPose(BattlePresentationProcess presentation, BattlePartyActorModel owner, NativeBattleGraphicsModel model, CrossoverMotion motion, long frame)
+    {
+        if (motion.Loops() || motion == CrossoverMotion.Victory || model.SequenceState is not { PoseFrame114: byte current, PoseLimit115: byte count } state || count == 0)
+        {
+            return new(motion, motion.Loops() ? frame : model.SequenceFrame);
+        }
+        NativeBattleGraphicsResource resource = presentation.ReadPartyMotionResource(owner);
+        var clips = guestClips.GetOrCreateValue(resource);
+        if (!clips.TryGetValue(motion, out var clip))
+        {
+            clip = motions.Clip(resource, motion);
+            clips.Add(motion, clip);
+        }
+        // The script can select separate approach and retreat clips. Only the delivery clip owns the strike.
+        if (state.Pose != clip.Pose)
+        {
+            return motion == CrossoverMotion.Knockout ? new(motion, model.SequenceFrame) : new(CrossoverMotion.Battle, frame);
+        }
+        return new(motion, Math.Max(0, current - 1), count, clip.Contact);
     }
 
     internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)

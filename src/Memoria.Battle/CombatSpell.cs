@@ -14,7 +14,36 @@ public enum CombatOperation
     FixedDamage
 }
 
-public readonly record struct SpellEffect(CombatOperation Operation, CombatElement Elements = default, CombatCondition Conditions = default);
+public readonly record struct SpellEffect(CombatOperation Operation, CombatElement Elements = default, CombatCondition Conditions = default)
+{
+    public string? Incompatibility(CombatProfile host)
+    {
+        // A cure can clear the subset that exists in this world. An attack must preserve every applied condition.
+        if (Operation == CombatOperation.Remove ? (Conditions & host.Conditions.Supported) == 0 : (Conditions & ~host.Conditions.Supported) != 0)
+        {
+            return "This status has no counterpart in this world.";
+        }
+        bool fraction = Operation is CombatOperation.MaximumHpFraction or CombatOperation.CurrentHpFraction;
+        if ((Elements & ~host.Elements) != 0 && !(fraction && Elements == CombatElement.Gravity))
+        {
+            return "This element has no counterpart in this world.";
+        }
+        return null;
+    }
+}
+
+/// <summary>Project only effects that the receiving rules can express without adding new status or element identities.</summary>
+public readonly record struct CombatProfile(ConditionMap Conditions, CombatElement Elements)
+{
+    public SpellEffect? Project(SpellEffect effect)
+    {
+        if (effect.Incompatibility(this) != null)
+        {
+            return null;
+        }
+        return effect with { Conditions = effect.Conditions & Conditions.Supported, Elements = effect.Elements & Elements };
+    }
+}
 
 public readonly record struct SpellTemplate(SpellEffect Effect, int Power);
 
@@ -51,12 +80,12 @@ public sealed record CombatSpell(string Name, int Cost, SpellTemplate Template, 
     }
 
     /// <summary>Separate the selected command from the host record used to execute it.</summary>
-    public static IEnumerable<(CombatSpell Source, T Host, int Slot)> BindCommands<T>(IEnumerable<CombatSpell> learned, IEnumerable<T> catalog, Func<T, SpellTemplate?> describe, Func<T, int> identity, Func<int, IEnumerable<int>> additionalSlots)
+    public static IEnumerable<(CombatSpell Source, T Host, int Slot)> BindCommands<T>(IEnumerable<CombatSpell> learned, IEnumerable<T> catalog, Func<T, SpellTemplate?> describe, Func<T, int> identity, Func<int, IEnumerable<int>> additionalSlots, CombatProfile profile)
     {
         T[] templates = catalog.ToArray();
         HashSet<int> reserved = templates.Select(identity).ToHashSet();
         HashSet<int> assigned = [];
-        foreach ((CombatSpell spell, T template) in Bind(learned, templates, describe, reuseTemplates: true))
+        foreach ((CombatSpell spell, T template) in Bind(learned, templates, describe, profile))
         {
             int slot = identity(template);
             if (!assigned.Add(slot))
@@ -71,7 +100,7 @@ public sealed record CombatSpell(string Name, int Cost, SpellTemplate Template, 
         }
     }
 
-    public static IEnumerable<(CombatSpell Source, T Host)> Bind<T>(IEnumerable<CombatSpell> learned, IEnumerable<T> catalog, Func<T, SpellTemplate?> describe, bool reuseTemplates = false)
+    public static IEnumerable<(CombatSpell Source, T Host)> Bind<T>(IEnumerable<CombatSpell> learned, IEnumerable<T> catalog, Func<T, SpellTemplate?> describe, CombatProfile? profile = null)
     {
         var available = catalog.Select(entry => (Entry: entry, Template: describe(entry)))
             .Where(item => item.Template.HasValue)
@@ -79,11 +108,16 @@ public sealed record CombatSpell(string Name, int Cost, SpellTemplate Template, 
 
         foreach (var group in learned.GroupBy(spell => spell.Template.Effect))
         {
-            var tiers = available[group.Key].GroupBy(item => item.Template!.Value.Power)
+            SpellEffect? projected = profile is { } hostProfile ? hostProfile.Project(group.Key) : group.Key;
+            if (projected == null)
+            {
+                continue;
+            }
+            var tiers = available[projected.Value].GroupBy(item => item.Template!.Value.Power)
                 .OrderBy(tier => tier.Key).Select(tier => new Queue<T>(tier.Select(item => item.Entry))).ToArray();
             foreach (CombatSpell spell in group)
             {
-                if (reuseTemplates && tiers.Length > 0 && spell.Rank >= 0)
+                if (profile.HasValue && tiers.Length > 0 && spell.Rank >= 0)
                 {
                     if (spell.Rank < tiers.Length || spell.Contact?.Effect == spell.Template.Effect && spell.Template.Effect.Operation is CombatOperation.Damage or CombatOperation.Heal)
                     {

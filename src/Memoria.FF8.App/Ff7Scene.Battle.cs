@@ -738,7 +738,7 @@ internal sealed partial class Ff7Scene
 
     internal static BattleMenuGroup HostBattleMenuGroup((Ff7BattleCommand Command, string Name) category, Ff7BattleCommandOption[] options)
     {
-        bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill or Ff7BattleCommand.Item or Ff7BattleCommand.Summon or Ff7BattleCommand.ControlledEnemy or Ff7BattleCommand.Throw or Ff7BattleCommand.Coin || category.Command == Ff7BattleCommand.Limit && options.Length > 1;
+        bool submenu = category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill or Ff7BattleCommand.Item or Ff7BattleCommand.Summon or Ff7BattleCommand.ControlledEnemy or Ff7BattleCommand.Throw or Ff7BattleCommand.Coin || category.Command is Ff7BattleCommand.Limit or Ff7BattleCommand.Technique && options.Length > 1;
         string name = !submenu && options.Length == 1 ? options[0].DisplayName ?? category.Name : category.Name;
         return new(category, name, submenu, options);
     }
@@ -878,6 +878,10 @@ internal sealed partial class Ff7Scene
             return null;
         }
 
+        if (title.ActorSlot is int caster && battle.VisitorCommandName(caster, title.Command, title.Argument) is { } name)
+        {
+            return name;
+        }
         return title switch
         {
             { Command: 0x20, Argument: var slot } => battle.SceneAttackName(slot),
@@ -1035,11 +1039,14 @@ internal sealed partial class Ff7Scene
         }
         else if (battle.Action is { } action && action.Command.ActorSlot == slot)
         {
-            motion = (Ff7BattleCommand)action.Command.CommandId switch
+            motion = Ff7BattleSession.UsesWeaponDamage(action.Command.CommandId) ? CrossoverMotion.Attack : (Ff7BattleCommand)action.Command.CommandId switch
             {
-                Ff7BattleCommand.Attack => CrossoverMotion.Attack,
-                Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill or Ff7BattleCommand.Summon => CrossoverMotion.Cast,
-                Ff7BattleCommand.Item => CrossoverMotion.Item,
+                Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill => CrossoverMotion.Cast,
+                Ff7BattleCommand.Summon => CrossoverMotion.Summon,
+                Ff7BattleCommand.Steal => CrossoverMotion.Steal,
+                Ff7BattleCommand.Item => (action.Command.TargetMask & 15) == 0 ? CrossoverMotion.Throw : CrossoverMotion.Item,
+                Ff7BattleCommand.Coin or Ff7BattleCommand.Throw => CrossoverMotion.Throw,
+                Ff7BattleCommand.Technique when battle.PerformingTechnique is { } technique => CrossoverMotions.Technique(technique),
                 _ => CrossoverMotion.Battle
             };
             if (motion != CrossoverMotion.Battle)
@@ -1055,8 +1062,7 @@ internal sealed partial class Ff7Scene
         {
             Slot = slot,
             PartyCharacter = slot < 3 ? actor.Identity : null,
-            Motion = motion,
-            MotionFrame = motionFrame,
+            GuestPose = new(motion, motionFrame, Trance: actor.VisitorGauge?.Active == true),
             ModelModifiers = battle.ActorModelOutput(slot)
         };
     }

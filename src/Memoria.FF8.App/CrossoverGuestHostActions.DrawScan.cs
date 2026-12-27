@@ -207,10 +207,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     private int DrawQuantity(Ff7ResolvedEnemyExtension source, Ff7EnemyDrawSlot slot, BattleActionDefinition spell, int random)
     {
-        BattleDrawQuantityRule? rule = encounter.DrawPolicy.Rules?.Quantity;
-        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && encounter.Working.Records[kit.RecordRow].Junction.GuardianForceAssignments.Contains(gf);
-        int quantity = NativeBattleDrawRules.Quantity(kit.Level, source.Level, kit.Stats.Magic, spell.DrawResist, slot.Resistance, random, rule, assignedGuardianForce);
-        return quantity > 0 ? Math.Min(100, quantity + encounter.DrawPolicy.Bonus) : 0;
+        return encounter.DrawPolicy.Quantity(kit, encounter.Working, source.Level, spell.DrawResist, slot.Resistance, random);
     }
 
     internal bool KnowsDrawMagic(byte magic) => encounter.KnowsMagic(magic);

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Collections.Immutable;
 using Memoria.Battle;
 
 namespace Memoria.FF8.Runtime;
@@ -58,6 +59,7 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
 {
     public GameplayTuning Tuning { get; init; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, int> TechniqueDebits { get; init; } = ImmutableDictionary<int, int>.Empty;
     public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
     public bool SuppressCharacterExperience { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -98,6 +100,24 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
     public System.Collections.Immutable.ImmutableSortedDictionary<int, BattleEnemyRosterSource>? AddedEnemySources { get; init; }
     public System.Collections.Immutable.ImmutableArray<BattlePartyOccupancyChange> PartyOccupancyChanges { get; init; } = [];
 
+    [JsonIgnore]
+    public IReadOnlySet<byte> DepartedPartyRows
+    {
+        get
+        {
+            HashSet<byte> departed = [];
+            foreach (BattlePartyOccupancyChange change in PartyOccupancyChanges)
+            {
+                departed.Add(change.OutgoingRow);
+                if (change.IncomingRow is byte incoming)
+                {
+                    departed.Remove(incoming);
+                }
+            }
+            return departed;
+        }
+    }
+
     public void Validate()
     {
         if (Encounter is null)
@@ -105,6 +125,10 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
             throw new InvalidDataException("Battle outcome requires its observed encounter occurrence.");
         }
         Encounter.Validate();
+        if (TechniqueDebits is null || TechniqueDebits.Any(pair => pair.Key < 0 || pair.Value <= 0))
+        {
+            throw new InvalidDataException("A technique debit requires a valid inventory entry and a positive quantity.");
+        }
         if (EnemyVariants is { } variants)
         {
             if (variants.Selections is null || variants.Selections.Keys.Any(model => model is < 0 or > 239) || variants.Random is null)
@@ -208,15 +232,7 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
             throw new InvalidDataException("Invalid factual battle outcome or persistent effect operands.");
         }
         EncounterTerminal?.Validate(this);
-        HashSet<byte> departed = [];
-        foreach (BattlePartyOccupancyChange change in PartyOccupancyChanges)
-        {
-            departed.Add(change.OutgoingRow);
-            if (change.IncomingRow is byte incoming)
-            {
-                departed.Remove(incoming);
-            }
-        }
+        IReadOnlySet<byte> departed = DepartedPartyRows;
         bool partyCanAct = Party.Any(member => !departed.Contains(member.Row) && (member.StatusAfter & 5) == 0);
         if (Outcome == BattleOutcome.Victory && EncounterTerminal is null && !partyCanAct || Outcome == BattleOutcome.Defeat && partyCanAct)
         {

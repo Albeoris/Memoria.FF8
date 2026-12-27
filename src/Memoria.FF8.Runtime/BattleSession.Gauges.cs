@@ -25,7 +25,8 @@ public sealed partial class BattleSession
 {
     private static CombatCondition GaugeConditions(BattleCombatant actor)
     {
-        return Ff8BattleProfile.Conditions.Read(Ff8BattleProfile.Pack(NativeSavedStatusBits(actor), NativeBattleStatusBits(actor)));
+        CombatCondition conditions = Ff8BattleProfile.Conditions.Read(Ff8BattleProfile.Pack(NativeSavedStatusBits(actor), NativeBattleStatusBits(actor)));
+        return actor.Gauge?.Active == true ? conditions | actor.SourceDefinition.GaugeRules!.ActiveCondition : conditions;
     }
 
     internal void UpdateDamageGauge(BattleCombatant? source, BattleCombatant target, int damage)
@@ -44,11 +45,33 @@ public sealed partial class BattleSession
         }
     }
 
-    private static void CompleteGaugeCommand(BattleCombatant actor, BattleActionPresentation command)
+    private void CompleteGaugeCommand(BattleCombatant actor, BattleActionPresentation command, int completed = 1)
     {
+        if (command.Ability == BattleAbility.Technique)
+        {
+            BattleTechnique technique = actor.Technique(command.ActionId);
+            if (technique.Stock is { } stock)
+            {
+                techniqueInventory = techniqueInventory.Spend(stock);
+            }
+            if (technique.Cost != 0)
+            {
+                actor.SpendTechniquePoints(technique.Cost);
+            }
+            if (technique.ConsumesGauge)
+            {
+                actor.RestoreGauge(actor.SourceDefinition.GaugeRules!.Consume!(actor.Gauge!.Value));
+                return;
+            }
+        }
         if (actor.Gauge is { Active: true } current && actor.SourceDefinition.GaugeRules is { } rules)
         {
-            actor.RestoreGauge(rules.Spend(current, command.MagicCasts is { IsDefaultOrEmpty: false, Length: 2 }));
+            bool paired = command.MagicCasts is { IsDefaultOrEmpty: false, Length: 2 } && actor.MagicPoints?.CanPair(command.ActionId) == true;
+            for (int cast = 0; cast < completed && current.Active; cast++)
+            {
+                current = rules.Spend(current, paired);
+            }
+            actor.RestoreGauge(current);
         }
     }
 }

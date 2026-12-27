@@ -9,17 +9,11 @@ internal sealed record CrossoverGuestSearchPreparation(byte Item, NativeCrtRando
 
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloSupport, IFf7BattleGuestAutomaticSupport
 {
-    private byte sourceBattleFlagsKnownMask = byte.MaxValue;
     private readonly Lazy<LiveMenuCatalog> supportNames;
     private CrossoverGuestSearchPreparation? preparedSearch;
 
     public byte AutomaticSupportCooldown => assets.ReadNativeSupportRules().Cooldown;
     public bool HasOccupiedGuestSummon => encounter.GuardianCharge is not null;
-
-    internal void BindAutomaticSupportFlags(byte knownMask)
-    {
-        sourceBattleFlagsKnownMask = knownMask;
-    }
 
     public Ff7BattleGuestSupportSelection? SelectAutomaticSupport(Ff7BattleSession battle, Ff7BattleGuestSupportStage stage, bool gilgameshUsed, bool summonOccupied, Func<byte> nextRandomByte)
     {
@@ -78,7 +72,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
             saved |= 0x100;
         }
         CrossoverGuestHostActions? guest = encounter.GuestAt(slot);
-        byte learned = hasGuardian && (sourceBattleFlagsKnownMask & 0x10) != 0 && (flags & 0x10) == 0 && guest?.CanUseLimitFamily(BattleLimitFamily.Combine) == true
+        byte learned = hasGuardian && NativeBattleLimitRules.AllowsAngelo(flags, sourceBattleFlagsKnownMask) && guest?.CanUseLimitFamily(BattleLimitFamily.Combine) == true
             ? checked((byte)((guest.originLimitProgress?.AngeloFlags ?? 0) & 15)) : (byte)0;
         if (encounter.Items is null)
         {
@@ -106,7 +100,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAngeloS
 
     public Ff7BattleGuestReaction? SelectAngeloSupport(uint hitPoints, uint maximumHp, ushort savedStatuses, uint battleStatuses)
     {
-        if (!encounter.GuardianProgress.AllowsAutomaticSummon(encounter.Working, GuardianAutoSummon.Angelo) || !CanUseLimitFamily(BattleLimitFamily.Combine) || (sourceBattleFlags & 0x10) != 0 || originLimitProgress is not { } learned ||
+        if (!encounter.GuardianProgress.AllowsAutomaticSummon(encounter.Working, GuardianAutoSummon.Angelo) || !CanUseLimitFamily(BattleLimitFamily.Combine) || !NativeBattleLimitRules.AllowsAngelo(sourceBattleFlags, sourceBattleFlagsKnownMask) || originLimitProgress is not { } learned ||
             !HasAcquiredSupportGuardian)
         {
             return null;

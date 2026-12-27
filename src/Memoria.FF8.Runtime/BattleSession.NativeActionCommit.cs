@@ -34,6 +34,45 @@ public sealed partial class BattleSession
         }
     }
 
+    private BattleAttackCommand? PrepareFollowUp(BattleCombatant actor, BattleActionPresentation source, IEnumerable<ExpandedBattleContact> contacts)
+    {
+        if (source.Ability == BattleAbility.Technique && actor.Gauge?.Active == true && actor.Technique(source.ActionId).Jump is { Repeat: true })
+        {
+            return new(actor.Id, source.TargetId, source.TargetRequest, source.Ability, source.ActionId)
+            {
+                NativeAction = source.NativeAction,
+                NativeQueuedCommand = source.NativeQueuedCommand
+            };
+        }
+        return NeedsWeaponFollowUp(actor, source) ? PrepareWeaponFollowUp(actor, contacts) : null;
+    }
+
+    private static bool NeedsWeaponFollowUp(BattleCombatant actor, BattleActionPresentation source)
+    {
+        return source.Ability switch
+        {
+            BattleAbility.Technique => actor.Technique(source.ActionId).FollowWithWeapon,
+            BattleAbility.Magic => !source.FreeNativeMagic && actor.MagicPoints?.Spells.GetValueOrDefault(source.ActionId)?.FollowWithWeapon == true,
+            _ => false
+        };
+    }
+
+    private BattleAttackCommand? PrepareWeaponFollowUp(BattleCombatant actor, IEnumerable<ExpandedBattleContact>? contacts)
+    {
+        if (contacts == null || !actor.IsAlive || actor.NativeAttack == null)
+        {
+            return null;
+        }
+        // Keep the paid cast's recipients. A later replacement or revival must not attract the strike.
+        BattleCombatant[] targets = contacts.Select(contact => contact.RecipientId).Distinct().Select(GetActor).Where(target => target.IsActive && target.IsAlive && !target.Untargetable).ToArray();
+        if (targets.Length == 0)
+        {
+            return null;
+        }
+        BattleTargetRequest request = new(new BattleTargetSelection.Explicit(targets.Select(TargetActorReference)), BattleTargetEligibility.Living, false, BattleTargetReplacement.None);
+        return new(actor.Id, targets[0].Id, request) { NativeQueuedCommand = 1 };
+    }
+
     private void QueueNativeReaction(BattleCombatant actor, int stage)
     {
         if (stage is not (2 or 3))

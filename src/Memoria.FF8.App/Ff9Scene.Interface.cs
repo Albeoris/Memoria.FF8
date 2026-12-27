@@ -152,6 +152,11 @@ internal sealed partial class Ff9Scene
         DrawCountdown(bounds, size);
         DrawImpacts(battle, bounds);
         DrawPartyHud(battle, bounds);
+        if ((battle.Interaction ?? battle.ActiveSeries) is { } interaction)
+        {
+            DrawBattleInteraction(interaction, keyboard, bounds);
+            return;
+        }
 
         if ((battle.Message ?? battle.BattleMessage) is { } message)
         {

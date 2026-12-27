@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -10,18 +11,27 @@ public interface IBattleGuestProvider
     PartyMember? FieldMember(int storySlot);
     void SetFieldVitals(int storySlot, int hp, int mp, int status);
     BattleGuest? Enter(PartyMember story);
+    BattleGuest? Enter(PartyMember story, BattleResources resources, BattlePattern formation) => Enter(story);
     IReadOnlyDictionary<int, BattleMemberReward> Settle(IReadOnlyList<BattleGuestResult> results, bool victory);
 }
 
-public sealed record BattleGuestResult(int StorySlot, int Hp, int Mp, BattleCondition Status, int Experience, int AbilityPoints);
+public sealed record BattleGuestResult(int StorySlot, int Hp, int Mp, BattleCondition Status, int Experience, int AbilityPoints)
+{
+    public CombatGauge? Gauge { get; init; }
+}
 
 public sealed record BattleGuestLinks(int Casts = 1, Func<int, int>? ScaleDamage = null, Func<int, int, int, (int Hp, int Mp)>? Absorb = null);
 
 public sealed record BattleGuestCharge(Func<int> Duration, Func<BattleUnit, int, int?> Step, Func<int, bool> AbsorbDamage);
 
+/// <summary>Source operations can finish the turn themselves or prepare an ordinary host contact.</summary>
+public readonly record struct BattleGuestOperation(bool Complete, string? Message = null, BattleGuestLinks? Links = null);
+
 public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Cost, BattleCondition Statuses = 0, string? UnavailableReason = null)
 {
     public BattleAttack? Presentation { get; init; }
+    public Func<string>? MenuLabel { get; init; }
+    public string DisplayName => MenuLabel?.Invoke() ?? Name;
     public int Contacts { get; init; } = 1;
     public bool RandomTarget { get; init; }
     public bool RequiresReach { get; init; }
@@ -36,16 +46,26 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
     public Func<int, int, int>? MagicDamage { get; init; }
     /// <summary>Upper bound for HP damage to one target at this contact. Null uses the host's normal limit.</summary>
     public int? DamageLimit { get; init; }
+    public CombatFraction? Fraction { get; init; }
+    internal bool AlwaysHits { get; init; }
     internal int? FixedDamage { get; init; }
     public BattleCondition RequiredCondition { get; init; }
     public BattleCondition ConsumedCondition { get; init; }
     public bool ChangesStats { get; init; }
     public Func<bool>? Available { get; init; }
+    public Func<IReadOnlyList<BattleUnit>, bool>? HasSource { get; init; }
+    public Func<BattleGuestSelection, BattleGuestOperation>? Execute { get; init; }
+    public Func<BattleGuestSelection, BattleGuestCommand?>? AutomaticTurn { get; init; }
     public Func<bool>? Visible { get; init; }
     public Func<int, int>? CompletionHpCost { get; init; }
     public Func<bool, BattleGuestLinks>? ActivateLinks { get; init; }
     public BattleGuestCharge? Charge { get; init; }
-    public Func<Func<int>, BattleGuestCommand>? SelectContact { get; init; }
+    public bool SelectOwnTargets { get; init; }
+    public Func<BattleUnit, bool>? CanTarget { get; init; }
+    public Func<IReadOnlyList<BattleUnit>, BattleUnit>? PickSingle { get; init; }
+    public Func<BattleGuestSelection, BattleGuestCommand?>? SelectContact { get; init; }
+    public Func<BattleGuestSelection, BattleGuestCommand?>? NextContact { get; init; }
+    public Func<IBattleGuestInteraction?>? BeginInteraction { get; init; }
     public Action? Completed { get; init; }
     public Action? DefeatedTarget { get; init; }
     public IReadOnlyList<BattleGuestCommand> FollowUps { get; init; } = [];
@@ -57,9 +77,10 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
 
 public sealed record BattleGuest(string Name, PartyMember Stats, IReadOnlyList<BattleGuestCommand> Spells)
 {
+    public CombatModifiers Modifiers { get; init; }
     public BattleGuestCommand? WeaponCommand { get; init; }
-    public Action<int, int>? EnemyDamage { get; init; }
-    public Action? KnockedOut { get; init; }
+    public BattleGuestGauge? Gauge { get; init; }
+    public Action<BattleGuestSelection, int>? Ready { get; init; }
     public BattleElementDefense Elements { get; init; } = new(0, 0, 0, 0);
     public Func<int, BattleCondition, int?>? ElementPercent { get; init; }
     public byte WeaponElements { get; init; }
@@ -137,6 +158,8 @@ public sealed partial class Ff9Battle
         public readonly BattleGuestLinks Links = links;
         public readonly Queue<BattleGuestCommand> Pending = new();
         public BattleGuestCommand Current = command;
+        public IBattleGuestSeries? Series;
+        public Func<BattleGuestSelection, BattleGuestCommand?>? Next;
         public int ResolvedTargets;
         public BattleGuestLinks? ActiveLinks => Current.UseWeapon && !ReferenceEquals(Current, Command) ? null : Links;
     }
@@ -153,11 +176,11 @@ public sealed partial class Ff9Battle
         {
             return null;
         }
-        BattleGuestCommand? ability = _guestCommands.GetValueOrDefault(command.Ability);
+        BattleGuestCommand? ability = command.GuestOrder ?? _guestCommands.GetValueOrDefault(command.Ability);
         return _guestCast is { } cast && cast.Slot == command.Slot && ReferenceEquals(cast.Command, ability) ? cast.Current : ability;
     }
 
-    private BattleAttack[] BindGuestAbilities(IBattleGuestProvider? provider)
+    private BattleAttack[] BindGuestAbilities(IBattleGuestProvider? provider, BattlePattern formation)
     {
         if (provider == null)
         {
@@ -166,7 +189,7 @@ public sealed partial class Ff9Battle
         List<BattleAttack> abilities = [.. _catalog.Abilities];
         foreach (int slot in _progress.Party.Slots)
         {
-            if ((uint)slot >= _progress.Party.Members.Length || provider.Enter(_progress.Party.Members[slot]) is not { } guest)
+            if ((uint)slot >= _progress.Party.Members.Length || provider.Enter(_progress.Party.Members[slot], Resources, formation) is not { } guest)
             {
                 continue;
             }
@@ -189,14 +212,40 @@ public sealed partial class Ff9Battle
     {
         return spell.UnavailableReason == null && actor.Mp >= spell.Cost && spell.Visible?.Invoke() != false && spell.Stock?.Invoke() is not <= 0 && spell.Available?.Invoke() != false &&
             (spell.RequiredCondition == 0 || actor.Has(spell.RequiredCondition)) &&
-            (spell.Charge == null || _charging == null) &&
+            (spell.Charge == null || _charging == null) && spell.HasSource?.Invoke(Units) != false &&
             ((spell.Attack.Category & 2) == 0 || !actor.Has(BattleCondition.Silence) && !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic));
     }
 
-    private bool CommitGuestCommand(BattleUnit actor, BattleGuestCommand spell, int targets)
+    private void QueueAutomaticOrder(BattleUnit actor, int ability)
     {
-        bool grouped = !spell.RandomTarget && System.Numerics.BitOperations.PopCount((uint)targets) > 1;
-        if (!CanCastGuest(actor, spell) || spell.RequiresReach && targets > 15 && CannotReach(actor) || grouped && spell.GroupUses?.Invoke() is <= 0 || spell.Spend?.Invoke() == false)
+        BattleGuestSelection context = new(actor, Units, 0, _random.Byte);
+        BattleGuestCommand? next = _guestCommands[ability].AutomaticTurn!(context);
+        if (next == null)
+        {
+            QueueForcedAttack(actor);
+            return;
+        }
+        int targets = context.Targets(next);
+        PrepareOrder(actor);
+        _commands.Enqueue(new Command(BattleActionKind.Spell, actor.Slot, targets, ability, GuestMagic) { GuestOrder = next });
+    }
+
+    private bool CommitGuestCommand(BattleUnit actor, BattleGuestCommand spell, Command order)
+    {
+        int targets = order.TargetMask;
+        if (!CanCastGuest(actor, spell))
+        {
+            return false;
+        }
+        BattleGuestSelection selection = new(actor, Units, targets, _random.Byte);
+        BattleGuestCommand? selected = spell.SelectContact != null ? spell.SelectContact(selection) : spell;
+        if (selected == null || selected.UnavailableReason != null)
+        {
+            return false;
+        }
+        int chosen = selected.SelectOwnTargets ? selection.Targets(selected) : targets;
+        bool grouped = !selected.RandomTarget && System.Numerics.BitOperations.PopCount((uint)chosen) > 1;
+        if (chosen == 0 || (spell.RequiresReach || selected.RequiresReach) && chosen > 15 && CannotReach(actor) || grouped && spell.GroupUses?.Invoke() is <= 0 || spell.Spend?.Invoke() == false)
         {
             return false;
         }
@@ -207,6 +256,16 @@ public sealed partial class Ff9Battle
         if (spell.ConsumedCondition != 0)
         {
             RemoveStatuses(actor, (uint)spell.ConsumedCondition);
+        }
+        if (spell.AutomaticTurn != null)
+        {
+            actor.AutomaticAbility = order.Ability;
+            return true;
+        }
+        BattleGuestOperation operation = spell.Execute?.Invoke(selection) ?? default;
+        if (operation.Message != null)
+        {
+            SetBattleText(operation.Message, 3);
         }
         if (spell.ChangesStats)
         {
@@ -220,9 +279,13 @@ public sealed partial class Ff9Battle
                 }
             }
         }
-        BattleGuestLinks links = spell.ActivateLinks?.Invoke(grouped) ?? new();
-        BattleGuestCommand selected = spell.SelectContact?.Invoke(() => _random.Byte()) ?? spell;
-        _guestCast = new GuestCast(actor.Slot, spell, targets, links) { Current = selected };
+        if (operation.Complete)
+        {
+            spell.Completed?.Invoke();
+            return true;
+        }
+        BattleGuestLinks links = operation.Links ?? spell.ActivateLinks?.Invoke(grouped) ?? new();
+        _guestCast = new GuestCast(actor.Slot, spell, targets, links) { Current = selected, Next = selected.NextContact };
         for (int cast = 0; cast < links.Casts; cast++)
         {
             for (int i = cast == 0 ? 1 : 0; i < selected.Contacts; i++)
@@ -247,9 +310,31 @@ public sealed partial class Ff9Battle
             return false;
         }
         BattleUnit actor = Unit(order.Slot);
-        while (_pendingResult == null && actor.CanAct && cast.Pending.TryDequeue(out BattleGuestCommand? step))
+        while (_pendingResult == null && actor.CanAct)
         {
-            int targets = SelectTargets(cast.Targets, step.Attack.TargetsDead, step.Retarget);
+            BattleGuestSelection selection = new(actor, Units, cast.Targets, _random.Byte);
+            bool newStep = false;
+            if (!cast.Pending.TryDequeue(out BattleGuestCommand? step))
+            {
+                if (cast.Next?.Invoke(selection) is not { } nextStep)
+                {
+                    if (cast.Series is { } series && series.Resume(selection))
+                    {
+                        Performance = null;
+                        _interaction = new InteractionWindow(series, order with { TargetMask = cast.Targets }, 0, null);
+                        return true;
+                    }
+                    break;
+                }
+                newStep = true;
+                cast.Next = nextStep.NextContact;
+                step = nextStep;
+                for (int i = 1; i < step.Contacts; i++)
+                {
+                    cast.Pending.Enqueue(step);
+                }
+            }
+            int targets = step.SelectOwnTargets ? selection.Targets(step) : SelectTargets(cast.Targets, step.Attack.TargetsDead, step.Retarget);
             if (targets == 0)
             {
                 continue;
@@ -265,7 +350,7 @@ public sealed partial class Ff9Battle
                 targets = RandomTarget(targets);
             }
             Command next = OfferCover(order with { TargetMask = targets }, step.Attack);
-            StartPerformance(next, actor, step.Attack.Program, ReflectSpell(next.TargetMask, step.Attack));
+            StartContact(next, actor, step.Attack.Program, ReflectSpell(next.TargetMask, step.Attack), newStep);
             return true;
         }
         if (actor.Alive && cast.Command.CompletionHpCost is { } charge)
@@ -298,7 +383,10 @@ public sealed partial class Ff9Battle
                 int slot = unit.Member!.Slot;
                 BattleMemberReward? reward = Rewards.Members.GetValueOrDefault(slot);
                 bool grantsAp = reward != null || Rewards.Paid && !unit.Expelled && unit.Guest!.SeparateAbilityPointRecipients;
-                results.Add(new BattleGuestResult(slot, unit.Hp, unit.Mp, unit.GuestExitStatus ?? (BattleCondition)unit.Status, reward?.Experience ?? 0, grantsAp ? Rewards.AbilityPoints : 0));
+                results.Add(new BattleGuestResult(slot, unit.Hp, unit.Mp, unit.GuestExitStatus ?? (BattleCondition)unit.Status, reward?.Experience ?? 0, grantsAp ? Rewards.AbilityPoints : 0)
+                {
+                    Gauge = unit.Guest!.Gauge?.Current
+                });
             }
             foreach ((int slot, BattleMemberReward reward) in _guestProvider!.Settle(results, Rewards.Paid))
             {

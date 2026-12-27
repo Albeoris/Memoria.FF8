@@ -21,6 +21,7 @@ internal sealed partial class Ff7Scene
     private Ff7EnemyExtensionCatalog enemyExtensionCatalog = Ff7EnemyExtensionCatalog.Empty;
     private Ff7GuestBalance? guestBalance;
     private bool RequiresGuestBalance => MixedCombatEnabled || suspendedGuests.HasPayload && envelope.Ff8GuestsInFf7.Length != 0;
+    private bool HasVisitingMonsterCommands => MixedCombatEnabled || envelope.MappingsFor(SessionGame.Ff7, SessionGame.Ff9).Length != 0;
 
     internal void ConfigureEnemyIntegrationMods(string? modsDirectory, ModDirectories? modLocations)
     {
@@ -59,7 +60,8 @@ internal sealed partial class Ff7Scene
         Ff7EnemyIntegrationContext integration = envelope.EnemyIntegration ?? new();
         ModRuntime? mods = enemyIntegrationMods;
         bool needRules = RequiresGuestBalance && guestBalance is null;
-        if (mods is not null && (mods.SetFf7BridgeEnemyIntegration(RequiresGuestBalance || integration.EnteredFromFf8 && integration.Preference == Ff7EnemyIntegrationPreference.Automatic) || initialLoad || needRules))
+        bool automatic = integration.Preference == Ff7EnemyIntegrationPreference.Automatic && (integration.EnteredFromFf8 || HasVisitingMonsterCommands);
+        if (mods is not null && (mods.SetFf7BridgeEnemyIntegration(RequiresGuestBalance || automatic) || initialLoad || needRules))
         {
             PublishEnemyIntegration(mods, needRules);
         }
@@ -101,7 +103,7 @@ internal sealed partial class Ff7Scene
         {
             active = enemyExtensionCatalog;
         }
-        else if (MixedCombatEnabled)
+        else if (MixedCombatEnabled || HasVisitingMonsterCommands && integration.Preference == Ff7EnemyIntegrationPreference.Automatic)
         {
             active = integration.Preference == Ff7EnemyIntegrationPreference.Automatic ? enemyExtensionCatalog.MonsterActionsOnly() : enemyExtensionCatalog.GuestRewardsOnly();
         }
@@ -202,9 +204,9 @@ internal sealed partial class Ff7Scene
         {
             return "Enemy integration is enabled for the next encounter.";
         }
-        if (integration.Preference == Ff7EnemyIntegrationPreference.Automatic && MixedCombatEnabled && enemyExtensionCatalog.HasMonsterActions)
+        if (integration.Preference == Ff7EnemyIntegrationPreference.Automatic && HasVisitingMonsterCommands && enemyExtensionCatalog.HasMonsterActions)
         {
-            return "Card and Devour are enabled for the next mixed encounter.";
+            return "Monster interactions are enabled for the next mixed encounter.";
         }
         return "Enemy integration is disabled for the next encounter.";
     }

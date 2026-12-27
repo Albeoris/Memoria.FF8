@@ -66,7 +66,7 @@ public sealed partial class BattleSession
             //486A10 returns FF on the last debit;485610 then skips the affinity loop.
             if (actor.MagicPoints is not null)
             {
-                actor.SpendMagicPoints(spell, command.TargetRequest.Selection is BattleTargetSelection.SideGroup);
+                actor.SpendMagicPoints(command.ActionId, command.TargetRequest.Selection is BattleTargetSelection.SideGroup);
                 return false;
             }
             if (command.Ability == BattleAbility.Magic && UsesBloodMagic(actor.Id))

@@ -105,6 +105,7 @@ public sealed partial class BattleSession
         NativeItemStock[] initialItems = this.definition.NativeItemInventory ?? ExpandItemStocks(this.definition.Items);
         ValidateNativeItemInventory(initialItems);
         nativeItems = initialItems.ToArray();
+        techniqueInventory = new TechniqueInventory(this.definition.Combatants.Concat(this.definition.PartyReplacementCandidates.Values).SelectMany(actor => actor.Techniques));
         foreach (BattleGuardianForceVital gf in this.definition.GuardianForces)
         {
             if (gf.Id is < 0 or >= NativeCharacterVitals.MaximumGuardianForceCount || gf.Acquired && gf.HitPoints > gf.MaximumHitPoints || !guardianForces.TryAdd(gf.Id, gf))
@@ -278,7 +279,7 @@ public sealed partial class BattleSession
     {
         foreach (BattleAttackCommand command in actions)
         {
-            if (!IsHeldByNativeRearFacing(command))
+            if (!IsHeldCommand(command))
             {
                 return true;
             }
@@ -374,7 +375,7 @@ public sealed partial class BattleSession
             CompleteBattleIfNeeded();
             return 0;
         }
-        HashSet<string> waiting = combatants.Where(actor => IsNativeBattleCapable(actor) && !actor.Suspended && (!actor.IsBusy || guardianForceCasts.ContainsKey(actor.Id) && (actor.NativeCombatantFlags & 0x400) == 0) && !actor.IsReady).Select(actor => actor.Id).ToHashSet(StringComparer.Ordinal);
+        HashSet<string> waiting = combatants.Where(actor => IsNativeBattleCapable(actor) && !actor.Suspended && (!actor.IsBusy || actor.AirborneTicks.HasValue || guardianForceCasts.ContainsKey(actor.Id) && (actor.NativeCombatantFlags & 0x400) == 0) && !actor.IsReady).Select(actor => actor.Id).ToHashSet(StringComparer.Ordinal);
         if (waiting.Count == 0)
         {
             return 0;
@@ -501,7 +502,7 @@ public sealed partial class BattleSession
             NativeExamTimer = NativeExamTimer,
             Outcome = Outcome,
             DebugOutcome = DebugOutcome,
-            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { Gauge = actor.Gauge, MagicPoints = actor.MagicPoints?.Current, GroupMagicUses = actor.MagicPoints?.GroupUses, MagicUses = actor.MagicPoints?.Uses, MagicRepeatUses = actor.MagicPoints?.RepeatUses, NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, AutoReviveState = actor.AutoReviveState, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
+            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { Gauge = actor.Gauge, AirborneTicks = actor.AirborneTicks, MagicPoints = actor.MagicPoints?.Current, GroupMagicUses = actor.MagicPoints?.GroupUses, MagicUses = actor.MagicPoints?.Uses, MagicRepeatUses = actor.MagicPoints?.RepeatUses, NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, AutoReviveState = actor.AutoReviveState, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
             NativeAllocations = CaptureNativeAllocations(),
             PartyOccupancyChanges = PartyOccupancyChanges,
             PendingPartyReplacements = pendingPartyReplacements,
@@ -512,6 +513,7 @@ public sealed partial class BattleSession
             ActiveAction = ActiveAction,
             Events = events.ToArray(),
             NativeItemInventory = nativeItems.ToArray(),
+            TechniqueDebits = techniqueInventory.Spent,
             NativeGil = nativeGil,
             NativeScannedModels = nativeScannedModels,
             StrategicActionUses = strategicActionUses,
@@ -654,6 +656,7 @@ public sealed partial class BattleSession
         if (clockAdmitted)
         {
             AdvanceGuardianFormTime();
+            AdvanceTechniqueTime();
         }
         CancelDeadActions();
         CompleteBattleIfNeeded();
@@ -723,6 +726,11 @@ public sealed partial class BattleSession
 
     private void CompleteActionPresentation(BattleActionPresentation action, string message, bool completeActiveAction = true)
     {
+        if (completeActiveAction && action.FollowUp is { } next && CanNativeBattleActorAct(byId[action.ActorId]) && ActionHasValidTarget(next.TargetRequest, null))
+        {
+            EnqueueSelectedAction(byId[action.ActorId], next);
+            PrepareQueuedEffectResources(byId[action.ActorId].NativeAttack!.MagicId);
+        }
         byId[action.ActorId].IsBusy = CompleteNativeDuelAction(action) || CompleteNativeShotAction(action) || QueuedActions.Any(command => command.ActorId == action.ActorId) || !completeActiveAction && ActiveAction?.ActorId == action.ActorId;
         if (action.NativeAction is { Command: 7, AttackType: 19 } || action.NativeQueuedCommand == 7)
         {
@@ -760,7 +768,7 @@ public sealed partial class BattleSession
         actor.IsBusy = true;
         BattleTargetRequest request = SelectBattleTarget(target, eligibility: BattleTargetEligibility.Living);
         BattleAttackCommand command = new(actor.Id, target.Id, request) { NativeQueuedCommand = physical, NativeAction = native };
-            actions.Enqueue(command);
+        actions.Enqueue(command);
         Log("Queued", actor.Id, target.Id, 0, $"{actor.Name}: Attack queued.");
     }
 
@@ -969,6 +977,10 @@ public sealed partial class BattleSession
             else
             {
                 RefundCancelledNativeItem(command);
+                if (command.Ability == BattleAbility.Technique)
+                {
+                    actor.AirborneTicks = null;
+                }
                 byId[command.ActorId].IsBusy = false;
                 Log("Cancelled", command.ActorId, command.TargetId, 0, "The queued action has no eligible actor or target.");
             }
@@ -1532,6 +1544,7 @@ public sealed partial class BattleSession
             RestoreNativeParticipant(actor, participant);
             actor.RestoreMagicInventory(saved.NativeMagicInventory ?? throw new InvalidDataException("Battle snapshot lacks its physical magic inventory; migrate it explicitly."));
             actor.RestoreGauge(saved.Gauge);
+            actor.AirborneTicks = saved.AirborneTicks;
             actor.RestoreMagicPoints(saved.MagicPoints, saved.GroupMagicUses, saved.MagicUses, saved.MagicRepeatUses);
             actor.RestoreDrawnMagic(saved.DrawnMagicIds);
             actor.RestoreDrawSlots(saved.NativeDrawSlots ?? throw new InvalidDataException("Battle snapshot lacks its physical Draw bank; migrate it explicitly."));
@@ -1707,6 +1720,8 @@ public sealed partial class BattleSession
         events.AddRange(snapshot.Events);
         RestoreOriginalStockDrawOperations(snapshot.OriginalStockDrawOperations);
         ValidateStocks(snapshot.Items, 198);
+        techniqueInventory = techniqueInventory.Restore(snapshot.TechniqueDebits);
+        ValidateAirborneActors();
         RestoreNativeItems(snapshot.NativeItemInventory ?? throw new InvalidDataException("Battle snapshot requires its physical native item inventory."));
         RestoreNativeGil(snapshot.NativeGil);
         RestoreEnemyDefeats(snapshot.EnemyDefeats);
@@ -1789,6 +1804,15 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved expanded AI command has an invalid drawn-magic target policy.");
         }
+        if (ability == BattleAbility.Technique && (nativeAction == null || (uint)actionId >= actor.Techniques.Length ||
+            !actor.Technique(actionId).Targets.CanSelect(actor == target, actor.IsPlayer == target.IsPlayer)))
+        {
+            throw new InvalidDataException("A saved technique must match the caster's command and target side.");
+        }
+        if (ability == BattleAbility.Magic && actor.MagicPoints is { } pool && !pool.Spells.ContainsKey(actionId))
+        {
+            throw new InvalidDataException("The selected spell does not belong to the saved caster.");
+        }
         bool native = nativeAction is not null || graphic is not null || renzokuken is not null || duel is not null;
         bool installedNativeAction = native || HasInstalledNativeAction(actor, new(actorId, targetId, targetRequest, ability, actionId) { NativeAction = nativeAction, NativeGraphic = graphic });
         allowDefeatedTarget |= installedNativeAction && CanPresentTargetlessAction(limitCallback);
@@ -1828,7 +1852,8 @@ public sealed partial class BattleSession
         BattleNativeCommandBinding? learnedBinding = guardianFormLearnedAbility is int learned ? FindGuardianFormLearnedBinding(LearnedCommandGuardian(actor, nativeQueuedCommand), learned) : null;
         if (nativeAction is not null)
         {
-            BattleNativeAction installed = guardianFormAction is { } formAction && GetGuardianForm(actorId) is { } form
+            BattleNativeAction installed = ability == BattleAbility.Technique ? actor.TechniqueAction(actionId).NativeAction ?? throw new InvalidDataException("A saved technique has no host operation.")
+                : guardianFormAction is { } formAction && GetGuardianForm(actorId) is { } form
                 ? ResolveGuardianFormAction(form, ReadGuardianFormBinding(form, formAction)).NativeAction!
                 : learnedBinding is not null ? ResolveGuardianFormLearnedAction(actor, learnedBinding, nativeAction).NativeAction!
                 : nativeAction.PresentationOnly ? ValidateEncounterSummonControl(actor, targetId, ability, actionId, targetRequest) : nativeAction is { Command: 241, ActionId: 65530 or 65532 } ? ValidateNativeDuelControl241(actor, nativeAction) : FindNativeCommandAction(actor, nativeAction.Command, nativeAction.ActionId, nativeAction.CrisisLevel, learnedBinding);
@@ -1993,6 +2018,7 @@ public sealed partial class BattleSession
             actor.IsBusy = replacement.IsBusy;
             actor.RestoreMagicInventory(replacement.NativeMagicInventory);
             actor.RestoreGauge(replacement.Gauge);
+            actor.AirborneTicks = replacement.AirborneTicks;
             actor.RestoreMagicPoints(replacement.MagicPoints?.Current, replacement.MagicPoints?.GroupUses, replacement.MagicPoints?.Uses, replacement.MagicPoints?.RepeatUses);
             actor.RestoreDrawnMagic(replacement.DrawnMagicIds.ToArray());
             actor.RestoreDrawSlots(replacement.NativeDrawSlots.ToArray());
@@ -2021,6 +2047,7 @@ public sealed partial class BattleSession
         DebugOutcome = candidate.DebugOutcome;
         ActiveAction = candidate.ActiveAction;
         RestoreNativeItems(candidate.nativeItems);
+        techniqueInventory = candidate.techniqueInventory;
         nativeGil = candidate.nativeGil;
         chocoboRewards = candidate.chocoboRewards;
         nativeScannedModels = candidate.nativeScannedModels;

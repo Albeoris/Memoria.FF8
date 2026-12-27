@@ -42,6 +42,12 @@ public sealed partial class BattleSession
 
     private void StartExpandedAction(BattleCombatant actor, BattleAttackCommand command)
     {
+        if (command.Ability == BattleAbility.Technique && TechniqueUnavailable(actor, command.ActionId, queued: true) is { } reason)
+        {
+            actor.IsBusy = false;
+            Log("Cancelled", actor.Id, command.TargetId, 0, reason);
+            return;
+        }
         command = RevalidateSmartAttack(actor, command);
         if (command.HasGuardianFormAction && (GetGuardianForm(actor.Id) is not { } form || command.GuardianFormAction is { } action && ReadGuardianFormBinding(form, action).RequiresGrounded && HasNativeFloat(NativeBattleStatusBits(actor))))
         {
@@ -448,7 +454,13 @@ public sealed partial class BattleSession
                 command = owner;
             }
             // Contact preparation has consumed the special result into the staged invocation.
-            ActiveAction = command with { Phase = BattleActionPhase.Recovery, MagicReservationId = null, NativeSpecial = null };
+            ActiveAction = command with
+            {
+                Phase = BattleActionPhase.Recovery,
+                MagicReservationId = null,
+                NativeSpecial = null,
+                FollowUp = hostedSilence ? null : PrepareFollowUp(actor, resolved, contacts)
+            };
         }
     }
 
@@ -614,6 +626,7 @@ public sealed partial class BattleSession
         }
         return command.Ability switch
         {
+            BattleAbility.Technique => actor.TechniqueAction(command.ActionId),
             BattleAbility.EnemyAbility when actor.IsPlayer && command.FreeNativeMagic &&
                 (SupportsExpandedAngelWingSpell(command.NativeAction) || definition.AngelWingWeaponPolicy is not null && HasNativeAngelWing(actor) && AngelWingWeaponPolicy.Supports(command.NativeAction)) => FindAction(BattleAbility.Magic, command.ActionId),
             BattleAbility.EnemyAbility when command.NativeAction is { } enemyAction => new(BattleAbility.EnemyAbility, command.ActionId, enemyAction.Name ?? $"Enemy ability {command.ActionId}", BattleActionEffect.Native, enemyAction.Power, false) { NativeAction = enemyAction },

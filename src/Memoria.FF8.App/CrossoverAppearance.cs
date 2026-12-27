@@ -14,7 +14,7 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
 {
     private readonly Dictionary<int, CharacterAppearanceMapping> mappings;
     private static readonly Dictionary<string, int> FieldIdentities = Ff8FieldAnatomy.Profiles.ToDictionary(profile => profile.Library, profile => (int)profile.Character, StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<(int Character, bool Battle), Func<CrossoverMotion, long, CrossoverActorMesh>> sources = [];
+    private readonly Dictionary<(int Character, bool Battle, bool Trance), Func<CrossoverPose, CrossoverActorMesh>> sources = [];
     private readonly LaunchOptions options;
     private SeventhHeavenMount? ff7Mount;
     private Ff7SessionSave? ff7Save;
@@ -78,12 +78,15 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
 
     public int FieldCharacter(string? modelName) => modelName is null ? -1 : FieldIdentities.GetValueOrDefault(modelName, -1);
 
-    public CrossoverActorMesh Sample(int storyCharacter, CrossoverMotion motion, long frame)
+    public CrossoverActorMesh Sample(int storyCharacter, CrossoverMotion motion, long frame) => Sample(storyCharacter, new(motion, frame));
+
+    public CrossoverActorMesh Sample(int storyCharacter, CrossoverPose pose)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         CharacterAppearanceMapping mapping = mappings[storyCharacter];
-        bool battle = motion.IsBattle();
-        var key = (storyCharacter, battle);
+        bool battle = pose.Motion.IsBattle();
+        bool trance = battle && pose.Trance && mapping.AppearanceGame == SessionGame.Ff9;
+        var key = (storyCharacter, battle, trance);
         if (!sources.TryGetValue(key, out var sample))
         {
             int character = mapping.AppearanceCharacter;
@@ -93,15 +96,15 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
                 SessionGame.Ff7 => Ff7BattleCharacter(character),
                 SessionGame.Ff8 when !battle => Ff8FieldCharacter(character),
                 SessionGame.Ff8 => Ff8BattleCharacter(character),
-                SessionGame.Ff9 => new CrossoverUnityActor(ff9!.Resources, ff9.Member(character), battle, ff9.Session.State.Actors.Values.Where(actor => (actor.Flags & 1) != 0).Select(actor => actor.Model)).Sample,
+                SessionGame.Ff9 => new CrossoverUnityActor(ff9!.Resources, ff9.Member(character), battle, ff9.Session.State.Actors.Values.Where(actor => (actor.Flags & 1) != 0).Select(actor => actor.Model), trance).Sample,
                 _ => throw new NotSupportedException($"Unsupported character source {mapping.AppearanceGame}.")
             };
             sources.Add(key, sample);
         }
-        return sample(motion, Math.Max(0, frame));
+        return sample(pose with { Frame = Math.Max(0, pose.Frame) });
     }
 
-    private Func<CrossoverMotion, long, CrossoverActorMesh> Ff7BattleCharacter(int character)
+    private Func<CrossoverPose, CrossoverActorMesh> Ff7BattleCharacter(int character)
     {
         battleArchive ??= Ff7!.OpenArchive(Ff7ResourceRole.BattleArchive);
         Ff7BattleRenderer renderer = ff7Models ??= Ff7BattleRenderer.ForActorModel(battleArchive);
@@ -109,15 +112,20 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
         Ff7BattleActorVisual visual = new(Ff7BattleRenderer.PartyModelPrefix(character), Vector3.Zero, 0, 0, 0, visitor.WeaponModel);
         return CapturedPose<Ff7BattleActorVisual>(Matrix4x4.Identity, motion => motion switch
         {
-            CrossoverMotion.Attack => renderer.ReadActionPoses(visual, visitor.AttackAnimation),
-            CrossoverMotion.Cast => renderer.ReadActionPoses(visual, Ff7BattleSession.PlayerMagicAnimation),
-            CrossoverMotion.Item => renderer.ReadActionPoses(visual, Ff7BattleSession.PlayerItemAnimation(targetsParty: true)),
-            CrossoverMotion.Victory => ReadClip(Ff7BattleSession.PlayerVictoryClip),
-            CrossoverMotion.Escape => ReadClip(Ff7BattleSession.PlayerEscapeClip),
-            CrossoverMotion.Hit => renderer.ReadActionPoses(visual, (ff7HurtActions ??= Ff7PcExecutableData.LoadBattleActorModelResources(Ff7!).PlayerHurtActions)[0]),
-            CrossoverMotion.Knockout => [visual with { ClipIndex = Ff7BattleSession.PlayerKnockedOutClip }],
-            _ => ReadClip(visual.ClipIndex)
+            CrossoverMotion.Attack => Action(visitor.AttackAnimation),
+            CrossoverMotion.Cast => Action(Ff7BattleSession.PlayerMagicAnimation),
+            CrossoverMotion.Summon => Action(Ff7BattleSession.PlayerSummonAnimation),
+            CrossoverMotion.Steal => Action(Ff7BattleSession.PlayerStealAnimation),
+            CrossoverMotion.Mug => Action(Ff7BattleSession.PlayerMugAnimation),
+            CrossoverMotion.Item or CrossoverMotion.Throw => Action(Ff7BattleSession.PlayerItemAnimation(motion == CrossoverMotion.Item)),
+            CrossoverMotion.Victory => (ReadClip(Ff7BattleSession.PlayerVictoryClip), null),
+            CrossoverMotion.Escape => (ReadClip(Ff7BattleSession.PlayerEscapeClip), null),
+            CrossoverMotion.Hit => Action((ff7HurtActions ??= Ff7PcExecutableData.LoadBattleActorModelResources(Ff7!).PlayerHurtActions)[0]),
+            CrossoverMotion.Knockout => ([visual with { ClipIndex = Ff7BattleSession.PlayerKnockedOutClip }], null),
+            _ => (ReadClip(visual.ClipIndex), null)
         }, renderer.CaptureActorGeometry);
+
+        (Ff7BattleActorVisual[], int?) Action(int code) => renderer.ReadActionPoses(visual, code, Ff7BattleSession.TargetReactionDelay);
 
         Ff7BattleActorVisual[] ReadClip(int clip)
         {
@@ -125,7 +133,7 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
         }
     }
 
-    private Func<CrossoverMotion, long, CrossoverActorMesh> Ff8BattleCharacter(int character)
+    private Func<CrossoverPose, CrossoverActorMesh> Ff8BattleCharacter(int character)
     {
         BattleAssets assets = ff8Models ??= new BattleAssets(options.GameDirectory, ff8Host!.Resources, ff8Host);
         NativeCharacterVitals vitals = ff8Save!.RestoreCharacterVitals(Ff8!.ReadNewGameCharacterVitals());
@@ -134,21 +142,22 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
         return CapturedPose<CrossoverFf8BattleActorVisual>(Matrix4x4.CreateRotationX(MathF.PI), motion => BattleLoadoutModelPreview.PrepareMotion(assets, character, kit.Costume, kit.Weapon, motion, motions), CrossoverFf8BattleActorRenderer.CaptureActorGeometry);
     }
 
-    private static Func<CrossoverMotion, long, CrossoverActorMesh> CapturedPose<T>(Matrix4x4 basis, Func<CrossoverMotion, T[]> prepare, Func<T, Ff7BattleActorGeometry> capture)
+    private static Func<CrossoverPose, CrossoverActorMesh> CapturedPose<T>(Matrix4x4 basis, Func<CrossoverMotion, (T[] Frames, int? Contact)> prepare, Func<T, Ff7BattleActorGeometry> capture)
     {
-        Dictionary<CrossoverMotion, T[]> clips = new() { [CrossoverMotion.Battle] = prepare(CrossoverMotion.Battle) };
+        Dictionary<CrossoverMotion, (T[] Frames, int? Contact)> clips = new() { [CrossoverMotion.Battle] = prepare(CrossoverMotion.Battle) };
         (CrossoverMotion, int) previous = (CrossoverMotion.Battle, 0);
-        CrossoverActorMesh mesh = CrossoverActorMesh.FromGeometry(capture(clips[CrossoverMotion.Battle][0]), basis, null);
-        return (motion, frame) =>
+        CrossoverActorMesh mesh = CrossoverActorMesh.FromGeometry(capture(clips[CrossoverMotion.Battle].Frames[0]), basis, null);
+        return pose =>
         {
-            if (!clips.TryGetValue(motion, out T[]? clip))
+            CrossoverMotion motion = pose.Motion;
+            if (!clips.TryGetValue(motion, out var clip))
             {
                 clips.Add(motion, clip = prepare(motion));
             }
-            int index = motion.Loops() ? (int)(frame % clip.Length) : (int)Math.Min(frame, clip.Length - 1);
+            int index = pose.Index(clip.Frames.Length, clip.Contact);
             if (previous != (motion, index))
             {
-                mesh = CrossoverActorMesh.FromGeometry(capture(clip[index]), basis, mesh.Height);
+                mesh = CrossoverActorMesh.FromGeometry(capture(clip.Frames[index]), basis, mesh.Height);
                 previous = (motion, index);
             }
             return mesh;

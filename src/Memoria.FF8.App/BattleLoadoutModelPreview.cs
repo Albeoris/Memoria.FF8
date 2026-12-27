@@ -56,10 +56,10 @@ internal sealed class BattleLoadoutModelPreview
 
     internal static BattleLoadoutModelPreview Prepare(BattleAssets resources, int character, int costume, int weaponId)
     {
-        return new(PrepareMotion(resources, character, costume, weaponId, CrossoverMotion.Battle, default));
+        return new(PrepareMotion(resources, character, costume, weaponId, CrossoverMotion.Battle, default).Frames);
     }
 
-    internal static CrossoverFf8BattleActorVisual[] PrepareMotion(BattleAssets resources, int character, int costume, int weaponId, CrossoverMotion motion, CrossoverFf8Motions motions)
+    internal static (CrossoverFf8BattleActorVisual[] Frames, int? Contact) PrepareMotion(BattleAssets resources, int character, int costume, int weaponId, CrossoverMotion motion, CrossoverFf8Motions motions)
     {
         BattleModel body = resources.LoadPlayerForWeapon(character, costume, weaponId);
         BattleModel? weapon = resources.ResolvePlayerRenderWeapon(character, weaponId, body);
@@ -81,10 +81,10 @@ internal sealed class BattleLoadoutModelPreview
             LinkedTransform = independentWeapon ? new(default, default) : null
         };
         model = NativeBattleGraphicsModels.CompleteLoad(model, checked((byte)character), 0, true, ref random);
-        model = NativeBattleGraphicsModels.SelectSequence(model, NativeBattleGraphicsModels.PlayerStandingSequence(0));
+        model = NativeBattleGraphicsModels.SelectSequence(model, motion == CrossoverMotion.Weakened ? CrossoverFf8Motions.Weakened : NativeBattleGraphicsModels.PlayerStandingSequence(0));
         var inputs = new NativeBattleSequenceInputs(0, 0);
         model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
-        byte? clip = motions.Clip(resource, motion);
+        (byte? clip, int? contact) = motions.Clip(resource, motion);
         if (motion == CrossoverMotion.Victory)
         {
             (resource, clip) = motions.Victory(resources, character, costume, weaponId);
@@ -127,7 +127,7 @@ internal sealed class BattleLoadoutModelPreview
             model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, source) };
             frames[frame] = new(body, weapon, model, placement) { AnimationBank = resource };
         }
-        return frames;
+        return (frames, contact);
     }
 
     private static ImmutableArray<byte> FrameCounts(BattleModel model)

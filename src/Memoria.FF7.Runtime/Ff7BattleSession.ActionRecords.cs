@@ -33,6 +33,7 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleAttack? record = option.Command switch
         {
+            Ff7BattleCommand.Technique when option.UnsupportedReason == null => ReadTechniqueAttack(VisitorTechnique(slot, option.Argument, Actor(slot).VisitorGauge?.Active == true)),
             Ff7BattleCommand.Magic => ReadCasterSpell(slot, option.Argument),
             Ff7BattleCommand.Summon => ReadKernelAttack(option.Argument),
             Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + option.Argument),
@@ -59,6 +60,7 @@ public sealed partial class Ff7BattleSession
         return command.CommandId switch
         {
             0x20 => ReadSceneAttack(command),
+            (byte)Ff7BattleCommand.Technique => ReadTechniqueAttack(Technique(command)),
             (byte)Ff7BattleCommand.Magic => ReadCasterSpell(command.ActorSlot, SelectedAttackId(command, selection), command.ActiveVisitorMenu),
             (byte)Ff7BattleCommand.Summon when selection != AttackRecordSelection.Damage => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),

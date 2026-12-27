@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverGuestAbility(ushort Key, byte Command, string Category, string Name, BattleNativeAction? NativeAction, int Stock, string? RuleUnsupportedReason)
 {
+    public BattleLimitFamily? LimitFamily { get; init; }
     public BattleGuardianSummon? GuardianSummon { get; init; }
     public int? AbilityLevel { get; init; }
     public int DamagePercent { get; init; }
@@ -101,6 +102,12 @@ internal static class CrossoverGuestAbilityCatalog
             }
             choices.Add(action is null ? Invocation(binding, category, "This command requires its native selection process.") : Choice(action, category, 1) with { Name = binding.Name });
         }
+        AddLimits(choices, nativeActions, readCommand, kit, limits, crisisLevel);
+        return choices;
+    }
+
+    internal static void AddLimits(List<CrossoverGuestAbility> choices, IReadOnlyList<BattleNativeAction> nativeActions, Func<byte, BattleNativeCommandBinding> readCommand, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisisLevel)
+    {
         if (crisisLevel != 0)
         {
             if (kit.LimitLoadoutUnsupportedReason is { } unsupported)
@@ -109,19 +116,23 @@ internal static class CrossoverGuestAbilityCatalog
             }
             else if (!kit.LoadoutLimitsDisabled)
             {
-                AddLimits(choices, nativeActions, readCommand, kit, limits, crisisLevel);
+                AddAssignedLimits(choices, nativeActions, readCommand, kit, limits, crisisLevel);
             }
         }
-        return choices;
     }
 
     public static byte SelectLimitLevel(CrossoverFf8BattleKit kit, Ff7BattleAiActor source, int deadParty, bool disabled, NativeBattleRandomState random, out NativeBattleRandomState nextRandom, ushort? savedStatuses = null, uint? battleStatuses = null)
     {
         ushort saved = savedStatuses ?? Ff7GuestBattleStatuses.ToOrigin(source.Statuses, kit.Statuses.Saved);
         uint battle = battleStatuses ?? (kit.Statuses.Battle | Ff7GuestBattleStatuses.ToOriginBattle(source.Statuses));
+        return SelectLimitLevel(kit, checked((int)source.HitPoints), checked((int)source.MaxHitPoints), saved, battle, deadParty, disabled, random, out nextRandom);
+    }
+
+    internal static byte SelectLimitLevel(CrossoverFf8BattleKit kit, int hp, int maximumHp, ushort saved, uint battle, int deadParty, bool disabled, NativeBattleRandomState random, out NativeBattleRandomState nextRandom)
+    {
         byte roll = 0;
         nextRandom = disabled || (battle & 0x200) != 0 ? random : random.Draw(out roll);
-        return NativeBattleLimitRules.CrisisLevel(kit.Limit, checked((int)source.HitPoints), checked((int)source.MaxHitPoints), saved, battle, deadParty, roll, disabled);
+        return NativeBattleLimitRules.CrisisLevel(kit.Limit, hp, maximumHp, saved, battle, deadParty, roll, disabled);
     }
 
     internal static ushort Key(byte command, ushort actionId)
@@ -133,7 +144,7 @@ internal static class CrossoverGuestAbilityCatalog
         return command == 2 ? actionId : (ushort)((command << 8) | actionId);
     }
 
-    private static void AddLimits(List<CrossoverGuestAbility> choices, IReadOnlyList<BattleNativeAction> nativeActions, Func<byte, BattleNativeCommandBinding> readCommand, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisis)
+    private static void AddAssignedLimits(List<CrossoverGuestAbility> choices, IReadOnlyList<BattleNativeAction> nativeActions, Func<byte, BattleNativeCommandBinding> readCommand, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? limits, byte crisis)
     {
         bool addedRinoaProcess = false;
         foreach (BattleNativeLimitFamilyDefinition family in kit.AssignedLimitFamilies)
@@ -177,7 +188,35 @@ internal static class CrossoverGuestAbilityCatalog
         }
     }
 
-    private static CrossoverGuestAbility Choice(BattleNativeAction action, string category, int stock)
+    internal static void ExpandPartnerLimits(List<CrossoverGuestAbility> choices, CrossoverFf8BattleKit kit, GameplaySaveLimitProgress? progress, byte crisis, byte storyFlags, byte knownMask, Func<BattleLimitFamily, ushort, CrossoverGuestAbility, CrossoverGuestAbility> bind)
+    {
+        if (!kit.HasLimitFamily(BattleLimitFamily.Combine) && !kit.HasLimitFamily(BattleLimitFamily.AngelWing))
+        {
+            return;
+        }
+        // Both invocations share a command header. Only their source event flags and learned finishers distinguish them.
+        choices.RemoveAll(choice => choice.Command == 19);
+        if (kit.ReadLimitFamily(BattleLimitFamily.Combine) is { } combine && NativeBattleLimitRules.AllowsAngelo(storyFlags, knownMask) && progress != null)
+        {
+            byte learned = (byte)(progress.AngeloFlags >> 4);
+            if ((learned & ((1 << crisis) - 1)) != 0)
+            {
+                Add(BattleLimitFamily.Combine, combine, 0, NativeBattleLimitRules.AngeloActionId(crisis, learned));
+            }
+        }
+        if (kit.ReadLimitFamily(BattleLimitFamily.AngelWing) is { } wing && NativeBattleLimitRules.AllowsAngelWing(storyFlags, knownMask))
+        {
+            Add(BattleLimitFamily.AngelWing, wing, 1, 4);
+        }
+
+        void Add(BattleLimitFamily family, BattleNativeLimitDefinition limit, int index, ushort id)
+        {
+            CrossoverGuestAbility choice = new(Key(limit.Command, id), limit.Command, "Limit", limit.InvocationChoices[index].Name, null, 1, kit.LimitWeaponUnavailable(family));
+            choices.Add(bind(family, id, choice with { LimitFamily = family }));
+        }
+    }
+
+    internal static CrossoverGuestAbility Choice(BattleNativeAction action, string category, int stock)
     {
         return new(Key(action.Command, action.ActionId), action.Command, category, action.Name ?? throw new InvalidDataException("The native ability has no original name."), action, stock, null);
     }

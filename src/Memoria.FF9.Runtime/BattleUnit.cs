@@ -161,6 +161,7 @@ public sealed partial class BattleUnit
     public int Mask => 1 << Slot;
     public PartyMember? Member { get; }
     public BattleGuest? Guest { get; private set; }
+    public int? AutomaticAbility { get; internal set; }
     internal BattleCondition? GuestExitStatus { get; private set; }
     public BattleMonster? Monster { get; }
     public ItemWeapon? Weapon { get; private set; }

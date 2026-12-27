@@ -160,33 +160,7 @@ public sealed partial class Ff9Battle
 
         if (!_firstCast.HasValue)
         {
-            ReadOnlySpan<int> active = ActiveCommands(actor);
-            if (active.Contains(3) || active.Contains(12))
-            {
-                int command = active.Contains(12) ? 12 : 3;
-                _choices.Add(new BattleChoice(BattleActionKind.Jump, command, _catalog.Commands[command].Ability, 0, 0));
-            }
-            if (active.Contains(2))
-            {
-                int ability = actor.Supports(SupportAbility.Mug) ? 181 : _catalog.Commands[2].Ability;
-                _choices.Add(new BattleChoice(BattleActionKind.Steal, 2, ability, 0, 0));
-            }
-
-            if (active.Contains(15))
-            {
-                for (int id = 0; id < _catalog.Weapons.Length; id++)
-                {
-                    if ((_catalog.Weapons[id].Category & 4) == 0)
-                    {
-                        continue;
-                    }
-                    int count = AvailableItemCount(id);
-                    if (count > 0)
-                    {
-                        _choices.Add(new BattleChoice(BattleActionKind.Throw, 15, id, 0, count));
-                    }
-                }
-            }
+            AddWeaponChoices(_choices, _catalog, ActiveCommands(actor), actor.Supports(SupportAbility.Mug), AvailableItemCount);
 
             int start = _catalog.Items.Length - _catalog.ItemEffects.Length;
             for (int i = 0; i < _catalog.ItemEffects.Length; i++)

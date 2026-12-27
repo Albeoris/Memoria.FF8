@@ -4,6 +4,8 @@ namespace Memoria.FF9.Runtime;
 
 public static partial class Ff9BattleProfile
 {
+    public static CombatProfile Profile => new(Conditions, Elements(byte.MaxValue));
+
     public static ConditionMap Conditions { get; } = new(
         ((uint)BattleCondition.Petrify, CombatCondition.Petrify),
         ((uint)BattleCondition.Venom, CombatCondition.Venom),

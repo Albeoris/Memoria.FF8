@@ -1050,10 +1050,15 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             }
         }
 
-        private Ff7BattleCommandOption Option(ushort? selection = null)
+        public IReadOnlyList<Ff7BattleCommandOption> CommandsAtCrisis()
         {
             typeof(CrossoverGuestHostActions).GetField("limitSelection", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(provider, new CrossoverNativeRenzokukenSelection(NativeBattleRandomState.Initialize(0), host.Tick, crisis));
-            return Assert.Single(host.Commands(0), choice => choice.Command == Ff7BattleCommand.Magic && choice.Argument == (selection ?? ability.Key));
+            return host.Commands(0);
+        }
+
+        private Ff7BattleCommandOption Option(ushort? selection = null)
+        {
+            return Assert.Single(CommandsAtCrisis(), choice => choice.Command == Ff7BattleCommand.Magic && choice.Argument == (selection ?? ability.Key));
         }
 
         private void Ready()

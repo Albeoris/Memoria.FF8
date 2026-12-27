@@ -52,7 +52,7 @@ public static class ExpandedBattleActionRules
 
     public static bool SupportsPlayerAction(BattleAbility ability, BattleNativeAction action)
     {
-        return (ability, action.Command) is (BattleAbility.Magic, 2) or (BattleAbility.Item, 4) &&
+        return (ability, action.Command) is (BattleAbility.Magic, 2) or (BattleAbility.Item, 4) or (BattleAbility.Technique, 1) &&
             action.TargetFlags is byte flags && (flags & 0x30) != 0x30 && ((flags & 1) == 0 || action.AttackType is 5 or 6) &&
             (SupportsContacts(action) || SupportsMagicCure(action));
     }

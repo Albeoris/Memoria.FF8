@@ -1,4 +1,5 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -63,7 +64,7 @@ internal sealed partial class Ff7Scene
         SelectHighwayVisualOwner(highway);
         Ff7Session session = Session!;
         highwayPresentation ??= new(session.ReadHighwayTexture, session.ReadHighwayModel);
-        highwayPresentation.Render(triangles, highway, bounds.Width, bounds.Height);
+        highwayPresentation.Render(triangles, highway, bounds.Width, bounds.Height, FieldAppearance);
     }
 
     private void DrawHighwayHud(SpriteBatch batch, Rectangle bounds, Ff7HighwayRuntime highway)
@@ -97,7 +98,17 @@ internal sealed partial class Ff7Scene
             int portraitWidth = portrait.Width * 2;
             int portraitX = Math.Max(0, gauge.PortraitState - 1) * portraitWidth;
             int portraitY = gauge.PortraitState == 0 ? plateRow : HighwayPortraitRows[index];
-            batch.Draw(highwayPortraitTexture, Logical(portrait, bounds), new Rectangle(portraitX, portraitY, portraitWidth, portrait.Height * 2), portraitColor);
+            Rectangle destination = Logical(portrait, bounds);
+            // The first gauge belongs to the rider. The others track truck quadrants.
+            if (index == 0 && dialogueCanvas is not null && characterIdentity.Resolve(0, string.Empty) is { PresentationOwned: true } identity)
+            {
+                UiImageSource image = PlayerMenuPortrait(identity);
+                dialogueCanvas.ImageStretched(image with { Opacity = portraitColor.R }, new(destination.X, destination.Y, destination.Width, destination.Height));
+            }
+            else
+            {
+                batch.Draw(highwayPortraitTexture, destination, new Rectangle(portraitX, portraitY, portraitWidth, portrait.Height * 2), portraitColor);
+            }
             batch.Draw(highwayGaugeTexture, Logical(plate, bounds), new Rectangle(0, plateRow, plate.Width * 2, plate.Height * 2), portraitColor);
             int width = gauge.Maximum == 0 ? 0 : 64 * gauge.Value / gauge.Maximum - 1;
             if (width > 0)

@@ -284,9 +284,14 @@ public sealed partial class Ff7BattleSession
 
     private bool SupportsResidentCommandOnGuest(Ff7BattleCommand command, ushort argument, Ff7BattleAttack? resolved = null)
     {
-        if (command == Ff7BattleCommand.Magic && argument < 0x36 || command == Ff7BattleCommand.EnemySkill && argument < 24 || command == Ff7BattleCommand.Limit && (uint)(argument - 0x80) < limits.Count)
+        if (command == Ff7BattleCommand.Magic && (argument < 0x36 || resolved != null) || command == Ff7BattleCommand.EnemySkill && argument < 24 || command == Ff7BattleCommand.Limit && (uint)(argument - 0x80) < limits.Count)
         {
-            Ff7BattleAttack record = command == Ff7BattleCommand.Limit ? limits[argument - 0x80] : ReadKernelAttack(command == Ff7BattleCommand.EnemySkill ? 0x48 + argument : argument);
+            Ff7BattleAttack record = command switch
+            {
+                Ff7BattleCommand.Limit => limits[argument - 0x80],
+                Ff7BattleCommand.Magic when resolved != null => resolved,
+                _ => ReadKernelAttack(command == Ff7BattleCommand.EnemySkill ? 0x48 + argument : argument)
+            };
             if (record.AdditionalEffect == 0x0F && resolved is not null)
             {
                 record = resolved;

@@ -12,7 +12,7 @@ internal sealed partial class CrossoverAppearance
     private FieldSelection? fieldSelection;
     private PcFieldModels? savedFieldModels;
 
-    private Func<CrossoverMotion, long, CrossoverActorMesh> Ff7FieldCharacter(int character)
+    private Func<CrossoverPose, CrossoverActorMesh> Ff7FieldCharacter(int character)
     {
         Ff7Installation installed = ff7Save!.FieldResourceContext is { } context ? Ff7!.ForContext(context) : Ff7!;
         PcFieldModelDescriptor descriptor = SavedFieldActor(installed, character) ?? Ff7FieldAnatomy.Locomotion.Select(pair =>
@@ -25,11 +25,11 @@ internal sealed partial class CrossoverAppearance
         PcFieldAnimation walk = model.Animations[descriptor.Animations[^2]];
         PcFieldAnimation run = model.Animations[descriptor.Animations[^1]];
         CrossoverActorMesh neutral = Sample(idle, 0, null);
-        return (motion, frame) => motion switch
+        return pose => pose.Motion switch
         {
-            CrossoverMotion.Walking => Sample(walk, frame, neutral.Height),
-            CrossoverMotion.Running => Sample(run, frame, neutral.Height),
-            _ => idle.Frames.Count == 1 || descriptor.Animations.Count == 2 ? neutral : Sample(idle, frame, neutral.Height)
+            CrossoverMotion.Walking => Sample(walk, pose.Frame, neutral.Height),
+            CrossoverMotion.Running => Sample(run, pose.Frame, neutral.Height),
+            _ => idle.Frames.Count == 1 || descriptor.Animations.Count == 2 ? neutral : Sample(idle, pose.Frame, neutral.Height)
         };
 
         CrossoverActorMesh Sample(PcFieldAnimation animation, long frame, float? height)
@@ -74,7 +74,7 @@ internal sealed partial class CrossoverAppearance
 
     internal sealed class FieldSelection(ICrossoverAppearance provider, IFf7ActorAppearance? other) : IFf7ActorAppearance
     {
-        private sealed record Metrics(float Minimum, float Height);
+        private sealed record Metrics(float Minimum, float Height, Matrix4x4 InverseRoot);
         private readonly ConditionalWeakTable<Ff7FieldModelResources, Metrics> dimensions = new();
         internal IFf7ActorAppearance? Other { get; } = other;
         public bool SupportsPartVisibility => true;
@@ -142,12 +142,25 @@ internal sealed partial class CrossoverAppearance
             float scale = Ff7FieldRenderer.ModelBasis(descriptor).M11;
             Metrics size = dimensions.GetValue(original, source =>
             {
-                var pose = Ff7FieldRenderer.Pose(source, source.ReadAppearanceReference(descriptor), 0, scale);
+                PcFieldAnimation reference = source.ReadAppearanceReference(descriptor);
+                var pose = Ff7FieldRenderer.Pose(source, reference, 0, scale);
                 Vector3[] positions = source.Geometry.SelectMany(part => part.Polygon.Vertices.Select(point => Vector3.Transform(point, pose[part.BoneIndex]))).ToArray();
-                return new(-positions.Max(point => point.Y), CrossoverActorMesh.Measure(positions));
+                if (!Matrix4x4.Invert(Ff7FieldPoseFrames.Resolve(reference, default).Root(reference), out Matrix4x4 inverseRoot))
+                {
+                    throw new InvalidDataException("A mounted actor needs an invertible reference pose.");
+                }
+                return new(-positions.Max(point => point.Y), CrossoverActorMesh.Measure(positions), inverseRoot);
             });
-            Matrix4x4 toField = mesh.Fit(size.Height * scale) * Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256);
-            toField.Translation = new(actor.X4096 / 4096f, actor.Y4096 / 4096f, actor.Z4096 / 4096f + size.Minimum * scale);
+            Matrix4x4 local = mesh.Fit(size.Height) * Matrix4x4.CreateTranslation(0, -size.Minimum, 0);
+            if (actor.PoseDomain is Ff7ActorPoseDomain.Scene or Ff7ActorPoseDomain.World && motion == CrossoverMotion.Standing)
+            {
+                // Riders follow the root of their own clip, relative to the calibrated neutral model.
+                string clipName = Path.ChangeExtension(Path.GetFileName(descriptor.Animations[actor.AnimationIndex]), ".a");
+                PcFieldAnimation clip = original.Animations[clipName];
+                local *= size.InverseRoot * Ff7FieldPoseFrames.Resolve(clip, actor.PosePhase).Root(clip);
+            }
+            Matrix4x4 toField = local * Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateRotationZ(actor.Direction * MathF.Tau / 256);
+            toField.Translation += new Vector3(actor.X4096 / 4096f, actor.Y4096 / 4096f, actor.Z4096 / 4096f);
             parts = mesh.Parts;
             vertices = parts.SelectMany(part => part.Positions.Select(point => Vector3.Transform(point * localScale, toField))).ToArray();
             return true;

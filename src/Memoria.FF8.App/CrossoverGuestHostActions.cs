@@ -470,7 +470,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             description = description with { Attack = description.Attack with { HasStatusOperation = true, AlwaysHits = sourceAction.StatusAttack == 255, GuestProcessBattleStatuses = sourceAction.Statuses1 & 0x2000000 }, ProcessOperation = new(sourceAction.Statuses1 & 0x2000000, sourceAction.StatusAttack) };
         }
-        return angelWingCast && sourceAction.Command == 2 ? AmplifyAngelWingMagic(description, angelWingCurrent is not null) : description;
+        return angelWingCast && sourceAction.Command == 2 ? AmplifyAngelWingMagic(sourceAction, description, angelWingCurrent is not null) : description;
     }
 
     private Ff7BattleGuestPhysicalHit DescribeOriginAction(BattleNativeAction action, int? level = null, int damagePercent = 0, int? guardianForceDamageLimit = null)

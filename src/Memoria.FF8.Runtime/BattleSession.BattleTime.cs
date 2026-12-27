@@ -1,4 +1,4 @@
-﻿namespace Memoria.FF8.Runtime;
+namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
@@ -35,6 +35,7 @@ public sealed partial class BattleSession
             }
         }
         AdvanceGuardianFormTime();
+        AdvanceTechniqueTime();
         DispatchNativeStatusTimers();
         DispatchNativePeriodicSupport(explicitAdvance);
         CancelDeadActions();

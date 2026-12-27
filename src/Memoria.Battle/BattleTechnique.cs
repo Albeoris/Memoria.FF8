@@ -47,4 +47,18 @@ public sealed record BattleTechnique(string Name, string Category, CombatTargeti
     public bool ConsumesGauge { get; init; }
     public int Contacts { get; init; } = 1;
     public string? UnavailableReason { get; init; }
+
+    // Apply replacements when choosing an order. An already queued order keeps its original operation.
+    public bool InCurrentForm(CombatGauge? gauge, IEnumerable<BattleTechnique> commands)
+    {
+        if (gauge?.Active != true)
+        {
+            return !RequiresGauge;
+        }
+        if (RequiresGauge || Meal == null && Jump == null)
+        {
+            return true;
+        }
+        return !commands.Any(active => active.RequiresGauge && (active.Meal != null && Meal != null || active.Jump != null && Jump != null));
+    }
 }

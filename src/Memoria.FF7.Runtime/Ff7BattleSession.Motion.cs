@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using Memoria.Battle;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -104,6 +105,10 @@ public sealed partial class Ff7BattleSession
     public const int PlayerKnockedOutClip = 6;
     public const int PlayerVictoryClip = 2;
     public const int PlayerEscapeClip = 7;
+
+    public static byte? TargetReactionDelay(BattleActionInstruction instruction) => instruction.Opcode is 0xF7 or 0xBE ? instruction.Operands.Span[0] : null;
+
+    public BattleTechnique? PerformingTechnique => state.Action?.Command is { CommandId: (byte)Ff7BattleCommand.Technique } command ? Technique(command) : null;
 
     public bool IsPlayerVictoryPose(int slot, int clip) => slot is >= 0 and < 3 && clip == PlayerVictoryClip && Outcome == Ff7BattleOutcome.Victory && CelebrateVictory;
 

@@ -250,6 +250,8 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.ControllerPresentation = controller.Presentation;
         keyboard.TextEntryEnabled = scene.IsTypingName;
         keyboard.NamingNavigationEnabled = session?.State.Naming.HasValue == true && automatic == null;
+        IBattleButtonSequence? sequence = session?.Battle?.ActiveSeries as IBattleButtonSequence;
+        keyboard.NativeButtonsOwnInput = sequence != null;
         InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
         if (UpdateCrossWorld(gameTime, input))
         {
@@ -335,7 +337,12 @@ internal sealed class Ff9Game : GamePresentationHost
         }
         else if (!suspended)
         {
-            if (!movie && automatic == null)
+            if (sequence != null)
+            {
+                sequence.SampleButtons(keyboard);
+                controls.Clear();
+            }
+            else if (!movie && automatic == null)
             {
                 controls.Sample(input, keyboard.HeldControlButtons);
             }

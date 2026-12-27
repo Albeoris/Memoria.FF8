@@ -11,7 +11,7 @@ public sealed partial class Ff7BattleSession
         foreach (Ff7BattleActorState actor in previous.Actors.Where(actor => actor.Actor.Slot < 3))
         {
             uint layoutConditions = Actor(actor.Actor.Slot).Actor.Conditions & 0x82U;
-            Replace(actor with { Actor = actor.Actor with { Conditions = actor.RemovedFromParty ? 0 : (actor.Actor.Conditions & ~0x82U) | layoutConditions } });
+            Replace(RestoreVisitor(actor) with { Actor = actor.Actor with { Conditions = actor.RemovedFromParty ? 0 : (actor.Actor.Conditions & ~0x82U) | layoutConditions } });
         }
         Ff7BattleCommandQueueState queue = previous.Queue;
         Ff7BattleQueueEntry?[] slots = queue.Slots.Select(entry => entry?.Command is { ActorSlot: < 4, HostAutoPotionInventorySlot: null } ? entry : null).ToArray();

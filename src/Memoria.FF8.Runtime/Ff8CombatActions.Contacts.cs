@@ -54,7 +54,7 @@ public static partial class Ff8CombatActions
         return action.AttackType == 28 ? 1 : action.Power * (IsHealing(action.AttackType) ? 5 : 8) / 18;
     }
 
-    public static CombatContact? DescribeContact(BattleNativeAction action, BattleNativeAction weapon, bool gunblade, int level, int damagePercent, int? damageLimit)
+    public static CombatContact? DescribeContact(BattleNativeAction action, BattleNativeAction weapon, bool gunblade, int level, int damagePercent, int? damageLimit, Func<int>? guardianBoost = null)
     {
         if (action.PresentationOnly || action.TargetFlags is not byte flags || action.HitCount == 0 || (flags & 0x30) == 0x30)
         {
@@ -63,7 +63,7 @@ public static partial class Ff8CombatActions
         bool useWeapon = UsesWeapon(action.Command);
         BattleNativeAction source = useWeapon ? weapon : action;
         byte type = source.AttackType;
-        if (!useWeapon && (type is not (1 or 2 or 3 or 5 or 6 or 8 or 9 or 11 or 15 or 21 or 22 or 26 or 27 or 29 or 32 or 35 or 36) ||
+        if (!useWeapon && (type is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 11 or 15 or 20 or 21 or 22 or 26 or 27 or 29 or 32 or 35 or 36) ||
             type == 26 && action.Hit == 0 || NativeBattleParameterRules.Describe(action) != null))
         {
             return null;
@@ -82,6 +82,7 @@ public static partial class Ff8CombatActions
         }
         CombatCondition conditions = Ff8BattleProfile.Conditions.Read(flagsToApply);
         CombatOperation operation;
+        CombatFraction? fraction = null;
         if (revive)
         {
             operation = CombatOperation.Revive;
@@ -93,10 +94,11 @@ public static partial class Ff8CombatActions
             operation = CombatOperation.FixedDamage;
             power = amount;
         }
-        else if (type == 8)
+        else if (type is 7 or 8 or 20)
         {
-            operation = CombatOperation.CurrentHpFraction;
-            power = power * 100 / 32;
+            operation = type == 20 ? CombatOperation.MaximumHpFraction : CombatOperation.CurrentHpFraction;
+            fraction = type == 20 ? new(level, (source.PowerModifier ?? 0) - (source.LevelModifier ?? 0) + 100) : new(source.Power, 16);
+            power = fraction.Value.Of(100);
             rate = Math.Min(100, (int)(action.Hit ?? 100));
         }
         else if (conditions.HasFlag(CombatCondition.Drain))
@@ -127,12 +129,13 @@ public static partial class Ff8CombatActions
         {
             AlwaysHits = useWeapon && gunblade || source.Hit == 255,
             Physical = physical,
+            Fraction = fraction,
             RequiresReach = physical,
             IgnoreDefense = type is 15 or 22 or 36,
             Reflectable = NativeBattleReflectionRules.CanReflect(action.Command, action.AttackFlags, type),
             TargetLevelMultiple = type == 26 ? action.Hit ?? byte.MaxValue : 0,
             DamageLimit = damageLimit,
-            MagicDamage = guardian ? (defense, random) => NativeBattleDamage.GuardianForce(Math.Clamp(defense, 0, 255), source.Power, level, source.LevelModifier ?? 0, source.PowerModifier ?? 0, damagePercent, random) : null
+            MagicDamage = guardian ? (defense, random) => NativeBattleDamage.GuardianForce(Math.Clamp(defense, 0, 255), source.Power, level, source.LevelModifier ?? 0, source.PowerModifier ?? 0, damagePercent, random, guardianBoost?.Invoke() ?? 100) : null
         };
     }
 }

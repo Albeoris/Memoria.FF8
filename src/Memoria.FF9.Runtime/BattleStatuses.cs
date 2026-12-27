@@ -17,7 +17,8 @@ public sealed partial class Ff9Battle
     {
         if (!actor.Alive)
         {
-            actor.Guest?.KnockedOut?.Invoke();
+            actor.AutomaticAbility = null;
+            actor.Guest?.Gauge?.KnockOut();
             InterruptOrders(actor);
             RemoveReady(actor);
         }
@@ -91,7 +92,7 @@ public sealed partial class Ff9Battle
             {
                 BattleCondition.Poison or BattleCondition.Sleep or BattleCondition.Slow or BattleCondition.Heat or BattleCondition.Freeze or BattleCondition.Doom or BattleCondition.GradualPetrify => (60 - actor.Spirit) * 8,
                 BattleCondition.Regen or BattleCondition.Haste or BattleCondition.Float or BattleCondition.Shell or BattleCondition.Protect or BattleCondition.Vanish or BattleCondition.Reflect => actor.Spirit * 8,
-                BattleCondition.Jump => (60 - actor.Spirit) * 4,
+                BattleCondition.Jump => JumpFactor(actor.Spirit),
                 _ => 0
             };
 

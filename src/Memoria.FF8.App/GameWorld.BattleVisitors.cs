@@ -66,7 +66,15 @@ internal sealed partial class GameWorld
             spells.Add(unlocked.Remove(normal.SourceId!.Value, out CombatSpell? upgraded) ? normal with { DoubleCastWhileActive = upgraded.DoubleCast } : normal);
         }
         spells.AddRange(unlocked.Values.Select(spell => spell with { RequiresGauge = true }));
-        return guest with { GaugeRules = rules, Spells = spells, Unsupported = [.. guest.Unsupported.Union(active.Unsupported)] };
+        var known = guest.Techniques.Select(technique => (technique.SourceId, technique.Stock, technique.Jump?.Repeat)).ToHashSet();
+        var additions = active.Techniques.Where(technique => !known.Contains((technique.SourceId, technique.Stock, technique.Jump?.Repeat)));
+        return guest with
+        {
+            GaugeRules = rules,
+            Spells = spells,
+            Techniques = [.. guest.Techniques, .. additions.Select(technique => technique with { RequiresGauge = true })],
+            Unsupported = [.. guest.Unsupported.Union(active.Unsupported)]
+        };
     }
 
     internal static BattleCombatantDefinition BindVisitor(BattleCombatantDefinition resident, CrossoverVisitor guest, IEnumerable<BattleActionDefinition> actions, Func<byte, BattleNativeCommandBinding> command, NativeBattleCommandVariant[]? variants = null)
@@ -89,13 +97,19 @@ internal sealed partial class GameWorld
         {
             resistances[bit] = (immune & (1UL << bit)) != 0 ? (byte)200 : (byte)100;
         }
-        var matched = CombatSpell.Bind(guest.Spells, actions, Ff8CombatActions.DescribeSpell).ToArray();
-        BattleMagicPoints pool = new(guest.Mp, guest.MaxMp, matched.ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source))
+        var matched = CombatSpell.BindCommands(guest.Spells, actions, Ff8CombatActions.DescribeSpell, action => action.Id, BattleMagicPoints.AdditionalSlots, Ff8BattleProfile.Profile).ToArray();
+        BattleMagicPoints pool = new(guest.Mp, guest.MaxMp, matched.ToImmutableDictionary(pair => pair.Slot, pair => pair.Source))
         {
+            Templates = matched.Where(pair => pair.Host.Id != pair.Slot).ToImmutableDictionary(pair => pair.Slot, pair => pair.Host.Id),
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matched.Select(pair => pair.Source)).Select(spell => spell.Name)]
         };
         byte physicalCommand = guest.Theft == CombatTheft.Mug ? (byte)12 : (byte)1;
         byte theft = guest.Theft == CombatTheft.Steal ? variants?.FirstOrDefault(rule => rule.Kind == NativeBattleCommandVariantKind.Theft)?.Command ?? 0 : (byte)0;
+        ImmutableArray<BattleTechnique> techniques = [.. guest.Techniques];
+        if (guest.Theft == CombatTheft.Steal && theft == 0 && guest.TheftName is { } name)
+        {
+            techniques = techniques.Add(new(name, name, new(TargetScope.Single, false, false)) { Theft = CombatTheft.Steal });
+        }
         ImmutableArray<byte> slots = matched.Length == 0 && pool.Unavailable.IsEmpty ? [physicalCommand, 4, theft, 0] : [physicalCommand, 2, 4, theft];
         ImmutableArray<BattleNativeCommandBinding> commands = BattlePartyProjection.ReadCommandBindings(slots, command);
         BattleNativeAction? physical = resident.NativeAttack is { } weapon ? weapon with
@@ -153,6 +167,8 @@ internal sealed partial class GameWorld
             Abilities = BattlePartyProjection.ReadCommandAbilities(commands),
             NativeMagicInventory = null,
             MagicStocks = [],
+            Techniques = techniques,
+            Modifiers = guest.Modifiers,
             GaugeRules = guest.GaugeRules,
             MagicPoints = pool,
             EquipmentIds = []
@@ -173,11 +189,12 @@ internal sealed partial class GameWorld
             ? new(worlds.Ff9GameDirectory, state.Ff9Payload!) : null;
         Ff7Installation? installation = null;
         Ff7SessionSave? seven = state.Ff7;
+        IReadOnlySet<byte> departed = result.DepartedPartyRows;
         foreach (BattlePartyResult participant in participants)
         {
             CharacterAppearanceMapping mapping = mappings.Single(mapping => mapping.StoryCharacter == participant.CharacterId);
             int experience = rewards.CharacterExperience.GetValueOrDefault(participant.Row);
-            int points = (participant.StatusAfter & 5) == 0 ? rewards.VisitorAbilityPoints : 0;
+            int points = !departed.Contains(participant.Row) && (participant.StatusAfter & 5) == 0 ? rewards.VisitorAbilityPoints : 0;
             int mp = participant.MagicPointsAfter!.Value;
             if (mapping.AppearanceGame == SessionGame.Ff7)
             {
@@ -189,6 +206,10 @@ internal sealed partial class GameWorld
                 BattleCondition statuses = CrossoverFf9Affinity.FromEight(participant.StatusAfter, 0);
                 nine!.Apply(mapping.AppearanceCharacter, participant.HitPointsAfter, mp, experience, points, statuses, CrossoverFf9Affinity.FromEight(byte.MaxValue, 0), participant.GaugeAfter);
             }
+        }
+        if (result.TechniqueDebits.Count != 0)
+        {
+            (nine ?? throw new InvalidDataException("The originating inventory is unavailable.")).Spend(result.TechniqueDebits);
         }
         CombinedSessionSave updated = state with { Ff7 = seven, Ff9Payload = nine?.Capture() ?? state.Ff9Payload };
         updated.Validate();

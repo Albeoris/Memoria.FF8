@@ -19,6 +19,21 @@ public sealed partial class BattleSession
             {
                 actions.Add((action.Ability, action.Id), action);
             }
+            foreach (BattleCombatantDefinition actor in definition.Combatants.Concat(definition.PartyReplacementCandidates.Values))
+            {
+                if (actor.MagicPoints is not { } pool)
+                {
+                    continue;
+                }
+                foreach ((int slot, int template) in pool.Templates)
+                {
+                    if (slot <= ushort.MaxValue || (slot & ushort.MaxValue) != template || !pool.Spells.ContainsKey(slot) || Find(BattleAbility.Magic, template) is not { NativeAction: not null } action)
+                    {
+                        throw new InvalidDataException("A visiting spell must reference an installed spell template.");
+                    }
+                    actions.TryAdd((BattleAbility.Magic, slot), action with { Id = slot });
+                }
+            }
             nativeActions = new(definition.NativeActions.Length);
             foreach (BattleNativeAction action in definition.NativeActions)
             {

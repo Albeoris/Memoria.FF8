@@ -55,9 +55,24 @@ internal sealed record Ff7FieldAnatomy(IReadOnlyDictionary<string, string> Joint
                 joints.Remove(side + "_tibia");
             }
         }
-        foreach (string side in new[] { "l", "r" })
+        string[] sides = ["l", "r"];
+        // A compact humanoid can attach the upper arm directly to a single collar
+        // and end the articulated arm at the forearm. Keep the unbound wrist local.
+        bool compact = sides.All(side =>
+            !names.Contains(side + "_chest") && !names.Contains(side + "_hand")
+            && Attached(side + "_uparm", side + "ca") && Attached(side + "_foarm", side + "_uparm")
+            && Attached(side + "_femur", side + "hl") && Attached(side + "_tibia", side + "_femur"));
+        foreach (string side in sides)
         {
             string hand = side + "_hand";
+            if (compact)
+            {
+                joints.Remove(side + "_chest");
+                joints[side + "_collar"] = side + "ca";
+                joints[side + "_hip"] = side + "hl";
+                joints.Remove(hand);
+                continue;
+            }
             if (!names.Contains(hand) && names.Contains(hand + "1"))
             {
                 joints[hand] = hand + "1";
@@ -68,6 +83,8 @@ internal sealed record Ff7FieldAnatomy(IReadOnlyDictionary<string, string> Joint
         {
             throw new Ff7AppearanceMappingException("Source anatomy has no binding for " + string.Join(", ", missing) + ".");
         }
-        return new(joints, [joints["l_foot"], joints["r_foot"]], [joints["l_hand"], joints["r_hand"]]);
+        return new(joints, [joints["l_foot"], joints["r_foot"]], sides.Select(side => joints[side + (compact ? "_foarm" : "_hand")]).ToArray());
+
+        bool Attached(string child, string parent) => hierarchy.Bones.Any(bone => bone.Name.Equals(child, StringComparison.OrdinalIgnoreCase) && bone.ParentName.Equals(parent, StringComparison.OrdinalIgnoreCase));
     }
 }

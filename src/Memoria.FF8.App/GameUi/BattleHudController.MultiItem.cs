@@ -30,7 +30,7 @@ public sealed partial class BattleHudController
             }
             multiItemCommand = (byte)SelectedNativeCommand.Value;
             multiItemActorId = actor.Id;
-            selectedMagicTargets.Clear();
+            ClearMagicSelection();
             selectedTargetId = null;
             SelectingAction = true;
             actionIndex = 0;

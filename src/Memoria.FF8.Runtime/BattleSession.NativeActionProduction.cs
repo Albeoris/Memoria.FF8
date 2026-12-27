@@ -61,7 +61,12 @@ public sealed partial class BattleSession
     private (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] PlanNativeHits(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native, Func<BattleCombatant[]>? selectRecipients = null)
     {
         //48E830 resolves every random target/Cover mask before the first48FE20 formula consumes RNG.
-        int contacts = command.Ability == BattleAbility.Magic && native.Command == 2 && actor.MagicPoints is { } pool ? pool.ContactCount(command.ActionId) : native.HitCount;
+        int contacts = command.Ability switch
+        {
+            BattleAbility.Technique => actor.Technique(command.ActionId).Contacts,
+            BattleAbility.Magic when native.Command == 2 && actor.MagicPoints is { } pool => pool.ContactCount(command.ActionId),
+            _ => native.HitCount
+        };
         var plan = new (BattleCombatant[], BattleModelOwner?)[contacts];
         BattleCombatant? interceptor = null;
         for (int hit = 0; hit < plan.Length; hit++)
@@ -98,6 +103,7 @@ public sealed partial class BattleSession
                 aborted = true;
                 break;
             }
+            BattleActionDefinition hitAction = action.Ability == BattleAbility.Technique && targets.Length > 1 ? action with { RecipientCount = targets.Length } : action;
             BeginEncounterDamageHit();
             try
             {
@@ -110,7 +116,12 @@ public sealed partial class BattleSession
                         break;
                     }
                     bool theft = FindNativeCommandVariant(command.NativeQueuedCommand ?? native.Command, native.ActionId, NativeBattleCommandVariantKind.Theft)?.Matches(native) == true;
-                    bool linkedTheft = !recipient.IsPlayer && command.Ability == BattleAbility.Magic && native.Command == 2 && actor.MagicPoints?.Spells.GetValueOrDefault(command.ActionId)?.Steal == true;
+                    bool linkedTheft = !recipient.IsPlayer && command.Ability switch
+                    {
+                        BattleAbility.Magic => native.Command == 2 && actor.MagicPoints?.Spells.GetValueOrDefault(command.ActionId)?.Steal == true,
+                        BattleAbility.Technique => actor.Technique(command.ActionId).Theft != Memoria.Battle.CombatTheft.None,
+                        _ => false
+                    };
                     if (hit == 0 && ((command.NativeQueuedCommand ?? native.Command) == 12 || theft || linkedTheft))
                     {
                         ResolveNativeMug(actor, recipient);
@@ -141,7 +152,7 @@ public sealed partial class BattleSession
                     try
                     {
                         SetEncounterContactPosition(contacts.Count);
-                        NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, recipient, resolved, action, native, coverSource, preliminary);
+                        NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, recipient, resolved, hitAction, native, coverSource, preliminary);
                         contacts.Add(reflector is null ? contact : ResolveBarrierAfterReflection(reflector, contact));
                     }
                     finally

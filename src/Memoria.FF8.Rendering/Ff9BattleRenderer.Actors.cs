@@ -57,8 +57,7 @@ public sealed partial class Ff9BattleRenderer
 
     private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden, float Intensity)
     {
-        internal CrossoverMotion Motion { get; init; }
-        internal int MotionFrame { get; init; }
+        internal CrossoverPose GuestPose { get; init; }
 
         public Matrix4x4 Bone(int index)
         {
@@ -176,7 +175,7 @@ public sealed partial class Ff9BattleRenderer
 
         if (visible && provider is not null)
         {
-            CrossoverActorMesh mesh = provider.Sample(unit.Member!.Slot, pose.Motion, pose.MotionFrame);
+            CrossoverActorMesh mesh = provider.Sample(unit.Member!.Slot, pose.GuestPose);
             Matrix4x4 transform = mesh.Fit(CrossoverUnityActor.HostHeight(model)) * camera;
             foreach (CrossoverActorPart part in mesh.Parts)
             {
@@ -267,13 +266,51 @@ public sealed partial class Ff9BattleRenderer
         {
             intensity *= fadeLevel / 32f;
         }
+        CrossoverMotion guestMotion = CrossoverUnityActor.BattleMotion(motion, unit.Alive);
+        CrossoverPose sampled = new(guestMotion, motionFrame, guestMotion is CrossoverMotion.Hit or CrossoverMotion.Knockout or CrossoverMotion.Attack or CrossoverMotion.Cast or CrossoverMotion.Item ? clip.FrameCount : 0);
         Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity)
         {
-            Motion = CrossoverUnityActor.BattleMotion(motion, unit.Alive),
-            MotionFrame = motionFrame
+            GuestPose = GuestPose(sampled, unit.Slot, scene.Frame - 1, scene.Battle.CurrentTiming, scene.Battle.PerformingGuestCommand, scene.Battle.GuestChargeFrame(unit.Slot))
         };
         actors[unit.Slot] = pose;
         return pose;
+    }
+
+    internal static CrossoverPose GuestPose(CrossoverPose sampled, int slot, int tick, BattleCommandTiming? timing, BattleGuestCommand? command, int? chargeFrame)
+    {
+        if (sampled.Motion is CrossoverMotion.Hit or CrossoverMotion.Knockout or CrossoverMotion.Victory or CrossoverMotion.Escape)
+        {
+            return sampled;
+        }
+        if (chargeFrame is int charging)
+        {
+            return new(CrossoverMotion.Summon, charging);
+        }
+        if (timing == null || timing.Slot != slot || tick < timing.Start || tick >= timing.End)
+        {
+            return sampled;
+        }
+        CrossoverMotion motion = timing.Kind switch
+        {
+            BattleActionKind.Steal => CrossoverMotion.Steal,
+            BattleActionKind.Throw => CrossoverMotion.Throw,
+            BattleActionKind.Spell when command is { UseWeapon: true, Steal: true } => CrossoverMotion.Mug,
+            BattleActionKind.Attack or BattleActionKind.Spell when command?.UseWeapon == true => CrossoverMotion.Attack,
+            BattleActionKind.Spell when command?.Steal == true && command.Attack.Program == 0 => CrossoverMotion.Steal,
+            BattleActionKind.Spell when command?.Charge != null => CrossoverMotion.Summon,
+            BattleActionKind.Spell when command is { Presentation: null } => (command.Attack.Category & 8) != 0 ? CrossoverMotion.Attack : CrossoverMotion.Cast,
+            _ => sampled.Motion
+        };
+        if (motion is not (CrossoverMotion.Attack or CrossoverMotion.Steal or CrossoverMotion.Mug or CrossoverMotion.Throw or CrossoverMotion.Cast or CrossoverMotion.Summon))
+        {
+            return sampled;
+        }
+        if (command is { Presentation: null } || motion is CrossoverMotion.Steal or CrossoverMotion.Throw)
+        {
+            return new(motion, tick - timing.Start, timing.End - timing.Start, timing.Impact - timing.Start);
+        }
+        int contact = timing.Impact - tick + checked((int)sampled.Frame);
+        return sampled with { Motion = motion, Contact = contact };
     }
 
     private static BattleImpact? LastHit(BattleSceneFrame scene, BattleUnit unit)

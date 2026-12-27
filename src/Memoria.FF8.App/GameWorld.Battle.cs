@@ -547,7 +547,8 @@ internal sealed partial class GameWorld
 
     private BattleDefinition BindExpandedEnemyMug(BattleDefinition definition)
     {
-        if (!definition.Combatants.Any(actor => actor.IsPlayer && (actor.NativeCommandSlots.Contains((byte)12) ||
+        if (!definition.Combatants.Concat(definition.PartyReplacementCandidates.Values).Any(actor => actor.IsPlayer && (actor.NativeCommandSlots.Contains((byte)12) ||
+            actor.Techniques.Any(technique => technique.Theft != Memoria.Battle.CombatTheft.None) ||
             actor.MagicPoints?.Spells.Values.Any(spell => spell.Steal) == true ||
             definition.NativeCommandVariants?.Any(rule => rule.Kind == NativeBattleCommandVariantKind.Theft && actor.NativeCommandSlots.Contains(rule.Command)) == true)))
         {
@@ -866,6 +867,7 @@ internal sealed partial class GameWorld
         BattleResult result = new(encounter, active.Outcome, party.ToArray(), items.ToArray(), defeated, eligible, debugVictory, debugVictory ? BattleRewardPolicy.DebugNoRewards : BattleRewardPolicy.NativeCombat, debugVictory ? [] : active.EnemyDefeats.ToArray()) { EnemySlotCount = completed.Definition.EnemySlotCount, NativeResult = debugVictory ? null : active.NativeResult, Tuning = completed.Definition.Tuning, ChocoboRewardsBefore = completed.Definition.ChocoboRewards, ChocoboRewardsAfter = completed.ChocoboRewards, NativeKnownMagicBefore = completed.Definition.NativeKnownMagic, NativeKnownMagicAfter = completed.NativeKnownMagic, NativeScannedModelsBefore = completed.Definition.NativeScannedModels, NativeScannedModelsAfter = completed.NativeScannedModels, NativeItemInventoryAfter = completed.NativeItemInventory!.ToArray(), GuardianForceCompatibilityChanges = CaptureGuardianForceCompatibilityChanges(completed, party), GuardianForceCounterChanges = active.GuardianForceCounterChanges, GuardianForceChanges = active.GuardianForces.Where(gf => gf.HitPoints != completed.Definition.GuardianForces.Single(initial => initial.Id == gf.Id).HitPoints).Select(gf => new BattleGuardianForceChange(gf.Id, completed.Definition.GuardianForces.Single(initial => initial.Id == gf.Id).HitPoints, gf.HitPoints)).ToArray(), ScriptedItems = debugVictory ? [] : active.ScriptedRewards.ToArray(), NativeRewardItems = debugVictory ? [] : active.NativeRewardItems.ToArray(), PersistentAiVariablesBefore = debugVictory ? null : completed.Definition.PersistentAiVariables?.ToArray(), PersistentAiVariablesAfter = debugVictory ? null : completed.PersistentAiVariables?.ToArray(), NativeScriptEffects = debugVictory ? new() : active.NativeScriptState, NativeGrowthChanges = CaptureNativeGrowthChanges(active, completed), NativeDeathCountChanges = CaptureNativeDeathCounts(active, completed), NativeCardChange = completed.NativeCards is { } cards && completed.Definition.NativeCards is { } beforeCards ? new(beforeCards.DeepCopy(), cards.DeepCopy()) : null, NativeCrtRandomBefore = completed.Definition.NativeCrtRandom, NativeCrtRandomAfter = completed.NativeCrtRandom, NativeGlobalRandomChange = active.NativeGlobalRandomChange };
         result = result with
         {
+            TechniqueDebits = active.TechniqueDebits,
             EnemyVariants = completed.EnemyVariants,
             UsesOriginalEnemySlots = completed.Definition.UsesOriginalEnemySlots,
             AddedEnemySources = completed.Definition.AddedEnemySources,

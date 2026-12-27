@@ -7,6 +7,25 @@ public sealed record NativeBattleShotWidgetState(short RemainingTimer, byte Phas
     public bool Closing => Phase is >= 8 and < 12;
     public bool Closed => Phase == 12;
 
+    public static short Timer(GameplayTuning tuning, int? weaponId, int rawTimer)
+    {
+        int bonus = tuning.ShotTimerWeapon is int weapon && weaponId == weapon ? tuning.ShotTimerRawBonus : 0;
+        return checked((short)(4 * (rawTimer + bonus)));
+    }
+
+    public static ushort Ammunition(ushort actionId) => checked((ushort)(actionId + 101));
+
+    public static byte Count(IEnumerable<NativeItemStock> stock, ushort actionId)
+    {
+        ushort ammunition = Ammunition(actionId);
+        return stock.FirstOrDefault(entry => entry.ItemId == ammunition && entry.Count != 0)?.Count ?? 0;
+    }
+
+    public static bool Offered(IEnumerable<NativeItemStock> stock, ushort actionId, byte learned)
+    {
+        return actionId < 8 && ((learned & (1 << actionId)) != 0 || Count(stock, actionId) > 0);
+    }
+
     public static NativeBattleShotWidgetState Register(short initialTimer)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(initialTimer);

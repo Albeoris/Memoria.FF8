@@ -45,7 +45,11 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        string title = commandResources?.Name((byte)Ff7BattleCommand.Sense) ?? "Sense";
+        PublishScan(command, commandResources?.Name((byte)Ff7BattleCommand.Sense) ?? "Sense");
+    }
+
+    private void PublishScan(Ff7BattleQueuedCommand command, string title)
+    {
         Ff7TargetScan[] scanned = state.Actors.Where(actor => actor.Actor.Slot >= 4 && (command.TargetMask & 1 << actor.Actor.Slot) != 0 && IsAlive(actor) && (actor.Actor.Conditions & 8) != 0).Select(target => ReadTargetScan(target.Actor.Slot, title)).ToArray();
         if (scanned.Length != 0)
         {

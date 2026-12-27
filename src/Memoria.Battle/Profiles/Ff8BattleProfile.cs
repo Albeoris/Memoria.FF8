@@ -3,6 +3,8 @@ namespace Memoria.Battle.Profiles;
 /// <summary>The saved byte precedes the battle word in junction and resistance rows.</summary>
 public static class Ff8BattleProfile
 {
+    public static CombatProfile Profile => new(Conditions, Elements(byte.MaxValue));
+
     public static ConditionMap Conditions { get; } = new(
         (1UL << 0, CombatCondition.Death),
         (1UL << 1, CombatCondition.Poison),

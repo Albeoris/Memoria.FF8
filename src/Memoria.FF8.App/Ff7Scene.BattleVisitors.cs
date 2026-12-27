@@ -76,10 +76,6 @@ internal sealed partial class Ff7Scene
         {
             return [];
         }
-        if (mappings.Select(mapping => mapping.AppearanceCharacter).Distinct().Count() != mappings.Length)
-        {
-            throw new InvalidOperationException("Each FFIX party member may occupy only one active slot.");
-        }
         using CrossoverFf9Guest visitors = new(Ff9GameDirectory, source.Ff9Payload ?? throw new InvalidDataException("A visiting FFIX party requires its saved world."));
         visitorSpellCatalog ??= Ff7NativeBattleSpells.Catalog(KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path))).ToArray();
         return mappings.Select(mapping => PrepareBattleVisitor(mapping.StoryCharacter, visitors, mapping.AppearanceCharacter, visitorSpellCatalog)).ToArray();
@@ -91,6 +87,7 @@ internal sealed partial class Ff7Scene
         Ff7BattleVisitor visitor = PrepareBattleVisitor(story, visitors.Read(slot), catalog);
         return visitor with
         {
+            OriginSlot = slot,
             Gauge = gauge,
             ActiveCommands = gauge == null ? null : VisitorMenu(visitors.Read(slot, true), catalog)
         };
@@ -111,43 +108,73 @@ internal sealed partial class Ff7Scene
 
     private static Ff7VisitorMenu VisitorMenu(CrossoverVisitor guest, IEnumerable<Ff7BattleSpell> catalog)
     {
-        var matches = CombatSpell.Bind(guest.Spells, catalog, spell => Ff7BattleProfile.DescribeSpell(spell.Attack)).ToArray();
-        Ff7BattleSpell[] spells = matches.Select(pair => pair.Host with
+        Ff7BattleSpell[] templates = catalog.ToArray();
+        List<Ff7BattleSpell> spells = [];
+        Dictionary<byte, string> names = [];
+        HashSet<ushort> doubleCasts = [];
+        HashSet<CombatSpell> supported = [];
+        var matches = CombatSpell.BindCommands(guest.Spells, templates, spell => Ff7BattleProfile.DescribeSpell(spell.Attack), spell => spell.AttackId, _ => Enumerable.Range(0, byte.MaxValue + 1).Reverse(), Ff7BattleProfile.Profile);
+        foreach ((CombatSpell source, Ff7BattleSpell template, int slot) in matches)
         {
-            Attack = pair.Host.Attack with
+            byte key = checked((byte)slot);
+            Ff7BattleAttack attack = template.Attack with
             {
-                CastingCost = checked((ushort)pair.Source.Cost),
-                TargetFlags = pair.Source.Targets is { } targets ? Ff7BattleProfile.Targets(targets, selectable: true) : pair.Host.Attack.TargetFlags
+                CastingCost = checked((ushort)source.Cost),
+                TargetFlags = source.Targets is { } targets ? Ff7BattleProfile.Targets(targets, selectable: true) : template.Attack.TargetFlags
+            };
+            if (source.Contact is { } contact)
+            {
+                if (contact.Effect.Operation is CombatOperation.Damage or CombatOperation.Heal)
+                {
+                    attack = attack with { Power = checked((byte)contact.Power) };
+                }
+                if (contact.Effect.Conditions != 0 && contact.Effect.Operation == CombatOperation.Damage)
+                {
+                    attack = attack with { StatusChange = Ff7BattleProfile.StatusThreshold(contact.Chance) };
+                }
             }
-        }).ToArray();
+            if (source.DoubleCast)
+            {
+                doubleCasts.Add(key);
+            }
+            supported.Add(source);
+            names.Add(key, source.Name);
+            spells.Add(template with { AttackId = key, Attack = attack });
+        }
         return new(spells)
         {
+            Techniques = guest.Techniques,
             Theft = guest.Theft,
-            DoubleCastSpells = matches.Where(pair => pair.Source.DoubleCast).Select(pair => (ushort)pair.Host.AttackId).ToHashSet(),
-            SpellNames = matches.ToDictionary(pair => pair.Host.AttackId, pair => pair.Source.Name),
-            Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matches.Select(pair => pair.Source)).Select(spell => spell.Name)]
+            DoubleCastSpells = doubleCasts,
+            SpellNames = names,
+            Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(supported).Select(spell => spell.Name)]
         };
     }
 
     private CombinedSessionSave WithSettledVisitors(CombinedSessionSave source, Ff7BattleSession battle)
     {
-        Ff7BattleActorState[] participants = battle.Actors.Where(actor => battle.IsVisitor(actor.Actor.Slot)).ToArray();
-        if (participants.Length == 0)
+        if (!battle.Actors.Any(actor => battle.IsVisitor(actor.Actor.Slot)))
         {
             return source;
         }
-        using CrossoverFf9Guest visitors = new(Ff9GameDirectory, source.Ff9Payload ?? throw new InvalidDataException("The visiting FFIX party lost its saved world."));
-        CharacterAppearanceMapping[] mappings = source.MappingsFor(SessionGame.Ff7, SessionGame.Ff9);
         Ff7BattleReward? reward = battle.Outcome == Ff7BattleOutcome.Victory ? Session!.PreviewBattleVictory().Reward : null;
-        foreach (Ff7BattleActorState participant in participants)
+        byte[] payload = source.Ff9Payload ?? throw new InvalidDataException("The visiting FFIX party lost its saved world.");
+        return source with { Ff9Payload = SettledVisitorPayload(Ff9GameDirectory, payload, battle, reward) };
+    }
+
+    internal static byte[] SettledVisitorPayload(string? gameDirectory, byte[] payload, Ff7BattleSession battle, Ff7BattleReward? reward)
+    {
+        using CrossoverFf9Guest visitors = new(gameDirectory, payload);
+        visitors.Spend(battle.VisitorStockSpent);
+        foreach (Ff7BattleActorState participant in battle.Actors.Where(actor => battle.IsVisitor(actor.Actor.Slot)))
         {
-            int slot = mappings.Single(mapping => mapping.StoryCharacter == participant.Identity).AppearanceCharacter;
+            int slot = participant.VisitorOriginSlot ?? throw new InvalidDataException("The visiting participant has no bound source party member.");
             Ff7BattleAiActor actor = participant.Actor;
             BattleCondition statuses = (BattleCondition)CrossoverFf9Affinity.NineStatuses(actor.Statuses);
             BattleCondition transferred = (BattleCondition)CrossoverFf9Affinity.NineStatuses(uint.MaxValue);
             visitors.Apply(slot, checked((int)actor.HitPoints), actor.MagicPoints, checked((int)(reward?.Experience ?? 0)), checked((int)(reward?.AbilityPoints ?? 0)), statuses, transferred, participant.VisitorGauge, participant.RemovedFromParty);
         }
-        return source with { Ff9Payload = visitors.Capture() };
+        return visitors.Capture();
     }
 
     private bool SettleVisitors(Ff7BattleSession battle)

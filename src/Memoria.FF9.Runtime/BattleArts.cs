@@ -177,11 +177,7 @@ public sealed partial class Ff9Battle
 
     private static bool CanSwallow(BattleUnit target, BattleAttack attack)
     {
-        if (attack.Power == 0)
-        {
-            throw new InvalidDataException("An eating ability needs a health divisor.");
-        }
-        return target.Hp <= target.MaxHp / attack.Power;
+        return new Memoria.Battle.TechniqueMeal(attack.Power).CanSwallow(target.Hp, target.MaxHp);
     }
 
     private int? Eat(BattleUnit actor, BattleUnit target, BattleAttack attack)

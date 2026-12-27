@@ -22,6 +22,7 @@ internal static class BattleGuestTests
             return;
         }
         using Ff9Resources resources = new(root);
+        CheckVisitorTechniques(resources);
         CheckReturningMember(resources);
         CheckFieldRecovery(resources);
         CheckBattle(resources, menu: true);
@@ -33,6 +34,8 @@ internal static class BattleGuestTests
         CheckSeries(resources, lethal: false, cancel: true);
         CheckChargedOrder(resources, cancel: false);
         CheckChargedOrder(resources, cancel: true);
+        CheckChargedOrder(resources, cancel: false, reject: true);
+        CheckChargedOrder(resources, cancel: false, sequence: true);
         CheckChargedOrder(resources, cancel: false, damageLimit: 3000, expectedDamage: 3000);
         CheckChargedOrder(resources, cancel: false, damageLimit: 16000, expectedDamage: 16000);
         CheckChargedOrder(resources, cancel: false, damageLimit: 16000, expectedDamage: 16000, linked: true);
@@ -42,6 +45,42 @@ internal static class BattleGuestTests
         CheckWeaponOrder(resources, menu: false);
         CheckWeaponOrder(resources, menu: true);
         Console.WriteLine("FFIX guest profiles, field recovery, contact sequences, charges, cancellation and settlement passed.");
+    }
+
+    private static void CheckVisitorTechniques(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        PartyState party = session.Progress.Party;
+        PartyMember dragoon = party.Members[4];
+        BattleTechnique jump = session.VisitorTechniques(dragoon, false).Single(technique => technique.Jump != null);
+        BattleTechnique high = session.VisitorTechniques(dragoon, true).Single(technique => technique.Jump != null);
+        Require(jump is { Targets.Scope: TargetScope.Single, Jump.Repeat: false } && high is { Targets.Scope: TargetScope.Group, Jump.Repeat: true, RequiresGauge: true }, "Trance changes a landing into a repeated group action");
+        TechniqueJump clock = jump.Jump!;
+        int ticks = clock.Rate(0);
+        Require(!clock.Tick(ref ticks, 0) && ticks == 0 && clock.Tick(ref ticks, 0), "landing starts only when time becomes negative");
+        Require(clock.Rate(CombatCondition.Haste) > clock.Rate(0) && clock.Rate(CombatCondition.Slow) < clock.Rate(0), "landing uses native status rates");
+        party.Join(session.Catalog, 7, false, 7, 0, 7);
+        int item = Array.FindIndex(session.Catalog.Weapons, weapon => (weapon.Category & 4) != 0 && weapon.Power > 10);
+        session.Progress.AddItem(item, 1);
+        int initial = session.Progress.ItemCount(item);
+        BattleTechnique projectile = session.VisitorTechniques(party.Members[7], false).Single(technique => technique.Stock?.SourceId == item);
+        int normal = projectile.Damage!(new(0, 0, 0, () => 0));
+        int flying = projectile.Damage!(new(0, 0, 0, () => 0, Flying: true));
+        Require(flying > normal && normal > 0 && session.Progress.ItemCount(item) == initial, "a damage quote does not spend the weapon");
+        bool refused = false;
+        try
+        {
+            session.SpendVisitorWeapons(new Dictionary<int, int> { [item] = 1, [int.MaxValue] = 1 });
+        }
+        catch (InvalidOperationException)
+        {
+            refused = true;
+        }
+        Require(refused && session.Progress.ItemCount(item) == initial, "a stale debit leaves the whole inventory untouched");
+        session.SpendVisitorWeapons(new Dictionary<int, int> { [item] = 1 });
+        Ff9Session restored = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        Require(restored.Progress.ItemCount(item) == initial - 1, "the owner stores the completed throw once");
+        Require(restored.VisitorTechniques(restored.Progress.Party.Members[7], true).Where(technique => technique.Stock?.SourceId == item).Sum(technique => technique.Stock!.Value.Count) == initial - 1, "the next menu sees only remaining weapons");
     }
 
     private static void CheckFieldRecovery(Ff9Resources resources)
@@ -301,7 +340,22 @@ internal static class BattleGuestTests
         }
     }
 
-    private static void CheckChargedOrder(Ff9Resources resources, bool cancel, int? damageLimit = null, int expectedDamage = 9999, bool linked = false, int? fixedDamage = null)
+    private sealed class InputWindow : IBattleGuestInteraction
+    {
+        public string Name => "Window";
+        public string Value => Advances.ToString();
+        public bool AcceptsInput => true;
+        public bool Warning => false;
+        public int Advances { get; private set; }
+
+        public bool Advance(int held, int pressed)
+        {
+            Advances++;
+            return (pressed & Ff9Session.SpecialButton) != 0;
+        }
+    }
+
+    private static void CheckChargedOrder(Ff9Resources resources, bool cancel, int? damageLimit = null, int expectedDamage = 9999, bool linked = false, int? fixedDamage = null, bool reject = false, bool sequence = false)
     {
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
@@ -310,6 +364,8 @@ internal static class BattleGuestTests
         int selections = 0;
         int completed = 0;
         int defeated = 0;
+        int spent = 0;
+        InputWindow input = new();
         CombatOperation operation = fixedDamage.HasValue ? CombatOperation.FixedDamage : CombatOperation.Damage;
         CombatContact effect = new(new SpellEffect(operation), new CombatTargeting(TargetScope.Group, false, false), fixedDamage ?? 1, 0)
         {
@@ -317,8 +373,20 @@ internal static class BattleGuestTests
             DamageLimit = damageLimit
         };
         BattleGuestCommand contact = Ff9BattleProfile.BindContact("Contact", 0, effect);
-        BattleGuestCommand summon = new("Charge", new BattleAttack(8, 9, 1, 0, 0, 16, 0, 0, 0, 0, 0), 0)
+        if (sequence)
         {
+            CombatContact party = new(new SpellEffect(CombatOperation.Inflict, Conditions: CombatCondition.Haste), new CombatTargeting(TargetScope.Group, true, false), 0, 100);
+            contact = contact with
+            {
+                SelectOwnTargets = true,
+                DamageLimit = 1,
+                BeginInteraction = () => input,
+                NextContact = _ => Ff9BattleProfile.BindContact("Party", 0, party) with { SelectOwnTargets = true }
+            };
+        }
+        BattleGuestCommand summon = new("Charge", new BattleAttack(8, 9, 1, 0, 0, 16, 0, 0, 0, 0, 0), 2)
+        {
+            Spend = () => ++spent == 1,
             DamageLimit = 1,
             ActivateLinks = linked ? _ => new BattleGuestLinks(ScaleDamage: amount => amount * 2) : null,
             Charge = new BattleGuestCharge(() => 12, (_, elapsed) =>
@@ -326,11 +394,11 @@ internal static class BattleGuestTests
                 ticks = elapsed;
                 return cancel && elapsed == 9 ? null : elapsed <= 10 ? 0 : 1;
             }, _ => false),
-            SelectContact = random =>
+            SelectContact = selection =>
             {
-                Require(ticks >= 22 && (uint)random() <= 255, "the admitted summon draws a contact from the battle RNG");
+                Require(ticks >= 22 && (uint)selection.RandomByte() <= 255, "the admitted summon draws a contact from the battle RNG");
                 selections++;
-                return contact;
+                return reject ? null : contact;
             },
             Completed = () => completed++,
             DefeatedTarget = () => defeated++
@@ -359,10 +427,27 @@ internal static class BattleGuestTests
             {
                 Require(battle.Actions.Count == 0, "a held charge cannot run early");
             }
-            battle.Tick();
+            if (battle.Interaction == input)
+            {
+                Require(sequence && battle.Actions.Count == 0 && spent == 1, "an input window opens after one payment and before any impact");
+                battle.Tick(new FieldInput(input.Advances == 3 ? Ff9Session.SpecialButton : 0));
+            }
+            else
+            {
+                battle.Tick();
+            }
         }
         Require(!actor.Queued, "a finished or interrupted charge releases its owner");
-        if (cancel)
+        if (reject)
+        {
+            Require(selections == 1 && completed == 0 && actor.Mp == 21 && spent == 0 && battle.Actions.Count == 0, "an invalid selection consumes no resources");
+        }
+        else if (sequence)
+        {
+            Require(input.Advances == 4 && completed == 1 && spent == 1 && actor.Mp == 19, "source interaction and costs execute once per mixed sequence");
+            Require(battle.Actions is [{ TargetMask: 48, Damage: 2 }, { TargetMask: 3 }] && battle.Units.Where(unit => unit.IsPlayer).All(unit => unit.Has(BattleCondition.Haste)), "follow-up retargets the party after an enemy contact");
+        }
+        else if (cancel)
         {
             Require(ticks == 9 && selections == 0 && completed == 0 && defeated == 0 && battle.Actions.Count == 0, "interrupted charge grants no progress");
         }

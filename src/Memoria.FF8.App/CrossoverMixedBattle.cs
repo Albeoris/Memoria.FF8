@@ -224,8 +224,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 ushort? limitOptions = document.Limits.Options ?? game.ReadNewGameLimitProgress().Options978;
                 CrossoverGuestHostActions actions = new(roster, kit, attack, host, game, assets, encounter, saved.Actions, limitOptions, limitUiRandom, useOpeningKit: openingGuests is not null) { PublishTargetScan = CommitScan };
                 actions.BindLimitProgress(document.Limits);
-                actions.BindLimitProcessOwners(document.Progression?.Collections.ShotAvailability, supportFlags?.Value ?? game.ReadNewGameSavedBattleFlags().Value);
-                actions.BindAutomaticSupportFlags(supportFlags?.KnownMask ?? byte.MaxValue);
+                actions.BindLimitProcessOwners(document.Progression?.Collections.ShotAvailability, supportFlags?.Value ?? game.ReadNewGameSavedBattleFlags().Value, supportFlags?.KnownMask ?? byte.MaxValue);
                 host.BindGuestAttack(actions);
                 guests.Add(actions);
             }

@@ -4,6 +4,7 @@ namespace Memoria.FF7.Runtime;
 
 public sealed record Ff7VisitorMenu(IReadOnlyList<Ff7BattleSpell> Spells)
 {
+    public IReadOnlyList<BattleTechnique> Techniques { get; init; } = [];
     public IReadOnlyDictionary<byte, string> SpellNames { get; init; } = new Dictionary<byte, string>();
     public IReadOnlyList<string> Unavailable { get; init; } = [];
     public CombatTheft Theft { get; init; }
@@ -40,6 +41,7 @@ public sealed record Ff7VisitorMenu(IReadOnlyList<Ff7BattleSpell> Spells)
 /// <summary>A visiting combatant in a story slot, using the host command transaction and battle animations.</summary>
 public sealed record Ff7BattleVisitor(int StoryCharacter, string Name, ushort Hp, ushort MaximumHp, ushort Mp, ushort MaximumMp, Ff7BattlePlayerStats Stats, Ff7VisitorMenu Commands)
 {
+    public int? OriginSlot { get; init; }
     public byte WeaponStatusThreshold { get; init; }
     public CombatGaugeRules? Gauge { get; init; }
     public Ff7VisitorMenu? ActiveCommands { get; init; }
@@ -63,6 +65,23 @@ public sealed partial class Ff7BattleSession
     private readonly Dictionary<int, Ff7BattleVisitor> visitors = [];
 
     public bool IsVisitor(int slot) => visitors.ContainsKey(slot);
+
+    public string? VisitorCommandName(int slot, byte command, ushort argument)
+    {
+        Ff7BattleQueuedCommand? active = state.Action?.Command;
+        bool? useTrance = active != null && active.ActorSlot == slot && active.CommandId == command && active.Argument == argument ? active.ActiveVisitorMenu : null;
+        Ff7VisitorMenu? menu = VisitorCommands(slot, useTrance);
+        if (menu == null)
+        {
+            return null;
+        }
+        return (Ff7BattleCommand)command switch
+        {
+            Ff7BattleCommand.Magic when argument <= byte.MaxValue => menu.SpellNames.GetValueOrDefault((byte)argument),
+            Ff7BattleCommand.Technique when argument < menu.Techniques.Count => menu.Techniques[argument].Name,
+            _ => null
+        };
+    }
 
     private Ff7VisitorMenu? VisitorCommands(int slot, bool? activeMenu = null)
     {
@@ -99,9 +118,17 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private Ff7BattleActorState InitializeVisitorGauge(Ff7BattleActorState actor)
+    private Ff7BattleActorState RestoreVisitor(Ff7BattleActorState actor)
     {
         Ff7BattleVisitor? visitor = visitors.GetValueOrDefault(actor.Actor.Slot);
+        if (actor.VisitorOriginSlot.HasValue && actor.VisitorOriginSlot != visitor?.OriginSlot)
+        {
+            throw new InvalidDataException("A saved visitor's source party member has changed.");
+        }
+        if (visitor?.OriginSlot is int owner && actor.VisitorOriginSlot == null)
+        {
+            actor = actor with { VisitorOriginSlot = owner };
+        }
         CombatGaugeRules? rules = visitor?.Gauge;
         if (actor.VisitorGauge.HasValue && rules == null)
         {
@@ -125,15 +152,21 @@ public sealed partial class Ff7BattleSession
 
     private void BindVisitors(IReadOnlyList<Ff7BattleVisitor>? participants, int[] partyIds, IReadOnlyList<Ff7BattleGuestSlotState>? guests)
     {
+        HashSet<int> owners = [];
         foreach (Ff7BattleVisitor participant in participants ?? [])
         {
             int slot = Array.IndexOf(partyIds, participant.StoryCharacter);
             participant.Validate();
+            if (participant.OriginSlot is int owner && (owner < 0 || !owners.Add(owner)))
+            {
+                throw new InvalidOperationException("Each visiting party member may occupy only one active slot.");
+            }
             if (slot < 0 || guests?.Any(guest => guest.Binding.HostSlot == slot) == true || !visitors.TryAdd(slot, participant))
             {
                 throw new InvalidOperationException("Each visiting combatant must occupy a distinct current FFVII party slot.");
             }
         }
+        sourceInventory = new TechniqueInventory(visitors.Values.SelectMany(visitor => visitor.Commands.Techniques.Concat(visitor.ActiveCommands?.Techniques ?? [])));
     }
 }
 

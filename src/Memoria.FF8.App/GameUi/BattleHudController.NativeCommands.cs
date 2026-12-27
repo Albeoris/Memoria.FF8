@@ -106,6 +106,10 @@ public sealed partial class BattleHudController
         {
             return FormatBattleText(session.GetNativeLimitCommandName(rinoaFamily.Id));
         }
+        if (command.Ability == BattleAbility.Technique)
+        {
+            return FormatBattleText(command.Name);
+        }
         string original = command.Ability == BattleAbility.LimitBreak && SelectedActor is { } actor ? session.GetNativeLimitCommandName(actor.Id) : command.Name;
         string formatted = FormatCommandLabel(command.Command, original);
         if (command.Ability == BattleAbility.Draw && !DrawStockAvailable && MagicAvailable && DrawCastAvailable)
@@ -275,6 +279,14 @@ public sealed partial class BattleHudController
             }
             commandRows.Add(choice);
         }
+        if (!actor.Techniques.IsEmpty)
+        {
+            string[] categories = actor.Techniques.Where(action => !action.RequiresGauge || actor.Gauge?.Active == true).Select(action => action.Category).Distinct().Take(2).ToArray();
+            if (categories.Length > 0)
+            {
+                commandRows.Add(new(BattleAbility.Technique, 1, categories.Length == 1 ? categories[0] : SystemText("battle.ui.technique", "Skills")));
+            }
+        }
         return commandRows.Publish();
     }
 
@@ -310,7 +322,7 @@ public sealed partial class BattleHudController
             SelectingTarget = false;
             selectedDrawSourceId = null;
             selectedTargetId = null;
-            selectedMagicTargets.Clear();
+            ClearMagicSelection();
             magicCastCount = 1;
             magicCastCountSelected = false;
             session.CloseNativeActionMenu();

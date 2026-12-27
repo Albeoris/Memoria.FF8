@@ -1,5 +1,6 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.Battle;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -10,9 +11,14 @@ internal enum CrossoverMotion
     Walking,
     Running,
     Battle,
+    Weakened,
     Attack,
     Cast,
+    Summon,
+    Steal,
+    Mug,
     Item,
+    Throw,
     Victory,
     Escape,
     Guard,
@@ -24,7 +30,48 @@ internal static class CrossoverMotions
 {
     internal static bool IsBattle(this CrossoverMotion motion) => motion is not (CrossoverMotion.Standing or CrossoverMotion.Walking or CrossoverMotion.Running);
 
-    internal static bool Loops(this CrossoverMotion motion) => !motion.IsBattle() || motion is CrossoverMotion.Battle or CrossoverMotion.Escape or CrossoverMotion.Guard;
+    internal static bool Loops(this CrossoverMotion motion) => !motion.IsBattle() || motion is CrossoverMotion.Battle or CrossoverMotion.Weakened or CrossoverMotion.Escape or CrossoverMotion.Guard;
+
+    internal static CrossoverMotion Technique(BattleTechnique technique) => technique switch
+    {
+        { Stock: not null } => CrossoverMotion.Throw,
+        { Theft: CombatTheft.Steal } => CrossoverMotion.Steal,
+        { Theft: CombatTheft.Mug } => CrossoverMotion.Mug,
+        { Inspect: true } => CrossoverMotion.Cast,
+        { Contact.Physical: false } => CrossoverMotion.Cast,
+        _ => CrossoverMotion.Attack
+    };
+}
+
+/// <summary>One host motion, with optional timing for a finite sequence and its delivery callback.</summary>
+internal readonly record struct CrossoverPose(CrossoverMotion Motion, long Frame, int FrameCount = 0, int? Contact = null, bool Trance = false)
+{
+    internal int Index(int count, int? delivery = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+        long elapsed = Math.Max(0, Frame);
+        if (Motion.Loops())
+        {
+            return (int)(elapsed % count);
+        }
+        if (FrameCount == 1 && Contact == 0 && delivery is int single && (uint)single < count)
+        {
+            return single;
+        }
+        if (FrameCount < 2)
+        {
+            return (int)Math.Min(count - 1, elapsed);
+        }
+        int last = FrameCount - 1;
+        int tick = (int)Math.Min(elapsed, last);
+        if (Contact is int impact && impact >= 0 && impact <= last && delivery is int hit && (uint)hit < count)
+        {
+            return tick == impact ? hit : tick < impact ? Scale(tick, impact, hit) : hit + Scale(tick - impact, last - impact, count - hit - 1);
+        }
+        return Scale(tick, last, count - 1);
+
+        static int Scale(int tick, int end, int target) => (int)(((long)tick * target + end / 2) / end);
+    }
 }
 
 internal interface ICrossoverAppearance
@@ -32,6 +79,7 @@ internal interface ICrossoverAppearance
     bool HasCharacter(int storyCharacter);
     int FieldCharacter(string? modelName);
     CrossoverActorMesh Sample(int storyCharacter, CrossoverMotion motion, long frame);
+    CrossoverActorMesh Sample(int storyCharacter, CrossoverPose pose) => Sample(storyCharacter, pose.Motion, pose.Frame);
 }
 
 internal sealed record CrossoverActorPart(Vector3[] Positions, Vector2[] Uvs, int[] Indices, TriangleMaterial Material, Vector4[]? Colors = null)

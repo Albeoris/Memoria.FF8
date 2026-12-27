@@ -217,7 +217,11 @@ public sealed partial class BattleSession
 
     private bool HasInstalledNativeAction(BattleCombatant actor, BattleAttackCommand command)
     {
-        return command.Ability == BattleAbility.Draw && command.ActionId >= 64 && definition.NativeCommandSequences.Length == 39 || command.NativeAction is not null || command.NativeGraphic is not null || command.IndependentGuardian is not null || command.Ability == BattleAbility.Attack && actor.NativeAttack is not null || definition.ActionDefinitions.Any(action => action.Ability == (command.Ability == BattleAbility.Draw ? BattleAbility.Magic : command.Ability) && action.Id == command.ActionId && action.NativeAction is not null);
+        BattleAbility ability = command.Ability == BattleAbility.Draw ? BattleAbility.Magic : command.Ability;
+        return command.Ability == BattleAbility.Draw && command.ActionId >= 64 && definition.NativeCommandSequences.Length == 39 ||
+            command.NativeAction != null || command.NativeGraphic != null || command.IndependentGuardian != null ||
+            command.Ability == BattleAbility.Attack && actor.NativeAttack != null ||
+            installedActions.Find(ability, command.ActionId)?.NativeAction != null;
     }
 
     private static BattleActionPresentation NativeCommandPresentation(BattleAttackCommand command)

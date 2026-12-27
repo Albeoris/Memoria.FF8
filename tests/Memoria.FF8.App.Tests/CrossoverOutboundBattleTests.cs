@@ -16,6 +16,212 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverOutboundBattleTests
 {
     [Fact]
+    public void TheCurrentFormReplacesOnlyItsOwnCommandsAndKeepsTheQueuedOperation()
+    {
+        CombatTargeting target = new(TargetScope.Single, false, false);
+        BattleTechnique eat = new("Eat", "Eat", target) { Meal = new(4) };
+        BattleTechnique cook = eat with { Name = "Cook", Meal = new(2), RequiresGauge = true };
+        BattleTechnique jump = new("Jump", "Jump", target, _ => 1) { Jump = new(10, false, _ => 1) };
+        BattleTechnique repeat = jump with { Jump = new(10, true, _ => 1), RequiresGauge = true };
+        BattleTechnique[] commands = [eat, cook, jump, repeat];
+        CombatGauge active = new(255, true);
+        Assert.Equal(new[] { eat, jump }, commands.Where(command => command.InCurrentForm(null, commands)));
+        Assert.Equal(new[] { cook, repeat }, commands.Where(command => command.InCurrentForm(active, commands)));
+        Assert.True(eat.InCurrentForm(active, [eat, repeat]));
+        Assert.True(jump.InCurrentForm(active, [jump, cook]));
+        TechniqueInventory inventory = new(commands);
+        Assert.Null(eat.Unavailable(active, inventory));
+        Assert.NotNull(cook.Unavailable(null, inventory));
+    }
+
+    [Fact]
+    public void TwoVisitorsKeepDistinctOwnersAndSettleTheSourceInventoryOnlyOnce()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(ix), "Select installed FFVII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using Ff9Resources resources = new(ix!);
+        Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        nine.Progress.Party.Join(nine.Catalog, 7, false, 7, 0, 7);
+        int weapon = Array.FindIndex(nine.Catalog.Weapons, entry => (entry.Category & 4) != 0 && entry.Power > 10);
+        nine.Progress.AddItem(weapon, 1);
+        byte[] source = nine.Capture();
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7BattleSpell[] spells = Ff7NativeBattleSpells.Catalog(kernel).ToArray();
+        Ff7BattleVisitor thrower;
+        Ff7BattleVisitor caster;
+        using (CrossoverFf9Guest visitors = new(ix!, source))
+        {
+            thrower = Ff7Scene.PrepareBattleVisitor(1, visitors, 7, spells);
+            caster = Ff7Scene.PrepareBattleVisitor(0, visitors, 1, spells);
+        }
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[324];
+        Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
+        Ff7BattleSession Open(Ff7BattleVisitor[] guests, Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress with { Party = [0, 1, 255] }, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, battleVisitors: guests);
+        Assert.Throws<InvalidOperationException>(() => Open([thrower, thrower with { StoryCharacter = 0 }]));
+        Ff7BattleVisitor[] party = [thrower, caster];
+        Ff7BattleSnapshot opening = Open(party).Capture();
+        Assert.Equal(1, opening.Actors[0].VisitorOriginSlot);
+        Assert.Equal(7, opening.Actors[1].VisitorOriginSlot);
+        Assert.Throws<InvalidDataException>(() => Open([thrower with { OriginSlot = 1 }, caster with { OriginSlot = 7 }], opening));
+        Ff7BattleSnapshot terminal = opening with
+        {
+            Actors = opening.Actors.Select(actor => actor.Actor.Slot switch
+            {
+                0 => actor with { VisitorOriginSlot = null, Actor = actor.Actor with { MagicPoints = 1 } },
+                1 => actor with { Actor = actor.Actor with { HitPoints = 2 } },
+                _ => actor with { Actor = actor.Actor with { HitPoints = 0, Statuses = actor.Actor.Statuses | 1 } }
+            }).ToArray(),
+            Outcome = Ff7BattleOutcome.Victory,
+            VisitorStockSpent = System.Collections.Immutable.ImmutableDictionary<int, int>.Empty.Add(weapon, 1)
+        };
+        Ff7BattleSession result = Open(party, terminal);
+        Assert.Equal(1, result.Actors[0].VisitorOriginSlot);
+        byte[] payload = Ff7Scene.SettledVisitorPayload(ix, source, result, new(0, 1, 1, []));
+        Ff9Session returned = Ff9Session.Restore(resources, payload, retainEffectGraphics: false);
+        PartyMember[] members = returned.Progress.Party.Members;
+        Assert.Equal(1, members[1].Mp);
+        Assert.Equal(caster.Hp, members[1].Hp);
+        Assert.Equal(2, members[7].Hp);
+        Assert.Equal(thrower.Mp, members[7].Mp);
+        Assert.Equal(nine.Progress.Party.Members[1].Experience + 1, members[1].Experience);
+        Assert.Equal(nine.Progress.Party.Members[7].Experience + 1, members[7].Experience);
+        Assert.Equal(nine.Progress.Party.Members[0].Experience, members[0].Experience);
+        Assert.Equal(nine.Progress.ItemCount(weapon) - 1, returned.Progress.ItemCount(weapon));
+    }
+
+    [Theory]
+    [InlineData(7, false)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    [InlineData(0, true)]
+    [InlineData(2, false)]
+    public void InstalledTechniquesSurviveTheQueueAndChargeTheirOwnResource(int member, bool trance)
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(ix), "Select installed FFVII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using Ff9Resources resources = new(ix!);
+        Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        nine.Machine.Globals[16] = 1;
+        nine.Progress.Party.Join(nine.Catalog, 7, false, 7, 0, 7);
+        nine.Progress.Party.Join(nine.Catalog, 5, false, 5, 0, 5);
+        int weapon = Array.FindIndex(nine.Catalog.Weapons, entry => (entry.Category & 4) != 0 && entry.Power > 10);
+        nine.Progress.AddItem(weapon, 1);
+        int before = nine.Progress.ItemCount(weapon);
+        byte[] source = nine.Capture();
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7BattleVisitor visitor;
+        using (CrossoverFf9Guest visitors = new(ix!, source))
+        {
+            PartyMember actor = visitors.Member(member);
+            actor.Abilities = visitors.Session.Catalog.Menus[actor.MenuType].SelectMany(id => visitors.Session.Catalog.Commands[id].Abilities).ToArray();
+            actor.MaxMp = actor.Mp = 200;
+            visitor = Ff7Scene.PrepareBattleVisitor(0, visitors, member, Ff7NativeBattleSpells.Catalog(kernel).ToArray());
+            if (trance)
+            {
+                visitor = visitor with { Gauge = visitor.Gauge! with { Initial = new(255, true) } };
+            }
+        }
+        Ff7VisitorMenu menu = trance ? visitor.ActiveCommands! : visitor.Commands;
+        BattleTechnique selected = menu.Techniques.First(technique => member switch
+        {
+            7 => technique.Stock?.SourceId == weapon,
+            4 => technique.Jump != null,
+            5 => technique.Meal != null,
+            2 => technique.Inspect,
+            _ => technique.Contact?.Physical == true && technique.Cost > 0
+        });
+        Ff7EnemyExtensionCatalog? meals = selected.Meal.HasValue ? new([new(1, "test.visitor.meal", [
+            new() { EnemyId = 17, Devour = new(20, 30, 15, 15, 15), Removal = new("ordinary") },
+            new() { EnemyId = 16, Devour = new(20, 30, 9, 9, 9), Removal = new("protected") }
+        ])]) : null;
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[meals == null ? 324 : 303];
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        Ff7BattleSession Open(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress with { Party = [0, 255, 255] }, kernel, Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers, 1, requestFlags: 4, animations: animations, battleVisitors: [visitor], guestEquipmentSlots: new HashSet<int> { 0 }, snapshot: snapshot, enemyExtensions: meals);
+        Ff7BattleSession host = Open();
+        for (int tick = 0; tick < 1800 && host.ReadyPlayer is null; tick++)
+        {
+            host.Advance();
+        }
+        Ff7BattleCommandOption ReadOption() => host.PlayerMenuCommands(0).First(choice => choice.Command == Ff7BattleCommand.Technique && choice.DisplayName == selected.Name);
+        if (selected.Meal is { } meal)
+        {
+            Assert.NotNull(ReadOption().UnsupportedReason);
+            Assert.Equal(trance ? 2 : 4, meal.Divisor);
+            Ff7BattleSnapshot opening = host.Capture();
+            host = Open(opening with { Actors = opening.Actors.Select(actor => actor.Actor.Slot < 4 ? actor : actor with { Actor = actor.Actor with { HitPoints = 1 } }).ToArray() });
+            Assert.All(host.Actors.Where(actor => actor.Identity == 16), actor => Assert.Equal(0, ReadOption().ValidTargets & (1 << actor.Actor.Slot)));
+        }
+        Ff7BattleCommandOption option = ReadOption();
+        Assert.Null(option.UnsupportedReason);
+        ushort candidates = (ushort)(option.ValidTargets & ~0xF);
+        ushort targets = option.SelectSingle ? (ushort)(candidates & -candidates) : candidates;
+        Assert.True(host.Submit(0, option.Command, option.Argument, targets));
+        Assert.Empty(host.VisitorStockSpent);
+        host = Open(host.Capture());
+        bool airborne = false;
+        for (int tick = 0; tick < 2400 && host.LastHit?.Source != 0 && host.LastSense == null; tick++)
+        {
+            host.Advance();
+            if (!airborne && host.Actors[0].VisitorJump != null)
+            {
+                airborne = true;
+                Assert.Equal(0u, host.Actors[0].Actor.Conditions & 8);
+                Assert.False(host.ActorModelOutput(0).Visible);
+                host = Open(host.Capture());
+            }
+        }
+        Assert.Equal(selected.Jump != null, airborne);
+        if (selected.Inspect)
+        {
+            Assert.Equal(selected.Name, host.LastSense?.Title);
+            Assert.Equal(visitor.Mp - selected.Cost, host.Actors[0].Actor.MagicPoints);
+            return;
+        }
+        Assert.True(host.LastHit is { Source: 0, Target: >= 4 });
+        if (selected.Meal != null)
+        {
+            Ff7BattleActorState defeated = host.Actors.Single(actor => actor.Actor.Slot == host.LastHit.Target);
+            Assert.Equal(17, defeated.Identity);
+            Assert.Equal(0u, defeated.Actor.HitPoints);
+            Assert.False(defeated.Morphed);
+            Assert.Empty(host.GuestMonsterDefeats);
+        }
+        else
+        {
+            Assert.True(host.LastHit.Damage.Damage > 0);
+        }
+        Assert.Null(host.Actors[0].VisitorJump);
+        Assert.Equal(8u, host.Actors[0].Actor.Conditions & 8);
+        Assert.Equal(visitor.Mp - selected.Cost, host.Actors[0].Actor.MagicPoints);
+        int count = selected.Stock.HasValue ? 1 : 0;
+        Assert.Equal(count, host.VisitorStockSpent.GetValueOrDefault(weapon));
+        host = Open(host.Capture());
+        host.Advance();
+        Assert.Equal(count, host.VisitorStockSpent.GetValueOrDefault(weapon));
+        if (selected.Jump is { Repeat: true })
+        {
+            for (int tick = 0; tick < 800 && host.Actors[0].VisitorJump == null; tick++)
+            {
+                host.Advance();
+            }
+            Assert.True(host.Actors[0].VisitorJump is { ActiveMenu: true } && host.Actors[0].VisitorGauge is { Active: true, Value: < 255 });
+        }
+        using CrossoverFf9Guest returned = new(ix!, source);
+        returned.Spend(host.VisitorStockSpent);
+        Assert.Equal(before - count, returned.Session.Progress.ItemCount(weapon));
+    }
+
+    [Fact]
     public void GuestChargesAreIndependentOfMpAndGroupUsesAndRejectCorruptRestoration()
     {
         CombatSpell choice = new("Spell", 4, new(new(CombatOperation.Damage), 6), 0)
@@ -166,6 +372,27 @@ public sealed class CrossoverOutboundBattleTests
     }
 
     [Fact]
+    public void OneHostTemplatePreservesDistinctVisitorChoicesAndHigherRanks()
+    {
+        Ff7BattleAttack attack = new(255, 255, 0, 0, 65535, 65535, 65535, 0x13, 17, 0x22, 8, 0, 255, 255, 0, 0, 1, 65535);
+        SpellEffect effect = Ff7BattleProfile.DescribeSpell(attack)!.Value.Effect;
+        CombatTargeting targets = new(TargetScope.Single, false, false);
+        CombatSpell first = new("First", 2, new(effect, 10), 0) { Contact = new(effect, targets, 10, 0), SourceId = 40 };
+        CombatSpell second = first with { Name = "Second", Cost = 3, SourceId = 45, DoubleCast = true };
+        CombatSpell third = new("Third", 7, new(effect, 42), 1) { Contact = new(effect, targets, 42, 0), SourceId = 50 };
+        CombatSpell unsupported = third with { Name = "No operation", Contact = null, SourceId = 55 };
+        CrossoverVisitor guest = new("Visitor", 12, 340, 410, 8, 28, 19, 17, 15, 23, 12, 18, 8, 6, 14, false, false, Ff7BattleProfile.Affinities(default), [first, second, third, unsupported], []);
+        Ff7VisitorMenu menu = Ff7Scene.PrepareBattleVisitor(2, guest, [new(5, attack)]).Commands;
+        Assert.Equal(3, menu.Spells.Select(spell => spell.AttackId).Distinct().Count());
+        Assert.Equal(new[] { "First", "Second", "Third" }, menu.Spells.Select(spell => menu.SpellNames[spell.AttackId]));
+        Assert.Equal(new ushort[] { 2, 3, 7 }, menu.Spells.Select(spell => spell.Attack.CastingCost));
+        Assert.Equal(42, menu.Spells[2].Attack.Power);
+        Assert.All(menu.Spells, spell => Assert.Equal(attack.AttackEffect, spell.Attack.AttackEffect));
+        Assert.Equal(menu.Spells[1].AttackId, Assert.Single(menu.DoubleCastSpells));
+        Assert.Equal(unsupported.Name, Assert.Single(menu.Unavailable));
+    }
+
+    [Fact]
     public void VisitorsKeepTheirOwnMagicPointsStatusesAndEquipmentInBothHosts()
     {
         Ff7EquipmentEffects defense = new(0x40, 1, 2, 4, 8, 0, Ff7NativeBattleStatuses.Silence, Ff7NativeBattleStatuses.Haste, 0, null);
@@ -218,6 +445,7 @@ public sealed class CrossoverOutboundBattleTests
     [InlineData(SessionGame.Ff7, 0)]
     [InlineData(SessionGame.Ff7, 0x63)]
     [InlineData(SessionGame.Ff7, 0x5A)]
+    [InlineData(SessionGame.Ff7, 0x5C)]
     [InlineData(SessionGame.Ff7, 0x5D)]
     [InlineData(SessionGame.Ff9, 0)]
     public void QueuedVisitorMagicSpendsOnceOnCompletionAndContinuesFromAPrivateFork(SessionGame source, int support)
@@ -263,6 +491,8 @@ public sealed class CrossoverOutboundBattleTests
             Assert.All(original.Combatants.Where(actor => !actor.IsPlayer), actor => Assert.NotNull(actor.NativeMug));
         }
         Assert.Null(caster.LoadoutRow);
+        Assert.Empty(caster.MagicStocks);
+        Assert.DoesNotContain(caster.NativeMagicSlots, stock => stock.Count > 0);
         Assert.Equal(0, original.GetMagicStockCapacity(caster.Id, spell.Id));
         Assert.Null(original.GetMagicJunctionOwner(caster.Id, spell.Id));
         for (int tick = 0; tick < 1200 && !original.ReadyPlayerCommandOrder.Contains(caster); tick++)
@@ -312,6 +542,16 @@ public sealed class CrossoverOutboundBattleTests
             int remaining = pool.Current - pool.Spells[spell.Id].Cost;
             Assert.Equal(remaining, active.Combatants[0].MagicPoints!.Current);
             Assert.Equal(remaining / pool.Spells[spell.Id].Cost, active.QuoteMagic(caster.Id, spell.Id).Available);
+            if (support == 0x5C)
+            {
+                Assert.True(pool.Spells[spell.Id].FollowWithWeapon);
+                for (int tick = 0; tick < 1200 && active.Combatants[0].IsBusy; tick++)
+                {
+                    active.Tick();
+                }
+                Assert.Equal(remaining, active.Combatants[0].MagicPoints!.Current);
+                Assert.Equal(2, active.Events.Count(entry => entry.ActorId == caster.Id && entry.TargetId == target.Id && entry.Kind is "Damage" or "Miss"));
+            }
             if (repeat)
             {
                 Assert.Equal(4, active.Events.Count(entry => entry.ActorId == caster.Id && entry.TargetId == target.Id && entry.Kind == "Damage"));
@@ -326,8 +566,10 @@ public sealed class CrossoverOutboundBattleTests
         }
     }
 
-    [Fact]
-    public void InstalledNineInSevenUsesTheVisitorsSpellAndPaysItsMpCostThroughTheCastingCommand()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InstalledNineInSevenUsesTheVisitorsSpellAndPaysItsMpCostThroughTheCastingCommand(bool duplicate)
     {
         string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -338,6 +580,11 @@ public sealed class CrossoverOutboundBattleTests
         Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
         using CrossoverFf9Guest visitors = new(ix!, nine.Capture());
         CrossoverVisitor profile = visitors.Read(1);
+        if (duplicate)
+        {
+            CombatSpell learned = profile.Spells.First(choice => choice.Cost > 0 && choice.Template.Effect.Operation == CombatOperation.Damage);
+            profile = profile with { Spells = [learned, learned with { Cost = 1, Name = "Alternative" }] };
+        }
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         Ff7BattleVisitor visitor = Ff7Scene.PrepareBattleVisitor(0, profile, Ff7NativeBattleSpells.Catalog(kernel));
         Assert.NotEmpty(visitor.Commands.Spells);
@@ -352,7 +599,7 @@ public sealed class CrossoverOutboundBattleTests
             host.Advance();
         }
         Assert.Equal(0, host.ReadyPlayer);
-        Ff7BattleCommandOption spell = host.PlayerMenuCommands(0).First(choice => choice.Command == Ff7BattleCommand.Magic && choice.Cost > 0 && choice.ValidTargets != 0);
+        Ff7BattleCommandOption spell = host.PlayerMenuCommands(0).First(choice => choice.Command == Ff7BattleCommand.Magic && choice.Cost > 0 && choice.ValidTargets != 0 && (!duplicate || choice.DisplayName == "Alternative"));
         Assert.Contains(profile.Spells, choice => choice.Cost == spell.Cost);
         Assert.True(spell.GroupUses > 0);
         ushort target = (ushort)(spell.ValidTargets & ~0xF);
