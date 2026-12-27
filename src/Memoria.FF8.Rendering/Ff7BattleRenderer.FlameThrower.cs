@@ -10,7 +10,7 @@ public sealed partial class Ff7BattleRenderer
     {
         flameThrowers ??= LoadFlameThrower();
         Ff7BattleBillboardRenderer flameThrower = flameThrowers[draw.Blue ? 1 : 0];
-        flameThrower.Draw(renderer, draw.Frame, SpriteAnchor(draw.X, draw.Y, draw.Z, 384, view), view.Width, view.Height, view.Focal, scale: 1.5f, opacity: 128f / 255);
+        flameThrower.Draw(renderer, draw.Frame, SpriteAnchor(draw.X, draw.Y, draw.Z, 384, view), view.Width, view.Height, view.Focal, scale: 1.5f);
     }
 
     private Ff7BattleBillboardRenderer[] LoadFlameThrower()
@@ -30,8 +30,8 @@ public sealed partial class Ff7BattleRenderer
         };
         return
         [
-            new(frames, pages, Page, TriangleBlend.AlphaAdd, paletteOverride: 0),
-            new(frames, pages, Page, TriangleBlend.AlphaAdd, paletteOverride: 1)
+            new(frames, pages, Page, TriangleBlend.Add, paletteOverride: 0),
+            new(frames, pages, Page, TriangleBlend.Add, paletteOverride: 1)
         ];
     }
 }

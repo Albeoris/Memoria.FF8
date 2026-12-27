@@ -61,8 +61,8 @@ public sealed partial class Ff7BattleRenderer
             {
                 Vector3 local = particle.Index < 0 ? new(particle.X, 0, particle.Z) : terrain.Pit.Vertices[particle.Index] + new Vector3(0, 0, 5000);
                 position = draw.Space.World(local);
-                titanDust ??= LoadSharedHitmarkBillboard(TitanDirectory + "kemu_1.s", 8, TriangleBlend.AlphaAdd);
-                titanDust.Draw(renderer, age, OffsetTowardCamera(view.Transform(position), -128), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+                titanDust ??= LoadSharedHitmarkBillboard(TitanDirectory + "kemu_1.s", 8, TriangleBlend.Add);
+                titanDust.Draw(renderer, age, OffsetTowardCamera(view.Transform(position), -128), view.Width, view.Height, view.Focal, scale);
                 break;
             }
             case 2:
@@ -82,8 +82,8 @@ public sealed partial class Ff7BattleRenderer
                 {
                     return;
                 }
-                titanSmoke ??= LoadBillboard(TitanDirectory + "smoke_1.s", ["titan.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-                titanSmoke.Draw(renderer, age, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255, axes: new(Vector3.Normalize(right), Vector3.Normalize(down)));
+                titanSmoke ??= LoadBillboard(TitanDirectory + "smoke_1.s", ["titan.tex"], 16, _ => 0, TriangleBlend.Add);
+                titanSmoke.Draw(renderer, age, view.Transform(position), view.Width, view.Height, view.Focal, scale, axes: new(Vector3.Normalize(right), Vector3.Normalize(down)));
                 break;
             }
             case 3:

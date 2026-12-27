@@ -51,7 +51,7 @@ public sealed partial class Ff7BattleRenderer
         {
             throw new InvalidDataException("FFVII Ifrit expects a single flame pose per sheet.");
         }
-        return ifritSheets[index] = new(sheet, [texture], _ => 0, TriangleBlend.AlphaAdd);
+        return ifritSheets[index] = new(sheet, [texture], _ => 0, TriangleBlend.Add);
     }
 
     private void DrawIfrit(ITriangleRenderer renderer, Ff7BattlePrimaryIfritDraw draw, CameraView view)
@@ -63,15 +63,15 @@ public sealed partial class Ff7BattleRenderer
         Vector3 position = new(draw.Position.X, draw.Position.Y, draw.Position.Z);
         if (draw.Resource == 14)
         {
-            ifritSmoke ??= LoadBillboard(IfritDirectory + "smoke_1.s", ["ifleet03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-            ifritSmoke.Draw(renderer, draw.Frame, view.Transform(position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            ifritSmoke ??= LoadBillboard(IfritDirectory + "smoke_1.s", ["ifleet03.tex"], 16, _ => 0, TriangleBlend.Add);
+            ifritSmoke.Draw(renderer, draw.Frame, view.Transform(position), view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
         var matrix = draw.Basis!.Matrix;
         if (draw.Resource is >= 4 and <= 12)
         {
-            var axes = new Ff7BattleBillboardRenderer.Axes(view.TransformDirection(new(matrix.M11, matrix.M12, matrix.M13)), view.TransformDirection(new(matrix.M21, matrix.M22, matrix.M23)));
-            IfritFlame(draw.Resource - 4).Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, axes: axes, opacity: 128f / 255);
+            var axes = SpriteAxes(view, matrix);
+            IfritFlame(draw.Resource - 4).Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, axes: axes);
             return;
         }
         matrix.Translation = position;

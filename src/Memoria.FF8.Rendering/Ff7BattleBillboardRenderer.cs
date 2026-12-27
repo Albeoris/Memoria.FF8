@@ -11,6 +11,8 @@ internal sealed class Ff7BattleBillboardRenderer
     private readonly PcTexture[] pages;
     private readonly Dictionary<(int Page, int Palette), PixelImage> images = [];
     private readonly bool useColorKey;
+    private readonly TriangleBlend blend;
+    private readonly float opacity;
 
     public Ff7BattleBillboardRenderer(IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> billboard, PcTexture[] pages, Func<ushort, int> selectPage, TriangleBlend blend = TriangleBlend.Replace, int? paletteOverride = null, bool nativePageOrigin = false, bool useColorKey = false, int bottomAllowance = 0)
     {
@@ -20,6 +22,8 @@ internal sealed class Ff7BattleBillboardRenderer
         }
         this.pages = pages;
         this.useColorKey = useColorKey;
+        this.blend = blend;
+        opacity = Ff7ModelMaterialState.EffectAlpha(blend) / 255f;
         frames = new Quad[billboard.Count][];
         for (int frame = 0; frame < frames.Length; frame++)
         {
@@ -57,7 +61,7 @@ internal sealed class Ff7BattleBillboardRenderer
                 // Either zero dimension collapses both triangles without removing the frame.
                 if (source.Width != 0 && source.Height != 0)
                 {
-                    quads[count++] = new(source.X, source.Y, source.U, source.V, source.Width, source.Height, page, palette, (ushort)(source.Flags & 3), blend);
+                    quads[count++] = new(source.X, source.Y, source.U, source.V, source.Width, source.Height, page, palette, (ushort)(source.Flags & 3));
                 }
             }
             frames[frame] = count == quads.Length ? quads : quads[..count];
@@ -68,7 +72,7 @@ internal sealed class Ff7BattleBillboardRenderer
 
     public int FrameCount => frames.Length;
 
-    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, Func<Vector3, Vector3>? transform = null, float opacity = 1, float? verticalScale = null, Axes? axes = null, Vector3? tint = null)
+    public void Draw(ITriangleRenderer renderer, int frame, Vector3 anchor, int width, int height, float focal, float scale = 1, int flip = 0, float brightness = 1, float? verticalScale = null, Axes? axes = null, Vector3? tint = null)
     {
         if ((uint)frame >= frames.Length)
         {
@@ -80,7 +84,8 @@ internal sealed class Ff7BattleBillboardRenderer
         {
             scaleY = -scaleY;
         }
-        Vector4 color = new(tint is { } rgb ? rgb * brightness : new Vector3(brightness), 1);
+        Vector3 colorScale = tint is { } rgb ? rgb * brightness : new Vector3(brightness);
+        Vector4 color = new(Vector3.Clamp(colorScale, Vector3.Zero, Vector3.One), 1);
         foreach (Quad quad in frames[frame])
         {
             PixelImage image = Image(quad.Page, quad.Palette);
@@ -102,9 +107,7 @@ internal sealed class Ff7BattleBillboardRenderer
             {
                 float dx = x * 8 * scaleX;
                 float dy = y * 8 * scaleY;
-                Vector3 position = axes is { } basis
-                    ? anchor + basis.Right * dx + basis.Down * dy
-                    : transform is null ? anchor + new Vector3(dx, -dy, 0) : transform(new(dx, dy, 0));
+                Vector3 position = axes is { } basis ? anchor + basis.Right * dx + basis.Down * dy : anchor + new Vector3(dx, -dy, 0);
                 return new(position, new(u, v), color);
             }
 
@@ -112,7 +115,7 @@ internal sealed class Ff7BattleBillboardRenderer
             CameraSpaceVertex b = Vertex(quad.X + quad.Width, quad.Y, u1, v0);
             CameraSpaceVertex c = Vertex(quad.X, quad.Y + quad.Height, u0, v1);
             CameraSpaceVertex d = Vertex(quad.X + quad.Width, quad.Y + quad.Height, u1, v1);
-            TriangleMaterial material = new(image, quad.Blend, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { AlphaMultiplier = opacity };
+            TriangleMaterial material = new(image, blend, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { AlphaMultiplier = opacity };
             CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, width, height, focal, material);
             CameraSpaceTriangleSubmission.Draw(renderer, b, d, c, width, height, focal, material);
         }
@@ -129,5 +132,5 @@ internal sealed class Ff7BattleBillboardRenderer
         return image;
     }
 
-    private sealed record Quad(short X, short Y, short U, short V, int Width, int Height, int Page, int Palette, ushort Flip, TriangleBlend Blend);
+    private readonly record struct Quad(short X, short Y, short U, short V, int Width, int Height, int Page, int Palette, ushort Flip);
 }

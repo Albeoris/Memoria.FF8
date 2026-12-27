@@ -38,16 +38,16 @@ public sealed partial class Ff7BattleRenderer
         {
             { Smoke: true } => swampShootSmoke ??= LoadSwampShootSprite("kemu1.s", 8),
             { Swamp: true } => swampShootShards ??= LoadSwampShootSprite("hahen1.s", 20),
-            _ => grandSparkShards ??= LoadBillboard(GrandSparkDirectory + "hahen1.s", ["ji00.tex"], 20, _ => 0, TriangleBlend.AlphaAdd)
+            _ => grandSparkShards ??= LoadBillboard(GrandSparkDirectory + "hahen1.s", ["ji00.tex"], 20, _ => 0, TriangleBlend.Add)
         };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, !draw.Smoke && draw.Frame < 4 ? 5120 : 8192, draw.Brightness, draw.Roll, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, !draw.Smoke && draw.Frame < 4 ? 5120 : 8192, draw.Brightness, draw.Roll);
     }
 
     private Ff7BattleBillboardRenderer LoadSwampShootSprite(string name, int count)
     {
         LgpArchive archive = MagicArchive();
         swampShootPage ??= [ReadMagicTexture(archive, SwampShootDirectory + "geki00.tex")];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, SwampShootDirectory + name)), swampShootPage, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, SwampShootDirectory + name)), swampShootPage, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != count)
         {
             throw new InvalidDataException("FFVII Swamp Shoot has an invalid fragment sheet.");
@@ -61,12 +61,12 @@ public sealed partial class Ff7BattleRenderer
         bool burst = draw.Resource == (swamp ? 1 : 2);
         Ff7BattleBillboardRenderer sprite = (swamp, burst) switch
         {
-            (true, true) => swampShootBurst ??= LoadBillboard(SwampShootDirectory + "baku1.s", [SwampShootDirectory + "geki01.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
+            (true, true) => swampShootBurst ??= LoadBillboard(SwampShootDirectory + "baku1.s", [SwampShootDirectory + "geki01.tex"], 12, _ => 0, TriangleBlend.Add),
             (true, false) => swampShootImpact ??= LoadSharedHitmarkBillboard(SwampShootDirectory + "jo_c01.s", 8),
-            (false, true) => grandSparkBurst ??= LoadBillboard(GrandSparkDirectory + "baku1.s", ["ji01.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
+            (false, true) => grandSparkBurst ??= LoadBillboard(GrandSparkDirectory + "baku1.s", ["ji01.tex"], 12, _ => 0, TriangleBlend.Add),
             (false, false) => grandSparkSmoke ??= LoadSharedHitmarkBillboard(GrandSparkDirectory + "kemu1.s", 8)
         };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 8192, 255, 0, burst ? 128f / 255 : 1);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 8192, 255, 0);
     }
 
     private static void DrawGrandSpark(ITriangleRenderer renderer, Ff7BattlePrimaryGrandSparkFlashDraw draw, CameraView view)

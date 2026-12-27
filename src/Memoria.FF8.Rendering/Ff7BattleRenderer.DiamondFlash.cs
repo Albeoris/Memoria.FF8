@@ -55,13 +55,13 @@ public sealed partial class Ff7BattleRenderer
         {
             diamondFlashSprites[draw.Resource - 16] = sprite = draw.Resource switch
             {
-                16 => LoadBillboard(DiamondFlashDirectory + "kemu1.s", [DiamondFlashDirectory + "kemu1.tex"], 10, _ => 0, TriangleBlend.AlphaAdd),
-                17 => LoadBillboard(DiamondFlashDirectory + "kemu2.s", ["kemu2.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-                19 => LoadBillboard(DiamondFlashDirectory + "kou.s", ["kou.tex"], 2, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
+                16 => LoadBillboard(DiamondFlashDirectory + "kemu1.s", [DiamondFlashDirectory + "kemu1.tex"], 10, _ => 0, TriangleBlend.Add),
+                17 => LoadBillboard(DiamondFlashDirectory + "kemu2.s", ["kemu2.tex"], 16, _ => 0, TriangleBlend.Add),
+                19 => LoadBillboard(DiamondFlashDirectory + "kou.s", ["kou.tex"], 2, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
                 _ => throw new InvalidDataException("Unknown FFVII Diamond Flash sprite.")
             };
         }
-        sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, 4, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, 4, brightness: draw.Brightness / 255f);
     }
 
     private void DrawDiamondFlashBurst(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
@@ -76,8 +76,8 @@ public sealed partial class Ff7BattleRenderer
             {
                 throw new InvalidDataException("FFVII Diamond Flash requires a sixteen-frame burst.");
             }
-            diamondFlashSprites[2] = sprite = new(frames, [page], _ => 0);
-            diamondFlashAlternateBurst = page.Palettes.Count == 1 ? sprite : new(frames, [page], _ => 0, paletteOverride: 1);
+            diamondFlashSprites[2] = sprite = new(frames, [page], _ => 0, TriangleBlend.Add);
+            diamondFlashAlternateBurst = page.Palettes.Count == 1 ? sprite : new(frames, [page], _ => 0, TriangleBlend.Add, paletteOverride: 1);
         }
         if (draw.Palette == 1)
         {

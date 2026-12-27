@@ -41,7 +41,7 @@ public sealed partial class Ff7BattleRenderer
                 DrawModel(renderer, stardustRayRing.Mesh, stardustRayRing.Textures, ring, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);
                 break;
             case 6:
-                StardustRaySprite(6).Draw(renderer, draw.Frame, SpriteAnchor(p.X, p.Y, p.Z, draw.Scale >> 4, view), view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+                StardustRaySprite(6).Draw(renderer, draw.Frame, SpriteAnchor(p.X, p.Y, p.Z, draw.Scale >> 4, view), view.Width, view.Height, view.Focal, draw.Scale / 4096f);
                 break;
             default:
                 DrawStardustParticles(renderer, draw, view);
@@ -54,10 +54,10 @@ public sealed partial class Ff7BattleRenderer
         stardustRaySprites ??= new Ff7BattleBillboardRenderer?[7];
         return stardustRaySprites[resource] ??= resource switch
         {
-            1 => LoadBillboard(StardustRayDirectory + "hosi.s", ["hosi.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-            2 => LoadBillboard(StardustRayDirectory + "hosi1.s", ["hosi1.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-            3 => LoadBillboard("snow.s", [StardustRayDirectory + "snow.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-            6 => LoadSharedHitmarkBillboard(StardustRayDirectory + "jo_c04.s", 6, TriangleBlend.AlphaAdd),
+            1 => LoadBillboard(StardustRayDirectory + "hosi.s", ["hosi.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+            2 => LoadBillboard(StardustRayDirectory + "hosi1.s", ["hosi1.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+            3 => LoadBillboard("snow.s", [StardustRayDirectory + "snow.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+            6 => LoadSharedHitmarkBillboard(StardustRayDirectory + "jo_c04.s", 6, TriangleBlend.Add),
             _ => throw new InvalidDataException("FFVII Stardust Ray has an unknown sprite.")
         };
     }
@@ -67,7 +67,7 @@ public sealed partial class Ff7BattleRenderer
         PixelBounds viewport = ViewportLayout.Fit(640, 480, view.Width, view.Height);
         Vector2 scale = new(viewport.Width / 640f, viewport.Height / 480f);
         Vector4 color = new(new Vector3(draw.Weight / 128f), 1);
-        TriangleMaterial material = new(texture, TriangleBlend.AlphaAdd, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { AlphaMultiplier = 128f / 255 };
+        TriangleMaterial material = new(texture, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);
         foreach (Ff7BattleParticlePoint point in draw.Sky)
         {
             float u = point.Z == 0 ? 32 : 0;
@@ -110,7 +110,7 @@ public sealed partial class Ff7BattleRenderer
                 Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, particle.Angle));
                 axes = new(new(rotation.M11, -rotation.M12, 0), new(rotation.M21, -rotation.M22, 0));
             }
-            sprite.Draw(renderer, 0, position, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: shade / 128f, opacity: 128f / 255, axes: axes);
+            sprite.Draw(renderer, 0, position, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: shade / 128f, axes: axes);
             if (particle.Rays > 0)
             {
                 DrawStardustRays(renderer, view, particle, shade, ref cursor);

@@ -17,8 +17,8 @@ public sealed partial class Ff7BattleRenderer
     {
         if (draw.Resource == 4)
         {
-            rockTossHit ??= LoadBillboard(RockTossDirectory + "hit1.s", [RockTossDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
-            DrawBlastSprite(renderer, view, rockTossHit, draw.Position, draw.Frame, 8192, 255, 0, 128f / 255);
+            rockTossHit ??= LoadBillboard(RockTossDirectory + "hit1.s", [RockTossDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, rockTossHit, draw.Position, draw.Frame, 8192, 255, 0);
             return;
         }
 

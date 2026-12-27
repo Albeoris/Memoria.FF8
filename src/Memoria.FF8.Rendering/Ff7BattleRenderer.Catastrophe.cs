@@ -23,11 +23,11 @@ public sealed partial class Ff7BattleRenderer
             catastropheSprites ??= new Ff7BattleBillboardRenderer?[3];
             Ff7BattleBillboardRenderer sprite = catastropheSprites[resource - 3] ??= resource switch
             {
-                3 => LoadBillboard(CatastropheDirectory + "smoke_1.s", [CatastropheDirectory + "smoke_1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
-                4 => LoadBillboard(CatastropheDirectory + "hit_1.s", [CatastropheDirectory + "hit_1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
-                _ => LoadBillboard(CatastropheDirectory + "smoke_2.s", [CatastropheDirectory + "smoke_1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd)
+                3 => LoadBillboard(CatastropheDirectory + "smoke_1.s", [CatastropheDirectory + "smoke_1.tex"], 12, _ => 0, TriangleBlend.Add),
+                4 => LoadBillboard(CatastropheDirectory + "hit_1.s", [CatastropheDirectory + "hit_1.tex"], 8, _ => 0, TriangleBlend.Add),
+                _ => LoadBillboard(CatastropheDirectory + "smoke_2.s", [CatastropheDirectory + "smoke_1.tex"], 12, _ => 0, TriangleBlend.Add)
             };
-            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
         if (resource is 0 or 6)

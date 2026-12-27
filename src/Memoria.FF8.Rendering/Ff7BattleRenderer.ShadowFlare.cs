@@ -38,13 +38,13 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("FFVII Shadow Flare has an unknown sprite.")
         };
         Vector3 anchor = SpriteAnchor(draw.Position.X, draw.Position.Y, draw.Position.Z, draw.Offset, view);
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f);
     }
 
     private void DrawShadowFlareGround(ITriangleRenderer renderer, Ff7BattlePrimaryShadowFlareDraw draw, CameraView view)
     {
         shadowFlareGround ??= Ff7TextureDecoder.Decode(ReadMagicTexture(MagicArchive(), ShadowFlareDirectory + "flea_5.tex"), paletteOverride: 0);
-        TriangleMaterial material = new(shadowFlareGround, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);
+        TriangleMaterial material = new(shadowFlareGround, TriangleBlend.Alpha, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp) { AlphaMultiplier = Ff7ModelMaterialState.EffectAlpha(TriangleBlend.Alpha) / 255f };
         Vector4 tint = new(new Vector3(draw.Weight / 255f), 1);
         Vector3 origin = draw.Position.Position;
         float half = 288 * draw.Scale / 4096f;

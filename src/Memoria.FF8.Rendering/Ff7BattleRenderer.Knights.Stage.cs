@@ -136,8 +136,8 @@ public sealed partial class Ff7BattleRenderer
         int phase = draw.Age - 392;
         int offset = ((phase + draw.Cast * 260) * 4) & 255;
         float intensity = (128 - (128 * KnightsFade(phase, 37, 115, 108) + 4095 >> 12)) / 128f;
-        Vector4 tint = new(intensity, intensity, intensity, 128f / 255);
-        TriangleMaterial material = new(knightsSkyTile, TriangleBlend.AlphaAdd, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp);
+        Vector4 tint = new(intensity, intensity, intensity, 1);
+        TriangleMaterial material = new(knightsSkyTile, TriangleBlend.Add, TriangleDepthComparison.Always, false, Sampler: TriangleSampler.PointClamp);
         for (int x = offset - 256; x < 320; x += 256)
         {
             var a = Corner(x, 0, 0);

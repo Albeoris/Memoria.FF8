@@ -18,8 +18,8 @@ public sealed partial class Ff7BattleRenderer
 
         bool smoke = draw.Resource == 0;
         Ff7BattleBillboardRenderer sprite = smoke
-            ? sledFangSmoke ??= LoadBillboard("ff7/data/battle/limit3/sld_fang/smoke_1.s", ["slmoke_1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true)
-            : sledFangFlare ??= LoadBillboard("sld_fang.s", ["sld_fang.tex"], 3, _ => 0, TriangleBlend.AlphaAdd);
+            ? sledFangSmoke ??= LoadBillboard("ff7/data/battle/limit3/sld_fang/smoke_1.s", ["slmoke_1.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true)
+            : sledFangFlare ??= LoadBillboard("sld_fang.s", ["sld_fang.tex"], 3, _ => 0, TriangleBlend.Add);
         Ff7BattleBillboardRenderer.Axes? axes = null;
         if (smoke)
         {
@@ -31,7 +31,7 @@ public sealed partial class Ff7BattleRenderer
             Ff7BattleParticlePoint p = particle.Point;
             Vector3 position = smoke ? view.Transform(new(p.X, p.Y, p.Z)) : SpriteAnchor(p.X, p.Y, p.Z, particle.Scale >> 3, view);
             float scale = particle.Scale / 4096f;
-            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, scale, opacity: 128f / 255, verticalScale: smoke ? 2 * scale : scale, axes: axes);
+            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, scale, verticalScale: smoke ? 2 * scale : scale, axes: axes);
         }
     }
 

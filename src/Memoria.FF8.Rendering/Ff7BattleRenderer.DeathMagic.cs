@@ -13,7 +13,7 @@ public sealed partial class Ff7BattleRenderer
     {
         if (draw.Brightness != 0)
         {
-            deathSmoke ??= LoadEffectSmoke("ff7/data/battle/magic/deth/", TriangleBlend.Subtract);
+            deathSmoke ??= LoadEffectSmoke("ff7/data/battle/magic/deth/", TriangleBlend.Add);
             deathSmoke.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f);
             return;
         }

@@ -15,14 +15,14 @@ public sealed partial class Ff7BattleRenderer
     {
         if (draw.Resource == 0)
         {
-            lunaticHighSmoke ??= LoadBillboard(LunaticHighDirectory + "smoke_1.s", [LunaticHighDirectory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            lunaticHighSmoke ??= LoadBillboard(LunaticHighDirectory + "smoke_1.s", [LunaticHighDirectory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             foreach (Ff7BattleLunaticSmoke smoke in draw.Smoke)
             {
                 if (smoke.Scale > 0)
                 {
                     Ff7BattleParticlePoint point = smoke.Position;
                     Vector3 anchor = SpriteAnchor(point.X, point.Y, point.Z, smoke.Scale >> 3, view);
-                    lunaticHighSmoke.Draw(renderer, smoke.Frame, anchor, view.Width, view.Height, view.Focal, smoke.Scale / 4096f, opacity: 128f / 255);
+                    lunaticHighSmoke.Draw(renderer, smoke.Frame, anchor, view.Width, view.Height, view.Focal, smoke.Scale / 4096f);
                 }
             }
             return;

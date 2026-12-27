@@ -11,11 +11,11 @@ public sealed partial class Ff7BattleRenderer
     private void DrawGoblinPunch(ITriangleRenderer renderer, Ff7BattlePrimaryGoblinPunchSpriteDraw draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprites = draw.Blast
-            ? goblinPunchBurst ??= LoadBillboard("goblinp1.s", ["goblin_1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd)
-            : goblinPunchImpact ??= LoadBillboard("goblinp2.s", ["goblin_2.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
+            ? goblinPunchBurst ??= LoadBillboard("goblinp1.s", ["goblin_1.tex"], 12, _ => 0, TriangleBlend.Add)
+            : goblinPunchImpact ??= LoadBillboard("goblinp2.s", ["goblin_2.tex"], 1, _ => 0, TriangleBlend.Add);
         Ff7BattleParticlePoint point = draw.Position;
         Vector3 anchor = SpriteAnchor(point.X, point.Y, point.Z, draw.Blast ? draw.Scale >> 2 : 0, view);
-        sprites.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+        sprites.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
     }
 
     private static void DrawGoblinPunch(ITriangleRenderer renderer, Ff7BattlePrimaryGoblinPunchLinesDraw draw, CameraView view)

@@ -38,7 +38,7 @@ public sealed partial class Ff7BattleRenderer
         foreach (var ember in draw.Embers)
         {
             var point = draw.Space.World(ember.Position);
-            explosion.Draw(renderer, 16 - ember.Life, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, 2.5f, opacity: 128f / 255);
+            explosion.Draw(renderer, 16 - ember.Life, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, 2.5f);
         }
     }
 
@@ -55,7 +55,7 @@ public sealed partial class Ff7BattleRenderer
         {
             frames[i] = BattleBillboard.Read(Read(magic, $"exp{i + 1}.s")).Single();
         }
-        kjataExplosion = new(frames, [kjataPage, ReadMagicTexture(magic, "kujata01.tex")], page => (page & 15) - 12, TriangleBlend.AlphaAdd);
+        kjataExplosion = new(frames, [kjataPage, ReadMagicTexture(magic, "kujata01.tex")], page => (page & 15) - 12, TriangleBlend.Add);
         return kjataExplosion;
     }
 
@@ -86,8 +86,8 @@ public sealed partial class Ff7BattleRenderer
         float scale = draw.Scale / 4096f;
         if (draw.Resource == 23)
         {
-            kjataSpark ??= LoadSharedHitmarkBillboard(KjataDirectory + "jo_c01.s", 8, TriangleBlend.AlphaAdd);
-            kjataSpark.Draw(renderer, draw.Frame, OffsetTowardCamera(view.Transform(position), draw.DepthOffset), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+            kjataSpark ??= LoadSharedHitmarkBillboard(KjataDirectory + "jo_c01.s", 8, TriangleBlend.Add);
+            kjataSpark.Draw(renderer, draw.Frame, OffsetTowardCamera(view.Transform(position), draw.DepthOffset), view.Width, view.Height, view.Focal, scale);
             return;
         }
         if (draw.Resource is >= 7 and <= 22)
@@ -98,7 +98,7 @@ public sealed partial class Ff7BattleRenderer
                 < 15 => draw.Resource + 1,
                 _ => draw.Resource - 14
             };
-            KjataExplosion().Draw(renderer, frame, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+            KjataExplosion().Draw(renderer, frame, view.Transform(position), view.Width, view.Height, view.Focal, scale);
             return;
         }
         var model = KjataModel(draw.Resource);
@@ -191,7 +191,7 @@ public sealed partial class Ff7BattleRenderer
                 center = draw.Age < 120 ? center + QuakeFloor(normal * blend) : QuakeFloor((center + normal) * blend);
                 if ((i & 1) == 0 && (intensity > 0 || draw.Age >= 120))
                 {
-                    KjataExplosion().Draw(renderer, 0, view.Transform(draw.Space.World(center)), view.Width, view.Height, view.Focal, draw.Age < 120 ? intensity * 2 : 2, opacity: 128f / 255);
+                    KjataExplosion().Draw(renderer, 0, view.Transform(draw.Space.World(center)), view.Width, view.Height, view.Focal, draw.Age < 120 ? intensity * 2 : 2);
                 }
             }
             if (draw.Age >= 120 || face.Brightness == 0)

@@ -43,9 +43,9 @@ public sealed partial class Ff7BattleRenderer
         int bank = draw.Area ? 1 : 0;
         Ff7BattleBillboardRenderer sprite = draw.Resource switch
         {
-            0 => bolt3Sprites[bank] ??= LoadBillboard(directory + "kami_7.s", [directory + "thundg02.tex"], 1, _ => 0, TriangleBlend.AlphaAdd),
-            3 => bolt3Sprites[2 + bank] ??= LoadBillboard(directory + "spark_4.s", [directory + "thundg03.tex"], 7, _ => 0, TriangleBlend.AlphaAdd),
-            4 or 5 when draw.Area => bolt3Sprites[draw.Resource] ??= LoadBillboard($"elec_y{draw.Resource - 3}.s", [directory + $"thundg0{draw.Resource - 4}.tex"], 2, _ => 0, TriangleBlend.AlphaAdd),
+            0 => bolt3Sprites[bank] ??= LoadBillboard(directory + "kami_7.s", [directory + "thundg02.tex"], 1, _ => 0, TriangleBlend.Add),
+            3 => bolt3Sprites[2 + bank] ??= LoadBillboard(directory + "spark_4.s", [directory + "thundg03.tex"], 7, _ => 0, TriangleBlend.Add),
+            4 or 5 when draw.Area => bolt3Sprites[draw.Resource] ??= LoadBillboard($"elec_y{draw.Resource - 3}.s", [directory + $"thundg0{draw.Resource - 4}.tex"], 2, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("FFVII Bolt3 has an unknown billboard.")
         };
         Vector3 anchor;
@@ -63,6 +63,6 @@ public sealed partial class Ff7BattleRenderer
             width = draw.Resource == 0 ? 0x2500 / 4096f : draw.Area ? 3 : 2;
             height = width;
         }
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, width, brightness: draw.Brightness / 255f, opacity: 128f / 255, verticalScale: height);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, width, brightness: draw.Brightness / 255f, verticalScale: height);
     }
 }

@@ -36,12 +36,12 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawTriangleAttack(ITriangleRenderer renderer, Ff7BattlePrimaryTriangleAttackSpriteDraw draw, CameraView view)
     {
-        DrawBlastSprite(renderer, view, TriangleAttackSprite(draw.Resource), draw.Position, draw.Frame, draw.Scale, draw.Brightness, 0, draw.Resource == 17 ? 1 : 128f / 255);
+        DrawBlastSprite(renderer, view, TriangleAttackSprite(draw.Resource), draw.Position, draw.Frame, draw.Scale, draw.Brightness, 0);
     }
 
     private void DrawTriangleAttack(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
-        DrawBlastSprite(renderer, view, TriangleAttackSprite(draw.Resource), draw.Position, draw.Frame, 12288, 255, (short)draw.Roll, 128f / 255);
+        DrawBlastSprite(renderer, view, TriangleAttackSprite(draw.Resource), draw.Position, draw.Frame, 12288, 255, (short)draw.Roll);
     }
 
     private Ff7BattleBillboardRenderer TriangleAttackSprite(int resource)
@@ -49,10 +49,10 @@ public sealed partial class Ff7BattleRenderer
         triangleAttackSprites ??= new Ff7BattleBillboardRenderer?[8];
         return triangleAttackSprites[resource - 13] ??= resource switch
         {
-            >= 13 and <= 16 => LoadBillboard(TriangleAttackDirectory + $"hit{resource - 12}.s", ["tri01.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
+            >= 13 and <= 16 => LoadBillboard(TriangleAttackDirectory + $"hit{resource - 12}.s", ["tri01.tex"], 12, _ => 0, TriangleBlend.Add),
             17 => LoadSharedHitmarkBillboard(TriangleAttackDirectory + "jo_c01.s", 8),
-            18 or 19 => LoadBillboard($"t_{resource - 17}.s", ["tri02.tex"], 14, _ => 0, TriangleBlend.AlphaAdd),
-            20 => LoadBillboard(TriangleAttackDirectory + "kou.s", ["tri01.tex"], 2, _ => 0, TriangleBlend.AlphaAdd),
+            18 or 19 => LoadBillboard($"t_{resource - 17}.s", ["tri02.tex"], 14, _ => 0, TriangleBlend.Add),
+            20 => LoadBillboard(TriangleAttackDirectory + "kou.s", ["tri01.tex"], 2, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Triangle Attack sprite.")
         };
     }

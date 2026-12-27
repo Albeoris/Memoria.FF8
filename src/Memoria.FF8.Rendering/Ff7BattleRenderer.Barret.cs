@@ -28,10 +28,10 @@ public sealed partial class Ff7BattleRenderer
         }
         Ff7BattleBillboardRenderer? sprite = (draw.Attack, draw.Resource) switch
         {
-            (0x88, 3) => grenadeFragments ??= LoadBillboard(GrenadeBombDirectory + "hahen.s", ["grenad01.tex"], 3, _ => 0, TriangleBlend.AlphaAdd),
-            (0x88, 4) => grenadeSmoke ??= LoadBillboard("smog.s", ["grenad00.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
-            (0x8A, 2) => hammerblowStars ??= LoadBillboard("ang_m2.s", ["h_blow01.tex"], 10, _ => 0, TriangleBlend.AlphaAdd),
-            (0x8C, 3) => ungarmaxBlast ??= LoadBillboard("a_max.s", ["a_max.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            (0x88, 3) => grenadeFragments ??= LoadBillboard(GrenadeBombDirectory + "hahen.s", ["grenad01.tex"], 3, _ => 0, TriangleBlend.Add),
+            (0x88, 4) => grenadeSmoke ??= LoadBillboard("smog.s", ["grenad00.tex"], 8, _ => 0, TriangleBlend.Add),
+            (0x8A, 2) => hammerblowStars ??= LoadBillboard("ang_m2.s", ["h_blow01.tex"], 10, _ => 0, TriangleBlend.Add),
+            (0x8C, 3) => ungarmaxBlast ??= LoadBillboard("a_max.s", ["a_max.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => null
         };
         if (sprite is not null)
@@ -43,7 +43,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 position = OffsetTowardCamera(position, draw.DepthOffset);
             }
-            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, opacity: 128f / 255, axes: axes);
+            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, axes: axes);
             return;
         }
 

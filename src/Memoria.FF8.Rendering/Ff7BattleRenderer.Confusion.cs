@@ -17,8 +17,7 @@ public sealed partial class Ff7BattleRenderer
             DrawEffectActor(renderer, view, confusionAnimation, draw.Position, draw.Yaw, draw.ScriptAge, draw.FadeOut);
             return;
         }
-        confusionSprite ??= LoadBillboard("confu_1.s", ["confu_1.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
-        Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-        confusionSprite.Draw(renderer, 0, default, view.Width, view.Height, view.Focal, brightness: draw.Brightness / 255f, transform: local => view.Transform(Vector3.Transform(local, transform)), opacity: 128f / 255);
+        confusionSprite ??= LoadBillboard("confu_1.s", ["confu_1.tex"], 1, _ => 0, TriangleBlend.Add);
+        confusionSprite.Draw(renderer, 0, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Brightness / 255f, axes: SpriteAxes(view, draw.Basis.Matrix));
     }
 }

@@ -82,7 +82,7 @@ public sealed partial class Ff7BattleRenderer
         cidDragonSprites ??= new Ff7BattleBillboardRenderer?[5];
         var sprite = cidDragonSprites[draw.Resource - 21] ??= LoadCidDragonSprite(draw.Resource);
         Ff7BattleParticlePoint p = draw.Position;
-        sprite.Draw(renderer, draw.Frame, view.Transform(new(p.X, p.Y, p.Z)), view.Width, view.Height, view.Focal, 3, brightness: Math.Min(255, draw.Brightness * 2) / 255f, opacity: draw.Resource < 23 ? 128f / 255 : 1);
+        sprite.Draw(renderer, draw.Frame, view.Transform(new(p.X, p.Y, p.Z)), view.Width, view.Height, view.Focal, 3, brightness: Math.Min(255, draw.Brightness * 2) / 255f);
     }
 
     private Ff7BattleBillboardRenderer LoadCidDragonSprite(int resource)
@@ -99,7 +99,7 @@ public sealed partial class Ff7BattleRenderer
             return LoadSharedHitmarkBillboard(descriptor, 8);
         }
         cidDragonFlare ??= ReadMagicTexture(MagicArchive(), "mod.tex");
-        var sprite = new Ff7BattleBillboardRenderer(BattleBillboard.Read(Read(MagicArchive(), resource == 21 ? "bimu11.s" : "bimu22.s")), [cidDragonFlare], _ => 0, TriangleBlend.AlphaAdd);
+        var sprite = new Ff7BattleBillboardRenderer(BattleBillboard.Read(Read(MagicArchive(), resource == 21 ? "bimu11.s" : "bimu22.s")), [cidDragonFlare], _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != 4)
         {
             throw new InvalidDataException("FFVII Dragon requires four ray frames.");

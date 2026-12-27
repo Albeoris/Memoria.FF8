@@ -34,15 +34,27 @@ public sealed class Ff7ModelMaterialState
     public byte ApplyEffectBlend(int mode)
     {
         BlendMode = mode;
-        (Blend, byte alpha) = mode switch
+        Blend = mode switch
         {
-            0 => (TriangleBlend.Alpha, (byte)128),
-            1 => (TriangleBlend.AlphaAdd, (byte)128),
-            3 => (TriangleBlend.AlphaAdd, (byte)64),
-            4 => (TriangleBlend.Replace, (byte)255),
+            0 => TriangleBlend.Alpha,
+            1 => TriangleBlend.Add,
+            3 => TriangleBlend.AlphaAdd,
+            4 => TriangleBlend.Replace,
             _ => throw new NotSupportedException($"Unsupported FFVII effect blend mode {mode}.")
         };
-        return alpha;
+        return EffectAlpha(Blend);
+    }
+
+    // The PC driver selects the first supported blend pair and its matching diffuse alpha.
+    internal static byte EffectAlpha(TriangleBlend blend)
+    {
+        return blend switch
+        {
+            TriangleBlend.Alpha => 128,
+            TriangleBlend.AlphaAdd => 64,
+            TriangleBlend.Add or TriangleBlend.Replace => 255,
+            _ => throw new NotSupportedException($"Unsupported FFVII effect blend {blend}.")
+        };
     }
 
     public void Apply(PcRenderState state, bool forceAlphaBlend = false)

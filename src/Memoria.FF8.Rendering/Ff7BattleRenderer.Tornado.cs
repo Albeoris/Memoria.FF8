@@ -24,7 +24,7 @@ public sealed partial class Ff7BattleRenderer
             : tornado ??= new("ff7/data/battle/magic/tornado/");
         if (draw.Part == Ff7BattleTornadoPart.Particle)
         {
-            bank.Particle ??= new([[new(0, 0, -24, -24, 0, 0, 0x2C, 0x7808, 47, 47)]], [ReadMagicTexture(MagicArchive(), bank.Directory + "tornad00.tex")], _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            bank.Particle ??= new([[new(0, 0, -24, -24, 0, 0, 0x2C, 0x7808, 47, 47)]], [ReadMagicTexture(MagicArchive(), bank.Directory + "tornad00.tex")], _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             foreach (Ff7BattleTornadoStream stream in draw.Streams)
             {
                 int count = Math.Min((int)stream.Age - 1, 5);
@@ -35,7 +35,7 @@ public sealed partial class Ff7BattleRenderer
                     if (draw.Wave || anchor.Z is > 0 and < 30000)
                     {
                         int shade = i * 128 / 5 * draw.Fade >> 12;
-                        bank.Particle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, brightness: shade * 2 / 255f, opacity: 128f / 255);
+                        bank.Particle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, brightness: shade * 2 / 255f);
                     }
                 }
             }

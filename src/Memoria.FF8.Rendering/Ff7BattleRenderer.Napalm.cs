@@ -62,7 +62,7 @@ public sealed partial class Ff7BattleRenderer
         };
         LgpArchive archive = MagicArchive();
         PcTexture[] pages = assets.Pages[page] ??= [ReadMagicTexture(archive, (hellBomber ? "rocket0" : "napalm0") + (page + 1) + ".tex")];
-        sprite = new(BattleBillboard.Read(Read(archive, assets.Directory + name)), pages, _ => 0, opaque ? TriangleBlend.Replace : TriangleBlend.AlphaAdd);
+        sprite = new(BattleBillboard.Read(Read(archive, assets.Directory + name)), pages, _ => 0, opaque ? TriangleBlend.Replace : TriangleBlend.Add);
         if (sprite.FrameCount != count)
         {
             throw new InvalidDataException("FFVII Napalm has an invalid sprite frame count.");
@@ -73,16 +73,16 @@ public sealed partial class Ff7BattleRenderer
     private void DrawNapalmSprite(ITriangleRenderer renderer, Ff7BattlePrimaryNapalmSpriteDraw draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprite = NapalmSprite(draw.HellBomber, draw.Resource);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll, draw.HellBomber && draw.Resource == 11 ? 1 : 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll);
     }
 
     private void DrawNapalmSpark(ITriangleRenderer renderer, Ff7BattleWaveSparkDraw draw, CameraView view)
     {
-        DrawBlastSprite(renderer, view, NapalmSprite(false, 10), draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0, 128f / 255);
+        DrawBlastSprite(renderer, view, NapalmSprite(false, 10), draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0);
     }
 
     private void DrawHellBomberSpark(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
-        DrawBlastSprite(renderer, view, NapalmSprite(true, draw.Resource), draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0, 128f / 255);
+        DrawBlastSprite(renderer, view, NapalmSprite(true, draw.Resource), draw.Position, draw.Frame, 6144, (byte)(128 - draw.Frame * 8), 0);
     }
 }

@@ -34,16 +34,16 @@ public sealed partial class Ff7BattleRenderer
                 if (draw.Sandstorm)
                 {
                     sandstormBursts ??= LoadBurstVariants(SandstormDirectory + "hit", SandstormDirectory + "hit1.tex", 8);
-                    DrawBlastSprite(renderer, view, sandstormBursts[draw.Variant - 1], draw.Position, draw.Frame, 4096, 255, 0, 128f / 255);
+                    DrawBlastSprite(renderer, view, sandstormBursts[draw.Variant - 1], draw.Position, draw.Frame, 4096, 255, 0);
                     break;
                 }
-                pollenBlast ??= LoadBillboard(PollenDirectory + "baku1.s", ["kafun03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-                DrawBlastSprite(renderer, view, pollenBlast, draw.Position, draw.Frame, 6144, 255, 0, 128f / 255);
+                pollenBlast ??= LoadBillboard(PollenDirectory + "baku1.s", ["kafun03.tex"], 16, _ => 0, TriangleBlend.Add);
+                DrawBlastSprite(renderer, view, pollenBlast, draw.Position, draw.Frame, 6144, 255, 0);
                 break;
             case 2:
-                pollenFog ??= LoadBillboard(PollenDirectory + "kemu.s", ["kafun01.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
+                pollenFog ??= LoadBillboard(PollenDirectory + "kemu.s", ["kafun01.tex"], 1, _ => 0, TriangleBlend.Add);
                 Vector3 center = new(draw.Position.X, -draw.Position.Y, draw.Position.Z);
-                pollenFog.Draw(renderer, 0, center, view.Width, view.Height, view.Focal, 3840f / 4096, brightness: draw.Weight / 255f, opacity: 128f / 255);
+                pollenFog.Draw(renderer, 0, center, view.Width, view.Height, view.Focal, 3840f / 4096, brightness: draw.Weight / 255f);
                 break;
             case 3:
                 TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false);
@@ -70,7 +70,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleBillboardRenderer[] sprites = new Ff7BattleBillboardRenderer[4];
         for (int i = 0; i < sprites.Length; i++)
         {
-            sprites[i] = new(BattleBillboard.Read(Read(archive, $"{prefix}{i + 1}.s")), pages, _ => 0, TriangleBlend.AlphaAdd);
+            sprites[i] = new(BattleBillboard.Read(Read(archive, $"{prefix}{i + 1}.s")), pages, _ => 0, TriangleBlend.Add);
             if (sprites[i].FrameCount != frames)
             {
                 throw new InvalidDataException($"FFVII burst {prefix}{i + 1} differs from its native callback duration.");

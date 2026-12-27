@@ -12,9 +12,9 @@ public sealed partial class Ff7BattleRenderer
         const string path = "ff7/data/battle/special/ito/";
         silkSprites ??=
         [
-            LoadBillboard(path + "hit1.s", [path + "hit1.tex"], 7, _ => 0),
-            LoadBillboard(path + "hit2.s", [path + "hit1.tex"], 7, _ => 0),
-            LoadBillboard("ito1.s", ["ito1.tex"], 2, _ => 0)
+            LoadBillboard(path + "hit1.s", [path + "hit1.tex"], 7, _ => 0, TriangleBlend.Add),
+            LoadBillboard(path + "hit2.s", [path + "hit1.tex"], 7, _ => 0, TriangleBlend.Add),
+            LoadBillboard("ito1.s", ["ito1.tex"], 2, _ => 0, TriangleBlend.Add)
         ];
         bool intro = sprite.Kind == 3;
         int frame = intro ? sprite.Frame % 2 : sprite.Frame;

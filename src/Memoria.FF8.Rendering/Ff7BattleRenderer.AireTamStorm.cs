@@ -15,8 +15,8 @@ public sealed partial class Ff7BattleRenderer
     {
         bool smoke = draw.Group == 0;
         Ff7BattleBillboardRenderer sprite = smoke
-            ? aireTamSmoke ??= LoadBillboard(AireTamDirectory + "smoke_1.s", [AireTamDirectory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd)
-            : aireTamSpark ??= LoadBillboard("houden_1.s", ["houden_1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
+            ? aireTamSmoke ??= LoadBillboard(AireTamDirectory + "smoke_1.s", [AireTamDirectory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.Add)
+            : aireTamSpark ??= LoadBillboard("houden_1.s", ["houden_1.tex"], 8, _ => 0, TriangleBlend.Add);
         foreach (var item in draw.Pool)
         {
             if (item.Scale == 0)
@@ -25,7 +25,7 @@ public sealed partial class Ff7BattleRenderer
             }
             Vector3 position = new(item.X, item.Y, smoke ? item.Z : draw.SourceZ);
             Vector3 anchor = OffsetTowardCamera(view.Transform(position), item.Scale >> 3);
-            sprite.Draw(renderer, item.Frame, anchor, view.Width, view.Height, view.Focal, item.Scale / 4096f, opacity: 128f / 255);
+            sprite.Draw(renderer, item.Frame, anchor, view.Width, view.Height, view.Focal, item.Scale / 4096f);
         }
     }
 

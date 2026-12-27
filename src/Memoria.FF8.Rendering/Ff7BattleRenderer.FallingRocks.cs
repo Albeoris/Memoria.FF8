@@ -27,7 +27,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleBillboardRenderer sprite = fallingRockSprites[draw.Resource - 11] ??= ReadFallingRockSprite(draw.Resource);
         if (draw.Resource == 11)
         {
-            DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 6144, draw.Weight, 0, 1);
+            DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 6144, draw.Weight, 0);
             return;
         }
         Matrix4x4 rotation = BattleRigidPose.Rotation(draw.Resource == 12 ? new(1024, 0, 0) : new(0, 0, draw.Roll));
@@ -39,13 +39,13 @@ public sealed partial class Ff7BattleRenderer
     {
         if (resource == 11)
         {
-            return LoadBillboard(FallingRocksDirectory + "hit1.s", ["rakuse01.tex"], 8, _ => 0, TriangleBlend.Replace);
+            return LoadBillboard(FallingRocksDirectory + "hit1.s", ["rakuse01.tex"], 8, _ => 0, TriangleBlend.Add);
         }
 
         LgpArchive archive = MagicArchive();
         fallingRockPage ??= [ReadMagicTexture(archive, "rakuse00.tex")];
         string name = resource == 12 ? "kage.s" : "hahen.s";
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, FallingRocksDirectory + name)), fallingRockPage, _ => 0);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, FallingRocksDirectory + name)), fallingRockPage, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != (resource == 12 ? 1 : 20))
         {
             throw new InvalidDataException("FFVII Falling Rocks has an invalid debris sheet.");

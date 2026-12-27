@@ -32,7 +32,7 @@ public sealed partial class Ff7BattleRenderer
         bioSprites ??= new Ff7BattleBillboardRenderer[8];
         Ff7BattleBillboardRenderer strip = bioSprites[resource] ??= LoadBioSprite(resource);
         Vector3 position = view.Transform(new(draw.X, draw.Y, draw.Z));
-        strip.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        strip.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f);
     }
 
     private Ff7BattleBillboardRenderer LoadBioSprite(int resource)
@@ -49,7 +49,7 @@ public sealed partial class Ff7BattleRenderer
             7 => ("bubble_c.s", "bioga2.tex"),
             _ => throw new InvalidDataException("Unknown FFVII Bio texture binding.")
         };
-        return LoadBillboard(file, [texture], (resource & 1) == 0 ? 7 : 6, _ => 0, TriangleBlend.AlphaAdd);
+        return LoadBillboard(file, [texture], (resource & 1) == 0 ? 7 : 6, _ => 0, TriangleBlend.Add);
     }
 
     private void DrawBioGrid(ITriangleRenderer renderer, Ff7BattlePrimaryBioGridDraw draw, CameraView view)

@@ -19,8 +19,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawNeedlesSpark(ITriangleRenderer renderer, Ff7BattlePrimaryNeedlesSparkDraw draw, CameraView view)
     {
-        needlesSpark ??= LoadBillboard("iro.s", ["iro.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+        needlesSpark ??= LoadBillboard("iro.s", ["iro.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
         Vector3 anchor = SpriteAnchor(draw.Position.X, draw.Position.Y, draw.Position.Z, draw.Radius, view);
-        needlesSpark.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, 3, opacity: 128f / 255);
+        needlesSpark.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, 3);
     }
 }

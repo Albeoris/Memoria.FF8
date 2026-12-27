@@ -7,7 +7,7 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class Ff7BattleRenderer
 {
     private const string BombBlastDirectory = "ff7/data/battle/special/jibaku2/";
-    private readonly Ff7BattleBillboardRenderer?[] bombBlastSprites = new Ff7BattleBillboardRenderer?[12];
+    private readonly Ff7BattleBillboardRenderer?[] bombBlastSprites = new Ff7BattleBillboardRenderer?[11];
     private readonly PcTexture[]?[] bombBlastPages = new PcTexture[]?[4];
     private Ff7BattleEffectModel? bombBlast;
 
@@ -22,7 +22,7 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
 
-        DrawBlastSprite(renderer, view, BombBlastSprite(draw.Resource), draw.Position, draw.Frame, draw.Scale, draw.Weight, 0, draw.Resource == 10 ? 128f / 255 : 1);
+        DrawBlastSprite(renderer, view, BombBlastSprite(draw.Resource), draw.Position, draw.Frame, draw.Scale, draw.Weight, 0);
     }
 
     private void DrawBombBlastDebris(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
@@ -31,7 +31,7 @@ public sealed partial class Ff7BattleRenderer
         {
             int fade = Math.Min(8, 15 - draw.Age);
             byte brightness = (byte)Math.Min(255, fade * 32);
-            DrawBlastSprite(renderer, view, BombBlastSprite(fade == 8 ? 8 : 11), draw.Position, draw.Frame, draw.Frame < 4 ? 8192 : 10240, brightness, (short)draw.Roll, fade == 8 ? 1 : 128f / 255);
+            DrawBlastSprite(renderer, view, BombBlastSprite(8), draw.Position, draw.Frame, draw.Frame < 4 ? 8192 : 10240, brightness, (short)draw.Roll);
             return;
         }
 
@@ -47,7 +47,7 @@ public sealed partial class Ff7BattleRenderer
     {
         if (resource == 7)
         {
-            return LoadSharedHitmarkBillboard(BombBlastDirectory + "jo_c01.s", 8, TriangleBlend.Replace);
+            return LoadSharedHitmarkBillboard(BombBlastDirectory + "jo_c01.s", 8, TriangleBlend.Add);
         }
 
         (string file, int frames, int page) = resource switch
@@ -55,15 +55,14 @@ public sealed partial class Ff7BattleRenderer
             >= 1 and <= 4 => ($"elehit{resource}.s", 12, 1),
             5 => ("elec1.s", 8, 2),
             6 => ("baku1.s", 16, 0),
-            8 or 11 => ("hahen1.s", 20, 3),
+            8 => ("hahen1.s", 20, 3),
             9 => ("hibana.s", 8, 2),
             10 => ("kemu11.s", 8, 3),
             _ => throw new InvalidDataException("Unknown FFVII Bomb Blast layer.")
         };
         LgpArchive archive = MagicArchive();
         PcTexture[] pages = bombBlastPages[page] ??= [ReadMagicTexture(archive, $"jibaku0{page}.tex")];
-        TriangleBlend blend = resource is 10 or 11 ? TriangleBlend.AlphaAdd : TriangleBlend.Replace;
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, BombBlastDirectory + file)), pages, _ => 0, blend);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, BombBlastDirectory + file)), pages, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != frames)
         {
             throw new InvalidDataException("FFVII Bomb Blast differs from its native callback duration.");

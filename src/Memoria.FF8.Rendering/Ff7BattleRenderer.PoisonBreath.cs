@@ -16,8 +16,7 @@ public sealed partial class Ff7BattleRenderer
         Vector3 position = SpriteAnchor(point.X, point.Y, point.Z, 0, view);
         float scale = draw.Sprite == 0 ? 1.5f : draw.Sprite == 2 && !draw.Liquid ? 3 : 2;
         float brightness = draw.Sprite == 0 && !draw.Liquid ? 64f / 255 : 192f / 255;
-        float opacity = draw.Sprite == 2 && draw.Liquid ? 1 : 128f / 255;
-        sprites.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, scale, brightness: brightness, opacity: opacity);
+        sprites.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, scale, brightness: brightness);
     }
 
     private Ff7BattleBillboardRenderer LoadPoisonBreathSprite(bool liquid, int sprite)
@@ -30,7 +29,7 @@ public sealed partial class Ff7BattleRenderer
             {
                 0 => LoadBillboard(gasPath + "doku1.s", [gasPath + "doku00.tex"], 16, _ => 0, TriangleBlend.Alpha),
                 1 => LoadBillboard(gasPath + "baku1.s", [gasPath + "doku01.tex"], 16, _ => 0, TriangleBlend.Alpha),
-                2 => LoadBillboard(gasPath + "hit1.s", [gasPath + "doku02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+                2 => LoadBillboard(gasPath + "hit1.s", [gasPath + "doku02.tex"], 8, _ => 0, TriangleBlend.Add),
                 _ => throw new InvalidDataException("Unknown FFVII Poison Breath sprite.")
             };
         }
@@ -40,8 +39,8 @@ public sealed partial class Ff7BattleRenderer
         }
         return sprite switch
         {
-            0 => LoadBillboard(liquidPath + "doku1.s", ["doku1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            1 => LoadBillboard(liquidPath + "baku1.s", [liquidPath + "baku1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
+            0 => LoadBillboard(liquidPath + "doku1.s", ["doku1.tex"], 16, _ => 0, TriangleBlend.Add),
+            1 => LoadBillboard(liquidPath + "baku1.s", [liquidPath + "baku1.tex"], 16, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Liquid poison sprite.")
         };
     }

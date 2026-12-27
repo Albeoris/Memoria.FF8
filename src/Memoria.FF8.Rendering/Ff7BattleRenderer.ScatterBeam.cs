@@ -24,20 +24,20 @@ public sealed partial class Ff7BattleRenderer
         scatterBeamSprites ??= new Ff7BattleBillboardRenderer?[6];
         Ff7BattleBillboardRenderer sprite = scatterBeamSprites[draw.Resource - 4] ??= draw.Resource switch
         {
-            4 => LoadBillboard(ScatterBeamDirectory + "hikari1.s", ["kaku01.tex"], 2, _ => 0, TriangleBlend.AlphaAdd),
-            5 => LoadBillboard("han.s", ["kaku00.tex"], 3, _ => 0, TriangleBlend.AlphaAdd),
-            6 => LoadBillboard(ScatterBeamDirectory + "reza1.s", ["kaku02.tex"], 6, _ => 0, TriangleBlend.AlphaAdd),
-            7 => LoadBillboard(ScatterBeamDirectory + "bimu1.s", ["kaku03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            8 => LoadBillboard(ScatterBeamDirectory + "bimu2.s", ["kaku03.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
-            9 => LoadBillboard(ScatterBeamDirectory + "hit1.s", ["kaku00.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            4 => LoadBillboard(ScatterBeamDirectory + "hikari1.s", ["kaku01.tex"], 2, _ => 0, TriangleBlend.Add),
+            5 => LoadBillboard("han.s", ["kaku00.tex"], 3, _ => 0, TriangleBlend.Add),
+            6 => LoadBillboard(ScatterBeamDirectory + "reza1.s", ["kaku02.tex"], 6, _ => 0, TriangleBlend.Add),
+            7 => LoadBillboard(ScatterBeamDirectory + "bimu1.s", ["kaku03.tex"], 16, _ => 0, TriangleBlend.Add),
+            8 => LoadBillboard(ScatterBeamDirectory + "bimu2.s", ["kaku03.tex"], 8, _ => 0, TriangleBlend.Add),
+            9 => LoadBillboard(ScatterBeamDirectory + "hit1.s", ["kaku00.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Scatter Beam sprite.")
         };
         if (draw.Basis is { } basis)
         {
             Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
-            sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Brightness / 255f, opacity: 128f / 255, axes: axes);
+            sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Brightness / 255f, axes: axes);
             return;
         }
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 8192, draw.Brightness, 0, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 8192, draw.Brightness, 0);
     }
 }

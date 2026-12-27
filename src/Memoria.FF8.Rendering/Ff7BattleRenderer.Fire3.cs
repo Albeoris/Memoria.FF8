@@ -26,9 +26,9 @@ public sealed partial class Ff7BattleRenderer
         if (!draw.Area)
         {
             Ff7BattleBillboardRenderer sprite = draw.Particle
-                ? fire3Particle ??= LoadBillboard("faiga_1.s", ["faiga_4.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true)
-                : fire3Pulse ??= LoadBillboard("faiga_3.s", ["faiga_3.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+                ? fire3Particle ??= LoadBillboard("faiga_1.s", ["faiga_4.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true)
+                : fire3Pulse ??= LoadBillboard("faiga_3.s", ["faiga_3.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
+            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale);
             return;
         }
         fire3Light ??= Ff7BattleEffectModel.Read(MagicArchive(), Fire3AreaDirectory, "light_1.rsd", vertexScale: 25);

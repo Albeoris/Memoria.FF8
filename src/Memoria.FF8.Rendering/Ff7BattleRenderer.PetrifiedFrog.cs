@@ -38,15 +38,15 @@ public sealed partial class Ff7BattleRenderer
     {
         petrifiedFrogSprites ??= new Ff7BattleBillboardRenderer?[3];
         Ff7BattleBillboardRenderer sprite = petrifiedFrogSprites[draw.Resource - 3] ??= LoadPetrifiedFrogSprite(draw.Resource);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 5 ? 12288 : 9216, draw.Resource == 5 ? (byte)255 : (byte)192, 0, 1);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 5 ? 12288 : 9216, draw.Resource == 5 ? (byte)255 : (byte)192, 0);
     }
 
     private Ff7BattleBillboardRenderer LoadPetrifiedFrogSprite(int resource)
     {
         return resource switch
         {
-            3 => LoadBillboard(PetrifiedFrogDirectory + "hit11.s", [PetrifiedFrogDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Replace),
-            4 => LoadBillboard(PetrifiedFrogDirectory + "baku11.s", [PetrifiedFrogDirectory + "baku1.tex"], 12, _ => 0, TriangleBlend.Replace),
+            3 => LoadBillboard(PetrifiedFrogDirectory + "hit11.s", [PetrifiedFrogDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Add),
+            4 => LoadBillboard(PetrifiedFrogDirectory + "baku11.s", [PetrifiedFrogDirectory + "baku1.tex"], 12, _ => 0, TriangleBlend.Add),
             5 => LoadBillboard("todo_1.s", [PetrifiedFrogDirectory + "todo_1.tex"], 12, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Petrified Frog sprite.")
         };

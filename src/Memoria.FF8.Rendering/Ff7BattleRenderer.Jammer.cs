@@ -28,7 +28,7 @@ public sealed partial class Ff7BattleRenderer
         jammerSprites ??= new Ff7BattleBillboardRenderer?[40];
         int offset = draw.Extinguish ? 30 : draw.BigSound ? 17 : 0;
         Ff7BattleBillboardRenderer sprite = jammerSprites[draw.Resource - 2 + offset] ??= LoadJammerSprite(draw.Resource, draw.BigSound, draw.Extinguish);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource < 9 ? 5120 : 6144, draw.Brightness, draw.Roll, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource < 9 ? 5120 : 6144, draw.Brightness, draw.Roll);
     }
 
     private Ff7BattleBillboardRenderer LoadJammerSprite(int resource, bool bigSound, bool extinguish)
@@ -52,6 +52,6 @@ public sealed partial class Ff7BattleRenderer
         {
             throw new InvalidDataException("FFVII Materia-jammer has an invalid frame count.");
         }
-        return new(strip, [atlas], _ => 0, TriangleBlend.AlphaAdd);
+        return new(strip, [atlas], _ => 0, TriangleBlend.Add);
     }
 }

@@ -28,7 +28,7 @@ public sealed partial class Ff7BattleRenderer
         }
         if (draw.Resource == 2)
         {
-            bladeWake ??= LoadBillboard("expld.s", ["hakou.tex"], 5, _ => 0, TriangleBlend.AlphaAdd);
+            bladeWake ??= LoadBillboard("expld.s", ["hakou.tex"], 5, _ => 0, TriangleBlend.Add);
             Vector3 up = view.TransformDirection(draw.Basis!.Up.Position / 4096);
             Vector3 right = new(up.Y, -up.X, 0);
             if (right.LengthSquared() <= 0)
@@ -36,7 +36,7 @@ public sealed partial class Ff7BattleRenderer
                 return;
             }
             Ff7BattleBillboardRenderer.Axes axes = new(Vector3.Normalize(right), up);
-            bladeWake.Draw(renderer, draw.Frame, view.Transform(draw.Point.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255, axes: axes);
+            bladeWake.Draw(renderer, draw.Frame, view.Transform(draw.Point.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, axes: axes);
             return;
         }
 
@@ -45,19 +45,19 @@ public sealed partial class Ff7BattleRenderer
             DrawBladeBeamRays(renderer, view, draw);
             return;
         }
-        bladeBurst ??= LoadBillboard("hitmark.s", ["hakou.tex"], 4, _ => 0, TriangleBlend.AlphaAdd);
+        bladeBurst ??= LoadBillboard("hitmark.s", ["hakou.tex"], 4, _ => 0, TriangleBlend.Add);
         float brightness = draw.Weight / 128f;
         if (draw.Sparks is { } sparks)
         {
             foreach (Ff7BattleBladeBeamSpark spark in sparks)
             {
                 Ff7BattleParticlePoint point = spark.Point;
-                bladeBurst.Draw(renderer, spark.Frame, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, spark.Scale / 4096f, brightness: brightness, opacity: 128f / 255);
+                bladeBurst.Draw(renderer, spark.Frame, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, spark.Scale / 4096f, brightness: brightness);
             }
         }
         else if (draw.Scale > 0)
         {
-            bladeBurst.Draw(renderer, draw.Frame, view.Transform(draw.Point.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: brightness, opacity: 128f / 255);
+            bladeBurst.Draw(renderer, draw.Frame, view.Transform(draw.Point.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: brightness);
         }
     }
 
@@ -85,8 +85,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawBladeLine(ITriangleRenderer renderer, CameraView view, Ff7BattleBraverPoint point, int frame, Ff7BattleSearchScopeBasis basis)
     {
-        bladeLine ??= LoadBillboard("ff7/data/battle/limit/hakou/line.s", ["hakou.tex"], 3, _ => 0, TriangleBlend.AlphaAdd);
+        bladeLine ??= LoadBillboard("ff7/data/battle/limit/hakou/line.s", ["hakou.tex"], 3, _ => 0, TriangleBlend.Add);
         Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
-        bladeLine.Draw(renderer, frame, view.Transform(point.Position), view.Width, view.Height, view.Focal, 1, opacity: 128f / 255, axes: axes);
+        bladeLine.Draw(renderer, frame, view.Transform(point.Position), view.Width, view.Height, view.Focal, 1, axes: axes);
     }
 }

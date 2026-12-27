@@ -175,7 +175,9 @@ public sealed partial class Ff7BattleRenderer
                 gunSpark = new([new BattleBillboardQuad[] { new(0, 0, 0, 0, 0, 192, 0x3A, 0x78C7, 64, 64) }], [texture], _ => 0, TriangleBlend.Add, paletteOverride: 3);
             }
             Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, spark.Yaw, 0));
-            gunSpark.Draw(renderer, 0, Vector3.Zero, view.Width, view.Height, view.Focal, transform: point => view.Transform(Vector3.Transform(new(point.X * 2000 / 512 - 1000, -2, point.Y * 2000 / 512 - 1000), rotation) + spark.Position.Position));
+            Vector3 corner = Vector3.Transform(new Vector3(-1000, -2, -1000), rotation) + spark.Position.Position;
+            var axes = new Ff7BattleBillboardRenderer.Axes(view.TransformDirection(Vector3.TransformNormal(Vector3.UnitX, rotation)), view.TransformDirection(Vector3.TransformNormal(Vector3.UnitZ, rotation)));
+            gunSpark.Draw(renderer, 0, view.Transform(corner), view.Width, view.Height, view.Focal, 2000f / 512, axes: axes);
         }
         void DrawDust(Ff7BattleGunDust dust)
         {

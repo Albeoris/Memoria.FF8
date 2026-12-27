@@ -8,7 +8,7 @@ public sealed partial class Ff7BattleRenderer
 {
     private const string TailLaserPath = "ff7/data/battle/special/tele/";
     private readonly Ff7BattleEffectModel?[] tailLaserModels = new Ff7BattleEffectModel?[3];
-    private readonly Dictionary<(int Resource, bool Additive, bool Thunder), Ff7BattleBillboardRenderer> tailLaserSprites = [];
+    private readonly Dictionary<(int Resource, bool Thunder), Ff7BattleBillboardRenderer> tailLaserSprites = [];
 
     private void DrawTailLaserMesh(ITriangleRenderer renderer, Ff7BattleTailLaserMeshDraw draw, CameraView view)
     {
@@ -31,35 +31,24 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawTailLaserSprite(ITriangleRenderer renderer, Ff7BattleTailLaserSprite draw, CameraView view)
     {
-        (int Resource, bool Additive, bool Thunder) key = (draw.Resource, draw.Additive, draw.Thunder);
+        (int Resource, bool Thunder) key = (draw.Resource, draw.Thunder);
         if (!tailLaserSprites.TryGetValue(key, out Ff7BattleBillboardRenderer? sprite))
         {
-            sprite = ReadTailLaserSprite(draw.Resource, draw.Additive, draw.Thunder);
+            sprite = ReadTailLaserSprite(draw.Resource, draw.Thunder);
             tailLaserSprites.Add(key, sprite);
         }
         float scale = draw.Scale / 4096f;
         float brightness = Math.Min(255, draw.Brightness * 2) / 255f;
         if (draw.Basis is { } basis)
         {
-            Matrix4x4 transform = basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-            sprite.Draw(renderer, draw.Frame, default, view.Width, view.Height, view.Focal, scale, brightness: brightness, transform: local => view.Transform(Vector3.Transform(local, transform)));
+            sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, scale, brightness: brightness, axes: SpriteAxes(view, basis.Matrix));
             return;
         }
         Vector3 anchor = view.Transform(draw.Position.Position);
-        if (draw.Roll == 0)
-        {
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness);
-            return;
-        }
-        Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, draw.Roll));
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness, transform: local =>
-        {
-            Vector3 rotated = Vector3.Transform(local, rotation);
-            return anchor + new Vector3(rotated.X, -rotated.Y, rotated.Z);
-        });
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness, axes: SpriteRoll(draw.Roll));
     }
 
-    private Ff7BattleBillboardRenderer ReadTailLaserSprite(int resource, bool additive, bool thunder)
+    private Ff7BattleBillboardRenderer ReadTailLaserSprite(int resource, bool thunder)
     {
         (string name, int frames, string? texture) = resource switch
         {
@@ -74,7 +63,6 @@ public sealed partial class Ff7BattleRenderer
             12 => ("kemu11.s", 8, "tail03.tex"),
             _ => throw new InvalidDataException("FFVII Tail Laser has an invalid original sprite descriptor.")
         };
-        TriangleBlend blend = additive ? TriangleBlend.Add : TriangleBlend.Replace;
         if (thunder)
         {
             string page = resource switch
@@ -83,11 +71,11 @@ public sealed partial class Ff7BattleRenderer
                 7 or 8 or 12 => "thunde03.tex",
                 _ => throw new InvalidDataException("FFVII Thunder has an invalid sprite resource.")
             };
-            return LoadBillboard(ThunderDirectory + name, [page], frames, _ => 0, blend);
+            return LoadBillboard(ThunderDirectory + name, [page], frames, _ => 0, TriangleBlend.Add);
         }
         if (texture is not null)
         {
-            return LoadBillboard(TailLaserPath + name, [texture], frames, _ => 0, blend);
+            return LoadBillboard(TailLaserPath + name, [texture], frames, _ => 0, TriangleBlend.Add);
         }
         PcTexture atlas = cureTexture ?? throw new InvalidOperationException("FFVII Tail Laser requires its original shared battle texture.");
         IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> billboard = BattleBillboard.Read(Read(MagicArchive(), TailLaserPath + name));
@@ -95,6 +83,6 @@ public sealed partial class Ff7BattleRenderer
         {
             throw new InvalidDataException("FFVII Tail Laser ground smoke has an unexpected original frame count.");
         }
-        return new(billboard, [atlas], _ => 0, blend);
+        return new(billboard, [atlas], _ => 0, TriangleBlend.Add);
     }
 }

@@ -29,7 +29,7 @@ public sealed partial class Ff7BattleRenderer
             }
             frames[index] = sprite[0];
         }
-        return new(frames, [ReadMagicTexture(magic, texture)], _ => 0, TriangleBlend.AlphaAdd);
+        return new(frames, [ReadMagicTexture(magic, texture)], _ => 0, TriangleBlend.Add);
     }
 
     private void DrawChocobo(ITriangleRenderer renderer, Ff7BattlePrimaryChocoboDraw draw, CameraView view)
@@ -61,7 +61,7 @@ public sealed partial class Ff7BattleRenderer
                 return;
             }
             chocoboDust ??= ChocoboSmoke(FatChocoboFolder, "debucho.tex");
-            chocoboDust.Draw(renderer, draw.Resource - 1, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+            chocoboDust.Draw(renderer, draw.Resource - 1, view.Transform(position), view.Width, view.Height, view.Focal, scale);
             return;
         }
 
@@ -73,17 +73,17 @@ public sealed partial class Ff7BattleRenderer
         }
         if (draw.Resource == 17)
         {
-            chocoboEyes ??= LoadBillboard("eye_1.s", ["chocob03.tex"], 8, _ => 0);
+            chocoboEyes ??= LoadBillboard("eye_1.s", ["chocob03.tex"], 8, _ => 0, TriangleBlend.Replace);
             chocoboEyes.Draw(renderer, draw.Frame, view.Transform(position), view.Width, view.Height, view.Focal, scale);
             return;
         }
         if (draw.Resource == 16)
         {
-            chocoboStars ??= LoadBillboard(ChocoboFolder + "stars.s", ["chocob01.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
-            chocoboStars.Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+            chocoboStars ??= LoadBillboard(ChocoboFolder + "stars.s", ["chocob01.tex"], 1, _ => 0, TriangleBlend.Add);
+            chocoboStars.Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, scale);
             return;
         }
         chocoboTrail ??= ChocoboSmoke(ChocoboFolder, "chocob00.tex");
-        chocoboTrail.Draw(renderer, draw.Resource, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+        chocoboTrail.Draw(renderer, draw.Resource, view.Transform(position), view.Width, view.Height, view.Focal, scale);
     }
 }

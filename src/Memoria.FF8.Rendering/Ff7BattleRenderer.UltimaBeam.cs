@@ -72,16 +72,16 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Bank == Ff7BattleBillboardBank.BigBreath && draw.Resource == 11 && !draw.Core)
         {
             Vector3 anchor = OffsetTowardCamera(view.Transform(draw.Position.Position), 500);
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll);
     }
 
     private void DrawUltimaBeamBurst(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprite = BeamSprite(draw.Bank, draw.Resource);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Bank == Ff7BattleBillboardBank.UltimaBeam ? 24576 : 16384, 255, 0, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Bank == Ff7BattleBillboardBank.UltimaBeam ? 24576 : 16384, 255, 0);
     }
 
     private Ff7BattleBillboardRenderer BeamSprite(Ff7BattleBillboardBank bank, int resource)
@@ -94,7 +94,7 @@ public sealed partial class Ff7BattleRenderer
         bool ultima = bank == Ff7BattleBillboardBank.UltimaBeam;
         if (resource == (ultima ? 17 : 14))
         {
-            return assets.Sprites[resource] = LoadBillboard(assets.Directory + "baku1.s", [assets.Explosion], 16, _ => 0, TriangleBlend.AlphaAdd);
+            return assets.Sprites[resource] = LoadBillboard(assets.Directory + "baku1.s", [assets.Explosion], 16, _ => 0, TriangleBlend.Add);
         }
         (string file, int frames) = resource switch
         {
@@ -105,7 +105,7 @@ public sealed partial class Ff7BattleRenderer
         };
         LgpArchive archive = MagicArchive();
         assets.Atlas ??= [ReadMagicTexture(archive, assets.Page)];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, file)), assets.Atlas, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, file)), assets.Atlas, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != frames)
         {
             throw new InvalidDataException("FFVII beam sprite has an unexpected frame count.");

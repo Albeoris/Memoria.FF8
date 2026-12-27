@@ -28,12 +28,12 @@ public sealed partial class Ff7BattleRenderer
             case Ff7BattleAreaDemiLayer.Burst:
                 areaDemiParticle ??= new([[new(0, 0, -24, -24, 0, 0, 0x2F, 0x78C8, 47, 47)]], [ReadMagicTexture(MagicArchive(), AreaDemiDirectory + "tama_1.tex")], _ => 0, TriangleBlend.Alpha);
                 float brightness = Math.Min(255, (4096 - draw.Fade) >> 4) / 255f;
-                areaDemiParticle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: brightness, opacity: 128f / 255);
+                areaDemiParticle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: brightness);
                 break;
             case Ff7BattleAreaDemiLayer.Lightning:
-                areaDemiLightning ??= LoadBillboard(AreaDemiDirectory + "elec_4.s", [AreaDemiDirectory + "gravig00.tex", AreaDemiDirectory + "gravig01.tex", AreaDemiDirectory + "gravig02.tex"], 12, page => page - 0x2C, TriangleBlend.AlphaAdd);
-                areaDemiLightning.Draw(renderer, draw.Frame % 12, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
-                areaDemiLightning.Draw(renderer, (draw.Frame + 5) % 12, anchor, view.Width, view.Height, view.Focal, -draw.Scale / 4096f, opacity: 128f / 255);
+                areaDemiLightning ??= LoadBillboard(AreaDemiDirectory + "elec_4.s", [AreaDemiDirectory + "gravig00.tex", AreaDemiDirectory + "gravig01.tex", AreaDemiDirectory + "gravig02.tex"], 12, page => page - 0x2C, TriangleBlend.Add);
+                areaDemiLightning.Draw(renderer, draw.Frame % 12, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
+                areaDemiLightning.Draw(renderer, (draw.Frame + 5) % 12, anchor, view.Width, view.Height, view.Focal, -draw.Scale / 4096f);
                 break;
             case Ff7BattleAreaDemiLayer.Sphere:
             case Ff7BattleAreaDemiLayer.Wave:

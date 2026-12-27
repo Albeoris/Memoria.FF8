@@ -33,7 +33,7 @@ public sealed partial class Ff7BattleRenderer
         {
             case 2:
                 highwindTrail ??= LoadHighwindFire("fir_1.s");
-                highwindTrail.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 1.75f, brightness: draw.Frame == 0 ? 1 : 64f / 255, opacity: 128f / 255);
+                highwindTrail.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 1.75f, brightness: draw.Frame == 0 ? 1 : 64f / 255);
                 break;
             case 3:
                 highwindPlume ??= LoadHighwindFire("fir_2.s");
@@ -42,11 +42,11 @@ public sealed partial class Ff7BattleRenderer
                 if (right.LengthSquared() > 0)
                 {
                     Ff7BattleBillboardRenderer.Axes axes = new(Vector3.Normalize(right), Vector3.Normalize(down));
-                    highwindPlume.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 4, opacity: 128f / 255, axes: axes);
+                    highwindPlume.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 4, axes: axes);
                 }
                 break;
             case 4:
-                highwindExplosion ??= LoadBillboard("explo_1.s", ["wind02.tex"], 8, _ => 0);
+                highwindExplosion ??= LoadBillboard("explo_1.s", ["wind02.tex"], 8, _ => 0, TriangleBlend.Replace);
                 highwindExplosion.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 3);
                 break;
             default:
@@ -57,7 +57,7 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer LoadHighwindFire(string descriptor)
     {
         highwindFlamePage ??= ReadMagicTexture(MagicArchive(), "wind00.tex");
-        var sprite = new Ff7BattleBillboardRenderer(BattleBillboard.Read(Read(MagicArchive(), descriptor)), [highwindFlamePage], _ => 0, TriangleBlend.AlphaAdd);
+        var sprite = new Ff7BattleBillboardRenderer(BattleBillboard.Read(Read(MagicArchive(), descriptor)), [highwindFlamePage], _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != 8)
         {
             throw new InvalidDataException("FFVII Highwind fire requires eight frames.");

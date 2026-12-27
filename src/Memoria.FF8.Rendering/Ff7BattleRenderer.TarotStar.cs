@@ -41,9 +41,9 @@ public sealed partial class Ff7BattleRenderer
         int index = draw.Resource == 22 ? 0 : draw.Resource;
         Ff7BattleBillboardRenderer sprite = tarotStarSprites[index] ??= draw.Resource switch
         {
-            1 => LoadBillboard(TarotStarDirectory + "bimu1.s", ["bimu1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-            2 => LoadBillboard(TarotStarDirectory + "bimu2.s", ["bimu2.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-            22 => LoadSharedHitmarkBillboard(TarotStarDirectory + "jo_c04.s", 6, TriangleBlend.AlphaAdd),
+            1 => LoadBillboard(TarotStarDirectory + "bimu1.s", ["bimu1.tex"], 16, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+            2 => LoadBillboard(TarotStarDirectory + "bimu2.s", ["bimu2.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+            22 => LoadSharedHitmarkBillboard(TarotStarDirectory + "jo_c04.s", 6, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Star sprite.")
         };
         Vector3 anchor = view.Transform(draw.Position.Position);
@@ -56,6 +56,6 @@ public sealed partial class Ff7BattleRenderer
         {
             anchor = OffsetTowardCamera(anchor, draw.Scale >> 4);
         }
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255, axes: axes);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, axes: axes);
     }
 }

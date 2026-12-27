@@ -13,7 +13,7 @@ public sealed partial class Ff7BattleSharedEffectTests
     public void EffectDescriptorsSetBlendAndAlphaOnEveryDraw()
     {
         Ff7ModelMaterialState material = new();
-        (int Mode, TriangleBlend Blend, byte Alpha)[] cases = [(1, TriangleBlend.AlphaAdd, 128), (3, TriangleBlend.AlphaAdd, 64), (4, TriangleBlend.Replace, 255), (0, TriangleBlend.Alpha, 128), (1, TriangleBlend.AlphaAdd, 128)];
+        (int Mode, TriangleBlend Blend, byte Alpha)[] cases = [(1, TriangleBlend.Add, 255), (3, TriangleBlend.AlphaAdd, 64), (4, TriangleBlend.Replace, 255), (0, TriangleBlend.Alpha, 128), (1, TriangleBlend.Add, 255)];
         foreach (var descriptor in cases)
         {
             Assert.Equal(descriptor.Alpha, material.ApplyEffectBlend(descriptor.Mode));

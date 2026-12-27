@@ -49,7 +49,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawFinishingTouch(ITriangleRenderer renderer, Ff7BattlePrimaryFinishingTouchDustDraw draw, CameraView view)
     {
-        finishingTouchDust ??= LoadBillboard(FinishingTouchDirectory + "smoke_1.s", [FinishingTouchDirectory + "smoke_2.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+        finishingTouchDust ??= LoadBillboard(FinishingTouchDirectory + "smoke_1.s", [FinishingTouchDirectory + "smoke_2.tex"], 16, _ => 0, TriangleBlend.Add);
         foreach (Ff7BattleVortexDust p in draw.Particles)
         {
             finishingTouchDust.Draw(renderer, p.Frame, SpriteAnchor(p.X, 0, p.Z, p.Scale >> 3, view), view.Width, view.Height, view.Focal, p.Scale / 4096f);

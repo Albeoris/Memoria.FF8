@@ -19,20 +19,20 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Resource == 3)
         {
             const string directory = "ff7/data/battle/limit3/h_moon/";
-            howlingMoonCloud ??= LoadBillboard(directory + "smoke_1.s", [directory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+            howlingMoonCloud ??= LoadBillboard(directory + "smoke_1.s", [directory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.Add);
             foreach (Ff7BattleFangSprite sprite in draw.Sprites!)
             {
                 Ff7BattleParticlePoint p = sprite.Point;
                 Vector3 anchor = SpriteAnchor(p.X, p.Y, p.Z, sprite.Scale >> 3, view);
-                howlingMoonCloud.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, sprite.Scale / 4096f, brightness: light, opacity: 128f / 255);
+                howlingMoonCloud.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, sprite.Scale / 4096f, brightness: light);
             }
             return;
         }
 
         PixelImage texture = howlingMoonTexture ??= Ff7TextureDecoder.Decode(ReadMagicTexture(MagicArchive(), "moon.tex"));
         bool additive = draw.Resource == 1;
-        TriangleMaterial material = new(texture, additive ? TriangleBlend.AlphaAdd : TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);
-        Vector4 tint = new(new Vector3(light), additive ? 128f / 255 : 1);
+        TriangleMaterial material = new(texture, additive ? TriangleBlend.Add : TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);
+        Vector4 tint = new(new Vector3(light), 1);
         Ff7BattleParticlePoint center = draw.Center;
         Matrix4x4 transform = draw.Basis!.Matrix;
         transform.Translation = new(center.X, center.Y, center.Z);

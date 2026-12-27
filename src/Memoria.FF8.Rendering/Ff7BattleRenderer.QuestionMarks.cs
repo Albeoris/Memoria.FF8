@@ -15,8 +15,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawQuestionMarks(ITriangleRenderer renderer, Ff7BattlePrimaryQuestionMarksSparkDraw draw, CameraView view)
     {
-        questionMarksSparks ??= LoadBillboard(QuestionMarksDirectory + "hatena1.s", [QuestionMarksDirectory + "hatena_1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd);
-        questionMarksSparks.Draw(renderer, draw.Frame, SpriteAnchor(draw.X, 0, draw.Z, 0, view), view.Width, view.Height, view.Focal, 7021 / 4096f, opacity: 128f / 255);
+        questionMarksSparks ??= LoadBillboard(QuestionMarksDirectory + "hatena1.s", [QuestionMarksDirectory + "hatena_1.tex"], 12, _ => 0, TriangleBlend.Add);
+        questionMarksSparks.Draw(renderer, draw.Frame, SpriteAnchor(draw.X, 0, draw.Z, 0, view), view.Width, view.Height, view.Focal, 7021 / 4096f);
     }
 
     private void DrawQuestionMarks(ITriangleRenderer renderer, Ff7BattlePrimaryQuestionMarksModelDraw draw, CameraView view)

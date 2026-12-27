@@ -29,8 +29,8 @@ public sealed partial class Ff7BattleRenderer
                 DrawModel(renderer, model.Mesh, model.Textures, basis, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);
                 break;
             case 2:
-                crawlerBreathBlast ??= LoadBillboard(CrawlerBreathDirectory + "baku1.s", [CrawlerBreathDirectory + "baku1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-                DrawBlastSprite(renderer, view, crawlerBreathBlast, draw.Position, draw.Frame, 4096, 255, 0, 128f / 255);
+                crawlerBreathBlast ??= LoadBillboard(CrawlerBreathDirectory + "baku1.s", [CrawlerBreathDirectory + "baku1.tex"], 16, _ => 0, TriangleBlend.Add);
+                DrawBlastSprite(renderer, view, crawlerBreathBlast, draw.Position, draw.Frame, 4096, 255, 0);
                 break;
             case 3:
                 foreach (Ff7BattleBreathSpiralPoint flake in draw.Flakes)

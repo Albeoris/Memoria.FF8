@@ -30,9 +30,9 @@ public sealed partial class Ff7BattleRenderer
         if (fullCureLight is null)
         {
             BattleBillboardQuad light = new(0, 0, -32, -32, 0, 0, 0x2E, 0x7888, 63, 63);
-            fullCureLight = new([[light]], [ReadMagicTexture(MagicArchive(), "light.tex")], _ => 0, TriangleBlend.AlphaAdd);
+            fullCureLight = new([[light]], [ReadMagicTexture(MagicArchive(), "light.tex")], _ => 0, TriangleBlend.Add);
         }
         Vector3 anchor = SpriteAnchor(draw.X, draw.Y, draw.Z, 0, view);
-        fullCureLight.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, opacity: 128f / 255);
+        fullCureLight.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f);
     }
 }

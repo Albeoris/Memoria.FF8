@@ -44,12 +44,12 @@ public sealed partial class Ff7BattleRenderer
         Vector3 position = draw.Position.Position;
         if (draw.Resource == 10)
         {
-            shivaSmoke ??= LoadBillboard(ShivaDirectory + "smoke_1.s", ["siva03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+            shivaSmoke ??= LoadBillboard(ShivaDirectory + "smoke_1.s", ["siva03.tex"], 16, _ => 0, TriangleBlend.Add);
             Vector3 down = Vector3.Normalize(view.TransformDirection(draw.Up!.Position));
             Vector3 right = new(-down.Y, down.X, 0);
             if (right.LengthSquared() > 0)
             {
-                shivaSmoke.Draw(renderer, draw.Frame, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255, axes: new(Vector3.Normalize(right), down));
+                shivaSmoke.Draw(renderer, draw.Frame, view.Transform(position), view.Width, view.Height, view.Focal, scale, axes: new(Vector3.Normalize(right), down));
             }
             return;
         }
@@ -68,20 +68,20 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawShiva(ITriangleRenderer renderer, Ff7BattlePrimaryShivaSparksDraw draw, CameraView view)
     {
-        shivaSpark ??= LoadBillboard(ShivaDirectory + "kira_1.s", ["siva02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
+        shivaSpark ??= LoadBillboard(ShivaDirectory + "kira_1.s", ["siva02.tex"], 8, _ => 0, TriangleBlend.Add);
         foreach (var spark in draw.Sparks)
         {
             if (spark.Life > 0)
             {
                 var point = spark.Position;
-                shivaSpark.Draw(renderer, 8 - spark.Life, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, 2, opacity: 128f / 255);
+                shivaSpark.Draw(renderer, 8 - spark.Life, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, 2);
             }
         }
     }
 
     private void DrawShiva(ITriangleRenderer renderer, Ff7BattlePrimaryShivaFlakesDraw draw, CameraView view)
     {
-        shivaSnow ??= LoadBillboard(ShivaDirectory + "snow_1.s", ["siva02.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
+        shivaSnow ??= LoadBillboard(ShivaDirectory + "snow_1.s", ["siva02.tex"], 1, _ => 0, TriangleBlend.Add);
         TriangleMaterial material = new(null, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false);
         float width = 2 * view.Focal / view.NativeFocal;
         foreach (var flake in draw.Flakes)
@@ -98,7 +98,7 @@ public sealed partial class Ff7BattleRenderer
             }
             if (!flake.Star)
             {
-                shivaSnow.Draw(renderer, 0, center, view.Width, view.Height, view.Focal, opacity: 128f / 255);
+                shivaSnow.Draw(renderer, 0, center, view.Width, view.Height, view.Focal);
                 continue;
             }
             float brightness = (20 + (20 - flake.Remaining) * 8) / 255f;

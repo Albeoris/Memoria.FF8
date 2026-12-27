@@ -11,7 +11,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBraverPoint? timeDamageOrigin;
     private Ff7BattleBillboardRenderer? clockOrb;
     private Ff7BattleBillboardRenderer? clockHand;
-    private Ff7BattleBillboardRenderer? fadingClockHand;
 
     private void PrepareTimeDamageCapture(Ff7BattlePrimaryState? primary)
     {
@@ -67,10 +66,9 @@ public sealed partial class Ff7BattleRenderer
         }
         const string page = "timedmg.tex";
         clockOrb ??= LoadBillboard("ff7/data/battle/special/timedmg/tama.s", [page], 1, _ => 0, TriangleBlend.Add);
-        Ff7BattleBillboardRenderer hand = draw.SolidHands
-            ? clockHand ??= LoadBillboard("hari.s", [page], 1, _ => 0)
-            : fadingClockHand ??= LoadBillboard("hari.s", [page], 1, _ => 0, TriangleBlend.Add);
-        float brightness = draw.Intensity / 128f;
+        // The middle passes change the primitive flag. The PC sprite still uses the same material.
+        clockHand ??= LoadBillboard("hari.s", [page], 1, _ => 0, TriangleBlend.Add);
+        float brightness = Math.Min(255, draw.Intensity * 2) / 255f;
         Vector2 offset = (screenOrigin + center * scale - new Vector2(view.Width, view.Height) * 0.5f) / scale;
         Span<Vector2> orbit = stackalloc Vector2[Ff7BattlePrimaryTimeDamageDraw.Segments];
         float focal = view.NativeFocal * scale.X;
@@ -89,7 +87,7 @@ public sealed partial class Ff7BattleRenderer
             float angle = ((draw.Frame << 8) / (i == 0 ? 1 : 12)) * (MathF.Tau / 4096f);
             (float sin, float cos) = MathF.SinCos(angle);
             Ff7BattleBillboardRenderer.Axes axes = new(new(cos, -sin, 0), new(-sin, -cos, 0));
-            hand.Draw(renderer, 0, pivot, view.Width, view.Height, focal, 0.25f, brightness: brightness, verticalScale: i == 0 ? 0.25f : 0.1875f, axes: axes);
+            clockHand.Draw(renderer, 0, pivot, view.Width, view.Height, focal, 0.25f, brightness: brightness, verticalScale: i == 0 ? 0.25f : 0.1875f, axes: axes);
         }
     }
 

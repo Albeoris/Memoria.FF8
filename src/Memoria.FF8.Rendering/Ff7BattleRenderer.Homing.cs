@@ -15,10 +15,10 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Part == Ff7BattleHomingPart.Explosion)
         {
             Ff7BattleBillboardRenderer sprite = draw.Laser
-                ? laserExplosion ??= LoadBillboard("reazer.s", ["reazer.tex"], 17, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true)
-                : matraExplosion ??= LoadBillboard("matra.s", ["matra_1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+                ? laserExplosion ??= LoadBillboard("reazer.s", ["reazer.tex"], 17, _ => 0, TriangleBlend.Add, nativePageOrigin: true)
+                : matraExplosion ??= LoadBillboard("matra.s", ["matra_1.tex"], 12, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             Vector3 center = OffsetTowardCamera(view.Transform(new(draw.Position.X, draw.Position.Y, draw.Position.Z)), draw.Scale >> 3);
-            sprite.Draw(renderer, draw.Frame, center, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            sprite.Draw(renderer, draw.Frame, center, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
         ReadOnlySpan<Ff7BattleHomingVector> trail = draw.Trail.AsSpan();

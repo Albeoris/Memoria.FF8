@@ -58,16 +58,16 @@ public sealed partial class Ff7BattleRenderer
     {
         stoneStareSprites ??= new Ff7BattleBillboardRenderer?[6];
         Ff7BattleBillboardRenderer sprite = stoneStareSprites[draw.Resource - 11] ??= LoadStoneStareSprite(draw.Resource);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Resource < 13 ? (byte)192 : (byte)255, 0, draw.Resource == 16 ? 1 : 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Resource < 13 ? (byte)192 : (byte)255, 0);
     }
 
     private Ff7BattleBillboardRenderer LoadStoneStareSprite(int resource)
     {
         return resource switch
         {
-            11 => LoadBillboard(StoneStareDirectory + "hit11.s", [StoneStareDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
-            12 => LoadBillboard(StoneStareDirectory + "baku11.s", [StoneStareDirectory + "baku1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
-            >= 13 and <= 15 => LoadBillboard(StoneStareDirectory + $"hikari{resource - 12}.s", [StoneStareDirectory + "hikari1.tex"], 6, _ => 0, TriangleBlend.AlphaAdd),
+            11 => LoadBillboard(StoneStareDirectory + "hit11.s", [StoneStareDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Add),
+            12 => LoadBillboard(StoneStareDirectory + "baku11.s", [StoneStareDirectory + "baku1.tex"], 12, _ => 0, TriangleBlend.Add),
+            >= 13 and <= 15 => LoadBillboard(StoneStareDirectory + $"hikari{resource - 12}.s", [StoneStareDirectory + "hikari1.tex"], 6, _ => 0, TriangleBlend.Add),
             16 => LoadSharedHitmarkBillboard(StoneStareDirectory + "jo_a.s", 8),
             _ => throw new InvalidDataException("Unknown FFVII Stone Stare sprite.")
         };

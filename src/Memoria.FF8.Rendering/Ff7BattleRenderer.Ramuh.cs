@@ -47,11 +47,11 @@ public sealed partial class Ff7BattleRenderer
                 sheet = new(glows, [atlas], _ => 0, TriangleBlend.Add);
                 break;
             case 5:
-                sheet = LoadBillboard(RamuhDirectory + "smoke_1.s", ["lamu01.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
+                sheet = LoadBillboard(RamuhDirectory + "smoke_1.s", ["lamu01.tex"], 8, _ => 0, TriangleBlend.Add);
                 break;
             case 10:
                 ramuhBolts ??= ReadMagicTexture(magic, "lamu00.tex");
-                sheet = new(BattleBillboard.Read(Read(magic, "houden_2.s")), [ramuhBolts], _ => 0, TriangleBlend.AlphaAdd);
+                sheet = new(BattleBillboard.Read(Read(magic, "houden_2.s")), [ramuhBolts], _ => 0, TriangleBlend.Add);
                 if (sheet.FrameCount != 11)
                 {
                     throw new InvalidDataException("FFVII Ramuh strike requires eleven frames.");
@@ -100,7 +100,7 @@ public sealed partial class Ff7BattleRenderer
                 break;
             case 5:
             case 10:
-                RamuhSprite(draw.Resource).Draw(renderer, draw.Frame, OffsetTowardCamera(point, draw.Resource == 5 ? 1000 : 500), view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 128f, opacity: 128f / 255);
+                RamuhSprite(draw.Resource).Draw(renderer, draw.Frame, OffsetTowardCamera(point, draw.Resource == 5 ? 1000 : 500), view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 128f);
                 break;
             case 11:
                 RamuhSprite(11).Draw(renderer, draw.Frame, point, view.Width, view.Height, view.Focal, scale);

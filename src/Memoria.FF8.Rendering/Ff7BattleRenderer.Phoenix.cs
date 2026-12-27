@@ -56,14 +56,14 @@ public sealed partial class Ff7BattleRenderer
         {
             var sprite = draw.Resource switch
             {
-                6 => phoenixGlow ??= LoadBillboard(PhoenixDirectory + "tama_1.s", [PhoenixDirectory + "tama_1.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-                7 => phoenixSpark ??= LoadBillboard(PhoenixDirectory + "kira_1.s", ["kira_1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
-                8 => phoenixFlare ??= LoadBillboard("tama_2.s", ["tama_2.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true),
+                6 => phoenixGlow ??= LoadBillboard(PhoenixDirectory + "tama_1.s", [PhoenixDirectory + "tama_1.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+                7 => phoenixSpark ??= LoadBillboard(PhoenixDirectory + "kira_1.s", ["kira_1.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+                8 => phoenixFlare ??= LoadBillboard("tama_2.s", ["tama_2.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
                 _ => throw new InvalidDataException("Unknown Phoenix sprite.")
             };
             if (draw.Particles is not { } particles)
             {
-                sprite.Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+                sprite.Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, scale);
                 return;
             }
             foreach (var particle in particles)
@@ -76,7 +76,7 @@ public sealed partial class Ff7BattleRenderer
                 var world = draw.Space.World(point);
                 int frame = draw.Resource == 7 ? particle.Age : 0;
                 float brightness = draw.Resource == 6 ? particle.Intensity / 128f : 1;
-                sprite.Draw(renderer, frame, view.Transform(new(world.X, world.Y, world.Z)), view.Width, view.Height, view.Focal, particle.Size / 4096f, brightness: brightness, opacity: 128f / 255);
+                sprite.Draw(renderer, frame, view.Transform(new(world.X, world.Y, world.Z)), view.Width, view.Height, view.Focal, particle.Size / 4096f, brightness: brightness);
             }
             return;
         }

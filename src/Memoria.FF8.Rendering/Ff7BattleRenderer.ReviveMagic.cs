@@ -62,8 +62,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawLife2Spark(ITriangleRenderer renderer, Ff7BattlePrimaryLife2SparkDraw draw, CameraView view)
     {
-        life2Spark ??= LoadBillboard(Life2Directory + "hikari.s", ["hikari.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+        life2Spark ??= LoadBillboard(Life2Directory + "hikari.s", ["hikari.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
         Vector3 anchor = SpriteAnchor(draw.Position.X, draw.Position.Y, draw.Position.Z, draw.Scale >> 3, view);
-        life2Spark.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        life2Spark.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f);
     }
 }

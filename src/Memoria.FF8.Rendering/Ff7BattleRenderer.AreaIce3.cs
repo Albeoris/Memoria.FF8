@@ -19,9 +19,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawIce3Smoke(ITriangleRenderer renderer, Ff7BattlePrimaryIce3SmokeDraw draw, CameraView view)
     {
-        ice3Smoke ??= LoadBillboard(Ice3AreaDirectory + "smoke1.s", [Ice3AreaDirectory + "smoke_1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
-        Matrix4x4 transform = draw.Basis.Matrix * Matrix4x4.CreateTranslation(draw.Position.Position);
-        ice3Smoke.Draw(renderer, draw.Frame, default, view.Width, view.Height, view.Focal, transform: local => view.Transform(Vector3.Transform(local, transform)), opacity: 128f / 255);
+        ice3Smoke ??= LoadBillboard(Ice3AreaDirectory + "smoke1.s", [Ice3AreaDirectory + "smoke_1.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
+        ice3Smoke.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, axes: SpriteAxes(view, draw.Basis.Matrix));
     }
 
     private void DrawIce3Lens(ITriangleRenderer renderer, Ff7BattlePrimaryIce3LensDraw draw, CameraView view)
@@ -35,10 +34,10 @@ public sealed partial class Ff7BattleRenderer
                 0x2D => 0,
                 0x2E => 1,
                 _ => throw new InvalidDataException("FFVII Ice3 flare selects an invalid page.")
-            }, TriangleBlend.AlphaAdd);
+            }, TriangleBlend.Add);
         }
         Vector3 anchor = SpriteAnchor(draw.Position.X, draw.Position.Y, draw.Position.Z, draw.Scale >> 4, view);
-        ice3Lens.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        ice3Lens.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f);
     }
 
     private void DrawIce3Burst(ITriangleRenderer renderer, Ff7BattlePrimaryIce3BurstDraw draw, CameraView view)

@@ -29,16 +29,6 @@ public sealed partial class Ff7BattleRenderer
         furyBrandSprites ??= new Ff7BattleBillboardRenderer?[3];
         Ff7BattleBillboardRenderer sprite = furyBrandSprites[draw.Resource - 2] ??= LoadBillboard(draw.Resource == 2 ? "thunder.s" : $"dengeki{draw.Resource - 2}.s", ["plazma.tex"], draw.Resource == 2 ? 2 : 8, _ => 0, TriangleBlend.Add);
         Vector3 position = SpriteAnchor(point.X, point.Y, point.Z, -draw.Offset, view);
-        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, axes: LimitSpriteAxes(draw.Roll));
-    }
-
-    private static Ff7BattleBillboardRenderer.Axes? LimitSpriteAxes(short roll)
-    {
-        if (roll == 0)
-        {
-            return null;
-        }
-        (short cosine, short sine) = Ff7BattlePrimaryEffects.LimitSpriteTilt(roll);
-        return new(new Vector3(cosine, -sine, 0) / 4096, new Vector3(-sine, -cosine, 0) / 4096);
+        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, axes: SpriteRoll(draw.Roll));
     }
 }

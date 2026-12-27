@@ -18,9 +18,9 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleBraverPoint point = draw.Position ?? throw new InvalidDataException("FFVII L4 Suicide lost its particle origin.");
         if (draw.Layer == Ff7BattleLevel4SuicideLayer.Blast)
         {
-            level4SuicideBlast ??= LoadBillboard("lv4jiba.s", ["lv4ji_1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd);
+            level4SuicideBlast ??= LoadBillboard("lv4jiba.s", ["lv4ji_1.tex"], 12, _ => 0, TriangleBlend.Add);
             Vector3 anchor = SpriteAnchor(point.X, point.Y, point.Z, draw.Scale >> 3, view);
-            level4SuicideBlast.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            level4SuicideBlast.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
 

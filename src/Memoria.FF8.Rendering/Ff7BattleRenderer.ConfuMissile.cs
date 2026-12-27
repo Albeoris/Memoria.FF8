@@ -25,9 +25,9 @@ public sealed partial class Ff7BattleRenderer
     {
         Ff7BattleBillboardRenderer sprite = draw.Resource switch
         {
-            10 => confuMissileExhaust ??= LoadBillboard(ConfuMissileDirectory + "hunsya.s", ["yami00.tex"], 3, _ => 0, TriangleBlend.Replace),
-            12 => confuMissileBurst ??= LoadBillboard(ConfuMissileDirectory + "baku1.s", ["yami03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            13 => confuMissileHit ??= LoadBillboard(ConfuMissileDirectory + "hit1.s", ["yami00.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            10 => confuMissileExhaust ??= LoadBillboard(ConfuMissileDirectory + "hunsya.s", ["yami00.tex"], 3, _ => 0, TriangleBlend.Add),
+            12 => confuMissileBurst ??= LoadBillboard(ConfuMissileDirectory + "baku1.s", ["yami03.tex"], 16, _ => 0, TriangleBlend.Add),
+            13 => confuMissileHit ??= LoadBillboard(ConfuMissileDirectory + "hit1.s", ["yami00.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Confu Missile sprite.")
         };
         byte brightness = draw.Resource switch
@@ -36,7 +36,7 @@ public sealed partial class Ff7BattleRenderer
             13 => 192,
             _ => 255
         };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 12 ? 16384 : 8192, brightness, 0, draw.Resource == 10 ? 1 : 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 12 ? 16384 : 8192, brightness, 0);
     }
 
     private static void DrawConfuMissile(ITriangleRenderer renderer, Ff7BattlePrimaryConfuMissileSparkDraw draw, CameraView view)

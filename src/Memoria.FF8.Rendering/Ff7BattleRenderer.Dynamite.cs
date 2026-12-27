@@ -10,7 +10,6 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleEffectModel? dynamiteStick;
     private Ff7BattleEffectModel? dynamiteBlast;
     private Ff7BattleBillboardRenderer? dynamitePiece;
-    private Ff7BattleBillboardRenderer? dynamiteFadingPiece;
 
     private void DrawDynamite(ITriangleRenderer renderer, Ff7BattlePrimaryDynamiteModelDraw draw, CameraView view)
     {
@@ -26,7 +25,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawDynamite(ITriangleRenderer renderer, Ff7BattlePrimaryDynamiteFragmentDraw draw, CameraView view)
     {
-        if (dynamitePiece is null || dynamiteFadingPiece is null)
+        if (dynamitePiece is null)
         {
             var frames = BattleBillboard.Read(Read(MagicArchive(), "b_piece.s"));
             if (frames.Count != 3)
@@ -34,11 +33,9 @@ public sealed partial class Ff7BattleRenderer
                 throw new InvalidDataException("FFVII Dynamite requires three debris images.");
             }
             PcTexture[] pages = [ReadMagicTexture(MagicArchive(), "b_piece.tex")];
-            dynamitePiece = new(frames, pages, _ => 0, TriangleBlend.Replace);
-            dynamiteFadingPiece = new(frames, pages, _ => 0, TriangleBlend.AlphaAdd);
+            dynamitePiece = new(frames, pages, _ => 0, TriangleBlend.Add);
         }
-        bool opaque = draw.Weight == 255;
-        DrawBlastSprite(renderer, view, opaque ? dynamitePiece : dynamiteFadingPiece, draw.Position, draw.Frame, 2048, draw.Weight, draw.Roll, opaque ? 1 : 128f / 255);
+        DrawBlastSprite(renderer, view, dynamitePiece, draw.Position, draw.Frame, 2048, draw.Weight, draw.Roll);
     }
 
     private static void DrawDynamite(ITriangleRenderer renderer, Ff7BattlePrimaryDynamiteFuseDraw draw, CameraView view)

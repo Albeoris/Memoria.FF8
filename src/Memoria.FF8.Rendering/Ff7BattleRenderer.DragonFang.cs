@@ -57,7 +57,7 @@ public sealed partial class Ff7BattleRenderer
             dragonFangSprites ??= new Ff7BattleBillboardRenderer?[8];
             sprite = dragonFangSprites[resource - 17] ??= LoadDragonFangSprite(resource);
         }
-        DrawBlastSprite(renderer, view, sprite, position, frame, scale, brightness, roll, 1);
+        DrawBlastSprite(renderer, view, sprite, position, frame, scale, brightness, roll);
     }
 
     private Ff7BattleBillboardRenderer LoadDarkBreathSprite(int sprite)
@@ -71,7 +71,7 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("Unknown FFVII Dark Dragon Breath sprite.")
         };
         string texture = DarkBreathDirectory + (sprite < 18 ? "breath03.tex" : "breath02.tex");
-        return LoadBillboard(DarkBreathDirectory + path, [texture], frames, _ => 0, sprite == 16 ? TriangleBlend.Replace : TriangleBlend.Add);
+        return LoadBillboard(DarkBreathDirectory + path, [texture], frames, _ => 0, TriangleBlend.Add);
     }
 
     private Ff7BattleBillboardRenderer LoadDragonFangSprite(int sprite)
@@ -89,6 +89,6 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("Unknown FFVII Dragon Fang sprite.")
         };
         string texture = DragonFangDirectory + (sprite < 20 ? "breath03.tex" : "breath02.tex");
-        return LoadBillboard(path, [texture], frames, _ => 0, sprite is 18 or 19 or 23 or 24 ? TriangleBlend.Add : TriangleBlend.Replace);
+        return LoadBillboard(path, [texture], frames, _ => 0, TriangleBlend.Add);
     }
 }

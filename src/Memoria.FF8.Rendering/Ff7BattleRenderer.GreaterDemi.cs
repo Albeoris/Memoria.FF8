@@ -59,7 +59,7 @@ public sealed partial class Ff7BattleRenderer
                     _ => throw new InvalidDataException("Unknown FFVII Demi3 bolt.")
                 };
             }
-            sprites.Draw(renderer, frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+            sprites.Draw(renderer, frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f);
         }
     }
 
@@ -75,13 +75,13 @@ public sealed partial class Ff7BattleRenderer
         string texture = directory + (bank == 1 ? "gravig0" : "gravir0");
         if (offset == 2)
         {
-            return LoadBillboard(directory + "elec_4.s", [texture + "0.tex", texture + "1.tex", texture + "2.tex"], 12, page => page - 0x2C, TriangleBlend.AlphaAdd);
+            return LoadBillboard(directory + "elec_4.s", [texture + "0.tex", texture + "1.tex", texture + "2.tex"], 12, page => page - 0x2C, TriangleBlend.Add);
         }
 
         LgpArchive archive = MagicArchive();
         gravityTextures ??= new PcTexture?[3];
         PcTexture page = gravityTextures[bank] ??= ReadMagicTexture(archive, bank == 1 ? "gravig03.tex" : texture + "3.tex");
-        TriangleBlend blend = bank == 2 ? TriangleBlend.AlphaAdd : TriangleBlend.Alpha;
+        TriangleBlend blend = bank == 2 ? TriangleBlend.Add : TriangleBlend.Alpha;
         if (offset == 0)
         {
             IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> trail = BattleBillboard.Read(Read(archive, directory + "grav_2.s"));

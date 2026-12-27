@@ -14,14 +14,14 @@ public sealed partial class Ff7BattleRenderer
         switch (draw.Resource)
         {
             case 0:
-                sandgunMuzzle ??= LoadBillboard(SandgunDirectory + "hassya.s", [SandgunDirectory + "hassya.tex"], 4, _ => 0, TriangleBlend.AlphaAdd);
+                sandgunMuzzle ??= LoadBillboard(SandgunDirectory + "hassya.s", [SandgunDirectory + "hassya.tex"], 4, _ => 0, TriangleBlend.Add);
                 Ff7BattleSearchScopeBasis basis = draw.Basis!;
                 Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
-                sandgunMuzzle.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: 192f / 255, opacity: 128f / 255, axes: axes);
+                sandgunMuzzle.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: 192f / 255, axes: axes);
                 break;
             case 1:
                 sandgunBlast ??= LoadSharedHitmarkBillboard(SandgunDirectory + "jo_c05.s", 8);
-                DrawBlastSprite(renderer, view, sandgunBlast, draw.Position, draw.Frame, 8192, 255, 0, 1);
+                DrawBlastSprite(renderer, view, sandgunBlast, draw.Position, draw.Frame, 8192, 255, 0);
                 break;
             case 2:
                 DrawSandgunRibbons(renderer, draw, view);

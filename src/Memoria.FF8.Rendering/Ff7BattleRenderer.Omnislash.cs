@@ -90,8 +90,8 @@ public sealed partial class Ff7BattleRenderer
             omnislashLight ??= LoadBillboard("light_1.s", [OmnislashDirectory + "light_1.tex"], 1, _ => 0, TriangleBlend.Add);
             float light = Math.Min(16, draw.Frame) / 16f;
             Vector3 point = new(0, 1000, 16000);
-            omnislashLight.Draw(renderer, 0, point, view.Width, view.Height, view.Focal, 4, brightness: light, axes: LimitSpriteAxes((short)(-draw.Frame * 32)));
-            omnislashLight.Draw(renderer, 0, point, view.Width, view.Height, view.Focal, 3, brightness: light, axes: LimitSpriteAxes((short)(draw.Frame * 32)));
+            omnislashLight.Draw(renderer, 0, point, view.Width, view.Height, view.Focal, 4, brightness: light, axes: SpriteRoll((short)(-draw.Frame * 32)));
+            omnislashLight.Draw(renderer, 0, point, view.Width, view.Height, view.Focal, 3, brightness: light, axes: SpriteRoll((short)(draw.Frame * 32)));
             return;
         }
         Ff7BattleBillboardRenderer sprite = draw.Resource == 12

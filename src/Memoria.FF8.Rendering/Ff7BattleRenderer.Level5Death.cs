@@ -15,8 +15,8 @@ public sealed partial class Ff7BattleRenderer
         float scale = draw.Scale / 4096f;
         if (!draw.Model)
         {
-            level5DeathSprite ??= LoadBillboard("lv5deth.s", ["lv5deth.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
-            level5DeathSprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 128f, opacity: 128f / 255);
+            level5DeathSprite ??= LoadBillboard("lv5deth.s", ["lv5deth.tex"], 8, _ => 0, TriangleBlend.Add);
+            level5DeathSprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 128f);
             return;
         }
         level5DeathLight ??= Ff7BattleEffectModel.Read(MagicArchive(), "ff7/data/battle/blue/lv5deth/", "light_1.rsd", vertexScale: 25);

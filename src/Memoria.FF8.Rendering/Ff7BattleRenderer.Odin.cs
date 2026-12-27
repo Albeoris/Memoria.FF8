@@ -94,7 +94,7 @@ public sealed partial class Ff7BattleRenderer
             }
             case 1:
             {
-                odinSky ??= LoadBillboard("sky_2.s", ["sky_2.tex"], 1, _ => 0);
+                odinSky ??= LoadBillboard("sky_2.s", ["sky_2.tex"], 1, _ => 0, TriangleBlend.Add);
                 position.X += 1024 - draw.Frame * 16;
                 for (int i = -1; i <= 1; i++)
                 {
@@ -117,8 +117,8 @@ public sealed partial class Ff7BattleRenderer
                 break;
             }
             case 4:
-                odinDust ??= LoadSharedHitmarkBillboard(OdinDirectory + "smoke.s", 8, TriangleBlend.AlphaAdd);
-                odinDust.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+                odinDust ??= LoadSharedHitmarkBillboard(OdinDirectory + "smoke.s", 8, TriangleBlend.Add);
+                odinDust.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
                 break;
             case 5 or 6:
                 DrawOdinBlade(renderer, draw, view);

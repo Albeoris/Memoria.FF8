@@ -11,6 +11,21 @@ public sealed partial class Ff7BattleRenderer
         return new(projected.Position, projected.ReciprocalZ, projected.ReciprocalZ, Vector2.Zero, color);
     }
 
+    private static Ff7BattleBillboardRenderer.Axes SpriteAxes(CameraView view, in Matrix4x4 matrix)
+    {
+        return new(view.TransformDirection(new(matrix.M11, matrix.M12, matrix.M13)), view.TransformDirection(new(matrix.M21, matrix.M22, matrix.M23)));
+    }
+
+    private static Ff7BattleBillboardRenderer.Axes? SpriteRoll(int roll)
+    {
+        if (roll == 0)
+        {
+            return null;
+        }
+        (short cosine, short sine) = Ff7BattlePrimaryEffects.LimitSpriteTilt((short)roll);
+        return new(new Vector3(cosine, -sine, 0) / 4096, new Vector3(-sine, -cosine, 0) / 4096);
+    }
+
     private static Matrix4x4 CameraFacingBasis(CameraView view)
     {
         return new(view.Right.X, view.Right.Y, view.Right.Z, 0, -view.Up.X, -view.Up.Y, -view.Up.Z, 0, view.Forward.X, view.Forward.Y, view.Forward.Z, 0, 0, 0, 0, 1);
@@ -958,13 +973,13 @@ public sealed partial class Ff7BattleRenderer
                     DrawRockets(renderer, rocket.State, view);
                     break;
                 case Ff7BattlePrimarySmogSpriteDraw smogSprite:
-                    DrawSmog(renderer, new(smogSprite.Frame, [], [smogSprite.Sprite]), view);
+                    DrawSmogSprite(renderer, smogSprite.Sprite, smogSprite.Frame, view);
                     break;
                 case Ff7BattlePrimarySmogCloudDraw smogCloud:
-                    DrawSmog(renderer, new(smogCloud.Frame + 12, [new(smogCloud.Target, Cloud: smogCloud.Position)], []), view);
+                    DrawSmogCloud(renderer, smogCloud.Position, smogCloud.Frame, view);
                     break;
                 case Ff7BattlePrimarySmokeShotDraw smokeShot:
-                    DrawSmokeShot(renderer, new(smokeShot.Frame, [], [smokeShot.Sprite]), view);
+                    DrawSmokeShot(renderer, smokeShot.Sprite, smokeShot.Frame, view);
                     break;
                 case Ff7BattlePrimaryBigShotDraw bigShot:
                     DrawBigShot(renderer, bigShot.State, view);

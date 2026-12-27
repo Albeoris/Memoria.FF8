@@ -22,13 +22,13 @@ public sealed partial class Ff7BattleRenderer
             for (int i = 0; i < 16; i++)
             {
                 Ff7BattleParticlePoint p = draw.OrbitPoint(i);
-                orbit.Draw(renderer, 0, view.Transform(new(p.X, p.Y, p.Z)), view.Width, view.Height, view.Focal, opacity: 128f / 255);
+                orbit.Draw(renderer, 0, view.Transform(new(p.X, p.Y, p.Z)), view.Width, view.Height, view.Focal);
             }
             return;
         }
         if (draw.Resource == 30)
         {
-            CosmoMemorySprite(30).Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            CosmoMemorySprite(30).Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
 
@@ -65,10 +65,10 @@ public sealed partial class Ff7BattleRenderer
         cosmoMemorySprites ??= new Ff7BattleBillboardRenderer?[4];
         return cosmoMemorySprites[resource - 28] ??= resource switch
         {
-            28 => LoadBillboard(CosmoMemoryDirectory + "tama.s", ["cosmo02.tex"], 1, _ => 0, TriangleBlend.AlphaAdd),
-            29 => LoadSharedHitmarkBillboard(CosmoMemoryDirectory + "jo_a.s", 2, TriangleBlend.AlphaAdd),
-            30 => LoadBillboard(CosmoMemoryDirectory + "kou.s", ["cosmo02.tex"], 2, _ => 0, TriangleBlend.AlphaAdd),
-            31 => LoadBillboard(CosmoMemoryDirectory + "kemu.s", ["cosmo02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            28 => LoadBillboard(CosmoMemoryDirectory + "tama.s", ["cosmo02.tex"], 1, _ => 0, TriangleBlend.Add),
+            29 => LoadSharedHitmarkBillboard(CosmoMemoryDirectory + "jo_a.s", 2, TriangleBlend.Add),
+            30 => LoadBillboard(CosmoMemoryDirectory + "kou.s", ["cosmo02.tex"], 2, _ => 0, TriangleBlend.Add),
+            31 => LoadBillboard(CosmoMemoryDirectory + "kemu.s", ["cosmo02.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("FFVII Cosmo Memory has an unknown sprite.")
         };
     }
@@ -77,6 +77,6 @@ public sealed partial class Ff7BattleRenderer
     {
         bool hit = draw.Resource == 29;
         float brightness = hit ? (8 - draw.Age) / 8f : 0.5f;
-        CosmoMemorySprite(draw.Resource).Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, hit ? 2 : 4, brightness: brightness, opacity: 128f / 255);
+        CosmoMemorySprite(draw.Resource).Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, hit ? 2 : 4, brightness: brightness);
     }
 }

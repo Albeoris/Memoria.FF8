@@ -39,8 +39,8 @@ public sealed partial class Ff7BattleRenderer
         switch (draw.Resource)
         {
             case 4:
-                hadesFlame ??= LoadBillboard("fire_1.s", [HadesDirectory + "fire_1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
-                hadesFlame.Draw(renderer, draw.Frame, OffsetTowardCamera(view.Transform(position), draw.Scale >> 3), view.Width, view.Height, view.Focal, draw.Scale / 4096f, draw.Flip ? 1 : 0, draw.Weight / 128f, opacity: 128f / 255);
+                hadesFlame ??= LoadBillboard("fire_1.s", [HadesDirectory + "fire_1.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
+                hadesFlame.Draw(renderer, draw.Frame, OffsetTowardCamera(view.Transform(position), draw.Scale >> 3), view.Width, view.Height, view.Focal, draw.Scale / 4096f, draw.Flip ? 1 : 0, draw.Weight / 128f);
                 break;
             case 10:
                 var light = OffsetTowardCamera(view.Transform(position), draw.Scale == 8192 ? 900 : 800);
@@ -65,7 +65,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawHades(ITriangleRenderer renderer, Ff7BattlePrimaryHadesSmokeDraw draw, CameraView view)
     {
-        hadesSmoke ??= LoadBillboard(HadesDirectory + "smoke_1.s", [HadesDirectory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+        hadesSmoke ??= LoadBillboard(HadesDirectory + "smoke_1.s", [HadesDirectory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.Add);
         bool ground = draw.Part is Ff7BattleHadesPart.Ground or Ff7BattleHadesPart.Stones;
         foreach (ref readonly var particle in draw.Particles.AsSpan())
         {
@@ -88,7 +88,7 @@ public sealed partial class Ff7BattleRenderer
             };
             int frame = (particle.Life - (draw.Part == Ff7BattleHadesPart.Fog ? 0 : 1)) & 15;
             var point = view.Transform(draw.Space.World(local));
-            hadesSmoke.Draw(renderer, frame, point, view.Width, view.Height, view.Focal, particle.Scale / 4096f, opacity: ground ? 64f / 255 : 128f / 255, tint: tint);
+            hadesSmoke.Draw(renderer, frame, point, view.Width, view.Height, view.Focal, particle.Scale / 4096f, tint: tint);
         }
     }
 

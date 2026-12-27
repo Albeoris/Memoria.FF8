@@ -40,8 +40,8 @@ public sealed partial class Ff7BattleRenderer
     {
         destroyed ??=
         [
-            LoadBillboard("biribiri.s", ["biribiri.tex"], Ff7BattleDestroyedEffect.SpriteFrameCount, _ => 0),
-            LoadBillboard("b_flip.s", ["biribiri.tex"], Ff7BattleDestroyedEffect.SpriteFrameCount, _ => 0)
+            LoadBillboard("biribiri.s", ["biribiri.tex"], Ff7BattleDestroyedEffect.SpriteFrameCount, _ => 0, TriangleBlend.Add),
+            LoadBillboard("b_flip.s", ["biribiri.tex"], Ff7BattleDestroyedEffect.SpriteFrameCount, _ => 0, TriangleBlend.Add)
         ];
         destroyed[sprite.Variant].Draw(renderer, frame, view.Transform(sprite.Position.Position), view.Width, view.Height, view.Focal, sprite.Scale / 4096f);
     }

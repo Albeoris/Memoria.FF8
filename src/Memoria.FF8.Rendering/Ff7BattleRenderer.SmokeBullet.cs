@@ -15,7 +15,7 @@ public sealed partial class Ff7BattleRenderer
     {
         smokeBulletSprites ??= new Ff7BattleBillboardRenderer?[9];
         Ff7BattleBillboardRenderer sprite = smokeBulletSprites[draw.Resource] ??= LoadSmokeBulletSprite(draw.Resource);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, 0, 1);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, 0);
     }
 
     private Ff7BattleBillboardRenderer LoadSmokeBulletSprite(int resource)
@@ -23,11 +23,11 @@ public sealed partial class Ff7BattleRenderer
         switch (resource)
         {
             case 0:
-                return LoadBillboard(SmokeBulletDirectory + "smoke.s", [SmokeBulletDirectory + "smoke.tex"], 1, _ => 0, TriangleBlend.Replace);
+                return LoadBillboard(SmokeBulletDirectory + "smoke.s", [SmokeBulletDirectory + "smoke.tex"], 1, _ => 0, TriangleBlend.Add);
             case 2:
-                return LoadBillboard(SmokeBulletDirectory + "baku1.s", [SmokeBulletDirectory + "baku1.tex"], 16, _ => 0, TriangleBlend.Replace);
+                return LoadBillboard(SmokeBulletDirectory + "baku1.s", [SmokeBulletDirectory + "baku1.tex"], 16, _ => 0, TriangleBlend.Add);
             case 3:
-                return LoadBillboard(SmokeBulletDirectory + "hit1.s", ["smog03.tex"], 5, _ => 0, TriangleBlend.Replace);
+                return LoadBillboard(SmokeBulletDirectory + "hit1.s", ["smog03.tex"], 5, _ => 0, TriangleBlend.Add);
             case >= 4 and <= 7:
                 smokeBulletSparks ??= ReadMagicTexture(MagicArchive(), "elehit.tex");
                 IReadOnlyList<IReadOnlyList<BattleBillboardQuad>> frames = BattleBillboard.Read(Read(MagicArchive(), SmokeBulletDirectory + $"elehit{resource - 3}.s"));
@@ -35,9 +35,9 @@ public sealed partial class Ff7BattleRenderer
                 {
                     throw new InvalidDataException("FFVII Smoke Bullet requires twelve spark frames.");
                 }
-                return new(frames, [smokeBulletSparks], _ => 0, TriangleBlend.Replace);
+                return new(frames, [smokeBulletSparks], _ => 0, TriangleBlend.Add);
             case 8:
-                return LoadSharedHitmarkBillboard(SmokeBulletDirectory + "jo_c01.s", 8, TriangleBlend.Replace);
+                return LoadSharedHitmarkBillboard(SmokeBulletDirectory + "jo_c01.s", 8, TriangleBlend.Add);
             default:
                 throw new InvalidDataException("Unknown FFVII Smoke Bullet sprite.");
         }

@@ -28,7 +28,7 @@ public sealed partial class Ff7BattleRenderer
             satelliteRocks ??= LoadSatelliteSprite("rocks.s", 3);
             Matrix4x4 basis = draw.RockAxes();
             Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(new(basis.M11, basis.M12, basis.M13)), view.TransformDirection(new(basis.M21, basis.M22, basis.M23)));
-            satelliteRocks.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Weight / 255f, opacity: 128f / 255, axes: axes);
+            satelliteRocks.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Weight / 255f, axes: axes);
             return;
         }
         Ff7BattleEffectModel model = SatelliteModel(draw.Resource);
@@ -111,7 +111,7 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Resource == 4)
         {
             satelliteLock ??= LoadSatelliteSprite("lock_on.s", 2);
-            satelliteLock.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+            satelliteLock.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
             return;
         }
         float size = draw.Scale / 4096f;
@@ -124,7 +124,7 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer LoadSatelliteSprite(string descriptor, int count)
     {
         satellitePage ??= ReadMagicTexture(MagicArchive(), "s_beam00.tex");
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(MagicArchive(), descriptor)), [satellitePage], _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(MagicArchive(), descriptor)), [satellitePage], _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != count)
         {
             throw new InvalidDataException("FFVII Satellite Beam lost the sprite sequence.");

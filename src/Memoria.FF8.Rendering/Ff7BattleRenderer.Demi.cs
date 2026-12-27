@@ -16,7 +16,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleBillboardRenderer sprites = draw.Layer switch
         {
             Ff7BattleDemiLayer.Trail => demiTrail ??= LoadDemiSprite("grav_1.s", 5),
-            Ff7BattleDemiLayer.Lightning => demiLightning ??= LoadBillboard("ff7/data/battle/magic/grav1/elec_3.s", ["gravid00.tex", "gravid01.tex", "gravid02.tex"], 12, page => page - 0x2C, TriangleBlend.AlphaAdd),
+            Ff7BattleDemiLayer.Lightning => demiLightning ??= LoadBillboard("ff7/data/battle/magic/grav1/elec_3.s", ["gravid00.tex", "gravid01.tex", "gravid02.tex"], 12, page => page - 0x2C, TriangleBlend.Add),
             Ff7BattleDemiLayer.Orb => demiOrb ??= LoadDemiSprite("grav_a.s", 2),
             _ => throw new InvalidDataException("Unknown FFVII Demi sprite.")
         };
@@ -25,7 +25,7 @@ public sealed partial class Ff7BattleRenderer
         {
             anchor = OffsetTowardCamera(anchor, draw.Layer == Ff7BattleDemiLayer.Lightning ? 200 : draw.Scale >> 4);
         }
-        sprites.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+        sprites.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
     }
 
     private Ff7BattleBillboardRenderer LoadDemiSprite(string name, int count)

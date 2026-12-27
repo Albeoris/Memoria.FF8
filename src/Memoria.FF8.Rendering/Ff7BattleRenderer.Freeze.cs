@@ -19,12 +19,12 @@ public sealed partial class Ff7BattleRenderer
     {
         Ff7BattleBillboardRenderer sprite = draw.Resource switch
         {
-            0 => freezeSnow ??= LoadBillboard(FreezeDirectory + "snow_1.s", ["freeze02.tex"], 1, _ => 0, TriangleBlend.AlphaAdd),
-            6 => freezeMist ??= LoadBillboard(FreezeDirectory + "smoke_1.s", ["freeze02.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
+            0 => freezeSnow ??= LoadBillboard(FreezeDirectory + "snow_1.s", ["freeze02.tex"], 1, _ => 0, TriangleBlend.Add),
+            6 => freezeMist ??= LoadBillboard(FreezeDirectory + "smoke_1.s", ["freeze02.tex"], 12, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("FFVII Freeze has an unknown billboard.")
         };
         Vector3 anchor = SpriteAnchor(draw.X, draw.Y, draw.Z, 0, view);
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f);
     }
 
     private void DrawFreezeMesh(ITriangleRenderer renderer, Ff7BattlePrimaryFreezeMeshDraw draw, CameraView view)

@@ -28,7 +28,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleBillboardRenderer sprite = draw.Resource == 1
             ? pulseOfLifeRing ??= LoadBillboard("kodou.s", ["kodou.tex"], 10, _ => 0, TriangleBlend.Add)
             : pulseOfLifeLight ??= LoadBillboard("hl_light.s", ["hl_light.tex"], 4, _ => 0, TriangleBlend.Add);
-        Ff7BattleBillboardRenderer.Axes? axes = LimitSpriteAxes(draw.Roll);
+        Ff7BattleBillboardRenderer.Axes? axes = SpriteRoll(draw.Roll);
         for (int i = 0; i < draw.Copies; i++)
         {
             sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, axes: axes);

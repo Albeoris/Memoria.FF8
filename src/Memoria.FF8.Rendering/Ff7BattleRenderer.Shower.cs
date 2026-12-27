@@ -23,7 +23,7 @@ public sealed partial class Ff7BattleRenderer
         showerSprites ??= new Ff7BattleBillboardRenderer?[5];
         Ff7BattleBillboardRenderer sprite = showerSprites[draw.Resource - 1] ??= LoadShowerSprite(draw.Resource);
         Vector3 position = SpriteAnchor(point.X, point.Y, point.Z, 0, view);
-        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, opacity: draw.Resource == 4 ? 1 : 128f / 255);
+        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f);
     }
 
     private Ff7BattleBillboardRenderer LoadShowerSprite(int resource)
@@ -31,13 +31,13 @@ public sealed partial class Ff7BattleRenderer
         switch (resource)
         {
             case 1:
-                return LoadBillboard(ShowerDirectory + "doku1.s", [ShowerDirectory + "doku00.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+                return LoadBillboard(ShowerDirectory + "doku1.s", [ShowerDirectory + "doku00.tex"], 16, _ => 0, TriangleBlend.Add);
             case 2:
             case 3:
                 LgpArchive archive = MagicArchive();
                 showerWaterPage ??= [ReadMagicTexture(archive, ShowerDirectory + "doku02.tex")];
                 string file = resource == 2 ? "tama.s" : "mizu.s";
-                Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, ShowerDirectory + file)), showerWaterPage, _ => 0, TriangleBlend.AlphaAdd);
+                Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, ShowerDirectory + file)), showerWaterPage, _ => 0, TriangleBlend.Add);
                 if (sprite.FrameCount != 1)
                 {
                     throw new InvalidDataException("FFVII Shower requires single-frame droplets.");
@@ -46,7 +46,7 @@ public sealed partial class Ff7BattleRenderer
             case 4:
                 return LoadSharedHitmarkBillboard(ShowerDirectory + "jo_c01.s", 8);
             case 5:
-                return LoadBillboard(ShowerDirectory + "baku1.s", [ShowerDirectory + "doku01.tex"], 12, _ => 0, TriangleBlend.AlphaAdd);
+                return LoadBillboard(ShowerDirectory + "baku1.s", [ShowerDirectory + "doku01.tex"], 12, _ => 0, TriangleBlend.Add);
             default:
                 throw new InvalidDataException("Unknown FFVII Shower sprite.");
         }

@@ -42,7 +42,7 @@ public sealed partial class Ff7BattleRenderer
                 {
                     Ff7BattleBillboardRenderer sprite = spark.Heart
                         ? abnormalBreathHearts ??= LoadAbnormalBreathSprite("heart.s")
-                        : abnormalBreathStars ??= LoadBillboard(AbnormalBreathDirectory + "tama.s", [AbnormalBreathDirectory + "tama.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
+                        : abnormalBreathStars ??= LoadBillboard(AbnormalBreathDirectory + "tama.s", [AbnormalBreathDirectory + "tama.tex"], 1, _ => 0, TriangleBlend.Add);
                     DrawBreathParticle(renderer, view, sprite, spark.Position, spark.Heart ? 4096 : 2048, 30 - spark.Age);
                 }
                 break;
@@ -55,7 +55,7 @@ public sealed partial class Ff7BattleRenderer
     {
         LgpArchive archive = MagicArchive();
         abnormalBreathPage ??= [ReadMagicTexture(archive, "pink00.tex")];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, AbnormalBreathDirectory + name)), abnormalBreathPage, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, AbnormalBreathDirectory + name)), abnormalBreathPage, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != 1)
         {
             throw new InvalidDataException("FFVII Abnormal Breath requires single-frame sprites.");
@@ -66,6 +66,6 @@ public sealed partial class Ff7BattleRenderer
     private static void DrawBreathParticle(ITriangleRenderer renderer, CameraView view, Ff7BattleBillboardRenderer sprite, Ff7BattleParticlePoint point, int scale, int remaining)
     {
         Vector3 position = SpriteAnchor(point.X, point.Y, point.Z, 0, view);
-        sprite.Draw(renderer, 0, position, view.Width, view.Height, view.Focal, scale / 4096f, brightness: Math.Min(255, remaining * 32) / 255f, opacity: 128f / 255);
+        sprite.Draw(renderer, 0, position, view.Width, view.Height, view.Focal, scale / 4096f, brightness: Math.Min(255, remaining * 32) / 255f);
     }
 }

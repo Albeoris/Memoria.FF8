@@ -9,8 +9,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawClimhazzardSpark(ITriangleRenderer renderer, Ff7BattlePrimaryClimhazzardSparkDraw draw, CameraView view)
     {
-        climhazzardSpark ??= LoadBillboard("hazard.s", ["climb.tex"], 6, _ => 0, TriangleBlend.AlphaAdd);
-        climhazzardSpark.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, 1.5f, opacity: 128f / 255);
+        climhazzardSpark ??= LoadBillboard("hazard.s", ["climb.tex"], 6, _ => 0, TriangleBlend.Add);
+        climhazzardSpark.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, 1.5f);
     }
 
     private static void DrawClimhazzardSegment(ITriangleRenderer renderer, Ff7BattlePrimaryClimhazzardSegmentDraw draw, CameraView view)

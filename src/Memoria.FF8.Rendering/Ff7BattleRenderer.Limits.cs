@@ -8,10 +8,9 @@ public sealed partial class Ff7BattleRenderer
     private Ff7BattleBillboardRenderer? beatRushHit;
     private PcPolygonModel? bigShotCharge;
     private PcTexture[]? bigShotChargeTextures;
-    private Ff7BattleBillboardRenderer? bigShotInflow;
+    private PcTexture[]? bigShotPages;
+    private Ff7BattleBillboardRenderer? bigShotGlow;
     private Ff7BattleBillboardRenderer? bigShotFragments;
-    private Ff7BattleBillboardRenderer? bigShotFadingFragments;
-    private Ff7BattleBillboardRenderer? bigShotBurst;
 
     private void DrawBigShot(ITriangleRenderer renderer, Ff7BattleBigShotState effect, CameraView view)
     {
@@ -27,40 +26,36 @@ public sealed partial class Ff7BattleRenderer
             DrawModel(renderer, bigShotCharge, bigShotChargeTextures, second, view, BeginEffectMaterial(), effectBlendMode: 1);
         }
 
-        foreach (Ff7BattleBigShotParticle particle in effect.Particles ?? [])
+        if (effect.Particles is not { } particles)
         {
+            return;
+        }
+        for (int i = 0; i < particles.Count; i++)
+        {
+            Ff7BattleBigShotParticle particle = particles[i];
             int age = effect.Frame - particle.StartedAt;
             float brightness = particle.Kind == Ff7BattleBigShotParticleKind.Charge ? Math.Min(age * 32, 128) : age < 14 ? 128 : 128 - (age - 14) * 16;
             brightness = brightness >= 128 ? 1 : brightness * 2 / 255;
             Vector3 anchor = view.Transform(particle.Position.Position);
-            if (particle.Kind == Ff7BattleBigShotParticleKind.Charge)
+            if (particle.Kind == Ff7BattleBigShotParticleKind.Fragment)
             {
-                bigShotInflow ??= LoadBigShotParticles(false, TriangleBlend.Add);
-                bigShotInflow.Draw(renderer, particle.Variant, OffsetTowardCamera(anchor, 2000), view.Width, view.Height, view.Focal, brightness: brightness);
-            }
-            else if (particle.Kind == Ff7BattleBigShotParticleKind.Burst)
-            {
-                bigShotBurst ??= LoadBigShotParticles(false, TriangleBlend.Add);
-                bigShotBurst.Draw(renderer, particle.Variant, anchor, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: brightness);
-            }
-            else
-            {
-                Ff7BattleBillboardRenderer fragments;
-                if (age < 14)
-                {
-                    fragments = bigShotFragments ??= LoadBigShotParticles(true, TriangleBlend.Replace);
-                }
-                else
-                {
-                    fragments = bigShotFadingFragments ??= LoadBigShotParticles(true, TriangleBlend.Add);
-                }
+                bigShotFragments ??= LoadBigShotParticles(true);
                 Matrix4x4 rotation = BattleRigidPose.Rotation(particle.Rotation);
-                fragments.Draw(renderer, particle.Variant, anchor, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: brightness, transform: point => view.Transform(Vector3.Transform(point, rotation) + particle.Position.Position));
+                bigShotFragments.Draw(renderer, particle.Variant, anchor, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: brightness, axes: SpriteAxes(view, rotation));
+                continue;
             }
+
+            bigShotGlow ??= LoadBigShotParticles(false);
+            bool chargeParticle = particle.Kind == Ff7BattleBigShotParticleKind.Charge;
+            if (chargeParticle)
+            {
+                anchor = OffsetTowardCamera(anchor, 2000);
+            }
+            bigShotGlow.Draw(renderer, particle.Variant, anchor, view.Width, view.Height, view.Focal, chargeParticle ? 1 : particle.Scale / 4096f, brightness: brightness);
         }
     }
 
-    private Ff7BattleBillboardRenderer LoadBigShotParticles(bool fragment, TriangleBlend blend)
+    private Ff7BattleBillboardRenderer LoadBigShotParticles(bool fragment)
     {
         IReadOnlyList<BattleBillboardQuad>[] frames = new IReadOnlyList<BattleBillboardQuad>[3];
         int[] sizes = [32, 24, 16];
@@ -70,8 +65,8 @@ public sealed partial class Ff7BattleRenderer
         {
             frames[index] = [new(0, 0, (short)(-sizes[index] / 2), (short)(-sizes[index] / 2), u[index], v[index], 0x2C, fragment ? (ushort)0x7848 : (ushort)0x7808, sizes[index], sizes[index])];
         }
-        PcTexture texture = ReadMagicTexture(MagicArchive(), "hvshot.tex");
-        return new(frames, [texture], _ => 0, blend);
+        bigShotPages ??= [ReadMagicTexture(MagicArchive(), "hvshot.tex")];
+        return new(frames, bigShotPages, _ => 0, TriangleBlend.Add);
     }
 
     private void DrawBeatRush(ITriangleRenderer renderer, Ff7BattleBeatRushState effect, CameraView view)

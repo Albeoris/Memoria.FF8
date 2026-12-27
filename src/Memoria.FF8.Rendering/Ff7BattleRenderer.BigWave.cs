@@ -23,12 +23,12 @@ public sealed partial class Ff7BattleRenderer
         switch (draw.Resource)
         {
             case 0:
-                wave.Explosion ??= LoadBillboard(wave.Directory + "baku1.s", [wave.Directory + "baku1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd);
-                DrawBlastSprite(renderer, view, wave.Explosion, draw.Position!, draw.Frame, 6144, 255, 0, 128f / 255);
+                wave.Explosion ??= LoadBillboard(wave.Directory + "baku1.s", [wave.Directory + "baku1.tex"], 12, _ => 0, TriangleBlend.Add);
+                DrawBlastSprite(renderer, view, wave.Explosion, draw.Position!, draw.Frame, 6144, 255, 0);
                 break;
             case 1:
                 wave.Spark ??= LoadSharedHitmarkBillboard(wave.Directory + "jo_c03.s", 8);
-                DrawBlastSprite(renderer, view, wave.Spark, draw.Position!, draw.Frame, 10240, 255, 0, 1);
+                DrawBlastSprite(renderer, view, wave.Spark, draw.Position!, draw.Frame, 10240, 255, 0);
                 break;
             case 2:
             case 3:

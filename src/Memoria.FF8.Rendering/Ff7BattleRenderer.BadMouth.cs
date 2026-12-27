@@ -77,11 +77,11 @@ public sealed partial class Ff7BattleRenderer
     {
         if (draw.Resource == 6)
         {
-            badMouthSmoke ??= LoadBillboard(BadMouthDirectory + "hassya1.s", ["hassya1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
-            DrawBlastSprite(renderer, view, badMouthSmoke, draw.Position, draw.Frame, 6144, 255, 0, 128f / 255);
+            badMouthSmoke ??= LoadBillboard(BadMouthDirectory + "hassya1.s", ["hassya1.tex"], 8, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, badMouthSmoke, draw.Position, draw.Frame, 6144, 255, 0);
             return;
         }
         badMouthSpark ??= LoadSharedHitmarkBillboard(BadMouthDirectory + "jo_c04.s", 6);
-        DrawBlastSprite(renderer, view, badMouthSpark, draw.Position, draw.Frame, 4096, 255, 0, 1);
+        DrawBlastSprite(renderer, view, badMouthSpark, draw.Position, draw.Frame, 4096, 255, 0);
     }
 }

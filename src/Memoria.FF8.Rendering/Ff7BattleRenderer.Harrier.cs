@@ -22,7 +22,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawHarrier(ITriangleRenderer renderer, Ff7BattlePrimaryHarrierLaunchDraw draw, CameraView view)
     {
-        harrierLaunch ??= LoadBillboard(HarrierDirectory + "hassya.s", ["harrie02.tex"], 4, _ => 0, TriangleBlend.Replace);
+        harrierLaunch ??= LoadBillboard(HarrierDirectory + "hassya.s", ["harrie02.tex"], 4, _ => 0, TriangleBlend.Add);
         Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(draw.Basis.Right.Position / 4096), view.TransformDirection(draw.Basis.Up.Position / 4096));
         harrierLaunch.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, axes: axes);
     }
@@ -31,16 +31,16 @@ public sealed partial class Ff7BattleRenderer
     {
         harrierSprites ??= new Ff7BattleBillboardRenderer?[3];
         Ff7BattleBillboardRenderer sprite = harrierSprites[draw.Resource - 2] ??= LoadHarrierSprite(draw.Resource);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, (5 - draw.Resource) * 4096, 255, 0, 1);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, (5 - draw.Resource) * 4096, 255, 0);
     }
 
     private Ff7BattleBillboardRenderer LoadHarrierSprite(int resource)
     {
         return resource switch
         {
-            2 => LoadBillboard(HarrierDirectory + "baku1.s", ["harrie00.tex"], 16, _ => 0, TriangleBlend.Replace),
-            3 => LoadBillboard(HarrierDirectory + "elec1.s", ["harrie01.tex"], 8, _ => 0, TriangleBlend.Replace),
-            4 => LoadSharedHitmarkBillboard(HarrierDirectory + "jo_c01.s", 8, TriangleBlend.Replace),
+            2 => LoadBillboard(HarrierDirectory + "baku1.s", ["harrie00.tex"], 16, _ => 0, TriangleBlend.Add),
+            3 => LoadBillboard(HarrierDirectory + "elec1.s", ["harrie01.tex"], 8, _ => 0, TriangleBlend.Add),
+            4 => LoadSharedHitmarkBillboard(HarrierDirectory + "jo_c01.s", 8, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Harrier sprite.")
         };
     }

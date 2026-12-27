@@ -49,7 +49,7 @@ public sealed partial class Ff7BattleRenderer
     {
         if (search)
         {
-            searchHit ??= LoadBillboard(SearchDirectory + "hit11.s", [SearchDirectory + "hit1.tex"], Ff7BattleSearchScopeEffect.FirstSpriteFrames, _ => 0, TriangleBlend.Replace);
+            searchHit ??= LoadBillboard(SearchDirectory + "hit11.s", [SearchDirectory + "hit1.tex"], Ff7BattleSearchScopeEffect.FirstSpriteFrames, _ => 0, TriangleBlend.Add);
             searchHit.Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, 1.5f);
             return;
         }

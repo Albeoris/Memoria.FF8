@@ -26,18 +26,18 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawOilImpact(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
-        oilImpact ??= LoadBillboard(OilDirectory + "hit1.s", ["oil03.tex"], 5, _ => 0, TriangleBlend.AlphaAdd);
-        DrawBlastSprite(renderer, view, oilImpact, draw.Position, draw.Frame, 8192, 192, 0, 128f / 255);
+        oilImpact ??= LoadBillboard(OilDirectory + "hit1.s", ["oil03.tex"], 5, _ => 0, TriangleBlend.Add);
+        DrawBlastSprite(renderer, view, oilImpact, draw.Position, draw.Frame, 8192, 192, 0);
     }
 
     private void DrawWaterGunSprite(ITriangleRenderer renderer, Ff7BattlePrimaryWaterGunSpriteDraw draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprite = draw.Resource switch
         {
-            1 => waterGunSplash ??= LoadBillboard(WaterGunDirectory + "baku1.s", ["mizu01.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
-            2 => waterGunSpark ??= LoadSharedHitmarkBillboard(WaterGunDirectory + "jo_c04.s", 6, TriangleBlend.AlphaAdd),
+            1 => waterGunSplash ??= LoadBillboard(WaterGunDirectory + "baku1.s", ["mizu01.tex"], 12, _ => 0, TriangleBlend.Add),
+            2 => waterGunSpark ??= LoadSharedHitmarkBillboard(WaterGunDirectory + "jo_c04.s", 6, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Water Gun sprite.")
         };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 1 ? 6144 : 8192, 192, 0, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 1 ? 6144 : 8192, 192, 0);
     }
 }

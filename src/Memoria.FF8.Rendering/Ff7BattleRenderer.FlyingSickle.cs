@@ -36,7 +36,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleBillboardRenderer sprite = assets.Sprites[draw.Sprite - 1] ??= LoadFlyingSickleSprite(assets, draw.Sprite, draw.ShamSeal);
         Ff7BattleBraverPoint point = draw.Position;
         Vector3 position = SpriteAnchor(point.X, point.Y, point.Z, 0, view);
-        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Launch ? 1.375f : 3, brightness: draw.Launch ? 128f / 255 : 1, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Launch ? 1.375f : 3, brightness: draw.Launch ? 128f / 255 : 1);
     }
 
     private Ff7BattleBillboardRenderer LoadFlyingSickleSprite(FlyingSickleAssets assets, int sprite, bool shamSeal)
@@ -59,7 +59,7 @@ public sealed partial class Ff7BattleRenderer
         };
         LgpArchive archive = MagicArchive();
         PcTexture[] pages = assets.Pages[index] ??= [ReadMagicTexture(archive, assets.Directory + page)];
-        Ff7BattleBillboardRenderer sheet = new(BattleBillboard.Read(Read(archive, assets.Directory + descriptor)), pages, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sheet = new(BattleBillboard.Read(Read(archive, assets.Directory + descriptor)), pages, _ => 0, TriangleBlend.Add);
         if (sheet.FrameCount != (sprite == 1 ? 8 : 6))
         {
             throw new InvalidDataException("FFVII Flying Sickle has an invalid frame count.");

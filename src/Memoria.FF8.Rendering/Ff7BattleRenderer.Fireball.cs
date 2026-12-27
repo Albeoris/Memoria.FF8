@@ -37,14 +37,14 @@ public sealed partial class Ff7BattleRenderer
     {
         int scale = draw.Resource == 12 ? draw.Frame < 4 ? 5120 : 8192 : 4096;
         Ff7BattleBillboardRenderer sprite = FireballSprite(draw.Resource, draw.Bank);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, scale, draw.Brightness, draw.Roll, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, scale, draw.Brightness, draw.Roll);
     }
 
     private void DrawFireballBurst(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
         bool shell = draw.Bank == Ff7BattleBillboardBank.FireShell;
         int scale = draw.Resource == (shell ? 8 : 11) ? 8192 : 12288;
-        DrawBlastSprite(renderer, view, FireballSprite(draw.Resource, draw.Bank), draw.Position, draw.Frame, scale, 255, 0, 128f / 255);
+        DrawBlastSprite(renderer, view, FireballSprite(draw.Resource, draw.Bank), draw.Position, draw.Frame, scale, 255, 0);
     }
 
     private Ff7BattleBillboardRenderer FireballSprite(int resource, Ff7BattleBillboardBank bank)
@@ -62,14 +62,14 @@ public sealed partial class Ff7BattleRenderer
         string texture = gas ? "gas02.tex" : directory + "kaen202.tex";
         return (shell, resource) switch
         {
-            (_, 9) when gas => LoadSharedHitmarkBillboard(directory + "jo_c05.s", 8, TriangleBlend.AlphaAdd),
-            (_, 10) when gas => LoadBillboard(directory + "baku1.s", ["gas03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            (false, 8) or (true, 9) => LoadBillboard(directory + "hikari1.s", [texture], 1, _ => 0, TriangleBlend.AlphaAdd),
-            (false, 9) or (true, 10) => LoadBillboard(directory + "hit1.s", [texture], 8, _ => 0, TriangleBlend.AlphaAdd),
-            (false, 10) => LoadSharedHitmarkBillboard(directory + "jo_c02.s", 8, TriangleBlend.AlphaAdd),
-            (false, 11) or (true, 8) => LoadBillboard(directory + "hassya1.s", [texture], 8, _ => 0, TriangleBlend.AlphaAdd),
-            (true, 11) => LoadBillboard(directory + "baku1.s", ["kaen203.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            (_, 12) => LoadBillboard(directory + "hahen.s", [texture], 20, _ => 0, TriangleBlend.AlphaAdd),
+            (_, 9) when gas => LoadSharedHitmarkBillboard(directory + "jo_c05.s", 8, TriangleBlend.Add),
+            (_, 10) when gas => LoadBillboard(directory + "baku1.s", ["gas03.tex"], 16, _ => 0, TriangleBlend.Add),
+            (false, 8) or (true, 9) => LoadBillboard(directory + "hikari1.s", [texture], 1, _ => 0, TriangleBlend.Add),
+            (false, 9) or (true, 10) => LoadBillboard(directory + "hit1.s", [texture], 8, _ => 0, TriangleBlend.Add),
+            (false, 10) => LoadSharedHitmarkBillboard(directory + "jo_c02.s", 8, TriangleBlend.Add),
+            (false, 11) or (true, 8) => LoadBillboard(directory + "hassya1.s", [texture], 8, _ => 0, TriangleBlend.Add),
+            (true, 11) => LoadBillboard(directory + "baku1.s", ["kaen203.tex"], 16, _ => 0, TriangleBlend.Add),
+            (_, 12) => LoadBillboard(directory + "hahen.s", [texture], 20, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Fireball sprite.")
         };
     }

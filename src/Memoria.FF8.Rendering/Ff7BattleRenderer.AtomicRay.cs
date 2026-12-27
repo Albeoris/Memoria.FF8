@@ -22,7 +22,7 @@ public sealed partial class Ff7BattleRenderer
                 : null;
             Ff7BattleBraverPoint point = draw.Position;
             Vector3 position = SpriteAnchor(point.X, point.Y, point.Z, draw.DepthOffset, view);
-            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, opacity: 128f / 255, axes: axes);
+            sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, axes: axes);
             return;
         }
 
@@ -67,7 +67,7 @@ public sealed partial class Ff7BattleRenderer
         LgpArchive archive = MagicArchive();
         atomicRayPages ??= new PcTexture[4][];
         PcTexture[] pages = atomicRayPages[page] ??= [ReadMagicTexture(archive, $"atomic0{page}.tex")];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, file)), pages, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, file)), pages, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != frames)
         {
             throw new InvalidDataException("FFVII Atomic Ray has an invalid frame count.");

@@ -31,7 +31,7 @@ public sealed partial class Ff7BattleRenderer
         float scale = draw.Scale / 4096f;
         if (draw.Layer == Ff7BattleRemoveLayer.Particle)
         {
-            sprites.Particle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 255f, opacity: 128f / 255);
+            sprites.Particle.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 255f);
             return;
         }
 
@@ -42,7 +42,7 @@ public sealed partial class Ff7BattleRenderer
         }
         else
         {
-            sprites.Glow.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, scale, axes: axes, opacity: 128f / 255);
+            sprites.Glow.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, scale, axes: axes);
         }
     }
 
@@ -65,8 +65,8 @@ public sealed partial class Ff7BattleRenderer
             }
             PcTexture shared = ReadMagicTexture(archive, card ? "heart22.tex" : "dejon01.tex");
             PcTexture glow = card ? ReadMagicTexture(archive, "dejon_2.tex") : shared;
-            Glow = new(BattleBillboard.Read(Read(archive, directory + "dejon_2.s")), [glow], _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: card);
-            Particle = new([[new(0, 0, -16, -16, 128, 0, 0x2D, 0x7888, 31, 31)]], [shared], _ => 0, TriangleBlend.AlphaAdd);
+            Glow = new(BattleBillboard.Read(Read(archive, directory + "dejon_2.s")), [glow], _ => 0, TriangleBlend.Add, nativePageOrigin: card);
+            Particle = new([[new(0, 0, -16, -16, 128, 0, 0x2D, 0x7888, 31, 31)]], [shared], _ => 0, TriangleBlend.Add);
         }
 
         public Ff7BattleBillboardRenderer Floor(int frame)

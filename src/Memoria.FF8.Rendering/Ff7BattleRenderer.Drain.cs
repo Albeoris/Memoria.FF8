@@ -35,7 +35,7 @@ public sealed partial class Ff7BattleRenderer
             Ff7BattleDrainLayer.Hit => resources.Hit,
             _ => throw new InvalidDataException("Unknown FFVII Drain layer.")
         };
-        sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f);
     }
 
     private sealed class DrainResources
@@ -72,7 +72,7 @@ public sealed partial class Ff7BattleRenderer
                 {
                     throw new InvalidDataException($"FFVII Drain requires {frameCount} frames in '{name}'.");
                 }
-                return new(frames, [texture], _ => 0, TriangleBlend.AlphaAdd);
+                return new(frames, [texture], _ => 0, TriangleBlend.Add);
             }
         }
     }

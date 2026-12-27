@@ -29,8 +29,8 @@ public sealed partial class Ff7BattleRenderer
         CrossAssets assets = GetCrossAssets(draw.Northern);
         if (draw.Resource == 4)
         {
-            assets.Star ??= LoadBillboard(assets.Directory + "hosi.s", [draw.Northern ? "northe03.tex" : "southe03.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
-            DrawBlastSprite(renderer, view, assets.Star, draw.Position, 0, draw.Scale, draw.Weight, 0, 128f / 255);
+            assets.Star ??= LoadBillboard(assets.Directory + "hosi.s", [draw.Northern ? "northe03.tex" : "southe03.tex"], 1, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, assets.Star, draw.Position, 0, draw.Scale, draw.Weight, 0);
             return;
         }
 
@@ -55,19 +55,19 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Resource == 5)
         {
             assets.Spark ??= LoadSharedHitmarkBillboard(assets.Directory + (northern ? "jo_c03.s" : "jo_c01.s"), 8);
-            DrawBlastSprite(renderer, view, assets.Spark, draw.Position, draw.Frame, northern ? 6144 : 4096, 255, 0, 1);
+            DrawBlastSprite(renderer, view, assets.Spark, draw.Position, draw.Frame, northern ? 6144 : 4096, 255, 0);
             return;
         }
         Ff7BattleBillboardRenderer sprite;
         if (draw.Resource == 10)
         {
-            sprite = assets.Blast ??= LoadBillboard(assets.Directory + "baku1.s", [northern ? "northe00.tex" : "southe00.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+            sprite = assets.Blast ??= LoadBillboard(assets.Directory + "baku1.s", [northern ? "northe00.tex" : "southe00.tex"], 16, _ => 0, TriangleBlend.Add);
         }
         else
         {
             assets.Hits ??= LoadBurstVariants(assets.Directory + "elehit", northern ? "northe01.tex" : "southe01.tex", 12);
             sprite = assets.Hits[draw.Resource - 6];
         }
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 8192, 255, 0, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 8192, 255, 0);
     }
 }

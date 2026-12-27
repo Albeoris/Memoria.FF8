@@ -36,8 +36,8 @@ public sealed partial class Ff7BattleRenderer
         float brightness = draw.Weight / 255f;
         if (draw.Part == Ff7BattleFlarePart.Ground)
         {
-            flareGround ??= LoadBillboard(FlareDirectory + "exp_3.s", [FlareDirectory + "flea_5.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
-            flareGround.Draw(renderer, 0, default, view.Width, view.Height, view.Focal, scale, brightness: brightness, transform: local => view.Transform(position + new Vector3(local.X, 0, local.Y)), opacity: 128f / 255);
+            flareGround ??= LoadBillboard(FlareDirectory + "exp_3.s", [FlareDirectory + "flea_5.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
+            flareGround.Draw(renderer, 0, view.Transform(position), view.Width, view.Height, view.Focal, scale, brightness: brightness, axes: new(view.TransformDirection(Vector3.UnitX), view.TransformDirection(Vector3.UnitZ)));
             return;
         }
 
@@ -45,13 +45,13 @@ public sealed partial class Ff7BattleRenderer
         int frame;
         if (draw.Part == Ff7BattleFlarePart.Blast)
         {
-            sprite = flareBlast ??= LoadBillboard(FlareDirectory + "exp_2.s", [FlareDirectory + "flea_3.tex"], 16, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            sprite = flareBlast ??= LoadBillboard(FlareDirectory + "exp_2.s", [FlareDirectory + "flea_3.tex"], 16, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             frame = Math.Clamp(draw.Frame - 5, 0, 15);
         }
         else
         {
             flareTables ??= Ff7PcExecutableData.LoadBattleFlare(EffectInstallation());
-            sprite = flareParticles ??= LoadBillboard(FlareDirectory + "exp_1.s", [FlareDirectory + "flea_4.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            sprite = flareParticles ??= LoadBillboard(FlareDirectory + "exp_1.s", [FlareDirectory + "flea_4.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             if (draw.Part == Ff7BattleFlarePart.Sparks)
             {
                 frame = flareTables.Frames[draw.Frame];
@@ -63,6 +63,6 @@ public sealed partial class Ff7BattleRenderer
             }
         }
         Vector3 anchor = OffsetTowardCamera(view.Transform(position), draw.Radius);
-        sprite.Draw(renderer, frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness, opacity: 128f / 255);
+        sprite.Draw(renderer, frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: brightness);
     }
 }

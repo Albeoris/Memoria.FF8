@@ -36,11 +36,11 @@ public sealed partial class Ff7BattleRenderer
         }
         if (draw.WarCry)
         {
-            warCrySpark ??= LoadBillboard(WarCryDirectory + "onpa1.s", ["toboe00.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
-            DrawBlastSprite(renderer, view, warCrySpark, draw.Position, draw.Frame, draw.Scale, draw.Weight, 0, 128f / 255);
+            warCrySpark ??= LoadBillboard(WarCryDirectory + "onpa1.s", ["toboe00.tex"], 1, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, warCrySpark, draw.Position, draw.Frame, draw.Scale, draw.Weight, 0);
             return;
         }
         ultrasoundSpark ??= LoadSharedHitmarkBillboard(UltrasoundDirectory + "jo_c04.s", 6);
-        DrawBlastSprite(renderer, view, ultrasoundSpark, draw.Position, draw.Frame, 8192, 255, 0, 1);
+        DrawBlastSprite(renderer, view, ultrasoundSpark, draw.Position, draw.Frame, 8192, 255, 0);
     }
 }

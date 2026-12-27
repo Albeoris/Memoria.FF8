@@ -30,9 +30,9 @@ public sealed partial class Ff7BattleRenderer
                 DrawModel(renderer, model.Mesh, model.Textures, basis, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, draw.Weight), effectBlendMode: 1);
                 break;
             case 2:
-                coldBreathFog ??= LoadBillboard(ColdBreathDirectory + "kemu1.s", [ColdBreathDirectory + "kemu1.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
+                coldBreathFog ??= LoadBillboard(ColdBreathDirectory + "kemu1.s", [ColdBreathDirectory + "kemu1.tex"], 1, _ => 0, TriangleBlend.Add);
                 Vector3 anchor = new(draw.Position.X, -draw.Position.Y, draw.Position.Z);
-                coldBreathFog.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f, opacity: 128f / 255);
+                coldBreathFog.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Weight / 255f);
                 break;
             case 4:
                 DrawColdBreathSnow(renderer, draw, view);
@@ -44,8 +44,8 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawColdBreathBlast(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
-        coldBreathBlast ??= LoadBillboard(ColdBreathDirectory + "baku1.s", [ColdBreathDirectory + "baku1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-        DrawBlastSprite(renderer, view, coldBreathBlast, draw.Position, draw.Frame, 4096, 255, 0, 128f / 255);
+        coldBreathBlast ??= LoadBillboard(ColdBreathDirectory + "baku1.s", [ColdBreathDirectory + "baku1.tex"], 16, _ => 0, TriangleBlend.Add);
+        DrawBlastSprite(renderer, view, coldBreathBlast, draw.Position, draw.Frame, 4096, 255, 0);
     }
 
     private static void DrawColdBreathSnow(ITriangleRenderer renderer, Ff7BattlePrimaryColdBreathDraw draw, CameraView view)

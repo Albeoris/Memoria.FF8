@@ -44,10 +44,10 @@ public sealed partial class Ff7BattleRenderer
         return kind switch
         {
             Ff7BattleShotKind.Spit when resource == 0 => LoadBillboard("tan2.s", ["tan00.tex"], 1, _ => 0, TriangleBlend.Add),
-            Ff7BattleShotKind.Spit => LoadBillboard(SpitDirectory + "hit1.s", ["tan00.tex"], 8, _ => 0, TriangleBlend.Replace),
-            Ff7BattleShotKind.Seed => LoadBillboard(SeedDirectory + "hit1.s", [SeedDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Replace, nativePageOrigin: true),
-            Ff7BattleShotKind.Wheel when resource == 7 => LoadBillboard(WheelDirectory + "hassya.s", ["kien01.tex"], 8, _ => 0, TriangleBlend.Replace),
-            Ff7BattleShotKind.Wheel => LoadBillboard(resource == 6 ? "hit32.s" : WheelDirectory + $"hit{(resource + 1) / 2}{2 - resource % 2}.s", [resource < 5 ? "kien00.tex" : "kien01.tex"], 6, _ => 0, TriangleBlend.Replace),
+            Ff7BattleShotKind.Spit => LoadBillboard(SpitDirectory + "hit1.s", ["tan00.tex"], 8, _ => 0, TriangleBlend.Add),
+            Ff7BattleShotKind.Seed => LoadBillboard(SeedDirectory + "hit1.s", [SeedDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true),
+            Ff7BattleShotKind.Wheel when resource == 7 => LoadBillboard(WheelDirectory + "hassya.s", ["kien01.tex"], 8, _ => 0, TriangleBlend.Add),
+            Ff7BattleShotKind.Wheel => LoadBillboard(resource == 6 ? "hit32.s" : WheelDirectory + $"hit{(resource + 1) / 2}{2 - resource % 2}.s", [resource < 5 ? "kien00.tex" : "kien01.tex"], 6, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII projectile sprite.")
         };
     }

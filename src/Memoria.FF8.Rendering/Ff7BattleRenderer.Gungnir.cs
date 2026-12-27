@@ -87,7 +87,7 @@ public sealed partial class Ff7BattleRenderer
             Vector3 anchor = origin + new Vector3(draw.Frame * p.X, p.Y, draw.Frame * p.Z);
             int frame = cloud.Type == 1 ? 0 : cloud.Age;
             int shade = cloud.Type == 1 ? draw.Transparency : 32;
-            gungnirCloud.Draw(renderer, frame, view.Transform(anchor), view.Width, view.Height, view.Focal, 2, brightness: shade / 128f, opacity: 128f / 255);
+            gungnirCloud.Draw(renderer, frame, view.Transform(anchor), view.Width, view.Height, view.Focal, 2, brightness: shade / 128f);
         }
     }
 

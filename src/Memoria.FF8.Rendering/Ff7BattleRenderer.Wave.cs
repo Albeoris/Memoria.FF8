@@ -64,21 +64,13 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("FFVII Wave has an unsupported sprite descriptor.")
         };
         bool opaque = !draw.Water && draw.Resource == 11;
-        Ff7BattleBillboardRenderer sprite = assets.Sprites[index] ??= LoadBillboard(assets.Path + name, [assets.Path + page], count, _ => 0, opaque ? TriangleBlend.Replace : TriangleBlend.AlphaAdd);
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll, opaque ? 1 : 128f / 255);
+        Ff7BattleBillboardRenderer sprite = assets.Sprites[index] ??= LoadBillboard(assets.Path + name, [assets.Path + page], count, _ => 0, opaque ? TriangleBlend.Replace : TriangleBlend.Add);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Brightness, draw.Roll);
     }
 
-    private static void DrawBlastSprite(ITriangleRenderer renderer, CameraView view, Ff7BattleBillboardRenderer sprite, Ff7BattleBraverPoint position, int frame, int scale, byte brightness, short roll, float opacity)
+    private static void DrawBlastSprite(ITriangleRenderer renderer, CameraView view, Ff7BattleBillboardRenderer sprite, Ff7BattleBraverPoint position, int frame, int scale, byte brightness, short roll)
     {
-        Ff7BattleBillboardRenderer.Axes? axes = null;
-        if (roll != 0)
-        {
-            Matrix4x4 rotation = BattleRigidPose.Rotation(new(0, 0, roll));
-            Vector3 right = Vector3.TransformNormal(Vector3.UnitX, rotation);
-            Vector3 down = Vector3.TransformNormal(Vector3.UnitY, rotation);
-            axes = new(right with { Y = -right.Y }, down with { Y = -down.Y });
-        }
-        sprite.Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, scale / 4096f, brightness: brightness / 255f, opacity: opacity, axes: axes);
+        sprite.Draw(renderer, frame, view.Transform(position.Position), view.Width, view.Height, view.Focal, scale / 4096f, brightness: brightness / 255f, axes: SpriteRoll(roll));
     }
 
     private void DrawWaveSpark(ITriangleRenderer renderer, Ff7BattleWaveSparkDraw draw, CameraView view)

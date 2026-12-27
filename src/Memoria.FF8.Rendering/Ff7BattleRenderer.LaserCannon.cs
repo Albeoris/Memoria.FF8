@@ -76,7 +76,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawLaserCannonImpact(ITriangleRenderer renderer, Ff7BattlePrimaryLaserCannonImpactDraw impact, CameraView view)
     {
-        laserCannonImpact ??= LoadBillboard(LaserCannonPath + "hit1.s", ["laser00.tex"], 8, _ => 0);
+        laserCannonImpact ??= LoadBillboard(LaserCannonPath + "hit1.s", ["laser00.tex"], 8, _ => 0, TriangleBlend.Add);
         Vector3 anchor = SpriteAnchor(impact.Position.X, impact.Position.Y, impact.Position.Z, 200, view);
         laserCannonImpact.Draw(renderer, impact.Frame, anchor, view.Width, view.Height, view.Focal);
     }

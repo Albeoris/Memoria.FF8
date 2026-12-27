@@ -33,7 +33,7 @@ public sealed partial class Ff7BattleRenderer
             neoSprites ??= new Ff7BattleBillboardRenderer?[4];
             var sprite = neoSprites[resource - 16] ??= LoadNeoSprite(resource);
             var anchor = SpriteAnchor(p.X, p.Y, p.Z, resource is 16 or 19 ? -1000 : 0, view);
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: 1 - draw.Fade / 4096f, opacity: resource == 18 ? 0.5f : 1);
+            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: 1 - draw.Fade / 4096f);
             return;
         }
         // The opaque and translucent descriptors share geometry and texture bindings.
@@ -44,7 +44,9 @@ public sealed partial class Ff7BattleRenderer
         };
         neoModels ??= new Ff7BattleEffectModel?[16];
         var model = neoModels[index] ??= LoadNeoModel(index);
-        var transform = Matrix4x4.CreateScale(draw.Scale / 4096f, (draw.Height ?? draw.Scale) / 4096f, (draw.Depth ?? draw.Scale) / 4096f) * BattleRigidPose.Rotation(draw.Rotation);
+        // The translucent second rock shares the opaque mesh but doubles its vertex scale.
+        float unit = resource == 8 ? 2f / 4096 : 1f / 4096;
+        var transform = Matrix4x4.CreateScale(draw.Scale * unit, (draw.Height ?? draw.Scale) * unit, (draw.Depth ?? draw.Scale) * unit) * BattleRigidPose.Rotation(draw.Rotation);
         if (resource is 1 or 2)
         {
             transform *= CameraFacingBasis(view);
@@ -95,13 +97,14 @@ public sealed partial class Ff7BattleRenderer
     {
         if (index == 18)
         {
-            return LoadSharedHitmarkBillboard(NeoDirectory + "smoke.s", 8, TriangleBlend.AlphaAdd);
+            return LoadSharedHitmarkBillboard(NeoDirectory + "smoke.s", 8, TriangleBlend.Add);
         }
-        string texture = index switch
+        (string texture, TriangleBlend blend) = index switch
         {
-            16 => "vaha2_1.tex",
-            19 => "vaha2_n.tex",
-            _ => "vaha2_00.tex"
+            16 => ("vaha2_1.tex", TriangleBlend.Alpha),
+            17 => ("vaha2_00.tex", TriangleBlend.Add),
+            19 => ("vaha2_n.tex", TriangleBlend.Replace),
+            _ => throw new InvalidDataException("Unknown Neo Bahamut sprite.")
         };
         string name = index switch
         {
@@ -109,7 +112,7 @@ public sealed partial class Ff7BattleRenderer
             _ => "elec_1.s"
         };
         var sprite = BattleBillboard.Read(Read(MagicArchive(), NeoDirectory + name));
-        return new(sprite, [ReadMagicTexture(MagicArchive(), texture)], _ => 0, TriangleBlend.Add);
+        return new(sprite, [ReadMagicTexture(MagicArchive(), texture)], _ => 0, blend);
     }
 
     private static void DrawBahamutRay(ITriangleRenderer renderer, Vector3 position, int roll, float scale, Vector4 edge, CameraView view)

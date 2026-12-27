@@ -15,21 +15,21 @@ public sealed partial class Ff7BattleRenderer
     {
         if (draw.Resource == 0)
         {
-            earthRaveShards ??= LoadBillboard(EarthRaveDirectory + "kemu1.s", [EarthRaveDirectory + "kemu1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            earthRaveShards ??= LoadBillboard(EarthRaveDirectory + "kemu1.s", [EarthRaveDirectory + "kemu1.tex"], 16, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             Ff7BattleSearchScopeBasis basis = draw.Basis!;
             Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
             Vector3 position = view.Transform(new(draw.Position.X, draw.Position.Y, draw.Position.Z));
-            earthRaveShards.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 1, opacity: 128f / 255, axes: axes);
+            earthRaveShards.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, 1, axes: axes);
             return;
         }
         if (draw.Resource == 1)
         {
-            earthRaveMagma ??= LoadBillboard("maguma.s", ["magma.tex"], 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            earthRaveMagma ??= LoadBillboard("maguma.s", ["magma.tex"], 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
             foreach (Ff7BattleEarthRaveParticle particle in draw.Particles)
             {
                 Ff7BattleParticlePoint p = particle.Position;
                 Vector3 anchor = SpriteAnchor(p.X, p.Y, p.Z, particle.Scale >> 3, view);
-                earthRaveMagma.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: (128 - 8 * particle.Frame) / 128f, opacity: 128f / 255);
+                earthRaveMagma.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: (128 - 8 * particle.Frame) / 128f);
             }
             return;
         }

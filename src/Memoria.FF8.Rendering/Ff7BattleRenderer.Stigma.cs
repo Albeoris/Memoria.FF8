@@ -53,7 +53,7 @@ public sealed partial class Ff7BattleRenderer
             _ => throw new InvalidDataException("FFVII Stigma has an unknown sprite.")
         };
         stigmaSprites ??= new Ff7BattleBillboardRenderer?[6];
-        Ff7BattleBillboardRenderer resource = stigmaSprites[draw.Part - Ff7BattleStigmaPart.Spark] ??= LoadBillboard(sprite, [texture], frames, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: pageOrigin);
-        DrawBlastSprite(renderer, view, resource, draw.Position, draw.Frame, draw.Scale, 255, draw.Angle, 128f / 255);
+        Ff7BattleBillboardRenderer resource = stigmaSprites[draw.Part - Ff7BattleStigmaPart.Spark] ??= LoadBillboard(sprite, [texture], frames, _ => 0, TriangleBlend.Add, nativePageOrigin: pageOrigin);
+        DrawBlastSprite(renderer, view, resource, draw.Position, draw.Frame, draw.Scale, 255, draw.Angle);
     }
 }

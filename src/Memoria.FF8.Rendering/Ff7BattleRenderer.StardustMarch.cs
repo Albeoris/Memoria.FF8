@@ -20,10 +20,10 @@ public sealed partial class Ff7BattleRenderer
             if (draw.Basis is { } basis)
             {
                 Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
-                sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Weight / 255f, opacity: 128f / 255, axes: axes);
+                sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, brightness: draw.Weight / 255f, axes: axes);
                 return;
             }
-            DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Weight, 0, 128f / 255);
+            DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Weight, 0);
             return;
         }
 
@@ -61,7 +61,7 @@ public sealed partial class Ff7BattleRenderer
         };
         LgpArchive archive = MagicArchive();
         stardustMarchPages ??= [ReadMagicTexture(archive, "quasar03.tex")];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, file)), stardustMarchPages, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, file)), stardustMarchPages, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != frames)
         {
             throw new InvalidDataException("FFVII Stardust March has an invalid frame count.");

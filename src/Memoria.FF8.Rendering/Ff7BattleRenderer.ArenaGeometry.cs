@@ -19,9 +19,14 @@ public sealed partial class Ff7BattleRenderer
     /// <summary>Original stage primitives in host world coordinates, with stable source identities and resolved materials.</summary>
     public Ff7BattleArenaGeometry CaptureArenaGeometry() => (groundDepthEnabled ? ArenaGeometry : ArenaGeometryWithoutGroundDepth).GetValue(arena, _ => BuildArenaGeometry());
 
+    private readonly Ff7ModelMaterialState arenaMaterial = new();
+
     private Ff7ModelMaterialState BeginArenaMaterial()
     {
-        return new() { Cull = true, DepthTest = groundDepthEnabled, DepthWrite = groundDepthEnabled };
+        arenaMaterial.Reset(cull: true);
+        arenaMaterial.DepthTest = groundDepthEnabled;
+        arenaMaterial.DepthWrite = groundDepthEnabled;
+        return arenaMaterial;
     }
 
     private void EndArenaPart(Ff7ModelMaterialState material, int index)

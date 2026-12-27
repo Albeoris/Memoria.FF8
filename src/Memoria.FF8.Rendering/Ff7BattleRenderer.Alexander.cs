@@ -50,7 +50,7 @@ public sealed partial class Ff7BattleRenderer
             frames[i] = BattleBillboard.Read(Read(magic, name)).Single();
         }
         PcTexture[] pages = [ReadMagicTexture(magic, "alex2_00.tex"), ReadMagicTexture(magic, "alex2_01.tex"), ReadMagicTexture(magic, "alex2_02.tex")];
-        return new(frames, pages, page => (page & 15) - 13, TriangleBlend.AlphaAdd);
+        return new(frames, pages, page => (page & 15) - 13, TriangleBlend.Add);
     }
 
     private void DrawAlexander(ITriangleRenderer renderer, Ff7BattlePrimaryAlexanderDraw draw, CameraView view)
@@ -70,7 +70,7 @@ public sealed partial class Ff7BattleRenderer
                 DrawModel(renderer, alexanderBlast.Mesh, alexanderBlast.Textures, world, view, BeginEffectMaterial(), colorBlend: new(0, 0, 0, Ff7BattleStageFade.Alpha((short)draw.Fade)), effectBlendMode: 1);
                 break;
             case 2:
-                alexanderSmoke ??= LoadBillboard(AlexanderDirectory + "smoke_1.s", ["alex1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+                alexanderSmoke ??= LoadBillboard(AlexanderDirectory + "smoke_1.s", ["alex1.tex"], 16, _ => 0, TriangleBlend.Add);
                 foreach (var particle in draw.Smoke!)
                 {
                     if (particle.Age < 0)
@@ -80,12 +80,12 @@ public sealed partial class Ff7BattleRenderer
                     var point = draw.Space.World(particle.Point);
                     bool jet = particle.Type == Ff7BattleAlexanderSmokeType.Jet;
                     int frame = jet ? particle.Age * 16 / 10 : Math.Min(15, particle.Age);
-                    alexanderSmoke.Draw(renderer, frame, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: jet ? 0.5f : 1, opacity: 128f / 255);
+                    alexanderSmoke.Draw(renderer, frame, view.Transform(new(point.X, point.Y, point.Z)), view.Width, view.Height, view.Focal, particle.Scale / 4096f, brightness: jet ? 0.5f : 1);
                 }
                 break;
             case >= 3 and <= 14:
                 alexanderExplosion ??= AlexanderExplosion();
-                alexanderExplosion.Draw(renderer, draw.Resource - 3, new(position.X, -position.Y, position.Z), view.Width, view.Height, view.Focal, scale, opacity: 128f / 255);
+                alexanderExplosion.Draw(renderer, draw.Resource - 3, new(position.X, -position.Y, position.Z), view.Width, view.Height, view.Focal, scale);
                 break;
             case 15:
                 var geometry = alexanderGeometry ??= Ff7PcExecutableData.LoadBattleAlexander(EffectInstallation());

@@ -22,7 +22,19 @@ public sealed record Ff7BattleHitmarkCue(int Frame, int Sprite, int OffsetX, int
 }
 public sealed record Ff7BattleHitmarkDefinition(int Id, IReadOnlyList<Ff7BattleHitmarkCue> Cues)
 {
-    public int FrameCount => Cues.Count == 0 ? 0 : Cues.Max(cue => cue.Frame + cue.FrameCount);
+    public int FrameCount
+    {
+        get
+        {
+            int end = 0;
+            for (int index = 0; index < Cues.Count; index++)
+            {
+                Ff7BattleHitmarkCue cue = Cues[index];
+                end = Math.Max(end, cue.Frame + cue.FrameCount);
+            }
+            return end;
+        }
+    }
 }
 
 public sealed record Ff7BattleHitmarkState(int Target, Ff7BattleHitmarkDefinition Definition, int Frame = -1, Ff7BattleBraverPoint? Anchor = null, int CollisionRadius = 0, bool Flipped = false)

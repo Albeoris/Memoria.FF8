@@ -59,11 +59,11 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Basis is { } basis)
         {
             Ff7BattleBillboardRenderer.Axes axes = new(view.TransformDirection(basis.Right.Position / 4096), view.TransformDirection(basis.Up.Position / 4096));
-            sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, opacity: 128f / 255, axes: axes);
+            sprite.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, axes: axes);
             return;
         }
         int scale = draw.Resource switch { 2 => 12288, 3 => 6144, 10 => 4096, _ => 8192 };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, scale, 255, 0, 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, scale, 255, 0);
     }
 
     private Ff7BattleBillboardRenderer LoadFrozenSprite(string path, int resource)
@@ -76,13 +76,13 @@ public sealed partial class Ff7BattleRenderer
             {
                 throw new InvalidDataException("Unexpected FFVII ice particle animation length.");
             }
-            return new(frames, [atlas], _ => 0, TriangleBlend.AlphaAdd);
+            return new(frames, [atlas], _ => 0, TriangleBlend.Add);
         }
         return resource switch
         {
-            2 or 10 => LoadBillboard(path + "baku1.s", [path + "baku1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            3 => LoadBillboard(path + "hit1.s", [path + "hit1.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
-            12 => LoadBillboard(path + "hassya.s", [path + "hassya.tex"], 4, _ => 0, TriangleBlend.AlphaAdd),
+            2 or 10 => LoadBillboard(path + "baku1.s", [path + "baku1.tex"], 16, _ => 0, TriangleBlend.Add),
+            3 => LoadBillboard(path + "hit1.s", [path + "hit1.tex"], 12, _ => 0, TriangleBlend.Add),
+            12 => LoadBillboard(path + "hassya.s", [path + "hassya.tex"], 4, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII ice particle.")
         };
     }

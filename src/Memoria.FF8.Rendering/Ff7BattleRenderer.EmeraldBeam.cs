@@ -53,7 +53,7 @@ public sealed partial class Ff7BattleRenderer
                 _ => throw new InvalidDataException("Unknown FFVII Emerald Beam sprite.")
             };
             string path = draw.Resource == 2 ? name : EmeraldBeamDirectory + name;
-            emeraldBeamSprites[draw.Resource] = sprite = LoadBillboard(path + ".s", [path + ".tex"], draw.Resource == 1 ? 16 : 1, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            emeraldBeamSprites[draw.Resource] = sprite = LoadBillboard(path + ".s", [path + ".tex"], draw.Resource == 1 ? 16 : 1, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
         }
         Vector3 anchor = view.Transform(draw.Position.Position);
         Ff7BattleBillboardRenderer.Axes? axes = null;
@@ -65,6 +65,6 @@ public sealed partial class Ff7BattleRenderer
         {
             anchor = OffsetTowardCamera(anchor, draw.Scale >> (draw.Resource == 3 ? 4 : 3));
         }
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255, axes: axes);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 255f, axes: axes);
     }
 }

@@ -38,14 +38,14 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleParticlePoint point = draw.Position;
         Vector3 anchor = SpriteAnchor(point.X, point.Y, point.Z, 0, view);
         bool hit = draw.Sprite == 12;
-        sprites.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, hit ? 1 : 2, brightness: hit ? 128f / 255 : 1, opacity: 128f / 255);
+        sprites.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, hit ? 1 : 2, brightness: hit ? 128f / 255 : 1);
     }
 
     private Ff7BattleBillboardRenderer LoadFascinationSprite(int sprite)
     {
         if (sprite == 12)
         {
-            return LoadBillboard(FascinationDirectory + "hit1.s", ["yuwaku02.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+            return LoadBillboard(FascinationDirectory + "hit1.s", ["yuwaku02.tex"], 16, _ => 0, TriangleBlend.Add);
         }
         LgpArchive archive = MagicArchive();
         fascinationSparkPage ??= ReadMagicTexture(archive, "yuwaku03.tex");
@@ -54,6 +54,6 @@ public sealed partial class Ff7BattleRenderer
         {
             throw new InvalidDataException("FFVII Fascination requires six original spark frames.");
         }
-        return new(frames, [fascinationSparkPage], _ => 0, TriangleBlend.AlphaAdd);
+        return new(frames, [fascinationSparkPage], _ => 0, TriangleBlend.Add);
     }
 }

@@ -16,9 +16,9 @@ public sealed partial class Ff7BattleRenderer
         if (draw.Resource is 21 or 22)
         {
             Ff7BattleBillboardRenderer sprite = draw.Resource == 21
-                ? blasterPlume ??= LoadBillboard(BlasterDirectory + "baku2.s", ["blaste03.tex"], 8, _ => 0, TriangleBlend.AlphaAdd)
-                : blasterBurst ??= LoadBillboard(BlasterDirectory + "baku1.s", ["blaste02.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-            DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 21 ? 16384 : 20480, 255, 0, 128f / 255);
+                ? blasterPlume ??= LoadBillboard(BlasterDirectory + "baku2.s", ["blaste03.tex"], 8, _ => 0, TriangleBlend.Add)
+                : blasterBurst ??= LoadBillboard(BlasterDirectory + "baku1.s", ["blaste02.tex"], 16, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Resource == 21 ? 16384 : 20480, 255, 0);
             return;
         }
         blasterModels ??= new Ff7BattleEffectModel?[20];

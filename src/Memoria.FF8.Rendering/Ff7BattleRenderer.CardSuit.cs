@@ -22,13 +22,13 @@ public sealed partial class Ff7BattleRenderer
     private void DrawCardSuit(ITriangleRenderer renderer, Ff7BattlePrimaryCardSuitSpriteDraw draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprite = draw.Resource == 2
-            ? diamondLight ??= LoadBillboard(DiamondSuitDirectory + "hikari1.s", [DiamondSuitDirectory + "hikari1.tex"], 3, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true)
-            : diamondHit ??= LoadBillboard(DiamondSuitDirectory + "hit1.s", [DiamondSuitDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.AlphaAdd, nativePageOrigin: true);
+            ? diamondLight ??= LoadBillboard(DiamondSuitDirectory + "hikari1.s", [DiamondSuitDirectory + "hikari1.tex"], 3, _ => 0, TriangleBlend.Add, nativePageOrigin: true)
+            : diamondHit ??= LoadBillboard(DiamondSuitDirectory + "hit1.s", [DiamondSuitDirectory + "hit1.tex"], 8, _ => 0, TriangleBlend.Add, nativePageOrigin: true);
         foreach (Ff7BattleDiamondSpark spark in draw.Sparks)
         {
             Ff7BattleParticlePoint point = spark.Position;
             Vector3 anchor = SpriteAnchor(point.X, point.Y, point.Z, spark.Scale >> 3, view);
-            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, spark.Scale / 4096f, brightness: draw.Resource == 2 ? 1 : 208f / 255, opacity: 128f / 255);
+            sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, spark.Scale / 4096f, brightness: draw.Resource == 2 ? 1 : 208f / 255);
         }
     }
 }

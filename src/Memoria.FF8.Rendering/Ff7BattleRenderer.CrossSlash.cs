@@ -18,9 +18,6 @@ public sealed partial class Ff7BattleRenderer
         };
         Ff7BattleBillboardRenderer sprite = crossSlashSprites[draw.Sprite] ??= LoadBillboard(name, ["kyogiri.tex"], 1, _ => 0, TriangleBlend.Add);
         Vector3 anchor = SpriteAnchor(draw.Position.X, draw.Position.Y, draw.Position.Z, draw.Radius, view);
-        float angle = draw.Rotation * (MathF.Tau / 4096);
-        Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
-        sprite.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 128f,
-            transform: point => anchor + Vector3.Transform(new(point.X, -point.Y, 0), rotation));
+        sprite.Draw(renderer, 0, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: draw.Brightness / 128f, axes: SpriteRoll(-draw.Rotation));
     }
 }

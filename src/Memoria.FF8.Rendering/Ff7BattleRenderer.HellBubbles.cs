@@ -17,7 +17,7 @@ public sealed partial class Ff7BattleRenderer
     private void DrawBubbleSprite(ITriangleRenderer renderer, Ff7BattlePrimaryBubbleSpriteDraw draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprites = draw.Burst
-            ? bubbleBurst ??= LoadBillboard(BubblePath + "baku1.s", ["awa.tex"], 12, _ => 0)
+            ? bubbleBurst ??= LoadBillboard(BubblePath + "baku1.s", ["awa.tex"], 12, _ => 0, TriangleBlend.Add)
             : bubbleStream ??= LoadBillboard(BubblePath + "maru.s", ["awa.tex"], 1, _ => 0, TriangleBlend.Add);
         sprites.Draw(renderer, draw.Frame, view.Transform(draw.Position.Position), view.Width, view.Height, view.Focal, draw.Scale / 4096f, brightness: Math.Min(255, draw.Brightness * 2) / 255f);
     }

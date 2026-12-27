@@ -28,23 +28,23 @@ public sealed partial class Ff7BattleRenderer
 
         Ff7BattleBillboardRenderer sprite = waterballSprites[draw.Resource] ??= draw.Resource switch
         {
-            1 => LoadBillboard(WaterballDirectory + "hassya.s", ["doku03.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            1 => LoadBillboard(WaterballDirectory + "hassya.s", ["doku03.tex"], 8, _ => 0, TriangleBlend.Add),
             2 => WaterballDrop("doku1.s", 12),
-            3 => LoadBillboard("doku2.s", [WaterballDirectory + "doku01.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
-            4 => LoadBillboard(WaterballDirectory + "baku1.s", [WaterballDirectory + "doku02.tex"], 12, _ => 0, TriangleBlend.AlphaAdd),
+            3 => LoadBillboard("doku2.s", [WaterballDirectory + "doku01.tex"], 16, _ => 0, TriangleBlend.Add),
+            4 => LoadBillboard(WaterballDirectory + "baku1.s", [WaterballDirectory + "doku02.tex"], 12, _ => 0, TriangleBlend.Add),
             5 => LoadSharedHitmarkBillboard(WaterballDirectory + "jo_c05.s", 8),
             7 => WaterballDrop("snow2.s", 1),
             9 => WaterballDrop("tama.s", 1),
             _ => throw new InvalidDataException("Unknown FFVII Waterball layer.")
         };
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Weight, 0, draw.Resource == 5 ? 1 : 128f / 255);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, draw.Scale, draw.Weight, 0);
     }
 
     private Ff7BattleBillboardRenderer WaterballDrop(string name, int frames)
     {
         LgpArchive archive = MagicArchive();
         waterballDrops ??= [ReadMagicTexture(archive, WaterballDirectory + "doku00.tex")];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, WaterballDirectory + name)), waterballDrops, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, WaterballDirectory + name)), waterballDrops, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != frames)
         {
             throw new InvalidDataException("FFVII Waterball differs from its native callback duration.");

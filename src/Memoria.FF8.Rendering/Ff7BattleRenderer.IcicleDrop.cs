@@ -16,8 +16,8 @@ public sealed partial class Ff7BattleRenderer
     {
         if (draw.Resource == 4)
         {
-            icicleImpact ??= LoadBillboard(IcicleDropDirectory + "baku1.s", ["tsurar03.tex"], 16, _ => 0, TriangleBlend.Replace);
-            DrawBlastSprite(renderer, view, icicleImpact, draw.Position, draw.Frame, 8192, draw.Weight, 0, 1);
+            icicleImpact ??= LoadBillboard(IcicleDropDirectory + "baku1.s", ["tsurar03.tex"], 16, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, icicleImpact, draw.Position, draw.Frame, 8192, draw.Weight, 0);
             return;
         }
 
@@ -32,14 +32,14 @@ public sealed partial class Ff7BattleRenderer
         int index = draw.Resource - 5;
         Ff7BattleBillboardRenderer sprite = icicleDebris[index] ??= ReadIcicleDebris(index);
         byte brightness = (byte)Math.Min(255, 32 * (20 - draw.Age));
-        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 4096, brightness, (short)draw.Roll, 1);
+        DrawBlastSprite(renderer, view, sprite, draw.Position, draw.Frame, 4096, brightness, (short)draw.Roll);
     }
 
     private Ff7BattleBillboardRenderer ReadIcicleDebris(int index)
     {
         LgpArchive archive = MagicArchive();
         icicleDebrisPage ??= [ReadMagicTexture(archive, "tsurar01.tex")];
-        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, $"cry{index + 1}.s")), icicleDebrisPage, _ => 0);
+        Ff7BattleBillboardRenderer sprite = new(BattleBillboard.Read(Read(archive, $"cry{index + 1}.s")), icicleDebrisPage, _ => 0, TriangleBlend.Add);
         if (sprite.FrameCount != 1)
         {
             throw new InvalidDataException("FFVII Icicle Drop requires the original single-frame debris.");

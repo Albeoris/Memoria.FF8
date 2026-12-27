@@ -36,15 +36,15 @@ public sealed partial class Ff7BattleRenderer
     {
         Ff7BattleBillboardRenderer sprite = draw.Resource switch
         {
-            0 => bolt2Sprites[0] ??= LoadBillboard("kami_2.s", [Bolt2Directory + "thunde00.tex"], 1, _ => 0, TriangleBlend.AlphaAdd),
-            1 => bolt2Sprites[1] ??= LoadBillboard("spark_2.s", [Bolt2Directory + "thunde01.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
-            2 => bolt2Sprites[2] ??= LoadBillboard("spark_3.s", [Bolt2Directory + "thunde02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
-            3 => bolt2Sprites[3] ??= LoadBillboard(Bolt2Directory + "elec_1.s", [Bolt2Directory + "thunde01.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            0 => bolt2Sprites[0] ??= LoadBillboard("kami_2.s", [Bolt2Directory + "thunde00.tex"], 1, _ => 0, TriangleBlend.Add),
+            1 => bolt2Sprites[1] ??= LoadBillboard("spark_2.s", [Bolt2Directory + "thunde01.tex"], 8, _ => 0, TriangleBlend.Add),
+            2 => bolt2Sprites[2] ??= LoadBillboard("spark_3.s", [Bolt2Directory + "thunde02.tex"], 8, _ => 0, TriangleBlend.Add),
+            3 => bolt2Sprites[3] ??= LoadBillboard(Bolt2Directory + "elec_1.s", [Bolt2Directory + "thunde01.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("FFVII Bolt2 sprite has an unsupported resource.")
         };
         // The small sparks adjust only camera-space Z. The two large sprites use a radial shift.
         Ff7BattleBraverPoint point = draw.Position;
         Vector3 anchor = draw.Resource is 1 or 2 ? view.Transform(point.Position) - new Vector3(0, 0, draw.Radius) : SpriteAnchor(point.X, point.Y, point.Z, draw.Radius, view);
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale: draw.Resource == 3 ? 3 : 2, flip: draw.Flip, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale: draw.Resource == 3 ? 3 : 2, flip: draw.Flip, brightness: draw.Brightness / 255f);
     }
 }

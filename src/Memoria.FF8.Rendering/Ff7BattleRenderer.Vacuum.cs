@@ -23,8 +23,8 @@ public sealed partial class Ff7BattleRenderer
         }
         if (draw.Resource == 1)
         {
-            vacuumDot ??= LoadBillboard(directory + "tama.s", [directory + "tama.tex"], 2, _ => 0, TriangleBlend.AlphaAdd);
-            DrawBlastSprite(renderer, view, vacuumDot, draw.Position, draw.Frame, 8192, draw.Weight, 0, 128f / 255);
+            vacuumDot ??= LoadBillboard(directory + "tama.s", [directory + "tama.tex"], 2, _ => 0, TriangleBlend.Add);
+            DrawBlastSprite(renderer, view, vacuumDot, draw.Position, draw.Frame, 8192, draw.Weight, 0);
             return;
         }
 

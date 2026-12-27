@@ -23,7 +23,7 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimarySmogController controller:
                 if (controller.Age < 12 && controller.Age % 4 != 3)
                 {
-                    int[] scales = [0x1000, 0x1800, 0x1400, 0x1100, 0x0980, 0x0600];
+                    ReadOnlySpan<int> scales = [0x1000, 0x1800, 0x1400, 0x1100, 0x0980, 0x0600];
                     for (int spawn = 0; spawn < 2; spawn++)
                     {
                         Ff7BattleBraverPoint position = new((short)(controller.Source.X - controller.Velocity.X / 2 * spawn), (short)(controller.Source.Y - controller.Velocity.Y / 2 * spawn), (short)(controller.Source.Z - controller.Velocity.Z / 2 * spawn));

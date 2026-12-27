@@ -26,12 +26,12 @@ public sealed partial class Ff7BattleRenderer
         }
         Ff7BattleBillboardRenderer sprite = draw.Resource switch
         {
-            1 => peacockSpray ??= LoadBillboard(PeacockDirectory + "doku1.s", [PeacockDirectory + "doku00.tex"], 16, _ => 0, TriangleBlend.AlphaAdd),
+            1 => peacockSpray ??= LoadBillboard(PeacockDirectory + "doku1.s", [PeacockDirectory + "doku00.tex"], 16, _ => 0, TriangleBlend.Add),
             2 => peacockSpark ??= LoadPeacockSpark(),
-            3 => peacockPink ??= LoadBillboard("pink.s", [PeacockDirectory + "doku02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd),
+            3 => peacockPink ??= LoadBillboard("pink.s", [PeacockDirectory + "doku02.tex"], 8, _ => 0, TriangleBlend.Add),
             _ => throw new InvalidDataException("Unknown FFVII Peacock sprite.")
         };
-        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, scale, opacity: draw.Resource == 2 ? 1 : 128f / 255);
+        sprite.Draw(renderer, draw.Frame, position, view.Width, view.Height, view.Focal, scale);
     }
 
     private Ff7BattleBillboardRenderer LoadPeacockSpark()

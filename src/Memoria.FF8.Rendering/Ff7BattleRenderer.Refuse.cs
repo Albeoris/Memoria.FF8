@@ -35,10 +35,10 @@ public sealed partial class Ff7BattleRenderer
         byte brightness = (byte)(draw.Gray * 2);
         if (draw.Resource == 5)
         {
-            refuseCloud ??= LoadBillboard("osen.s", ["osen_a01.tex"], 1, _ => 0, TriangleBlend.AlphaAdd);
+            refuseCloud ??= LoadBillboard("osen.s", ["osen_a01.tex"], 1, _ => 0, TriangleBlend.Add);
             Ff7BattleSearchScopeBasis basis = draw.Rotation();
             Ff7BattleBillboardRenderer.Axes axes = new(new Vector3(basis.Right.X, -basis.Right.Y, 0) / 4096, new Vector3(basis.Up.X, -basis.Up.Y, 0) / 4096);
-            refuseCloud.Draw(renderer, draw.Frame, draw.Position.Position, view.Width, view.Height, view.Focal, brightness: brightness / 255f, opacity: 128f / 255, axes: axes);
+            refuseCloud.Draw(renderer, draw.Frame, draw.Position.Position, view.Width, view.Height, view.Focal, brightness: brightness / 255f, axes: axes);
             return;
         }
         Vector3 anchor = view.Transform(draw.Position.Position);
@@ -49,12 +49,12 @@ public sealed partial class Ff7BattleRenderer
         switch (draw.Resource)
         {
             case 2:
-                refuseBurst ??= LoadBillboard(RefuseDirectory + "baku1.s", ["osen_a03.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
-                DrawBlastSprite(renderer, view, refuseBurst, draw.Position, draw.Frame, 8192, brightness, 0, 128f / 255);
+                refuseBurst ??= LoadBillboard(RefuseDirectory + "baku1.s", ["osen_a03.tex"], 16, _ => 0, TriangleBlend.Add);
+                DrawBlastSprite(renderer, view, refuseBurst, draw.Position, draw.Frame, 8192, brightness, 0);
                 break;
             case 4:
-                refuseSmoke ??= LoadBillboard("hige.s", ["osen_a02.tex"], 8, _ => 0, TriangleBlend.AlphaAdd);
-                DrawBlastSprite(renderer, view, refuseSmoke, draw.Position, draw.Frame, 6144, brightness, 0, 128f / 255);
+                refuseSmoke ??= LoadBillboard("hige.s", ["osen_a02.tex"], 8, _ => 0, TriangleBlend.Add);
+                DrawBlastSprite(renderer, view, refuseSmoke, draw.Position, draw.Frame, 6144, brightness, 0);
                 break;
             case 6:
                 if (refuseRibbon is null)
@@ -72,7 +72,7 @@ public sealed partial class Ff7BattleRenderer
 
     private void DrawRefuseSpark(ITriangleRenderer renderer, Ff7BattleTimedBillboard draw, CameraView view)
     {
-        refuseSpark ??= LoadSharedHitmarkBillboard(RefuseDirectory + "jo_c01.s", 8, TriangleBlend.AlphaAdd);
-        DrawBlastSprite(renderer, view, refuseSpark, draw.Position, draw.Frame, 4096, 255, 0, 128f / 255);
+        refuseSpark ??= LoadSharedHitmarkBillboard(RefuseDirectory + "jo_c01.s", 8, TriangleBlend.Add);
+        DrawBlastSprite(renderer, view, refuseSpark, draw.Position, draw.Frame, 4096, 255, 0);
     }
 }

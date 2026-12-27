@@ -50,9 +50,9 @@ public sealed partial class Ff7BattleRenderer
     private void DrawBerserkSprite(ITriangleRenderer renderer, Ff7BattlePrimaryBerserkSpriteDraw draw, CameraView view)
     {
         Ff7BattleBillboardRenderer sprite = draw.Smoke
-            ? berserkSmoke ??= LoadBillboard(BerserkDirectory + "smoke_1.s", [BerserkDirectory + "smoke_1.tex"], 14, _ => 0, TriangleBlend.AlphaAdd)
-            : berserkLightning ??= LoadBillboard(BerserkDirectory + "elec_1.s", [BerserkDirectory + "elec_1.tex"], 4, _ => 0, TriangleBlend.AlphaAdd);
+            ? berserkSmoke ??= LoadBillboard(BerserkDirectory + "smoke_1.s", [BerserkDirectory + "smoke_1.tex"], 14, _ => 0, TriangleBlend.Add)
+            : berserkLightning ??= LoadBillboard(BerserkDirectory + "elec_1.s", [BerserkDirectory + "elec_1.tex"], 4, _ => 0, TriangleBlend.Add);
         Vector3 anchor = SpriteAnchor(draw.X, draw.Y, draw.Z, draw.Radius, view);
-        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, (draw.Smoke ? 0x1500 : 0x2500) / 4096f, brightness: draw.Brightness / 255f, opacity: 128f / 255);
+        sprite.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, (draw.Smoke ? 0x1500 : 0x2500) / 4096f, brightness: draw.Brightness / 255f);
     }
 }

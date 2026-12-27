@@ -33,7 +33,7 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
         Ff7BattleBillboardRenderer strip = bank.Sprites[draw.Resource] ??= LoadLightShellSprite(bank, draw.Resource, draw.FourLaser);
-        strip.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 255f, opacity: 128f / 255);
+        strip.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, scale, brightness: draw.Weight / 255f);
     }
 
     private Ff7BattleBillboardRenderer LoadLightShellSprite(LightShellBank bank, int resource, bool laser)
@@ -52,7 +52,7 @@ public sealed partial class Ff7BattleRenderer
         };
         LgpArchive archive = MagicArchive();
         PcTexture[] pages = bank.Pages[page] ??= [ReadMagicTexture(archive, bank.Directory + $"koudan0{page}.tex")];
-        Ff7BattleBillboardRenderer result = new(BattleBillboard.Read(Read(archive, bank.Directory + sprite)), pages, _ => 0, TriangleBlend.AlphaAdd);
+        Ff7BattleBillboardRenderer result = new(BattleBillboard.Read(Read(archive, bank.Directory + sprite)), pages, _ => 0, TriangleBlend.Add);
         if (result.FrameCount != frames)
         {
             throw new InvalidDataException("FFVII Light Shell sprite has an unexpected frame count.");

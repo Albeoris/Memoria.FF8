@@ -14,9 +14,9 @@ public sealed partial class Ff7BattleRenderer
         rocketMesh ??= PcPolygonModel.Read(Read(MagicArchive(), path + "misairu.p"), vertexScale: 25);
         rocketSprites ??=
         [
-            LoadBillboard(path + "hunsya.s", ["missil00.tex"], Ff7BattleRocketEffect.ExhaustFrameCount, _ => 0),
-            LoadBillboard(path + "kemu1.s", ["missil00.tex"], Ff7BattleRocketEffect.SmokeFrameCount, _ => 0),
-            LoadBillboard(path + "baku1.s", ["missil02.tex"], Ff7BattleRocketEffect.ExplosionFrameCount, _ => 0)
+            LoadBillboard(path + "hunsya.s", ["missil00.tex"], Ff7BattleRocketEffect.ExhaustFrameCount, _ => 0, TriangleBlend.Add),
+            LoadBillboard(path + "kemu1.s", ["missil00.tex"], Ff7BattleRocketEffect.SmokeFrameCount, _ => 0, TriangleBlend.Add),
+            LoadBillboard(path + "baku1.s", ["missil02.tex"], Ff7BattleRocketEffect.ExplosionFrameCount, _ => 0, TriangleBlend.Add)
         ];
         Matrix4x4 baseRotation = new(0, 1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0, 0, 0, 0, 1);
         foreach (Ff7BattleRocketProjectile missile in state.Missiles)

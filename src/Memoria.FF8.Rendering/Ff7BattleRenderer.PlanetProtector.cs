@@ -19,7 +19,7 @@ public sealed partial class Ff7BattleRenderer
             int scale = draw.Burst ? star.Scale : star.Scale * star.Remaining >> 3;
             int light = draw.Burst ? 128 - Math.Max(0, 5 - star.Remaining) * 128 / 5 : star.Remaining * 16;
             Vector3 position = view.Transform(new(star.Point.X, star.Point.Y, star.Point.Z));
-            planetProtectorStar.Draw(renderer, 0, position, view.Width, view.Height, view.Focal, scale / 4096f, brightness: Math.Min(255, light * 2) / 255f, axes: LimitSpriteAxes(star.Roll));
+            planetProtectorStar.Draw(renderer, 0, position, view.Width, view.Height, view.Focal, scale / 4096f, brightness: Math.Min(255, light * 2) / 255f, axes: SpriteRoll(star.Roll));
         }
     }
 }

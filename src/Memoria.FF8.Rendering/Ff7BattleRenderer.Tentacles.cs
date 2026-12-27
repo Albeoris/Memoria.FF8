@@ -79,9 +79,9 @@ public sealed partial class Ff7BattleRenderer
     private void DrawTentaclesSmoke(ITriangleRenderer renderer, Ff7BattlePrimaryTentaclesSmokeDraw draw, CameraView view)
     {
         const string directory = "ff7/data/battle/weapon/weapon1/";
-        tentacleSmoke ??= LoadBillboard(directory + "smoke_1.s", [directory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.AlphaAdd);
+        tentacleSmoke ??= LoadBillboard(directory + "smoke_1.s", [directory + "smoke_1.tex"], 16, _ => 0, TriangleBlend.Add);
         Vector3 anchor = OffsetTowardCamera(view.Transform(draw.Position.Position), 1000);
-        tentacleSmoke.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f, opacity: 128f / 255);
+        tentacleSmoke.Draw(renderer, draw.Frame, anchor, view.Width, view.Height, view.Focal, draw.Scale / 4096f);
     }
 
     private void DrawTentaclesActor(ITriangleRenderer renderer, Ff7BattlePrimaryTentaclesActorDraw draw, CameraView view)
