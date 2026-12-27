@@ -1,6 +1,8 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
@@ -10,9 +12,37 @@ internal sealed partial class GameWorld
 
     internal string ReadNameDefault(int subject) => assets.ReadNameDefault(subject);
 
+    internal void OpenEntityNamePrompt(MenuController menus, LiveMenuCatalog? catalog, Action accepted)
+    {
+        PendingEntityName pending = PendingEntityName ?? throw new InvalidOperationException("There is no required entity name request.");
+        string initial = pending.DefaultName;
+        NamePromptOptions options;
+        if (pending.GuardianKey is not null && GameNames.TryGuardianForceId(pending.Subject, out int id))
+        {
+            NativeCharacterVitals vitals = session.State.CharacterVitals!;
+            string defaultName = LiveMenuData.GuardianForceName(session.State, id, null, catalog);
+            initial = defaultName;
+            options = new(DefaultName: defaultName, Portrait: new UiImageSource(UiImageKind.GuardianForcePortrait, vitals.GuardianPortraitId(id)));
+        }
+        else
+        {
+            options = new(DefaultName: ReadNameDefault(pending.Subject));
+        }
+        menus.OpenNamePrompt(pending.Subject, pending.Draft ?? initial, text =>
+        {
+            CompleteEntityName(text);
+            accepted();
+        }, options);
+    }
+
     public void CompleteEntityName(string text)
     {
         PendingEntityName pending = PendingEntityName ?? throw new InvalidOperationException("There is no required entity name request.");
+        if (pending.GuardianKey is not null)
+        {
+            session.NameAdditionalGuardian(pending, text);
+            return;
+        }
         Rename(pending.Subject, text);
         session.CompleteEntityName(pending);
     }

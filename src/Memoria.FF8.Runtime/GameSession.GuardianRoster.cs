@@ -40,22 +40,104 @@ public sealed partial class GameSession
 
     private static GameState UpdateGuardianUnlocks(GameState source, GameState? previous)
     {
-        if (source.CharacterVitals is not { GuardianDefinitions.IsEmpty: false } vitals || source.Battle is not null || source.PendingBattleEncounter is not null)
+        if (source.CharacterVitals is not { } vitals || source.Battle is not null || source.PendingBattleEncounter is not null)
+        {
+            return source;
+        }
+        if (vitals.GuardianDefinitions.IsEmpty && source.PendingEntityNames is null)
         {
             return source;
         }
         if (previous is { Battle: null, PendingBattleEncounter: null } && ReferenceEquals(previous.CharacterVitals, vitals) &&
-            previous.SavedBattleFlags == source.SavedBattleFlags && previous.PocketStation == source.PocketStation && ReferenceEquals(previous.ChocoboRewards, source.ChocoboRewards))
+            previous.Scene == source.Scene && previous.SavedBattleFlags == source.SavedBattleFlags && previous.PocketStation == source.PocketStation && ReferenceEquals(previous.ChocoboRewards, source.ChocoboRewards))
         {
             return source;
         }
         NativeCharacterVitals next = vitals.ReconcileGuardianUnlocks(source);
-        return ReferenceEquals(next, vitals) ? source : ReplaceGuardianRoster(source, next);
+        GameState updated = ReferenceEquals(next, vitals) ? source : ReplaceGuardianRoster(source, next);
+        if (updated.Scene is not (SceneKind.Field or SceneKind.WorldMap))
+        {
+            return updated;
+        }
+
+        // Slots can change when a mod is added or removed. Keep pending drafts attached to their keys.
+        List<PendingEntityName>? queue = null;
+        if (updated.PendingEntityNames is { } pending && pending.Any(request => request.GuardianKey is not null))
+        {
+            queue = [];
+            foreach (PendingEntityName request in pending)
+            {
+                if (request.GuardianKey is not { } key)
+                {
+                    queue.Add(request);
+                    continue;
+                }
+                int id = next.GuardianIdByKey(key);
+                if (id >= 16 && next.IsGuardianAvailable(id) && next.GuardianForces[id].AwaitingName)
+                {
+                    queue.Add(request with { Subject = GameNames.GuardianForceSubject(id) });
+                }
+            }
+        }
+        for (int id = 16; id < next.GuardianForces.Length; id++)
+        {
+            if (!next.GuardianForces[id].AwaitingName || !next.IsGuardianAvailable(id))
+            {
+                continue;
+            }
+            GuardianDefinition definition = next.GetGuardianDefinition(id)!;
+            queue ??= [.. updated.PendingEntityNames ?? []];
+            if (!queue.Any(request => request.GuardianKey == definition.Id))
+            {
+                queue.Add(new(GameNames.GuardianForceSubject(id), definition.Name!, "guardian:" + definition.Id));
+            }
+        }
+        return queue is null ? updated : updated with { PendingEntityNames = queue.Count == 0 ? null : queue.ToArray() };
     }
 }
 
 public sealed partial record NativeCharacterVitals
 {
+    public NativeCharacterVitals WithCompanionName(int subject, string name)
+    {
+        GuardianUnlock companion = subject switch
+        {
+            2 => GuardianUnlock.Angelo,
+            GameNames.BokoSubject => GuardianUnlock.Boko,
+            _ => GuardianUnlock.Always
+        };
+        if (companion == GuardianUnlock.Always)
+        {
+            return this;
+        }
+        NativeCharacterVitals updated = this;
+        for (int id = 16; id < GuardianForces.Length; id++)
+        {
+            if (GetGuardianDefinition(id) is not { PromptForName: true } definition || definition.Unlock != companion)
+            {
+                continue;
+            }
+            if (ReferenceEquals(updated, this))
+            {
+                updated = DeepCopy();
+            }
+            updated.GuardianForces[id] = GuardianForces[id] with { CustomName = GameNames.Normalize(name), AwaitingName = false };
+        }
+        return updated;
+    }
+
+    internal int GuardianIdByKey(string key)
+    {
+        for (int id = 16; id < GuardianForces.Length; id++)
+        {
+            if (GetGuardianDefinition(id)?.Id == key)
+            {
+                return id;
+            }
+        }
+        return -1;
+    }
+
     internal NativeCharacterVitals ReconcileGuardianUnlocks(GameState state)
     {
         NativeCharacterVitals current = this;
@@ -100,7 +182,7 @@ public sealed partial record NativeCharacterVitals
                 current = current.AcquireGuardianForce(id);
                 NativeGuardianForceVital guardian = current.GuardianForces[id];
                 ushort maximum = current.Definitions.GuardianForceMaximum(id, guardian);
-                current.GuardianForces[id] = guardian with { HitPoints = maximum, MaximumHitPoints = maximum };
+                current.GuardianForces[id] = guardian with { HitPoints = maximum, MaximumHitPoints = maximum, AwaitingName = definition.PromptForName && guardian.CustomName is null };
             }
         }
 

@@ -17,6 +17,10 @@ public sealed record AdditionalGuardianForceProgress([property: JsonRequired] st
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AutoDisabled { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CustomName { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AwaitingName { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<GameplaySaveGuardianForceIdentityBinding> AbilityKeys { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -29,6 +33,10 @@ public sealed record AdditionalGuardianForceProgress([property: JsonRequired] st
         if (!SavedStockIdentity.IsNamespaced(Id) || Guardian is null || AssignedRow is int row && (uint)row >= recordCount || Compatibility is null || Compatibility.Length != recordCount || NativeId is < 0 or >= 16 || Definition is not null && (Definition.Id != Id || Definition.NativeId != NativeId))
         {
             throw new InvalidDataException("A saved Guardian Force requires its identity, character ownership and compatibility records.");
+        }
+        if (CustomName is not null && (NativeId.HasValue || !GameNames.IsValidDraft(CustomName) || string.IsNullOrWhiteSpace(CustomName) || CustomName != CustomName.Trim()))
+        {
+            throw new InvalidDataException("A saved additional Guardian Force requires a valid custom name.");
         }
         if (!AbilityKeys.IsDefaultOrEmpty && (AbilityKeys.Any(binding => binding is null || binding.Ability is < NativeGuardianForceAbilityExtension.FirstAbility or >= NativeGuardianForceAbilityExtension.EndAbility || !EngineGuardianAbilities.IsKnown(binding.Id)) || AbilityKeys.Select(binding => binding.Id).Distinct().Count() != AbilityKeys.Length || AbilityKeys.Select(binding => binding.Ability).Distinct().Count() != AbilityKeys.Length))
         {

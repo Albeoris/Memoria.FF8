@@ -615,7 +615,7 @@ public sealed partial class EventEngine
         if (dialogue.IsNamePrompt)
         {
             string selectedName = GameNames.Normalize(string.IsNullOrWhiteSpace(name) ? NativeCharacterName(nameEntity) : name);
-            Scene.Names[nameEntity] = selectedName;
+            SetNativeEntityName(nameEntity, selectedName);
         }
         RecordDialogueOutcome(dialogue, dialogue.FirstChoice is null ? null : choice ?? dialogue.InitialChoice ?? dialogue.FirstChoice, dialogue.IsNamePrompt ? Scene.Names[nameEntity] : null);
         int? relativeSelection = dialogue.FirstChoice is int firstChoice ? (choice ?? dialogue.InitialChoice ?? firstChoice) - firstChoice : null;

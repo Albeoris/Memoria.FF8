@@ -128,6 +128,38 @@ internal static partial class Program
             Require(candidate.Scene.Names[GameNames.BokoSubject] == "Koko" && !candidate.IsDialogueOpen && CapturedVariables(candidate.Capture()).GetProperty("384").GetInt32() == 777, "Chocobo naming did not write the selected name and resume its successor.");
         }
 
+        foreach (bool dog in new[] { false, true })
+        {
+            GuardianDefinition companion = new()
+            {
+                Id = "tests/companion",
+                Name = dog ? "Angelo" : "Boko",
+                PromptForName = true,
+                Unlock = dog ? GuardianUnlock.Angelo : GuardianUnlock.Boko,
+                Effects = [new(dog ? GuardianEffectKind.Angelo : GuardianEffectKind.Boko)]
+            };
+            GameSession session = GameSession.CreateColdProcess();
+            session.StartNewGame();
+            session.Restore(session.State with
+            {
+                CharacterVitals = initial.WithGuardianRoster([companion]),
+                WorldControls = NativeWorldControlState.CreateNewGame(),
+                InputConfiguration = assets.ReadNewGameInputConfiguration(),
+                PocketStation = originalPocket
+            });
+            EventEngine engine = new(session);
+            byte[] program = dog
+                ? SyntheticProgram((Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.MENUNAME, 0), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.ADDMEMBER, 0), (Jsm.Opcode.RET, 0))
+                : chocobo;
+            engine.LoadField(159, program, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+            engine.Step();
+            engine.Step();
+            Require(engine.PendingNameSubject == (dog ? 2 : GameNames.BokoSubject) && session.State.PendingEntityNames is null, "A companion must use only the original naming menu.");
+            engine.Apply(new PlayerAction(PlayerActionKind.EnterName, Text: "Lucky"));
+            engine.Apply(new PlayerAction(PlayerActionKind.Wait));
+            Require(session.State.CharacterVitals!.IsGuardianAvailable(16) && session.State.CharacterVitals.GuardianForces[16].CustomName == "Lucky" && !engine.IsDialogueOpen && session.State.PendingEntityNames is null, "The GF must inherit the accepted companion name without a second prompt.");
+        }
+
         foreach (int argument in new[] { -1, 259 })
         {
             EventEngine refused = Create(SyntheticProgram((Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, argument), (Jsm.Opcode.MENUNAME, 0), (Jsm.Opcode.RET, 0)));

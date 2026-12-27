@@ -1,6 +1,7 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Memoria.FF8.Resources;
@@ -186,17 +187,35 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
         {
             16 => Portraits.AngeloPortrait,
             17 => Portraits.ChocoboPortrait,
-            128 => moomba ??= ReadMoombaPortrait() ?? Portraits.GetIcon(221),
+            128 => moomba ??= ReadMoombaPortrait(),
             >= 18 => ReadGuardianCardPortrait(portrait - 18),
             _ => Portraits.GetGuardianForcePortrait(portrait)
         };
     }
 
-    private PixelImage? ReadMoombaPortrait()
+    private PixelImage ReadMoombaPortrait()
     {
         using GameAssets assets = new(gameDirectory, resources: resources);
-        ChocoboWorldPresentationAssets? companion = assets.ReadChocoboWorldPresentationAssets();
-        return companion?.DisplayData is null ? null : ChocoboJourneyNativeDisplay.MoombaPortrait(companion);
+        // The prison's Moomba has an upright idle pose in both editions, including standalone Remastered.
+        FieldModel model = assets.LoadFieldModelSource(assets.GetFieldModelSource("gpgmn1a", 6));
+        ModelPreviewCamera camera = new();
+        camera.SetView(1.3f);
+        camera.ZoomBy(3.1f);
+        camera.PanBy(0.08f, 0.43f);
+        PixelImage frame = ModelPreviewRenderer.RenderFieldModel(model, camera, 0, 0, ModelPreviewRenderer.Measure(model, 0), FieldRenderer.Width, FieldRenderer.Height);
+        return assets.Resources.RegisterTextureImageDependencies(CenterSquare(frame, frame.Height), model.Textures);
+    }
+
+    private static PixelImage CenterSquare(PixelImage source, int size)
+    {
+        int left = (source.Width - size) / 2;
+        int top = (source.Height - size) / 2;
+        PixelImage image = new(size, size);
+        for (int row = 0; row < size; row++)
+        {
+            source.Pixels.AsSpan((row + top) * source.Width + left, size).CopyTo(image.Pixels.AsSpan(row * size, size));
+        }
+        return image;
     }
 
     private PixelImage ReadGuardianCardPortrait(int cardId)
@@ -204,14 +223,9 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
         if (!guardianPortraits.TryGetValue(cardId, out PixelImage? image))
         {
             PixelImage card = (cards ??= CardArtwork.Load(gameDirectory, resources)).GetFront(cardId);
-            // Crop the colored card frame, including its light inner edge, at the selected resolution.
-            int border = 3 * card.Width / CardArtwork.ArtworkSize;
-            int size = card.Width - 2 * border;
-            image = new PixelImage(size, size);
-            for (int row = 0; row < size; row++)
-            {
-                card.Pixels.AsSpan((row + border) * card.Width + border, size).CopyTo(image.Pixels.AsSpan(row * size, size));
-            }
+            // The frame ends at pixel 14 on a 256px Remastered card, and at 3 on a 64px original.
+            int border = 14 * card.Width / 256;
+            image = CenterSquare(card, card.Width - 2 * border);
             resources?.RegisterTextureImageDependencies(image, [card]);
             guardianPortraits.Add(cardId, image);
         }

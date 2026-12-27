@@ -17,7 +17,7 @@ public sealed record GameplaySaveRules([property: JsonRequired] GameplayPreferen
 
     public void Validate()
     {
-        if (Preferences is null || PendingNames is { Length: 0 } || PendingNames?.Any(request => request is null || !GameNames.IsValidSubject(request.Subject) || !GameNames.IsValidDraft(request.DefaultName) || request.Draft is not null && !GameNames.IsValidDraft(request.Draft) || string.IsNullOrWhiteSpace(request.Source)) == true || Encounters is { Progress: null } || DialogueChoice is { } draft && !GameNames.IsValidDraft(draft.EnteredName))
+        if (Preferences is null || PendingNames is { Length: 0 } || PendingNames?.Any(request => request is null || !request.HasValidSubject || !GameNames.IsValidDraft(request.DefaultName) || request.Draft is not null && !GameNames.IsValidDraft(request.Draft) || string.IsNullOrWhiteSpace(request.Source)) == true || Encounters is { Progress: null } || DialogueChoice is { } draft && !GameNames.IsValidDraft(draft.EnteredName))
         {
             throw new InvalidDataException("Gameplay rule choices are malformed.");
         }

@@ -33,7 +33,7 @@ internal static class BattlePartyProjection
             int id = owner.Id;
             if (vitals.GetGuardianDefinition(id) is { } configured)
             {
-                owner = owner with { DisplayName = configured.Name ?? owner.DisplayName };
+                owner = owner with { DisplayName = vitals.GuardianForces[id].CustomName ?? configured.Name ?? owner.DisplayName };
                 if (!configured.Removed && !configured.Effects.IsDefaultOrEmpty)
                 {
                     IReadOnlyList<BattleNativeAction> catalog = nativeActions ?? throw new InvalidDataException("Configured GF attacks require the installed battle action catalog.");

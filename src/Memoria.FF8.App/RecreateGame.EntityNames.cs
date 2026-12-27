@@ -29,14 +29,13 @@ internal sealed partial class RecreateGame
         }
         queuedEntityName = pending;
         suppressNativeNameInput = true;
-        gameMenus.OpenNamePrompt(pending.Subject, pending.Draft ?? pending.DefaultName, name =>
+        world.OpenEntityNamePrompt(gameMenus, liveMenuCatalog, () =>
         {
-            world.CompleteEntityName(name);
             returnToItemMenuAfterNaming |= pending.Source.StartsWith("item:", StringComparison.Ordinal);
             queuedEntityName = null;
             fieldSeconds = 0;
             drainUiButtons = true;
-        }, new NamePromptOptions(DefaultName: world.ReadNameDefault(pending.Subject)));
+        });
         fieldSeconds = 0;
         return true;
     }

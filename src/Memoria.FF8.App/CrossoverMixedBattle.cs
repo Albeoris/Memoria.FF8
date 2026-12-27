@@ -398,6 +398,10 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     internal string ReadGuardianName(int id)
     {
+        if (encounter.Working.GuardianForces[id].CustomName is { } chosen)
+        {
+            return chosen;
+        }
         if (encounter.Working.GetGuardianDefinition(id)?.Name is { } name)
         {
             return name;

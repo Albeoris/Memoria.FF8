@@ -43,12 +43,13 @@ A roster supports the original 16 slots and up to 16 new definitions across all 
 | --- | --- |
 | `id`, `nativeId` | Required stable key and optional original target from 0 to 15. Omit the target to add a GF. |
 | `removed` | Hides an original GF, blocks acquisition and Draw, suppresses the naming prompt and clears its active assignments. Earlier ownership survives in the original save projection. |
-| `name`, `portrait` | Name up to 20 text elements, required for new GFs. Portraits 0–15 use the original GF art, 16 Angelo, 17 Boko, 18–127 the installed cards in order and 128 the Chocobo World Moomba sprite with a GF icon fallback. |
+| `name`, `portrait` | Name up to 20 text elements, required for new GFs. Portraits 0–15 use the original GF art, 16 Angelo, 17 Boko, 18–127 the installed cards in order and 128 a portrait rendered from the installed Moomba field model. |
 | `character` | Optional character identity from 0 to 10. For example, 4 restricts assignment to Rinoa. Exchanging junctions leaves personal GFs with their owner. |
 | `growthSource` or `growth` | Choose one native curve from 0 to 15 or supply the five byte values `experienceStep`, `experienceFraction`, `hitPointLinear`, `hitPointDivisor`, `hitPointConstant`. A new GF defaults to curve 0. |
 | `compatibility`, `summonAffinity` | New GF starting charge value 1000–6000, default 3000. Lower means faster. Affinity change per summon from −5000 to 5000, default 100. |
 | `learned`, `abilities` | Initially known and AP-learnable ability IDs 1–115, each listed once. New GFs default to Magic, GF, Draw, Item and Boost. Native targets inherit their current list when both arrays are empty. Use [GF abilities and rules](gf-abilities.md) to change original templates or AP costs. |
 | `unlock` | New GFs default to `Always`. The selectors below read saved events and rewards on activation and during play. |
+| `promptForName` | Set to `true` for a new GF to open the name screen on acquisition (engine 0.9.48). The default is `false`. Names follow the GF’s stable ID through changes to the active roster. Existing owners keep their names and skip the prompt. Angelo and Boko use the name entered in their story scene when this setting is active, so players only type it once. |
 | `autoSummon` | `None` by default. Choose `Odin`, `Gilgamesh`, `Phoenix` or `Angelo` to give the GF an independent learned party toggle. The existing trigger conditions still apply. |
 | `mode`, `effects` | `Sequential` by default or `Random`. Include 1–16 actions for new GFs. Omit the list to retain a native attack. |
 | `damagePower` | Optional 1–255 for a manual Zantetsuken through GF. The hit deals damage and splits only the enemies it defeats. Omit this field to keep the original attack. Automatic Odin and Gilgamesh always use the original instant-death rules. |

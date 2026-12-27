@@ -48,7 +48,7 @@ public sealed partial class MenuController
 
     public void OpenNamePrompt(int subject, string name, Action<string> accept, NamePromptOptions? options = null)
     {
-        if (options is null ? !GameNames.IsValidSubject(subject) : subject < 0)
+        if (options is null ? !GameNames.IsValidSubject(subject) && !GameNames.TryGuardianForceId(subject, out _) : subject < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(subject));
         }
@@ -58,7 +58,7 @@ public sealed partial class MenuController
         }
         Open("name-input");
         _acceptName = accept;
-        BeginName(new DebugNameTarget(subject, name, subject is >= 16 and <= 31 ? "Guardian Force" : "Character"), options);
+        BeginName(new DebugNameTarget(subject, name, GameNames.TryGuardianForceId(subject, out _) ? "Guardian Force" : "Character"), options);
     }
 
     private void BeginName(DebugNameTarget? target, NamePromptOptions? options = null)
@@ -206,24 +206,22 @@ public sealed partial class MenuController
             >= 33 and <= 42 => _nameTarget.Subject - 32,
             _ => null
         };
+        bool guardian = GameNames.TryGuardianForceId(_nameTarget?.Subject ?? -1, out int guardianId);
         UiImage portrait = _nameTarget?.Subject switch
         {
+            _ when _nameOptions?.Portrait is UiImageSource suppliedPortrait => new UiImage { Source = suppliedPortrait },
             2 => Artwork(UiImageKind.AngeloPortrait, 0),
             GameNames.BokoSubject => Artwork(UiImageKind.ChocoboPortrait, 0),
             GameNames.GrieverSubject => Artwork(UiImageKind.GrieverPortrait, 0),
-            >= 16 and <= 31 => Artwork(UiImageKind.GuardianForcePortrait, _nameTarget.Subject - 16),
+            _ when guardian => Artwork(UiImageKind.GuardianForcePortrait, Data.GuardianForces.FirstOrDefault(force => force.NativeId == guardianId)?.PortraitId ?? (guardianId < 16 ? guardianId : null)),
             _ => Artwork(UiImageKind.CharacterPortrait, portraitId)
         };
-        if (_nameOptions?.Portrait is UiImageSource suppliedPortrait)
-        {
-            portrait.Source = suppliedPortrait;
-        }
         if (!presetName)
         {
             Place(page, portrait, 1, 0);
         }
         UiGrid identity = Grid([1, 1.4f], [1], 3);
-        string instruction = presetName ? AppearanceText("name-help", "Choose a new name for this preset.") : _nameTarget?.Subject is >= 16 and <= 31 ? SystemText("ui.buildnameinput.label.name.the.guardian.force", "Name the Guardian Force") : SystemText("ui.buildnameinput.label.name.the.character", "Name the character");
+        string instruction = presetName ? AppearanceText("name-help", "Choose a new name for this preset.") : guardian ? SystemText("ui.buildnameinput.label.name.the.guardian.force", "Name the Guardian Force") : SystemText("ui.buildnameinput.label.name.the.character", "Name the character");
         Place(identity, Panel(SystemText("ui.buildnameinput.panel.help", "HELP"), Label(instruction, 24)), 0);
         UiGrid name = Grid([1, 0.45f], [1], 0);
         Place(name, Label(_nameDraft + "_", 28), 0);
@@ -496,7 +494,7 @@ public sealed partial class MenuController
                 Message = "";
                 break;
             case "name-default":
-                _nameDraft = _nameOptions?.DefaultName ?? GameNames.DefaultName(_nameTarget!.Subject);
+                _nameDraft = _nameOptions?.DefaultName ?? (GameNames.TryGuardianForceId(_nameTarget!.Subject, out int id) && id >= 16 ? _nameTarget.Name : GameNames.DefaultName(_nameTarget.Subject));
                 Message = "";
                 break;
             case "name-save":

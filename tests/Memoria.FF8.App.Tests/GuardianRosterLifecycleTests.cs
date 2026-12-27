@@ -75,7 +75,11 @@ public sealed class GuardianRosterLifecycleTests
         Assert.Throws<InvalidOperationException>(() => active.ToggleGuardianForceJunction(0, angelo));
         active = active.ToggleGuardianForceJunction(4, angelo).ToggleGuardianForceJunction(0, odin);
         Assert.Contains(angelo, active.ExchangeJunctions(4, 0).Records[4].Junction.GuardianForceAssignments);
-        Assert.All(GuardianDefinition.DefaultLearned, ability => Assert.True(active.GuardianForces[odin].HasLearnedAbility(ability)));
+        ImmutableArray<int> starting = active.GetGuardianDefinition(odin)!.Learned;
+        foreach (int ability in GuardianDefinition.DefaultLearned)
+        {
+            Assert.Equal(starting.IsEmpty || starting.Contains(ability), active.GuardianForces[odin].HasLearnedAbility(ability));
+        }
         Assert.True(active.AllowsAutomaticSummon(GuardianAutoSummon.Phoenix));
         int toggle = active.GetGuardianDefinition(phoenix)!.PassiveAbility;
         active = active.SetGuardianForcePassiveAbilityEnabled(phoenix, toggle, false);

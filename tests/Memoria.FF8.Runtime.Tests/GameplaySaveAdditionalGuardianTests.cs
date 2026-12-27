@@ -15,6 +15,35 @@ public sealed partial class GameplaySaveGuardianForceTests
     };
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void GuardianNameAndDraftFollowTheDefinitionThroughReorderingAndReload()
+    {
+        NativeCharacterVitals stock = AdditionalGuardianSource();
+        GuardianDefinition first = ExtraGuardian with { PromptForName = true };
+        GuardianDefinition second = first with { Id = "tests/second", Name = "Second", AutoSummon = GuardianAutoSummon.None };
+        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 74, CharacterVitals = stock });
+        session.SynchronizeGuardianRoster([first, second]);
+        Assert.Equal(2, session.State.PendingEntityNames!.Length);
+        session.SetEntityNameDraft("Гроза");
+        session.SynchronizeGuardianRoster([second, first]);
+        PendingEntityName pending = session.State.PendingEntityNames![0];
+        Assert.Equal(first.Id, pending.GuardianKey);
+        Assert.Equal(GameNames.GuardianForceSubject(17), pending.Subject);
+        Assert.Equal("Гроза", pending.Draft);
+        session.NameAdditionalGuardian(pending, pending.Draft!);
+        Assert.Throws<InvalidOperationException>(() => session.NameAdditionalGuardian(pending, "Duplicate"));
+        PendingEntityName next = Assert.Single(session.State.PendingEntityNames!);
+        Assert.Equal(second.Id, next.GuardianKey);
+        session.NameAdditionalGuardian(next, "Moon");
+        session.SynchronizeGuardianRoster([]);
+        NativeCharacterVitals restored = RoundTrip(Document(session.State.CharacterVitals!)).Characters.Restore(stock.WithGuardianRoster([first, second]));
+        GameSession loaded = new(session.State with { CharacterVitals = restored });
+        Assert.Null(loaded.State.PendingEntityNames);
+        Assert.Equal("Гроза", loaded.State.CharacterVitals!.GuardianForces[16].CustomName);
+        Assert.Equal("Moon", loaded.State.CharacterVitals.GuardianForces[17].CustomName);
+    }
+
+    [Fact]
     public void OldCharactersLoadWithAnExpandedRosterAndProgressFollowsTheGuardianAcrossReordering()
     {
         NativeCharacterVitals original = AdditionalGuardianSource();

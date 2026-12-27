@@ -133,6 +133,8 @@ public sealed partial record NativeCharacterVitals
                     .Where(skill => EngineGuardianAbilities.IsKnown(skill.Id) && (entry.AbilityKeys.Contains(skill.Id) || gf.Progression?.Abilities.Any(progress => progress.Ability == skill.Ability) == true))
                     .Select(skill => new GameplaySaveGuardianForceIdentityBinding(skill.Ability, skill.Id)).ToImmutableArray(),
                 NativeId = entry.NativeId,
+                CustomName = gf.CustomName,
+                AwaitingName = gf.AwaitingName,
                 AutoDisabled = gf.AutoSummonDisabled
             });
         }
@@ -295,7 +297,7 @@ public sealed partial record NativeCharacterVitals
                         Learning = checked((byte)changes.GetValueOrDefault(guardian.Learning, guardian.Learning))
                     };
                 }
-                guardians.Add(guardian with { AutoSummonDisabled = savedRow?.AutoDisabled == true });
+                guardians.Add(guardian with { AutoSummonDisabled = savedRow?.AutoDisabled == true, CustomName = savedRow?.CustomName, AwaitingName = savedRow?.AwaitingName == true });
                 curves.Add(curve);
                 templates.Add(authored);
                 learning.Add(Enumerable.Repeat(new NativeGuardianForceLearningRule(0, 255, 0), 21).ToImmutableArray());

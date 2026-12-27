@@ -654,7 +654,7 @@ public static class LiveMenuData
         {
             if (id >= 16)
             {
-                return catalog is null ? definition.Name! : GuardianRosterText.Name(definition, catalog.SystemText);
+                return state.CharacterVitals.GuardianForces[id].CustomName ?? (catalog is null ? definition.Name! : GuardianRosterText.Name(definition, catalog.SystemText));
             }
             if (!string.IsNullOrWhiteSpace(definition.Name))
             {

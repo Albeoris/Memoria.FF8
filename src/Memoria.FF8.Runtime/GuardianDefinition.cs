@@ -68,6 +68,8 @@ public sealed record GuardianDefinition
     public ImmutableArray<string> AbilityKeys { get; init; } = [];
     public int? FinishBelowOrEqualPercent { get; init; }
     public bool OncePerBattle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PromptForName { get; init; }
     public bool RequireLearnedLimit { get; init; }
     public bool InheritSharedAbilities { get; init; }
     public int? DamagePower { get; init; }
@@ -80,7 +82,7 @@ public sealed record GuardianDefinition
             !Enum.IsDefined(Unlock) || !Enum.IsDefined(AutoSummon) || !Enum.IsDefined(Mode) ||
             GrowthSource is < 0 or >= 16 || Growth is { HitPointDivisor: 0 } or { ExperienceStep: 0, ExperienceFraction: 0 } ||
             GrowthSource.HasValue && Growth is not null || Character is < 0 or > 10 || Compatibility is < 1000 or > 6000 || SummonAffinity is < -5000 or > 5000 ||
-            Portrait is < 0 or > 128 || FinishBelowOrEqualPercent is < 1 or > 100 || DamagePower is < 1 or > 255 || NativeId.HasValue && Unlock != GuardianUnlock.Always)
+            Portrait is < 0 or > 128 || FinishBelowOrEqualPercent is < 1 or > 100 || DamagePower is < 1 or > 255 || NativeId.HasValue && (Unlock != GuardianUnlock.Always || PromptForName))
         {
             throw new InvalidDataException($"Invalid Guardian Force identity, growth, acquisition or presentation in '{Id}'.");
         }
