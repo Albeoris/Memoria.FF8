@@ -72,6 +72,7 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleAiMasks masks = state.AiMasks!.Value;
         ushort allocated = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType).Allocated;
+        Ff7BattleAi.WriteMembership(globals, allocated);
         state = state with { WithdrawnMask = state.WithdrawnMask ?? 0 };
         if ((state.WithdrawnMask.GetValueOrDefault() & ~0x3FF) != 0)
         {
@@ -83,9 +84,33 @@ public sealed partial class Ff7BattleSession
         }
     }
 
+    private void InitializeNativeEnemyAi()
+    {
+        foreach (SceneBattleEnemy enemy in Data.Enemies)
+        {
+            InvokeAi(enemy.FormationSlot + 4, 0);
+        }
+
+        // A later initializer can set a status on an earlier enemy. Only subsequent changes count as transitions.
+        foreach (Ff7BattleActorState member in state.Actors)
+        {
+            Ff7BattleAiActor actor = member.Actor;
+            if (actor.Slot >= 4 && actor.PreviousStatuses != actor.Statuses)
+            {
+                Replace(member with { Actor = actor with { PreviousStatuses = actor.Statuses } });
+            }
+        }
+    }
+
     private void RefreshNativeAiMasks()
     {
         Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
+        if (state.AiMasks is { } previous && previous.Allocated != masks.Allocated)
+        {
+            byte[] globals = state.AiGlobalMemory!.ToArray();
+            Ff7BattleAi.WriteMembership(globals, masks.Allocated);
+            state = state with { AiGlobalMemory = globals };
+        }
         if (state.AiMasks != masks)
         {
             state = state with { AiMasks = masks };
@@ -142,7 +167,23 @@ public sealed partial class Ff7BattleSession
         {
             Ff7BattleActorState source = Actor(transfer.SourceSlot);
             Ff7BattleActorState destination = Actor(transfer.DestinationSlot);
-            Replace(destination with { Timers = source.Timers });
+            // A transfer continues existing statuses. Only script changes from this baseline start fresh counters.
+            // Fractional clock accumulators and the ATB gauge belong to the destination slot.
+            state.Actors[ActorIndex(transfer.DestinationSlot)] = destination with
+            {
+                Actor = destination.Actor with { Statuses = source.Actor.Statuses },
+                Timers = source.Timers with
+                {
+                    Remainder = destination.Timers.Remainder,
+                    FixedRemainder = destination.Timers.FixedRemainder,
+                    HitPointRemainder = destination.Timers.HitPointRemainder
+                },
+                ReflectionCount = source.ReflectionCount,
+                AttackModifier = source.AttackModifier,
+                MagicModifier = source.MagicModifier,
+                DefensiveModifier = source.DefensiveModifier,
+                EvasionModifier = source.EvasionModifier
+            };
             Replace(Actor(source.Actor.Slot) with { SuccessorSlot = destination.Actor.Slot, StatusProtection = source.StatusProtection | Ff7NativeBattleActionResolver.Death });
         }
     }

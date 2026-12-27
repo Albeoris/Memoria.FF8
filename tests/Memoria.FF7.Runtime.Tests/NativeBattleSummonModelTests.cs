@@ -250,6 +250,7 @@ internal static partial class NativeBattleSummonModelTests
                     }
                     else if (selected == 0x3E && request.Sound is 14 or 17 or 19)
                     {
+                        Check(request.Routing == Ff7BattleSoundRouting.PreloadedChannel, "Leviathan lost its preloaded physical channel.");
                         channels.Add((request.Sound, request.Channel));
                     }
                 }

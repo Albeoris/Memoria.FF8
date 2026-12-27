@@ -6,6 +6,8 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
+    internal ReadOnlySpan<Ff7BattleSoundReceipt> PendingSoundRequests => state.SoundRequests;
+
     public Ff7BattleSoundReceipt[] DrainSoundRequests()
     {
         Ff7BattleSoundReceipt[] requests = state.SoundRequests;
@@ -242,7 +244,12 @@ public sealed partial class Ff7BattleSession
 
     private void AppendSounds(Ff7BattleSoundUpdate update)
     {
-        state = state with { Sounds = update.State, SoundRequests = [.. state.SoundRequests, .. update.Sounds] };
+        if (update.Sounds.Count == 0)
+        {
+            return;
+        }
+        Ff7BattleSoundReceipt[] pending = state.SoundRequests.Length == 0 && update.Sounds is Ff7BattleSoundReceipt[] requests ? requests : [.. state.SoundRequests, .. update.Sounds];
+        state = state with { Sounds = update.State, SoundRequests = pending };
     }
 
     private static Ff7BattleSoundState CopySoundState(Ff7BattleSoundState sounds)

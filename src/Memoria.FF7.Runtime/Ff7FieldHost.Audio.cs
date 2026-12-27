@@ -14,7 +14,7 @@ public sealed partial class Ff7FieldHost
     public int ResolveNativeSoundPlaybackPan(FieldAudioCommand command, bool streamed)
     {
         int channel = command.Operation switch { 0x20 or 0x28 => 1, 0x29 => 2, 0x2A => 3, 0x2B => 4, _ => throw new ArgumentException("A native sound start command is required.", nameof(command)) };
-        return ResolveNativeSoundPlaybackPan(new Ff7NativeSoundRequest(channel, command.Parameter1, unchecked((byte)command.Parameter0), command.Operation == 0x20), streamed);
+        return ResolveNativeSoundPlaybackPan(channel, unchecked((byte)command.Parameter0), streamed);
     }
 
     public void ConfigureNativeSoundResources(Func<int, Ff7NativeSoundDescription> describe, bool restoring = false)
@@ -296,50 +296,77 @@ public sealed partial class Ff7FieldHost
         Process = Process with { SoundChannelStoppedByFade = stopped };
     }
 
-    private void ApplyNativeSoundStartState(int soundChannel, int sound, byte pan, bool stopStream)
+    public void ReleaseNativeSoundBuffer(int channel)
     {
-        int[] loopIds = (int[])Process.SoundChannelLoopIds.Clone();
+        ArgumentOutOfRangeException.ThrowIfLessThan(channel, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(channel, 5);
+        int index = channel - 1;
+        if (Process.SoundChannelBufferPans[index] is null && Process.SoundChannelLoopIds[index] == 0)
+        {
+            return;
+        }
+        Ff7SoundBufferPanState?[] buffers = (Ff7SoundBufferPanState?[])Process.SoundChannelBufferPans.Clone();
+        buffers[index] = null;
+        int[] loops = (int[])Process.SoundChannelLoopIds.Clone();
+        loops[index] = 0;
+        Process = Process with { SoundChannelBufferPans = buffers, SoundChannelLoopIds = loops };
+    }
+
+    private void ApplyNativeSoundStartState(int soundChannel, int sound, byte pan, bool stopStream, bool preloadedResident = false)
+    {
+        int index = soundChannel - 1;
+        int loopId = 0;
         if (sound == 0)
         {
-            loopIds[soundChannel - 1] = 0;
             SetSoundVolume(soundChannel, 0, 127, publish: false);
         }
         else if (nativeSoundDescription is not null)
         {
             Ff7NativeSoundDescription description = nativeSoundDescription(sound);
-            int[] frequencies = (int[])Process.SoundChannelBaseFrequencies.Clone();
-            bool? reusedLoop = description.Loop && !Process.SoundChannelStoppedByFade[soundChannel - 1] ? NativeSoundLoopAlreadyPlaying?.Invoke(soundChannel, sound) : false;
-            if (reusedLoop is null && loopIds[soundChannel - 1] == sound && (frequencies[soundChannel - 1] != description.SampleRate || Process.SoundChannelPans[soundChannel - 1] != pan || Process.SoundChannelPanFades[soundChannel - 1] is not null))
+            bool? reusedLoop = description.Loop && !Process.SoundChannelStoppedByFade[index] ? NativeSoundLoopAlreadyPlaying?.Invoke(soundChannel, sound) : false;
+            if (reusedLoop is null && Process.SoundChannelLoopIds[index] == sound && (Process.SoundChannelBaseFrequencies[index] != description.SampleRate || Process.SoundChannelPans[index] != pan || Process.SoundChannelPanFades[index] is not null))
             {
                 throw new NotSupportedException("FFVII reused looping sound requires its current native playback-status provider.");
             }
-            if (description.Streamed)
+            if (description.Streamed && !preloadedResident)
             {
-                frequencies[0] = description.SampleRate;
-                loopIds[1] = 0;
+                SetSoundBaseFrequency(0, description.SampleRate);
+                ReleaseNativeSoundBuffer(2);
                 if (!stopStream)
                 {
-                    loopIds[soundChannel - 1] = 0;
+                    ReleaseNativeSoundBuffer(soundChannel);
                 }
+                return;
             }
-            else
+            if (reusedLoop != true)
             {
-                if (reusedLoop != true)
+                if (Process.SoundChannelBufferPans[index]?.Sample != sound)
                 {
                     Ff7SoundBufferPanState?[] buffers = (Ff7SoundBufferPanState?[])Process.SoundChannelBufferPans.Clone();
-                    if (buffers[soundChannel - 1]?.Sample != sound)
-                    {
-                        buffers[soundChannel - 1] = new(sound, 64);
-                        Process = Process with { SoundChannelBufferPans = buffers };
-                    }
-                    frequencies[soundChannel - 1] = description.SampleRate;
-                    SetSoundPan(soundChannel, 0, pan);
+                    buffers[index] = new(sound, 64);
+                    Process = Process with { SoundChannelBufferPans = buffers };
                 }
-                loopIds[soundChannel - 1] = description.Loop ? sound : 0;
+                SetSoundBaseFrequency(index, description.SampleRate);
+                SetSoundPan(soundChannel, 0, pan);
             }
+            loopId = description.Loop ? sound : 0;
+        }
+        if (Process.SoundChannelLoopIds[index] != loopId)
+        {
+            int[] loopIds = (int[])Process.SoundChannelLoopIds.Clone();
+            loopIds[index] = loopId;
+            Process = Process with { SoundChannelLoopIds = loopIds };
+        }
+    }
+
+    private void SetSoundBaseFrequency(int index, int rate)
+    {
+        if (Process.SoundChannelBaseFrequencies[index] != rate)
+        {
+            int[] frequencies = (int[])Process.SoundChannelBaseFrequencies.Clone();
+            frequencies[index] = rate;
             Process = Process with { SoundChannelBaseFrequencies = frequencies };
         }
-        Process = Process with { SoundChannelLoopIds = loopIds };
     }
 
     private void SetMusicVolumeFade(byte duration, byte initial, byte target)

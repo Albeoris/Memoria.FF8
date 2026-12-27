@@ -35,10 +35,18 @@ public sealed record Ff7BattleSoundReceipt(long Sequence, ushort Sound, byte Pan
     public int? ReleaseQueueBank { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool PlayCached { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff7BattleSoundRouting Routing { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool StopStream => Channel == 1 && Routing == Ff7BattleSoundRouting.Single;
 
     internal bool IsValidRequest()
     {
-        if (Channel is < 1 or > 5 || !RawPan && Pan > 127)
+        if (Channel is < 1 or > 5 || !RawPan && Pan > 127 || Routing > Ff7BattleSoundRouting.PreloadedChannel)
+        {
+            return false;
+        }
+        if (Routing != Ff7BattleSoundRouting.Single && (PlayCached || ChannelGain.HasValue || ReleaseQueueBank.HasValue))
         {
             return false;
         }
@@ -54,7 +62,7 @@ public sealed record Ff7BattleSoundReceipt(long Sequence, ushort Sound, byte Pan
     }
 }
 
-public sealed record Ff7BattleSoundUpdate(Ff7BattleSoundState State, IReadOnlyList<Ff7BattleSoundReceipt> Sounds);
+public readonly record struct Ff7BattleSoundUpdate(Ff7BattleSoundState State, IReadOnlyList<Ff7BattleSoundReceipt> Sounds);
 
 public static class Ff7NativeBattleSound
 {
@@ -74,10 +82,10 @@ public static class Ff7NativeBattleSound
         return state.EscapePlayed ? new(state, []) : Emit(state with { EscapePlayed = true }, 0x185, 64);
     }
 
-    public static Ff7BattleSoundUpdate Emit(Ff7BattleSoundState state, ushort sound, byte pan, int channel = 1, bool playCached = false)
+    public static Ff7BattleSoundUpdate Emit(Ff7BattleSoundState state, ushort sound, byte pan, int channel = 1, bool playCached = false, Ff7BattleSoundRouting routing = default)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pan, (byte)127);
-        return EmitCore(state, sound, pan, channel, false, playCached);
+        return EmitCore(state, sound, pan, channel, false, playCached, routing);
     }
 
     internal static Ff7BattleSoundUpdate Emit(Ff7BattleSoundState state, ReadOnlySpan<Ff7BattleSummonSound> frame)
@@ -90,33 +98,33 @@ public static class Ff7NativeBattleSound
             sequence = checked(sequence + 1);
             requests[i] = cue.ReleaseBank is int bank
                 ? new(sequence, cue.Sound, 64) { ReleaseQueueBank = bank }
-                : new(sequence, cue.Sound, 64, Math.Max(1, cue.Channel)) { PlayCached = cue.Channel == 0 };
+                : new(sequence, cue.Sound, 64, Math.Max(1, cue.Channel)) { PlayCached = cue.Channel == 0, Routing = cue.Channel == 0 ? default : Ff7BattleSoundRouting.PreloadedChannel };
         }
         return new(state with { Sequence = sequence }, requests);
     }
 
-    public static Ff7BattleSoundUpdate EmitRawPan(Ff7BattleSoundState state, ushort sound, byte pan, int channel, bool playCached = false) => EmitCore(state, sound, pan, channel, true, playCached);
+    public static Ff7BattleSoundUpdate EmitRawPan(Ff7BattleSoundState state, ushort sound, byte pan, int channel, bool playCached = false, Ff7BattleSoundRouting routing = default) => EmitCore(state, sound, pan, channel, true, playCached, routing);
 
     public static Ff7BattleSoundUpdate Release(Ff7BattleSoundState state, ushort sound, int queueBank)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(queueBank);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(queueBank, 15);
         long sequence = checked(state.Sequence + 1);
-        return new(state with { Sequence = sequence }, [new(sequence, sound, 64) { ReleaseQueueBank = queueBank }]);
+        return new(state with { Sequence = sequence }, new Ff7BattleSoundReceipt[] { new(sequence, sound, 64) { ReleaseQueueBank = queueBank } });
     }
 
     public static Ff7BattleSoundUpdate SetChannelGain(Ff7BattleSoundState state, int channel, byte gain, byte duration = 0)
     {
         ValidateChannel(channel);
         long sequence = checked(state.Sequence + 1);
-        return new(state with { Sequence = sequence }, [new(sequence, 0, 64, channel) { ChannelGain = Math.Min(gain, (byte)127), ChannelGainDuration = duration }]);
+        return new(state with { Sequence = sequence }, new Ff7BattleSoundReceipt[] { new(sequence, 0, 64, channel) { ChannelGain = Math.Min(gain, (byte)127), ChannelGainDuration = duration } });
     }
 
-    private static Ff7BattleSoundUpdate EmitCore(Ff7BattleSoundState state, ushort sound, byte pan, int channel, bool rawPan, bool playCached)
+    private static Ff7BattleSoundUpdate EmitCore(Ff7BattleSoundState state, ushort sound, byte pan, int channel, bool rawPan, bool playCached, Ff7BattleSoundRouting routing)
     {
         ValidateChannel(channel);
         long sequence = checked(state.Sequence + 1);
-        return new(state with { Sequence = sequence }, [new(sequence, sound, pan, channel, rawPan) { PlayCached = playCached }]);
+        return new(state with { Sequence = sequence }, new Ff7BattleSoundReceipt[] { new(sequence, sound, pan, channel, rawPan) { PlayCached = playCached, Routing = routing } });
     }
 
     private static void ValidateChannel(int channel)

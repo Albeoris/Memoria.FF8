@@ -50,8 +50,8 @@ public static partial class Ff7BattlePrimaryEffects
         {
             anchor = Ff7BattleBraverPoint.At(context.JointPoint?.Invoke(source, 0) ?? throw new InvalidOperationException("FFVII Howling Moon requires a source joint."));
             radius = Math.Min(1900, context.UnscaledRadius(source) + 384);
-            pass.PositionedSounds.Add(new(296, -1, 64, Point: anchor));
-            pass.PositionedSounds.Add(new(426, -1, 64, Channel: 2, Point: anchor, PlayCached: true));
+            pass.PositionedSounds.Add(new(296, -1, 64, Point: anchor, Routing: Ff7BattleSoundRouting.DirectChannel));
+            pass.PositionedSounds.Add(new(426, -1, 64, Channel: 2, Point: anchor, Routing: Ff7BattleSoundRouting.PreloadedChannel));
         }
         if (age is 2 or >= 58 and <= 60)
         {

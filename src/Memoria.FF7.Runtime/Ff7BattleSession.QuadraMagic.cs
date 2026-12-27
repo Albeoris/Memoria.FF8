@@ -14,11 +14,21 @@ public sealed partial class Ff7BattleSession
         return profile.QuadraMagicUses == 0 ? 0 : actor.QuadraMagicUses?.GetValueOrDefault(profile.Argument, profile.QuadraMagicUses) ?? profile.QuadraMagicUses;
     }
 
+    private static bool CanUseQuadraMagic(Ff7BattleQueuedCommand command)
+    {
+        return !command.GuestAttack && command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon &&
+            (command.Priority >= 5 || command.EquipmentReaction is not null || command.MimeSource is not null);
+    }
+
     private Ff7BattleQueuedCommand PrepareQuadraMagic(Ff7BattleQueuedCommand command, Ff7BattleActorState actor)
     {
-        if (command.QuadraMagic is not null || command.Priority < 5 || command.GuestAttack || command.TargetMask == 0)
+        if (command.QuadraMagic is not null || command.TargetMask == 0 || !CanUseQuadraMagic(command))
         {
             return command;
+        }
+        if (command.MimeSource is { } original)
+        {
+            return original.QuadraMagicCasts > 0 ? command with { QuadraMagic = new(original.QuadraMagicCasts, command.TargetMask) } : command;
         }
         Ff7LinkedCommandEffect profile = QuadraMagicProfile(command.ActorSlot, command.CommandId, command.Argument);
         return QuadraMagicUses(actor, profile) > 0 ? command with { QuadraMagic = new(profile.QuadraMagicCasts, command.TargetMask) } : command;
@@ -26,7 +36,7 @@ public sealed partial class Ff7BattleSession
 
     private Dictionary<byte, int>? SpendQuadraMagicUse(Ff7BattleQueuedCommand command, Ff7BattleActorState actor)
     {
-        if (command.QuadraMagic is not { Followup: false })
+        if (command.QuadraMagic is not { Followup: false } || command.MimeSource is not null)
         {
             return actor.QuadraMagicUses;
         }
@@ -83,12 +93,12 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (action.ActorSlot is < 0 or >= 3 || guestEquipmentSlots.Contains(action.ActorSlot) || action.GuestAttack || action.Priority < 5 || series.InitialTargets is 0 or > 0x3FF || series.Remaining < 1)
+        if (action.ActorSlot is < 0 or >= 3 || guestEquipmentSlots.Contains(action.ActorSlot) || !CanUseQuadraMagic(action) || series.InitialTargets is 0 or > 0x3FF || series.Remaining < 1)
         {
             throw new InvalidDataException("FFVII Quadra Magic has an invalid battle action owner.");
         }
-        Ff7LinkedCommandEffect entry = Ff7NativeLinkedCommandEffects.ActionEntry(party[action.ActorSlot]!.Value.LinkedCommandEffects, action.CommandId, action.Argument);
-        if (series.Remaining > entry.QuadraMagicCasts || series.Followup != (series.Remaining < entry.QuadraMagicCasts) || snapshot.Actors.Single(actor => actor.Actor.Slot == action.ActorSlot).QuadraMagicUses?.ContainsKey(entry.Argument) != true)
+        int casts = action.MimeSource?.QuadraMagicCasts ?? Ff7NativeLinkedCommandEffects.ActionEntry(party[action.ActorSlot]!.Value.LinkedCommandEffects, action.CommandId, action.Argument).QuadraMagicCasts;
+        if (series.Remaining > casts || series.Followup != (series.Remaining < casts) || action.MimeSource is null && snapshot.Actors.Single(actor => actor.Actor.Slot == action.ActorSlot).QuadraMagicUses?.ContainsKey((byte)action.Argument) != true)
         {
             throw new InvalidDataException("FFVII Quadra Magic has an invalid remaining cast count.");
         }

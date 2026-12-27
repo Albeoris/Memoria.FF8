@@ -142,7 +142,7 @@ public static partial class Ff7BattlePrimaryEffects
                 Play(41);
                 break;
             case 20:
-                Play(740);
+                Play(740, routing: Ff7BattleSoundRouting.Single);
                 Play(503);
                 Play(676, 2);
                 break;
@@ -153,23 +153,23 @@ public static partial class Ff7BattlePrimaryEffects
                 Play(680);
                 break;
             case 235:
-                Play(306, 2);
+                PlayPreloaded(306, 2);
                 break;
             case 325:
                 Play(652, 3);
                 break;
             case 340:
-                Play(306);
+                PlayPreloaded(306);
                 break;
             case 440:
-                Play(304);
+                PlayPreloaded(304);
                 break;
             case 480:
-                Play(741);
+                Play(741, routing: Ff7BattleSoundRouting.Single);
                 break;
             case 510:
             case 655:
-                Play(437);
+                PlayPreloaded(437);
                 break;
             case 530:
                 Play(657);
@@ -180,41 +180,46 @@ public static partial class Ff7BattlePrimaryEffects
             case 685:
             case 690:
             case 695:
-                Play(250);
+                PlayPreloaded(250);
                 break;
             case 710:
                 Play(279);
                 Play(115, 2);
                 break;
             case 780:
-                Play(163, 3);
+                PlayPreloaded(163, 3);
                 break;
             case 810:
-                Play(130);
+                PlayPreloaded(130);
                 break;
             case 870:
-                Play(572);
+                PlayPreloaded(572);
                 break;
             case 960:
-                Play(393);
+                PlayPreloaded(393);
                 break;
             case 990:
-                Play(383);
+                PlayPreloaded(383);
                 break;
             case 1020:
-                Play(386);
-                Play(743, 2);
+                PlayPreloaded(386);
+                PlayPreloaded(743, 2);
                 break;
             case 1647:
                 Play(0, 2);
-                Play(742);
+                Play(742, routing: Ff7BattleSoundRouting.Single);
                 Play(688, 2);
                 break;
         }
 
-        void Play(ushort sound, int channel = 1)
+        void PlayPreloaded(ushort sound, int channel = 1)
         {
-            pass.PositionedSounds.Add(new(sound, -1, 64, Channel: channel));
+            Play(sound, channel, Ff7BattleSoundRouting.PreloadedChannel);
+        }
+
+        void Play(ushort sound, int channel = 1, Ff7BattleSoundRouting routing = Ff7BattleSoundRouting.DirectChannel)
+        {
+            pass.PositionedSounds.Add(new(sound, -1, 64, Channel: channel, Routing: routing));
         }
     }
 }

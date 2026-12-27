@@ -368,8 +368,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattlePrimaryState primary = Ff7BattlePrimaryEffects.ScheduleTwinFlame(EnsurePrimaryEffects(), source, targets, selector, JointPoint(source, 0), TargetMaskCenter(targets));
         if (selector == 0x61)
         {
-            EmitPrimaryPositionedSound(new(0, -1, SoundMaskPan(targets), PlayCached: true));
-            return StartTargetEffect(action, primary);
+            return StartCachedPair(action, primary, 478, 506, SoundMaskPan(targets));
         }
         return StartTargetEffect(action, primary, 478);
     }

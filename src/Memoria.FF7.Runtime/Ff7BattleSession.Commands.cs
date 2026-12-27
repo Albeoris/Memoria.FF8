@@ -777,7 +777,7 @@ public sealed partial class Ff7BattleSession
                 state = state with { LuckySevensMessageUntil = Tick + LuckySevensMessageFrames * LogicUpdatesPerPresentation };
             }
             QueueLuckySevens();
-            RememberMimeAction(IsCaitSlots(active.Command) ? active.Command : command);
+            RememberMimeAction(IsCaitSlots(active.Command) ? active.Command : command, cast.MpTurboLevel);
             if (animations is not null && (command.CommandId is (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.FourCut || IsTifaStrike(command)) && capturedDamageContacts is { Count: > 1 } strikes)
             {
                 active = active with { RemainingStrikes = [.. strikes.Skip(1)] };
@@ -1298,10 +1298,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (command.MimeSource is null)
-        {
-            command = PrepareQuadraMagic(command, source);
-        }
+        command = PrepareQuadraMagic(command, source);
         Ff7BattleDamageAction action = record is null ? ReadWeaponCommandDamage((Ff7BattleCommand)command.CommandId, party[slot]!.Value.Attack) : Ff7BattleDamageAction.FromAttack(record);
         if (record == null && source.VisitorGauge is { Active: true } weaponGauge && visitors[slot].Gauge?.WeaponPower is { } power)
         {

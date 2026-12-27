@@ -35,6 +35,18 @@ internal static class NativeSuperNovaTests
             Check(state.ImpactTargets == (time == 1677 ? 7 : 0), $"Super Nova contact at {time}.");
             draws += state.Draws.Count;
             sounds += state.PositionedSounds.Count;
+            if (time == 20)
+            {
+                Check(state.PositionedSounds is [{ Sound: 740, Routing: Ff7BattleSoundRouting.Single }, { Sound: 503, Routing: Ff7BattleSoundRouting.DirectChannel }, { Sound: 676, Channel: 2, Routing: Ff7BattleSoundRouting.DirectChannel }], "Super Nova mixed up the stream and both numbered channels.");
+            }
+            if (time is 510 or 655)
+            {
+                Check(state.PositionedSounds is [{ Sound: 437, Channel: 1, Routing: Ff7BattleSoundRouting.PreloadedChannel }], "Super Nova must duplicate the loaded buffer without cutting the stream.");
+            }
+            if (time == 1647)
+            {
+                Check(state.PositionedSounds is [{ Sound: 0, Channel: 2 }, { Sound: 742, Routing: Ff7BattleSoundRouting.Single }, { Sound: 688, Channel: 2, Routing: Ff7BattleSoundRouting.DirectChannel }], "Super Nova changed its final stop and stream ordering.");
+            }
             if (time == 1636)
             {
                 Check(state.ActorWrites.Count == 3 && state.ActorWrites[2].WorldZ == 1200, "Super Nova failed to restore party placements.");

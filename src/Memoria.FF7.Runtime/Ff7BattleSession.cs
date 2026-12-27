@@ -431,10 +431,7 @@ public sealed partial class Ff7BattleSession
         {
             InvokeAi(actor.Actor.Slot, 0);
         }
-        foreach (SceneBattleEnemy enemy in Data.Enemies)
-        {
-            InvokeAi(enemy.FormationSlot + 4, 0);
-        }
+        InitializeNativeEnemyAi();
         FlushFormationAi();
         RefreshNativeAiMasks();
         Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
@@ -1064,7 +1061,7 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleAiActor[] actors = ActiveAiActors();
         Ff7BattleAiMasks masks = state.AiMasks!.Value;
-        Ff7BattleAiContext context = new(slot, actors, masks.Targetable, masks.KnockedOut, masks.ExcludedOpponents, callback, GlobalMemory: state.AiGlobalMemory, SaveBank1: state.AiSaveBank1);
+        Ff7BattleAiContext context = new(slot, actors, masks.Targetable, masks.KnockedOut, masks.ExcludedOpponents, callback, GlobalMemory: state.AiGlobalMemory, SaveBank1: state.AiSaveBank1) { TurnEligibleMask = masks.TurnEligible };
         if (slot < 3)
         {
             context = context with { ScriptIdentity = Ff7KernelBattleAi.ResolveIdentity(actor.Identity, state.PartyAiAliases!) };

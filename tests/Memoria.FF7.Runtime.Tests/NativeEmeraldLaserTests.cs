@@ -60,11 +60,11 @@ internal static class NativeEmeraldLaserTests
             Check(state.HasCallbacks == (tick < 41) && state.ImpactTargets == (tick == 26 ? 0x10 : 0), $"Emerald Laser changed timing at {tick}.");
             if (tick == 7)
             {
-                Check(state.PositionedSounds.Single() is { Sound: 577, Channel: 1, Point.Z: 6200 }, "Emerald Laser lost the caster sound.");
+                Check(state.PositionedSounds.Single() is { Sound: 577, Channel: 1, Point.Z: 6200, Routing: Ff7BattleSoundRouting.PreloadedChannel }, "Emerald Laser lost the preloaded caster sound.");
             }
             if (tick == 16)
             {
-                Check(state.PositionedSounds is [{ Sound: 466, Channel: 2, Point.Z: 7400 }, { Sound: 466, Channel: 3, Point.Z: 7400 }], "Emerald Laser changed the impact channels.");
+                Check(state.PositionedSounds is [{ Sound: 466, Channel: 2, Point.Z: 7400, Routing: Ff7BattleSoundRouting.PreloadedChannel }, { Sound: 466, Channel: 3, Point.Z: 7400, Routing: Ff7BattleSoundRouting.PreloadedChannel }], "Emerald Laser changed the impact channels.");
                 state = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
             }
             if (tick == 40)

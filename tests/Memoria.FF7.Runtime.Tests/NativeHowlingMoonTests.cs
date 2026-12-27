@@ -20,6 +20,10 @@ internal static class NativeHowlingMoonTests
             Check(state.HasOwner(17) == (tick < 76) && state.ImpactTargets == (tick == 65 ? 1 : 0), $"Howling Moon lifetime or contact changed at {tick}.");
             Check(state.StageRed == (tick < 70 ? 64 : 0) && state.StageTransparency == Math.Max(0, Math.Min(8, Math.Min(tick, 70 - tick))) * 256, $"Howling Moon stage tint changed at {tick}.");
             Check(state.PositionedSounds.Count == (tick == 0 ? 2 : tick == 70 ? 1 : 0) && state.SoundReleases.Count == (tick == 70 ? 1 : 0), $"Howling Moon sound timing changed at {tick}.");
+            if (tick == 0)
+            {
+                Check(state.PositionedSounds is [{ Sound: 296, Channel: 1, Routing: Ff7BattleSoundRouting.DirectChannel }, { Sound: 426, Channel: 2, PlayCached: false, Routing: Ff7BattleSoundRouting.PreloadedChannel }], "Howling Moon must play 426 on its own physical channel.");
+            }
             if (tick == 59)
             {
                 state = JsonSerializer.Deserialize<Ff7BattlePrimaryState>(JsonSerializer.SerializeToUtf8Bytes(state))!;
@@ -72,7 +76,7 @@ internal static class NativeHowlingMoonTests
             {
                 byte pan = Ff7NativeBattleSound.ProjectPointPan(battle.RenderCameraOutput, controller.Anchor!.Position);
                 var requests = battle.Capture().SoundRequests;
-                Check(battle.Action is { Animation: 0x40, Command.TargetMask: 1 } && requests.Any(sound => sound.Sound == 296 && sound.Pan == pan) && requests.Any(sound => sound.Sound == 426 && sound.Pan == pan && sound.PlayCached), "Howling Moon lost its self-target animation or opening sound pair.");
+                Check(battle.Action is { Animation: 0x40, Command.TargetMask: 1 } && requests.Any(sound => sound.Sound == 296 && sound.Pan == pan) && requests.Any(sound => sound is { Sound: 426, Channel: 2, PlayCached: false } && sound.Pan == pan), "Howling Moon lost its self-target animation or opening sound pair.");
                 sounds++;
             }
             if (state.SoundReleases.Any(release => release.Sound == 426))

@@ -1,3 +1,5 @@
+using Memoria.FF7.Formats;
+
 namespace Memoria.FF7.Runtime;
 
 public sealed record Ff7NativeSoundRequest(int Channel, int Sound, int Pan = 64, bool StopStream = false);
@@ -40,30 +42,34 @@ public sealed partial class Ff7FieldHost
     public int PrepareBattleSoundPlayback(Ff7BattleSoundReceipt receipt, bool streamed)
     {
         ArgumentNullException.ThrowIfNull(receipt);
-        if (receipt.Channel is < 1 or > 5 || receipt.Sound is < 1 or > 750 || !receipt.RawPan && receipt.Pan > 127)
+        if (!receipt.IsValidRequest() || receipt.Sound > 750 || receipt.PlayCached || receipt.ChannelGain.HasValue || receipt.ReleaseQueueBank.HasValue || streamed && receipt.Sound == 0)
         {
             throw new InvalidDataException("The native battle sound request is invalid.");
         }
 
-        Ff7NativeSoundRequest request = new(receipt.Channel, receipt.Sound, receipt.Pan, StopStream: true);
-        ApplyNativeSoundStartState(request.Channel, request.Sound, (byte)request.Pan, request.StopStream);
+        ApplyNativeSoundStartState(receipt.Channel, receipt.Sound, receipt.Pan, receipt.StopStream, !streamed && receipt.Routing == Ff7BattleSoundRouting.PreloadedChannel);
         if (!streamed)
         {
-            AcknowledgeNativeSoundRestart(request.Channel);
+            AcknowledgeNativeSoundRestart(receipt.Channel);
         }
-        return ResolveNativeSoundPlaybackPan(request, streamed);
+        return ResolveNativeSoundPlaybackPan(receipt.Channel, receipt.Pan, streamed);
     }
 
     public int ResolveNativeSoundPlaybackPan(Ff7NativeSoundRequest request, bool streamed)
     {
-        if (request.Channel is < 1 or > 5 || request.Pan is < 0 or > 255)
+        return ResolveNativeSoundPlaybackPan(request.Channel, request.Pan, streamed);
+    }
+
+    private int ResolveNativeSoundPlaybackPan(int channel, int pan, bool streamed)
+    {
+        if (channel is < 1 or > 5 || pan is < 0 or > 255)
         {
             throw new InvalidDataException("The native module sound pan request is invalid.");
         }
-        if (streamed && request.Pan > 127)
+        if (streamed && pan > 127)
         {
             throw new NotSupportedException("FFVII streamed sound panning exceeds the admitted native table.");
         }
-        return streamed ? request.Pan : Process.SoundChannelBufferPans[request.Channel - 1]?.Pan ?? Process.SoundChannelPans[request.Channel - 1];
+        return streamed ? pan : Process.SoundChannelBufferPans[channel - 1]?.Pan ?? Process.SoundChannelPans[channel - 1];
     }
 }

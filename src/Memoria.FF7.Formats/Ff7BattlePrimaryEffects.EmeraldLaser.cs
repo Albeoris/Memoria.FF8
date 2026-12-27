@@ -53,7 +53,7 @@ public static partial class Ff7BattlePrimaryEffects
         }
         if (age == 7)
         {
-            pass.PositionedSounds.Add(new(577, -1, 64, Point: source));
+            pass.PositionedSounds.Add(new(577, -1, 64, Point: source, Routing: Ff7BattleSoundRouting.PreloadedChannel));
         }
         if (age == 16)
         {
@@ -65,8 +65,8 @@ public static partial class Ff7BattlePrimaryEffects
                 int scale = 9280 * (random() % 2560 + 3072) >> 12;
                 pass.Allocate(new Ff7BattlePrimaryEmeraldLaserParticle(new(x, y, z), scale, random() % 6, controller.Gold) { Owner = owner });
             }
-            pass.PositionedSounds.Add(new(466, -1, 64, Channel: 2, Point: end));
-            pass.PositionedSounds.Add(new(466, -1, 64, Channel: 3, Point: end));
+            pass.PositionedSounds.Add(new(466, -1, 64, Channel: 2, Point: end, Routing: Ff7BattleSoundRouting.PreloadedChannel));
+            pass.PositionedSounds.Add(new(466, -1, 64, Channel: 3, Point: end, Routing: Ff7BattleSoundRouting.PreloadedChannel));
         }
         if (age is >= 18 and <= 21)
         {

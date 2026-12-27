@@ -17,7 +17,7 @@ public readonly record struct Ff7LinkedCommandEffect(byte Command, byte Argument
 {
     public int QuadraMagicCopies { get; init; }
     public int QuadraMagicUses { get; init; }
-    public int QuadraMagicCasts => QuadraMagicCopies == 0 ? 0 : Math.Min(8, 3 + QuadraMagicCopies);
+    public int QuadraMagicCasts => QuadraMagicUses == 0 || QuadraMagicCopies == 0 ? 0 : Math.Min(8, 3 + QuadraMagicCopies);
 }
 
 public static class Ff7NativeLinkedCommandEffects
@@ -115,7 +115,8 @@ public static class Ff7NativeLinkedCommandEffects
             {
                 Effects = existing.Effects | effect,
                 QuadraMagicCopies = existing.QuadraMagicCopies + (quadraRank == 0 ? 0 : 1),
-                QuadraMagicUses = existing.QuadraMagicUses + quadraRank
+                // The native menu retains the copies but clears both direct and Master charges for Escape and Knights of Round.
+                QuadraMagicUses = argument is 0x19 or 0x47 ? 0 : existing.QuadraMagicUses + quadraRank
             };
         }
     }
@@ -125,8 +126,9 @@ public static class Ff7NativeLinkedCommandEffects
     public static Ff7LinkedCommandEffect ActionEntry(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
     {
         int ability = command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon ? argument : 0;
-        foreach (Ff7LinkedCommandEffect effect in effects)
+        for (int index = 0; index < effects.Count; index++)
         {
+            Ff7LinkedCommandEffect effect = effects[index];
             if (effect.Command == command && effect.Argument == ability)
             {
                 return effect;

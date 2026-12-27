@@ -8,11 +8,10 @@ namespace Memoria.FF8;
 /// <summary>Native resident channels, the global streamed owner and separately owned direct cached SFX buffers.</summary>
 internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : IDisposable
 {
-    private readonly Dictionary<int, Voice> voices = [];
-    private readonly Dictionary<int, Voice> cachedVoices = [];
+    private readonly Dictionary<int, Voice>[] owners = [[], []];
+    private Dictionary<int, Voice> Voices => owners[0];
+    private Dictionary<int, Voice> CachedVoices => owners[1];
     private double tempo = 1;
-
-    private IEnumerable<Voice> AllVoices => voices.Values.Concat(cachedVoices.Values);
 
     public static (int Start, int End) ConvertLoopBounds(Ff7SoundSample sample, int outputRate, int outputChannels)
     {
@@ -58,19 +57,19 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
             }
         }
         int owner = stream ? 0 : channel;
-        if (resume is null && !stream && loop && sampleIndex >= 0 && voices.TryGetValue(owner, out Voice? active) && active.Sample == sampleIndex && active.Loop && active.IsPlaying)
+        if (resume is null && !stream && loop && sampleIndex >= 0 && Voices.TryGetValue(owner, out Voice? active) && active.Sample == sampleIndex && active.Loop && active.IsPlaying)
         {
             return;
         }
         Stop(owner);
         Voice voice = new(output, pcm, rate, channels, pan, gain, sampleIndex, loop, loopStart, loopEnd, fingerprint, resume, nativeVolume, nativeSampleRate == 0 ? rate : nativeSampleRate, nativePitch, nativeLoopDelaySeconds, elapsedSeconds, nativePanVersion, nativeFrequencyVersion, nativeGainVersion);
         voice.SetTempo(tempo);
-        voices.Add(owner, voice);
+        Voices.Add(owner, voice);
     }
 
     public Ff7SoundVoicePosition[] Capture(int queuedFrames)
     {
-        return voices.OrderBy(pair => pair.Key).Select(pair => pair.Value.Capture(pair.Key, queuedFrames)).Concat(cachedVoices.OrderBy(pair => pair.Key).Select(pair => pair.Value.Capture(0, queuedFrames) is { } position ? position with { Cached = true } : null)).Where(position => position is not null).Select(position => position!).ToArray();
+        return Voices.OrderBy(pair => pair.Key).Select(pair => pair.Value.Capture(pair.Key, queuedFrames)).Concat(CachedVoices.OrderBy(pair => pair.Key).Select(pair => pair.Value.Capture(0, queuedFrames) is { } position ? position with { Cached = true } : null)).Where(position => position is not null).Select(position => position!).ToArray();
     }
 
     public void PlayCached(PcmAudioOutput output, byte[] pcm, int rate, int channels, int pan, int gain, int sampleIndex, bool loop = false, int loopStart = 0, int loopEnd = 0, string fingerprint = "", Ff7SoundVoicePosition? resume = null, int nativeVolume = 127, int nativeSampleRate = 0, double? nativeLoopDelaySeconds = null)
@@ -83,7 +82,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         ReleaseCached(sampleIndex);
         Voice voice = new(output, pcm, rate, channels, pan, gain, sampleIndex, loop, loopStart, loopEnd, fingerprint, resume, nativeVolume, nativeSampleRate == 0 ? rate : nativeSampleRate, 0, nativeLoopDelaySeconds, elapsedSeconds, 0, 0, 0);
         voice.SetTempo(tempo);
-        cachedVoices.Add(sampleIndex, voice);
+        CachedVoices.Add(sampleIndex, voice);
     }
 
     public void ReleaseCached(int sampleIndex)
@@ -92,7 +91,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         {
             throw new ArgumentOutOfRangeException(nameof(sampleIndex));
         }
-        if (cachedVoices.Remove(sampleIndex, out Voice? voice))
+        if (CachedVoices.Remove(sampleIndex, out Voice? voice))
         {
             voice.Dispose();
         }
@@ -119,29 +118,28 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
 
     public void RetireFinished(bool paused, double? loopElapsedSeconds = null)
     {
-        foreach (var pair in voices.ToArray())
+        foreach (Dictionary<int, Voice> owner in owners)
         {
-            pair.Value.Update(loopElapsedSeconds);
-            if (!paused && !pair.Value.Loop && !pair.Value.IsPlaying)
+            foreach ((int key, Voice voice) in owner)
             {
-                Stop(pair.Key);
-            }
-        }
-        foreach (var pair in cachedVoices.ToArray())
-        {
-            pair.Value.Update(loopElapsedSeconds);
-            if (!paused && !pair.Value.Loop && !pair.Value.IsPlaying)
-            {
-                ReleaseCached(pair.Key);
+                voice.Update(loopElapsedSeconds);
+                if (!paused && !voice.Loop && !voice.IsPlaying)
+                {
+                    owner.Remove(key);
+                    voice.Dispose();
+                }
             }
         }
     }
 
     public void Pause(bool paused)
     {
-        foreach (Voice voice in AllVoices)
+        foreach (Dictionary<int, Voice> owner in owners)
         {
-            voice.Pause(paused);
+            foreach (Voice voice in owner.Values)
+            {
+                voice.Pause(paused);
+            }
         }
     }
 
@@ -156,9 +154,12 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
             return;
         }
         tempo = speed;
-        foreach (Voice voice in AllVoices)
+        foreach (Dictionary<int, Voice> owner in owners)
         {
-            voice.SetTempo(speed);
+            foreach (Voice voice in owner.Values)
+            {
+                voice.SetTempo(speed);
+            }
         }
     }
 
@@ -188,12 +189,25 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
 
     public double NextHandoffSeconds()
     {
-        return AllVoices.Select(voice => voice.HandoffRemainingSeconds).DefaultIfEmpty(double.PositiveInfinity).Min();
+        double remaining = double.PositiveInfinity;
+        foreach (Dictionary<int, Voice> owner in owners)
+        {
+            foreach (Voice voice in owner.Values)
+            {
+                remaining = Math.Min(remaining, voice.HandoffRemainingSeconds);
+            }
+        }
+        return remaining;
     }
 
     public bool IsLoopPlaying(int channel, int sample)
     {
-        return voices.TryGetValue(channel, out Voice? voice) && voice.Sample == sample && voice.Loop && voice.IsPlaying;
+        return Voices.TryGetValue(channel, out Voice? voice) && voice.Sample == sample && voice.Loop && voice.IsPlaying;
+    }
+
+    public bool CanLoadResident(int channel, int sample, bool paused)
+    {
+        return !Voices.TryGetValue(0, out Voice? stream) || !paused && !stream.IsPlaying || CachedVoices.ContainsKey(sample) || Voices.TryGetValue(channel, out Voice? voice) && voice.Sample == sample;
     }
 
     public void SetNativeFrequency(int channel, int frequency)
@@ -202,11 +216,11 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         {
             return;
         }
-        if (voices.TryGetValue(channel, out Voice? resident))
+        if (Voices.TryGetValue(channel, out Voice? resident))
         {
             resident.SetPrimaryFrequency(frequency);
         }
-        if (channel == 1 && voices.TryGetValue(0, out Voice? stream))
+        if (channel == 1 && Voices.TryGetValue(0, out Voice? stream))
         {
             stream.SetPrimaryFrequency(frequency);
         }
@@ -218,11 +232,11 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         {
             throw new ArgumentOutOfRangeException(nameof(channel));
         }
-        if (voices.TryGetValue(channel, out Voice? voice))
+        if (Voices.TryGetValue(channel, out Voice? voice))
         {
             voice.SetGain(gain, nativeVolume ?? voice.NativeVolume);
         }
-        if (channel == 1 && voices.TryGetValue(0, out Voice? stream))
+        if (channel == 1 && Voices.TryGetValue(0, out Voice? stream))
         {
             stream.SetGain(gain, nativeVolume ?? stream.NativeVolume);
         }
@@ -234,7 +248,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         {
             throw new InvalidDataException("FFVII frequency publication requires bounded native channel state.");
         }
-        foreach (var pair in voices)
+        foreach (var pair in Voices)
         {
             int index = pair.Key == 0 ? 0 : pair.Key - 1;
             pair.Value.PublishFrequency(frequencies[index], versions[index]);
@@ -247,7 +261,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         {
             throw new InvalidDataException("FFVII pan publication requires bounded native channel state.");
         }
-        foreach (var pair in voices)
+        foreach (var pair in Voices)
         {
             int index = pair.Key == 0 ? 0 : pair.Key - 1;
             pair.Value.PublishPan(table[pans[index]], versions[index]);
@@ -260,7 +274,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         {
             throw new InvalidDataException("FFVII gain publication requires bounded native channel state.");
         }
-        foreach (var pair in voices)
+        foreach (var pair in Voices)
         {
             int index = pair.Key == 0 ? 0 : pair.Key - 1;
             pair.Value.PublishGain(volumes[index], versions[index], outputGain);
@@ -270,21 +284,24 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
     public void RefreshGains(Func<int, int> outputGain)
     {
         ArgumentNullException.ThrowIfNull(outputGain);
-        foreach (Voice voice in AllVoices)
+        foreach (Dictionary<int, Voice> owner in owners)
         {
-            voice.SetGain(outputGain(voice.NativeVolume), voice.NativeVolume);
+            foreach (Voice voice in owner.Values)
+            {
+                voice.SetGain(outputGain(voice.NativeVolume), voice.NativeVolume);
+            }
         }
     }
 
     public void StopAll()
     {
-        foreach (int channel in voices.Keys.ToArray())
+        foreach (Dictionary<int, Voice> owner in owners)
         {
-            Stop(channel);
-        }
-        foreach (int sample in cachedVoices.Keys.ToArray())
-        {
-            ReleaseCached(sample);
+            foreach (Voice voice in owner.Values)
+            {
+                voice.Dispose();
+            }
+            owner.Clear();
         }
     }
 
@@ -295,7 +312,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
 
     private void Stop(int channel)
     {
-        if (voices.Remove(channel, out Voice? voice))
+        if (Voices.Remove(channel, out Voice? voice))
         {
             voice.Dispose();
         }
@@ -344,7 +361,7 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
             int alignment = channels * sizeof(short);
             int position = checked((int)(resume?.PositionFrames ?? 0) * alignment);
             double fractional = resume?.FractionalFrame ?? 0;
-            primary = output.Create(loop ? pcm.AsSpan(0, end).ToArray() : pcm, rate, channels);
+            primary = output.Create(loop && end != pcm.Length ? pcm.AsSpan(0, end).ToArray() : pcm, rate, channels);
             primary.FrequencyRatio(primaryFrequency / (double)nativeRate);
             primary.Pan(pan);
             primary.Volume(gain);
@@ -489,6 +506,10 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
         public void SetGain(int gain, int nativeVolume)
         {
             NativeVolume = nativeVolume;
+            if (primary.GainValue == gain)
+            {
+                return;
+            }
             primary.Volume(gain);
             repeat?.Volume(gain);
         }

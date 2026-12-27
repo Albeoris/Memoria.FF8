@@ -8,6 +8,11 @@ public sealed record Ff7BattleAiCounterPlan(Ff7BattleAiActor Target, ushort Proc
 
 public static class Ff7BattleAiCallbacks
 {
+    internal static ushort ProjectTurnEligible(ushort allocated, ushort targetable, ushort active, ushort knockedOut)
+    {
+        return (ushort)(allocated & ((~knockedOut & 0x00F) | ((active | targetable) & 0x3F0)));
+    }
+
     public static Ff7BattleAiMasks ProjectMasks(IReadOnlyList<Ff7BattleAiActor> actors, ushort specialMode)
     {
         ArgumentNullException.ThrowIfNull(actors);
@@ -69,7 +74,7 @@ public static class Ff7BattleAiCallbacks
 
         public readonly Ff7BattleAiMasks Build()
         {
-            ushort turnEligible = (ushort)(allocated & ((~knockedOut & 0x00F) | ((active | targetable) & 0x3F0)));
+            ushort turnEligible = ProjectTurnEligible(allocated, targetable, active, knockedOut);
             return new(allocated, targetable, active, knockedOut, excluded, turnEligible);
         }
     }

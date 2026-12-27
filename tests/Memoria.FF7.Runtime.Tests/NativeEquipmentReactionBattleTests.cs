@@ -45,6 +45,14 @@ internal static class NativeEquipmentReactionBattleTests
         originGuest.Advance(waitForCommand: true);
         Check(originGuest.Capture().Queue.Slots.All(slot => slot?.Command.EquipmentReaction is null), "A guest was given a dormant resident Sneak Attack.");
 
+        foreach (byte partner in (ReadOnlySpan<byte>)[49, 75])
+        {
+            long normal = OpeningDamage(partner, turbo: false, quadra: false);
+            long boosted = OpeningDamage(partner, turbo: true, quadra: false);
+            Check(normal > 0 && normal == boosted, $"Sneak Attack must pay the MP Turbo price without applying its damage bonus (materia {partner}, damage {normal} and {boosted}).");
+            OpeningDamage(partner, turbo: true, quadra: true);
+        }
+
         Ff7Progress fatal = Equip(0x20, 0x31);
         Ff7EquipmentReaction final = Ff7NativeBattlePlayerStats.Create(fatal.Characters[0], kernel, modifiers).Reactions.Single();
         Ff7BattleSession knockedOut = OpenEnemyImpact(fatal, 1, battle => battle.Capture().Actors[0].FinalAttackUses is not null);
@@ -87,6 +95,54 @@ internal static class NativeEquipmentReactionBattleTests
         Ff7BattleSession Session(Ff7Progress progress, Ff7BattleSnapshot? snapshot = null, IReadOnlySet<int>? guestSlots = null)
         {
             return new(formation, progress, kernel, modifiers, 1, snapshot: snapshot, animations: animations, guestEquipmentSlots: guestSlots);
+        }
+
+        long OpeningDamage(byte partner, bool turbo, bool quadra)
+        {
+            Ff7Progress progress = Equip(31, partner);
+            byte[] record = progress.Characters[0].NativeRecord;
+            record[28] = 4;
+            // Keep the stat modifiers identical by moving the partner outside the support pair.
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(72), 0xFFFFFF00u | 26);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(turbo ? 76 : 88), partner);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(80), 35);
+            BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(quadra ? 84 : 92), partner);
+            Ff7BattleSnapshot start = Session(progress).Capture() with { Intro = new() };
+            start.Random.Indices[start.Random.Stream] = (byte)openingSeed;
+            start.Actors[0] = start.Actors[0] with { Actor = start.Actors[0].Actor with { MagicPoints = 999, MaxMagicPoints = 999 } };
+            for (int index = 1; index < start.Actors.Length; index++)
+            {
+                Ff7BattleActorState enemy = start.Actors[index];
+                start.Actors[index] = enemy with { Actor = enemy.Actor with { HitPoints = 9999, MaxHitPoints = 9999 } };
+            }
+            Ff7BattleSession battle = Session(progress, start);
+            byte ability = kernel[8].Data.Span[partner * 20 + 14];
+            int cost = Cost(ability);
+            int expected = turbo ? cost + cost / 2 + 1 : cost;
+            int casts = 0;
+            for (int tick = 0; tick < 5600; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+                if (battle.Action is { Applied: true, Command: { EquipmentReaction: Ff7EquipmentReactionTrigger.BattleStart, QuadraMagic: { } series } } && series.Remaining == 4 - casts)
+                {
+                    casts++;
+                    if (casts == 2)
+                    {
+                        battle = Session(progress, RoundTrip(battle.Capture()));
+                    }
+                }
+                else if (battle.Action is null && battle.Actors[0].Actor.MagicPoints < 999)
+                {
+                    break;
+                }
+            }
+            Ff7BattleActorState caster = battle.Actors[0];
+            Check(battle.Action is null && caster.Actor.MagicPoints == 999 - expected, "An opening cast must complete and pay its adjusted cost once.");
+            if (quadra)
+            {
+                Check(casts == 4 && caster.QuadraMagicUses?[ability] == 0 && caster.SummonUses?.ContainsKey(ability) != true, "An opening reaction must spend one Quadra charge and retain summon stock through a restored repeat.");
+            }
+            return battle.Actors.Where(actor => actor.Actor.Slot >= 4).Sum(actor => 9999L - actor.Actor.HitPoints);
         }
 
         Ff7Progress Equip(byte support, byte partner = byte.MaxValue)

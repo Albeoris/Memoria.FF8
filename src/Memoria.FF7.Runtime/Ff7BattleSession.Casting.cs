@@ -45,6 +45,7 @@ public sealed partial class Ff7BattleSession
                 {
                     summon = summons[index];
                     record = summon.Attack;
+                    turbo = summon.MpTurboLevel;
                     break;
                 }
             }
@@ -64,7 +65,9 @@ public sealed partial class Ff7BattleSession
                 return false;
             }
         }
-        cast = new(record, summon, vitals.Mp, turbo);
+        // The menu cost includes MP Turbo even for reactions. Only a normal command loads the support byte.
+        byte damageBonus = command.MimeSource?.MpTurboLevel ?? (command.Priority >= 5 ? turbo : (byte)0);
+        cast = new(record, summon, vitals.Mp, damageBonus);
         return true;
     }
 

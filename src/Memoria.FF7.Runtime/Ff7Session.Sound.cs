@@ -11,7 +11,7 @@ public sealed partial class Ff7Session
         if (!nativeSoundDescriptions.TryGetValue(soundId, out Ff7NativeSoundDescription? description))
         {
             Ff7SoundDescription sample = Ff7SoundResources.Describe(installation, checked(soundId - 1));
-            description = new(sample.NativeSampleRate, !sample.Loop && sample.CompressedByteLength > 0x20000, sample.Loop);
+            description = new(sample.NativeSampleRate, Ff7NativeBattleSound.SelectChannel(sample.CompressedByteLength, sample.Loop) == 0, sample.Loop);
             nativeSoundDescriptions.Add(soundId, description);
         }
         return description;

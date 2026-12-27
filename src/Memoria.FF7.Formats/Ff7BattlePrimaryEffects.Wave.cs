@@ -8,7 +8,15 @@ public sealed record Ff7BattleWaveGlobals(Ff7BattleSearchScopeBasis? Basis = nul
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleSearchScopeBasis? WaterBasis { get; init; }
 }
-public sealed record Ff7BattlePrimaryPositionedSound(ushort Sound, int Actor, byte FallbackPan, int Channel = 1, bool RawPan = false, Ff7BattleBraverPoint? Point = null, bool PlayCached = false);
+
+public enum Ff7BattleSoundRouting : byte
+{
+    Single,
+    DirectChannel,
+    PreloadedChannel
+}
+
+public sealed record Ff7BattlePrimaryPositionedSound(ushort Sound, int Actor, byte FallbackPan, int Channel = 1, bool RawPan = false, Ff7BattleBraverPoint? Point = null, bool PlayCached = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] Ff7BattleSoundRouting Routing = default);
 public sealed record Ff7BattlePrimaryWaveController(int Target, Ff7BattleBraverPoint Source, Ff7BattleBraverPoint Destination, short Length, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveOptionalFlash([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Ff7BattleBraverPoint? Source = null) : Ff7BattlePrimaryCallback;
 public sealed record Ff7BattlePrimaryWaveBeam(Ff7BattleBraverPoint Source, short LengthScale, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Water = false) : Ff7BattlePrimaryCallback;

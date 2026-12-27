@@ -12,11 +12,46 @@ internal static class NativeBattleCommandGrantTests
         NativeOrderDedupAndSelectors();
         EnemySkillBitsAndCopies();
         ReplacementsAndCommandUpgrades();
+        QuadraChargeExclusions();
         DoubleCommandGrants();
         VisitorDoubleMagic();
         MalformedResourcesAreRejected();
         OriginalSenseAndManipulate();
         Console.WriteLine("PASS native equipped battle command grants");
+    }
+
+    private static void QuadraChargeExclusions()
+    {
+        byte[] materia = Materia();
+        Set(materia, 0, [1, 2, 3, 4], [0x63], 0x35);
+        Set(materia, 1, [1, 65535, 65535, 65535], [0x19, 0x1A], 0x19);
+        Set(materia, 2, [65535, 65535, 65535, 65535], [0x47], 0x3B);
+        Set(materia, 3, [65535, 65535, 65535, 65535], [], 0x0A);
+        Set(materia, 4, [65535, 65535, 65535, 65535], [], 0x0C);
+        byte[] weapon = new byte[128 * 44];
+        byte[] armor = new byte[32 * 36];
+        ReadOnlySpan<byte> pairs = [6, 7, 2, 3];
+        pairs.CopyTo(weapon.AsSpan(28));
+        pairs.CopyTo(armor.AsSpan(13));
+        KernelSection[] kernel = Enumerable.Range(0, 9).Select(id => new KernelSection((ushort)id, id switch { 5 => weapon, 6 => armor, 8 => materia, _ => Array.Empty<byte>() })).ToArray();
+        Ff7CharacterState actor = Character();
+        Equip(actor, 0, 0, 400);
+        Equip(actor, 1, 1, 100);
+        Equip(actor, 2, 2, 0);
+        Equip(actor, 3, 0, 400);
+        Equip(actor, 12, 0, 0);
+        Equip(actor, 13, 3, 0);
+        Equip(actor, 14, 4, 0);
+        Equip(actor, 15, 0, 0);
+        var links = Ff7NativeLinkedCommandEffects.Read(actor, kernel);
+        Check(links.Count == 70, "Both Master banks must contribute each ability once.");
+        foreach (Ff7LinkedCommandEffect link in links)
+        {
+            bool excluded = link.Argument is 0x19 or 0x47;
+            bool stacked = excluded || link.Argument == 0x1A;
+            Check(link.QuadraMagicCopies == (stacked ? 2 : 1), "Quadra must retain the linked copy count across weapon and armor.");
+            Check(link.QuadraMagicUses == (excluded ? 0 : stacked ? 6 : 1) && link.QuadraMagicCasts == (excluded ? 0 : stacked ? 5 : 4), $"Only Escape and Knights of Round lose their charges after combining all links, ability {link.Argument:X2}.");
+        }
     }
 
     private static void VisitorDoubleMagic()

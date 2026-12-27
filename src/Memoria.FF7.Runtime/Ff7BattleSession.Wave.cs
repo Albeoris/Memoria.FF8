@@ -48,7 +48,7 @@ public sealed partial class Ff7BattleSession
     {
         byte pan = cue.Point is { } point ? SoundPointPan(point.Position) : cue.Actor == -1 ? cue.FallbackPan : Ff7NativeBattleSound.ActorPan(SoundScreenX(cue.Actor));
         Ff7BattleSoundState sounds = state.Sounds ?? Ff7BattleSoundState.Empty;
-        AppendSounds(cue.RawPan ? Ff7NativeBattleSound.EmitRawPan(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached) : Ff7NativeBattleSound.Emit(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached));
+        AppendSounds(cue.RawPan ? Ff7NativeBattleSound.EmitRawPan(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached, cue.Routing) : Ff7NativeBattleSound.Emit(sounds, cue.Sound, pan, cue.Channel, cue.PlayCached, cue.Routing));
     }
 
 }

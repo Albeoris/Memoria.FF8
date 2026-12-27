@@ -1,17 +1,25 @@
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7BattleMimeAction(int SourceSlot, byte Command, ushort Argument, ushort TargetMask, bool GroupTarget, Ff7MateriaCommandEffect Effects, long? SequenceId);
+public sealed record Ff7BattleMimeAction(int SourceSlot, byte Command, ushort Argument, ushort TargetMask, bool GroupTarget, Ff7MateriaCommandEffect Effects, long? SequenceId)
+{
+    public byte MpTurboLevel { get; init; }
+    public int QuadraMagicCasts { get; init; }
+}
 
 public sealed partial class Ff7BattleSession
 {
-    private void RememberMimeAction(Ff7BattleQueuedCommand command)
+    private void RememberMimeAction(Ff7BattleQueuedCommand command, byte mpTurboLevel)
     {
         if (command.MimeSource is not null || command.CommandId is (byte)Ff7BattleCommand.Mime or >= 0x20 || command.Priority == 3 || command.StatusCountdown || command.QuadraMagic is { Followup: true } || ResidentPlayerStats(command.ActorSlot) is null)
         {
             return;
         }
 
-        Ff7BattleMimeAction entry = new(command.ActorSlot, command.CommandId, command.Argument, command.TargetMask, command.GroupTarget, CommandEquipmentEffects(command), command.DoubleCommandId ?? command.MagicSequenceId);
+        Ff7BattleMimeAction entry = new(command.ActorSlot, command.CommandId, command.Argument, command.TargetMask, command.GroupTarget, CommandEquipmentEffects(command), command.DoubleCommandId ?? command.MagicSequenceId)
+        {
+            MpTurboLevel = mpTurboLevel,
+            QuadraMagicCasts = command.QuadraMagic?.Remaining ?? 0
+        };
         Ff7BattleMimeAction? previous = state.MimeHistory?.FirstOrDefault();
         state = state with { MimeHistory = previous is not null && entry.SequenceId is not null && entry.SequenceId == previous.SequenceId && entry.SourceSlot == previous.SourceSlot ? [previous, entry] : [entry] };
     }
@@ -65,7 +73,15 @@ public sealed partial class Ff7BattleSession
 
     private void ValidateMimeSnapshot(Ff7BattleSnapshot snapshot)
     {
-        bool Owned(Ff7BattleMimeAction action) => action.SourceSlot is >= 0 and < 3 && !guestEquipmentSlots.Contains(action.SourceSlot) && party[action.SourceSlot] is not null && action.Command is > 0 and < 0x20 and not (byte)Ff7BattleCommand.Mime && (action.TargetMask & 0x3F7) == action.TargetMask && action.SequenceId is null or > 0;
+        bool Owned(Ff7BattleMimeAction action)
+        {
+            bool cast = action.Command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon;
+            if (action.MpTurboLevel > 5 || action.QuadraMagicCasts is not (0 or >= 4 and <= 8) || !cast && (action.MpTurboLevel != 0 || action.QuadraMagicCasts != 0))
+            {
+                return false;
+            }
+            return action.SourceSlot is >= 0 and < 3 && !guestEquipmentSlots.Contains(action.SourceSlot) && party[action.SourceSlot] is not null && action.Command is > 0 and < 0x20 and not (byte)Ff7BattleCommand.Mime && (action.TargetMask & 0x3F7) == action.TargetMask && action.SequenceId is null or > 0;
+        }
         if (snapshot.MimeHistory is { } history && (history.Length > 2 || history.Any(action => action is null || !Owned(action))))
         {
             throw new InvalidDataException("A FFVII Mime history requires up to two native player actions.");

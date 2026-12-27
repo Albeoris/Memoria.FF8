@@ -19,6 +19,7 @@ public sealed record Ff7BattleAiActor(int Slot, uint Statuses, uint Conditions, 
 public sealed record Ff7BattleAiContext(int ActorSlot, IReadOnlyList<Ff7BattleAiActor> Actors, ushort EligibleMask, ushort KnockedOutMask, ushort ExcludedOpponentMask = 0, byte Callback = 1, byte? QueuePriority = null, byte[]? GlobalMemory = null, byte[]? SaveBank1 = null)
 {
     public int ScriptIdentity { get; init; } = -1;
+    public ushort? TurnEligibleMask { get; init; }
 }
 public sealed record Ff7BattleAiCommand(int ActorSlot, byte CommandId, ushort AttackId, int SceneAttackSlot, ushort TargetMask, byte[]? Message = null, byte Callback = 1, byte Priority = 2)
 {
@@ -41,6 +42,13 @@ public static class Ff7BattleAi
     private const ushort ActorMask = 0x03FF;
     private const int StackCapacity = 512;
     private const int InstructionLimit = 16384;
+
+    internal static void WriteMembership(Span<byte> global, ushort allocated)
+    {
+        BinaryPrimitives.WriteUInt16LittleEndian(global[0x0A..], allocated);
+        BinaryPrimitives.WriteUInt16LittleEndian(global[0x18..], (ushort)(allocated & 7));
+        BinaryPrimitives.WriteUInt16LittleEndian(global[0x1A..], (ushort)(allocated & 0x3F0));
+    }
 
     internal static uint ReadExperienceReward(SceneBattleData formation, Ff7BattleAiActor actor)
     {
@@ -125,12 +133,6 @@ public static class Ff7BattleAi
         private readonly ReadOnlyMemory<byte> kernelAttacks;
         private readonly Ff7BattleAiActor?[] actors;
         private readonly Ff7BattleAiContext context;
-        private readonly ushort allies;
-        private readonly ushort opponents;
-        private readonly ushort knockedOutAllies;
-        private readonly ushort knockedOutOpponents;
-        private readonly ushort allocated;
-        private readonly ushort self;
         private readonly byte priority;
         private readonly Stack<Value> stack = new();
         private readonly List<Ff7BattleAiCommand> commands = new();
@@ -159,6 +161,7 @@ public static class Ff7BattleAi
             actors = new Ff7BattleAiActor?[10];
             ushort party = 0;
             ushort enemies = 0;
+            ushort active = 0;
             foreach (Ff7BattleAiActor actor in context.Actors)
             {
                 if (actor.Slot is < 0 or 3 or > 9 || actors[actor.Slot] is not null)
@@ -167,6 +170,10 @@ public static class Ff7BattleAi
                 }
                 actors[actor.Slot] = actor;
                 ushort bit = (ushort)(1 << actor.Slot);
+                if ((actor.Conditions & 0x10) != 0)
+                {
+                    active |= bit;
+                }
                 if (actor.Slot < 4)
                 {
                     party |= bit;
@@ -184,13 +191,7 @@ public static class Ff7BattleAi
             }
             if (formationScript)
             {
-                allocated = (ushort)ReadMemory(global, 2, 0x50);
-                self = (ushort)ReadMemory(global, 2, 0x60);
                 target = (ushort)ReadMemory(global, 2, 0x70);
-                allies = (ushort)ReadMemory(global, 2, 0x80);
-                knockedOutAllies = (ushort)ReadMemory(global, 2, 0x90);
-                opponents = (ushort)ReadMemory(global, 2, 0xA0);
-                knockedOutOpponents = (ushort)ReadMemory(global, 2, 0xB0);
                 priority = context.QueuePriority ?? 0;
                 return;
             }
@@ -198,21 +199,18 @@ public static class Ff7BattleAi
             bool swapped = ((context.ActorSlot < 4 ? 1 : 0) + BitOperations.PopCount(current.Statuses & 0x00400040)) % 2 != 0;
             ushort friendly = (ushort)((swapped ? party : enemies) & context.EligibleMask);
             ushort opposing = (ushort)((swapped ? enemies : party) & context.EligibleMask);
-            allies = (ushort)(friendly & ~context.KnockedOutMask);
-            opponents = (ushort)(opposing & ~context.KnockedOutMask & ~context.ExcludedOpponentMask);
-            knockedOutAllies = (ushort)(friendly & context.KnockedOutMask);
-            knockedOutOpponents = (ushort)(opposing & context.KnockedOutMask);
-            allocated = (ushort)(party | enemies);
-            self = (ushort)(1 << context.ActorSlot);
+            ushort allocated = (ushort)(party | enemies);
+            ushort turnEligible = context.TurnEligibleMask ?? Ff7BattleAiCallbacks.ProjectTurnEligible(allocated, context.EligibleMask, active, context.KnockedOutMask);
             priority = context.QueuePriority ?? (context.Callback switch { 1 => (byte)2, 6 => (byte)6, _ => (byte)0 });
-            target = opponents;
-            WriteMemory(global, 2, 0x50, allocated);
-            WriteMemory(global, 2, 0x60, self);
+            target = (ushort)(opposing & ~context.KnockedOutMask & ~context.ExcludedOpponentMask);
+            WriteMembership(global, allocated);
+            WriteMemory(global, 2, 0x60, 1U << context.ActorSlot);
             WriteMemory(global, 2, 0x70, target);
-            WriteMemory(global, 2, 0x80, allies);
-            WriteMemory(global, 2, 0x90, knockedOutAllies);
-            WriteMemory(global, 2, 0xA0, opponents);
-            WriteMemory(global, 2, 0xB0, knockedOutOpponents);
+            WriteMemory(global, 2, 0x80, (ushort)(friendly & ~context.KnockedOutMask));
+            WriteMemory(global, 2, 0x90, (ushort)(friendly & context.KnockedOutMask));
+            WriteMemory(global, 2, 0xA0, target);
+            WriteMemory(global, 2, 0xB0, (ushort)(opposing & context.KnockedOutMask));
+            WriteMemory(global, 2, 0xE0, (ushort)(allocated & turnEligible));
         }
 
         public Ff7BattleAiResult Run()

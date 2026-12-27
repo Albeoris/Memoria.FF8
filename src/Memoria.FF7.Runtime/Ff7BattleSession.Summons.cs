@@ -42,7 +42,7 @@ public sealed partial class Ff7BattleSession
             return null;
         }
         bool spendResources = !fromSlots && command.MimeSource is null;
-        if (spendResources)
+        if (!fromSlots)
         {
             command = PrepareQuadraMagic(command, source);
         }
@@ -120,7 +120,7 @@ public sealed partial class Ff7BattleSession
         bool ApplySummonHits(byte attackId, Ff7BattleAttack attack, ushort targetMask)
         {
             bool affected = false;
-            Ff7BattleDamageAction damage = Ff7BattleDamageAction.FromAttack(attack) with { MpTurboLevel = summon.MpTurboLevel, LinkedMateriaEffects = linked, QuadraMagic = command.QuadraMagic is not null, ShowStatusMiss = odin && attackId == summon.AttackId };
+            Ff7BattleDamageAction damage = Ff7BattleDamageAction.FromAttack(attack) with { MpTurboLevel = cast.MpTurboLevel, LinkedMateriaEffects = linked, QuadraMagic = command.QuadraMagic is not null, ShowStatusMiss = odin && attackId == summon.AttackId };
             Ff7BattleQueuedCommand resolved = command with { AttackId = attackId };
             foreach (Ff7BattleActorState target in state.Actors.Where(actor => (targetMask & (1 << actor.Actor.Slot)) != 0 && IsAlive(actor)).ToArray())
             {

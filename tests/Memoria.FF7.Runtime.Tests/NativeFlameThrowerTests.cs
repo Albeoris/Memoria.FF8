@@ -27,10 +27,24 @@ internal static class NativeFlameThrowerTests
         NativeSceneEffectTests.CheckInstalled(installation, 0x8A, 478, 30, StreamAge, [(740, 0x2C1), (740, 0x2C2), (844, 0x321), (982, 0x3CA)], [478, 506]);
         NativeSceneEffectTests.CheckInstalled(installation, 0x60, 506, 30, StreamAge, [(652, 0x274), (671, 0x399), (701, 0x26B), (804, 0x300), (844, 0x322)], [478, 506]);
         NativeSceneEffectTests.CheckInstalled(installation, 0x83, 506, 30, StreamAge, [(740, 0x2C8), (740, 0x2C9)], [478, 506], sourceSlot: 5);
-        NativeSceneEffectTests.CheckInstalled(installation, 0x61, 0, 30, StreamAge, [(740, 0x2C5)], [478, 506]);
-        NativeSceneEffectTests.CheckInstalled(installation, 0x61, 0, 30, StreamAge, [(740, 0x2CC)], [478, 506], sourceSlot: 5);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x61, 478, 30, StreamAge, [(740, 0x2C5)], [478, 506], observe: CheckTwinSounds);
+        NativeSceneEffectTests.CheckInstalled(installation, 0x61, 478, 30, StreamAge, [(740, 0x2CC)], [478, 506], sourceSlot: 5, observe: CheckTwinSounds);
         NativeSceneEffectTests.CheckInstalled(installation, 0x8B, 478, 30, StreamAge, [(268, 0x360)], [478, 506]);
         NativeSceneEffectTests.CheckInstalled(installation, 0x47, 478, 30, StreamAge, [(468, 0x1A5)], [478, 506]);
+    }
+
+    private static void CheckTwinSounds(Ff7BattleSession battle)
+    {
+        ReadOnlySpan<Ff7BattleSoundReceipt> sounds = battle.PendingSoundRequests;
+        for (int i = 0; i < sounds.Length; i++)
+        {
+            Ff7BattleSoundReceipt cue = sounds[i];
+            Check(!cue.PlayCached || cue.Sound != 0, "Twin flames mistook the cache row for a sound ID.");
+            if (cue.Sound == 478 && cue.ReleaseQueueBank is null)
+            {
+                Check(cue.PlayCached && i + 1 < sounds.Length && sounds[i + 1] is { Sound: 506, PlayCached: true } second && second.Pan == cue.Pan && second.Sequence == cue.Sequence + 1, "Twin flames lost the second cached voice or its pan.");
+            }
+        }
     }
 
     private static void CheckInstalledStream(Ff7BattleSession battle, Ff7BattlePrimaryState primary, int age)
