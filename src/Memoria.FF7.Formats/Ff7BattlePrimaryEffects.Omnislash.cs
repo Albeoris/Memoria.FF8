@@ -73,30 +73,27 @@ public static partial class Ff7BattlePrimaryEffects
                 pass.StageGreen = 0;
                 pass.StageBlue = 0;
                 pass.FadeTo(4096, 10);
-                pass.PositionedSounds.Add(new(654, source, 64));
+                PlaySound(654, Ff7BattleSoundRouting.PreloadedChannel);
                 break;
             case 20:
-                pass.PositionedSounds.Add(new(392, source, 64, 2));
+                PlaySound(392, Ff7BattleSoundRouting.DirectChannel, 2);
                 break;
             case 30:
-                pass.PositionedSounds.Add(new(0, source, 64));
-                break;
-            case 69:
-                pass.PositionedSounds.Add(new(26, source, 64));
+                PlaySound(0, Ff7BattleSoundRouting.DirectChannel);
                 break;
             case 169:
                 pass.Allocate(new Ff7BattlePrimaryOmnislashStream([]) { Owner = controller.Owner });
                 break;
             case 171:
-                pass.PositionedSounds.Add(new(48, source, 64));
+                PlaySound(48, Ff7BattleSoundRouting.DirectChannel);
                 pass.Allocate(new Ff7BattlePrimaryOmnislashLayer(8, OmnislashPoint(context.JointPoint!(source, 0)) with { Y = 0 }, 32512) { Owner = controller.Owner });
                 break;
             case 185:
                 scale = 128;
-                pass.PositionedSounds.Add(new(577, source, 64));
+                PlaySound(577, Ff7BattleSoundRouting.PreloadedChannel);
                 break;
             case 219:
-                pass.PositionedSounds.Add(new(393, source, 64));
+                PlaySound(393, Ff7BattleSoundRouting.DirectChannel);
                 break;
             case 265:
                 pass.StageTransparency = 0;
@@ -129,6 +126,10 @@ public static partial class Ff7BattlePrimaryEffects
             Ff7BattleParticlePoint point = new((short)(controller.Root.X + frame * controller.Step.X), controller.Root.Y, (short)(controller.Root.Z + frame * controller.Step.Z));
             WriteLimitPlacement(pass, source, point, yaw);
             LaunchOmnislashSmoke(pass, point, 2, 200, -100);
+            if (age == 69)
+            {
+                pass.PositionedSounds.Add(new(26, -1, 64, Point: new(point.X, point.Y, point.Z), Routing: Ff7BattleSoundRouting.DirectChannel));
+            }
         }
         if (age is >= 171 and < 181)
         {
@@ -152,6 +153,11 @@ public static partial class Ff7BattlePrimaryEffects
             pass.Emit(new Ff7BattlePrimaryGeyserFlashDraw(light, light, light));
         }
         return controller with { Age = age + 1, Row = row, Yaw = yaw, Scale = scale };
+
+        void PlaySound(ushort sound, Ff7BattleSoundRouting routing, int channel = 1)
+        {
+            pass.PositionedSounds.Add(new(sound, -1, 64, channel, Point: Ff7BattleBraverPoint.At(context.ActorRoot!(source)), Routing: routing));
+        }
     }
 
     private static int DrawOmnislashCharge(PrimaryPass pass, int source, short yaw, int age, int scale)
@@ -189,8 +195,9 @@ public static partial class Ff7BattlePrimaryEffects
         BattleRotationWords angle = angles[row] == -1 ? new(1024, 0, 0) : new(0, yaw, angles[row]);
         ImmutableArray<Ff7BattleOmnislashLine> lines = OmnislashSpokes(point, row, angle, pass.Context.NextCrt);
         pass.Allocate(new Ff7BattlePrimaryOmnislashBurst(target, row, point, angle, lines));
-        pass.PositionedSounds.Add(new((ushort)(final ? 645 : 316), source, 64));
-        pass.PositionedSounds.Add(new((ushort)(final ? 554 : 27), source, 64, 2));
+        Ff7BattleBraverPoint root = Ff7BattleBraverPoint.At(pass.Context.ActorRoot!(source));
+        pass.PositionedSounds.Add(new((ushort)(final ? 645 : 316), -1, 64, Point: root, Routing: final ? Ff7BattleSoundRouting.PreloadedChannel : Ff7BattleSoundRouting.DirectChannel));
+        pass.PositionedSounds.Add(new((ushort)(final ? 554 : 27), -1, 64, 2, Point: root, Routing: Ff7BattleSoundRouting.DirectChannel));
         if (row <= 13)
         {
             pass.StageRed = row < 13 ? pulses[row * 3] : (byte)0;

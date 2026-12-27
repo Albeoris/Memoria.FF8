@@ -10,7 +10,15 @@ public sealed record Ff7BattlePrimaryResourceProjectile(byte? WeaponSelector, in
     public ImmutableArray<Ff7BattleShurikenFragment> Fragments { get; init; } = [];
 }
 
-public sealed record Ff7BattlePrimaryResourceProjectileDraw(byte? WeaponSelector, Ff7BattleGungnirPoint Position, Ff7BattleSearchScopeBasis Basis, int Fade, bool Additive) : Ff7BattlePrimaryDraw;
+public sealed record Ff7BattlePrimaryResourceProjectileDraw(byte? WeaponSelector, Ff7BattleGungnirPoint Position, Ff7BattleSearchScopeBasis Basis, int Fade, bool Additive, int Frame, int Part = 0) : Ff7BattlePrimaryDraw
+{
+    public Matrix4x4 WorldTransform()
+    {
+        Matrix4x4 result = Basis.Matrix;
+        result.Translation = Position.Position;
+        return result;
+    }
+}
 
 public static partial class Ff7BattlePrimaryEffects
 {
@@ -123,9 +131,9 @@ public static partial class Ff7BattlePrimaryEffects
         pass.PositionedSounds.Add(new((ushort)sound, -1, 64, Point: shot.Target));
     }
 
-    private static void EmitProjectile(PrimaryPass pass, Ff7BattlePrimaryResourceProjectile shot, Ff7BattleGungnirPoint position, Ff7BattleSearchScopeBasis basis, int fade = -1)
+    private static void EmitProjectile(PrimaryPass pass, Ff7BattlePrimaryResourceProjectile shot, Ff7BattleGungnirPoint position, Ff7BattleSearchScopeBasis basis, int fade = -1, int part = 0)
     {
         bool additive = fade >= 0 && shot is not { WeaponSelector: >= 32 and <= 47, Style: 0 };
-        pass.Emit(new Ff7BattlePrimaryResourceProjectileDraw(shot.WeaponSelector, position, basis, fade, additive));
+        pass.Emit(new Ff7BattlePrimaryResourceProjectileDraw(shot.WeaponSelector, position, basis, fade, additive, shot.Age, part));
     }
 }

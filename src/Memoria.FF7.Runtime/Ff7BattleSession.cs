@@ -71,6 +71,9 @@ public sealed record Ff7BattleActorState(int Identity, Ff7BattleAiActor Actor, u
 public sealed record Ff7BattleActionState(Ff7BattleQueuedCommand Command, long StartedAt, int Animation, bool Applied = false, BattleActionPoseState? Pose = null, Ff7BattleTargetCallbacks? Reactions = null, Ff7BattleMotion? Motion = null, Ff7BattleFireState? Fire = null, Ff7BattleIceState? Ice = null, Ff7BattleBoltState? Bolt = null, Ff7BattleCureState? Cure = null, Ff7BattleBraverState? Braver = null)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort MimeTargets { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool ElectromagStarted { get; init; }
     public bool GuestPresentationOnly { get; init; }
 
@@ -1057,10 +1060,14 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
+        ushort mimeTargets = 0;
         if (!command.HostAutoPotionInventorySlot.HasValue && !IsCaitSlots(command))
         {
             command = ResolveDoubleCommandGroup(command);
-            command = command with { TargetMask = ResolveQueuedTargets(command) };
+            if (!UsesResidentCastRows(command))
+            {
+                command = command with { TargetMask = ResolveQueuedTargets(command, out mimeTargets) };
+            }
         }
         if (command.GroupTarget && Ff7NativeBattleAll.SupportsMegaAllGrouping((Ff7BattleCommand)command.CommandId) && !AdmitsMegaAllGroup(command))
         {
@@ -1074,7 +1081,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleMotion? motion = command.CommandId == (byte)Ff7BattleCommand.Change && animation >= 0 && animations is not null
             ? new(Ff7BattlePosition.FromVector(HomePlacement(command.ActorSlot).Position), default, 0)
             : null;
-        state = state with { Action = new(command, Tick, animation, Motion: motion), SoundAttacker = command.ActorSlot };
+        state = state with { Action = new(command, Tick, animation, Motion: motion) { MimeTargets = mimeTargets }, SoundAttacker = command.ActorSlot };
     }
 
     private void InvokeAi(int slot, byte callback)

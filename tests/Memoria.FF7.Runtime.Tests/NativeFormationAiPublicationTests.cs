@@ -9,6 +9,7 @@ internal static class NativeFormationAiPublicationTests
 {
     public static void Run()
     {
+        NativeEnemyRowAiTests.RunContracts();
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(directory))
         {
@@ -21,6 +22,7 @@ internal static class NativeFormationAiPublicationTests
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         IReadOnlyList<short> materia = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
         IReadOnlyList<SceneFormation> scenes = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
+        NativeEnemyRowAiTests.Run(scenes, original.Progress, kernel, materia);
         int[] scripted = [412, 480, 780, 912, 916, 920, 924, 925, 928, 932, 936];
         int[] initialStatuses = [561, 563, 565, 856, 857, 858];
         foreach (int id in initialStatuses.Concat(scripted))
@@ -114,6 +116,10 @@ internal static class NativeFormationAiPublicationTests
         live.Advance(turnBased: true);
         restored.Advance(turnBased: true);
         Check(JsonSerializer.Serialize(live.Capture()) == JsonSerializer.Serialize(restored.Capture()), id, "retain the successor on the next callback");
+        if (id == 404)
+        {
+            Check((live.Actors.Single(member => member.Actor.Slot == 6).Actor.Conditions & 0x840) == 0x40, id, "keep an uncovered back row behind the scripted front-row successor");
+        }
     }
 
     private static void CheckMembership(Ff7BattleSnapshot state, int id)

@@ -105,6 +105,7 @@ public sealed partial class Ff7BattleSession
     private void RefreshNativeAiMasks()
     {
         Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
+        RefreshEnemyRows(masks.Targetable);
         if (state.AiMasks is { } previous && previous.Allocated != masks.Allocated)
         {
             byte[] globals = state.AiGlobalMemory!.ToArray();
@@ -115,6 +116,73 @@ public sealed partial class Ff7BattleSession
         {
             state = state with { AiMasks = masks };
         }
+    }
+
+    private const uint CoveredByFrontRow = 0x800;
+
+    private void RefreshEnemyRows(ushort targetable)
+    {
+        int frontRow = int.MaxValue;
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleAiActor actor = state.Actors[index].Actor;
+            if ((targetable & 1 << actor.Slot) != 0)
+            {
+                frontRow = Math.Min(frontRow, actor.FormationRow.GetValueOrDefault());
+            }
+        }
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleActorState member = state.Actors[index];
+            Ff7BattleAiActor actor = member.Actor;
+            if ((targetable & 1 << actor.Slot) == 0)
+            {
+                continue;
+            }
+            uint conditions = actor.Conditions & ~(0x40U | CoveredByFrontRow);
+            int row = actor.FormationRow.GetValueOrDefault();
+            if (row > frontRow)
+            {
+                conditions |= 0x40;
+                ushort columns = Formation.Enemies[actor.Slot - 4].CoverFlags;
+                if (columns != 0 && HasCoveringEnemy(targetable, row, columns))
+                {
+                    conditions |= CoveredByFrontRow;
+                }
+            }
+            if (actor.Conditions != conditions)
+            {
+                state.Actors[index] = member with { Actor = actor with { Conditions = conditions } };
+            }
+        }
+    }
+
+    private bool HasCoveringEnemy(ushort targetable, int row, ushort columns)
+    {
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleAiActor actor = state.Actors[index].Actor;
+            if ((targetable & 1 << actor.Slot) != 0 && actor.FormationRow < row && (Formation.Enemies[actor.Slot - 4].CoverFlags & columns) != 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsCoveredEnemy(Ff7BattleAiActor actor) => actor.Slot >= 4 && (actor.Conditions & CoveredByFrontRow) != 0;
+
+    private ushort CloseRangeTargets(ushort targetable)
+    {
+        for (int index = partyActorCount; index < state.Actors.Length; index++)
+        {
+            Ff7BattleAiActor actor = state.Actors[index].Actor;
+            if (IsCoveredEnemy(actor))
+            {
+                targetable &= (ushort)~(1 << actor.Slot);
+            }
+        }
+        return targetable;
     }
 
     private void FlushFormationAi()

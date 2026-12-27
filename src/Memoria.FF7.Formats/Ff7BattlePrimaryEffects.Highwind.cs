@@ -43,11 +43,11 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryHighwindController controller:
                 if (age == 53)
                 {
-                    pass.PositionedSounds.Add(new(539, -1, 64, 2));
+                    pass.PositionedSounds.Add(new(539, -1, 64, 2, Routing: Ff7BattleSoundRouting.PreloadedChannel));
                 }
                 if (age is 69 or 111)
                 {
-                    pass.PositionedSounds.Add(new(547, -1, 64));
+                    pass.PositionedSounds.Add(new(547, -1, 64, Routing: Ff7BattleSoundRouting.PreloadedChannel));
                 }
                 int wave = age < 102 ? age - 60 : age - 102;
                 if (wave is >= 0 and < 30 && wave % 3 != 0)
@@ -69,7 +69,7 @@ public static partial class Ff7BattlePrimaryEffects
                 if (age == 140)
                 {
                     pass.Allocate(new Ff7BattlePrimaryHighwindBurst(controller.Center) { Owner = callback.Owner });
-                    pass.PositionedSounds.Add(new(124, -1, 64));
+                    pass.PositionedSounds.Add(new(124, -1, 64, Routing: Ff7BattleSoundRouting.PreloadedChannel));
                     pass.ContactMask(controller.Targets);
                 }
                 if (age == 169)

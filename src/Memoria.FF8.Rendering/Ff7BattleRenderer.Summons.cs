@@ -20,9 +20,8 @@ public readonly record struct Ff7BattleSummonBlend(Ff7BattleSummonModelDraw Prev
         float scale = float.Lerp(Previous.Scale, current.Scale, Fraction) / 4096f;
         if (Previous.KnightBasis is not null && current.KnightBasis is not null)
         {
-            Quaternion from = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Previous.KnightRotation()));
-            Quaternion to = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(current.KnightRotation()));
-            return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(from, to, Fraction)) * Matrix4x4.CreateTranslation(position);
+            Matrix4x4 rotation = BattleRigidPose.BlendRotation(Previous.KnightRotation(), current.KnightRotation(), Fraction);
+            return Matrix4x4.CreateScale(scale) * rotation * Matrix4x4.CreateTranslation(position);
         }
         float yaw = Angle(Previous.Yaw, current.Yaw, Fraction);
         float pitch = Angle(Previous.Pitch, current.Pitch, Fraction);

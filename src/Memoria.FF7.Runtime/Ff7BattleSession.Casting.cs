@@ -1,3 +1,4 @@
+using System.Numerics;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -7,8 +8,49 @@ public sealed partial class Ff7BattleSession
 {
     private readonly record struct PreparedCast(Ff7BattleAttack? Record, Ff7BattleSummon? Summon, ushort RemainingMp, byte MpTurboLevel);
 
-    // Test the live resources before the source script starts. Only the successful action commits the debit.
-    private bool TryPrepareCast(Ff7BattleActionState active, out PreparedCast cast, out bool insufficientMp)
+    private bool UsesResidentCastRows(Ff7BattleQueuedCommand command)
+    {
+        return command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon &&
+            command.ActorSlot is >= 0 and < 3 && !command.GuestAttack && !IsVisitor(command.ActorSlot) &&
+            (command.Priority >= 5 || command.EquipmentReaction is not null || command.MimeSource is not null);
+    }
+
+    // The resident's ability row spends one stock before either status or MP can refuse the action.
+    private bool TrySpendCastStock(ref Ff7BattleQueuedCommand command, Ff7BattleSummon? summon, out int casts)
+    {
+        if (command.MimeSource is { } original)
+        {
+            casts = original.QuadraMagicCasts;
+            return true;
+        }
+        Ff7BattleActorState actor = Actor(command.ActorSlot);
+        casts = SpendQuadraMagicUse(command, actor);
+        if (casts > 0)
+        {
+            return true;
+        }
+        if (summon is not null)
+        {
+            int uses = SummonUses(actor, summon);
+            if (uses <= 0)
+            {
+                return false;
+            }
+            Dictionary<byte, int> remaining = actor.SummonUses is null ? [] : new(actor.SummonUses);
+            remaining[summon.AttackId] = uses == byte.MaxValue ? uses : uses - 1;
+            Replace(actor with { SummonUses = remaining });
+            return true;
+        }
+        // The original mask determines grouping, including empty automatic selections.
+        bool group = command.CommandId == (byte)Ff7BattleCommand.Magic && !BitOperations.IsPow2(command.TargetMask) && GroupUses(actor, Ff7BattleCommand.Magic, command.Argument) > 0;
+        if (command.GroupTarget != group)
+        {
+            command = command with { GroupTarget = group };
+        }
+        return !group || SpendCommandAllUse(command);
+    }
+
+    private bool TryPrepareCast(ref Ff7BattleActionState active, out PreparedCast cast, out bool insufficientMp)
     {
         cast = default;
         insufficientMp = false;
@@ -52,8 +94,15 @@ public sealed partial class Ff7BattleSession
         }
         record ??= ReadCommandAttack(command, AttackRecordSelection.Queued) ?? throw new InvalidDataException("A native casting command requires an attack record.");
         Ff7BattleActionVitals vitals = new(source.HitPoints, source.MaxHitPoints, source.MagicPoints, source.MaxMagicPoints, source.Statuses);
-        bool free = command.Priority == 3 || command.MimeSource is not null || command.QuadraMagic is { Followup: true };
-        if (!command.StatusCountdown && active.Animation != 0x34)
+        bool followup = command.QuadraMagic is { Followup: true };
+        bool resolveCast = !followup && UsesResidentCastRows(command);
+        int casts = 0;
+        if (resolveCast && !TrySpendCastStock(ref command, summon, out casts))
+        {
+            return false;
+        }
+        bool free = command.Priority == 3 || command.MimeSource is not null;
+        if (!followup && !command.StatusCountdown && active.Animation != 0x34)
         {
             if (!Ff7NativeBattleStatuses.CanUseCommand(source.Statuses, command.CommandId, command.Argument, free ? 0 : record.CastingCost, source.Conditions))
             {
@@ -64,6 +113,12 @@ public sealed partial class Ff7BattleSession
                 insufficientMp = true;
                 return false;
             }
+        }
+        if (resolveCast)
+        {
+            ushort targets = ResolveQueuedTargets(command, out ushort mimeTargets, casts > 0);
+            command = command with { TargetMask = targets, QuadraMagic = casts > 0 && targets != 0 ? new(casts, targets) : null };
+            active = active with { Command = command, MimeTargets = mimeTargets };
         }
         // The menu cost includes MP Turbo even for reactions. Only a normal command loads the support byte.
         byte damageBonus = command.MimeSource?.MpTurboLevel ?? (command.Priority >= 5 ? turbo : (byte)0);
@@ -94,6 +149,7 @@ public sealed partial class Ff7BattleSession
         {
             Command = command with { TargetMask = 0 },
             Applied = true,
+            MimeTargets = 0,
             Animation = playFailure ? FailedCastAnimation(command.CommandId) : -1,
             InsufficientMpMessagePending = playFailure && insufficientMp
         };

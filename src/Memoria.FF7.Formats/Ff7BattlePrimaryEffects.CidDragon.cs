@@ -80,7 +80,7 @@ public static partial class Ff7BattlePrimaryEffects
         }
         if (age == 34)
         {
-            pass.PositionedSounds.Add(new(105, -1, 64, Point: controller.Origin));
+            pass.PositionedSounds.Add(new(105, -1, 64, Point: controller.Origin, Routing: Ff7BattleSoundRouting.PreloadedChannel));
         }
         if (age == arrival)
         {
@@ -94,7 +94,7 @@ public static partial class Ff7BattlePrimaryEffects
             pass.StageGreen = 16;
             pass.StageBlue = 16;
             pass.FadeTo(4096, 10);
-            pass.PositionedSounds.Add(new(577, -1, 64, 2, Point: controller.End));
+            pass.PositionedSounds.Add(new(577, -1, 64, 2, Point: controller.End, Routing: Ff7BattleSoundRouting.PreloadedChannel));
         }
         if (age == arrival + 20)
         {
@@ -105,7 +105,7 @@ public static partial class Ff7BattlePrimaryEffects
             bool second = age == arrival + 60;
             Vector3 p = context.JointPoint!(controller.Source, 0);
             pass.Allocate(new Ff7BattlePrimaryCidDragonAura(new((short)p.X, (short)p.Y, (short)p.Z), second ? 24 : 23, []) { Owner = controller.Owner });
-            pass.PositionedSounds.Add(new((ushort)(second ? 8 : 31), -1, 64, Point: controller.Origin));
+            pass.PositionedSounds.Add(new((ushort)(second ? 8 : 31), -1, 64, Point: controller.Origin, Routing: Ff7BattleSoundRouting.PreloadedChannel));
         }
         if (age == arrival + 89)
         {

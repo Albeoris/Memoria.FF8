@@ -8,10 +8,25 @@ internal static class NativeBattleSoundTests
     public static void Run()
     {
         DelayedScriptSound();
+        CameraPan();
         ImpactAndEscape();
         ChannelGain();
         InstalledInputs();
         ReactionCallbacks();
+    }
+
+    private static void CameraPan()
+    {
+        SceneCameraPlacement camera = new(default, new(0, 0, 1000));
+        Check(Ff7NativeBattleSound.ProjectPointPan(camera, new(200, 0, 1280)) == 96, "A standard battle lens must use the native 512-unit projection.");
+        camera = camera with { FocalLength = 256 };
+        Check(Ff7NativeBattleSound.ProjectPointPan(camera, new(200, 0, 1280)) == 80, "Point pan ignored the active battle lens.");
+        Check(Ff7NativeBattleSound.ProjectPointPan(camera, new(200, 0, -1280)) == 48, "The point projector must retain signed nonzero depth.");
+        Check(Ff7NativeBattleSound.ProjectScreenX(camera, new(200, 0, 1280), actor: true) == 200, "The actor joint must use the active battle lens.");
+        Check(Ff7NativeBattleSound.ProjectScreenX(camera, new(200, 0, -1280), actor: true) == -1, "The actor projector must reject nonpositive depth.");
+        camera = camera with { FocalLength = 128 };
+        short screenX = Ff7NativeBattleSound.ProjectScreenX(camera, new(230, 0, 1280), actor: true);
+        Check(screenX == 183 && Ff7NativeBattleSound.ActorPan(screenX) == 72 && Ff7NativeBattleSound.ProjectPointPan(camera, new(230, 0, 1280)) == 73, "Changing the lens must preserve distinct actor and effect pan rounding.");
     }
 
     private static void ChannelGain()

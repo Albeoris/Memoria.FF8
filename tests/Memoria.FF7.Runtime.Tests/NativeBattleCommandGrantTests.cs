@@ -13,11 +13,32 @@ internal static class NativeBattleCommandGrantTests
         EnemySkillBitsAndCopies();
         ReplacementsAndCommandUpgrades();
         QuadraChargeExclusions();
+        QuadraTargets();
         DoubleCommandGrants();
         VisitorDoubleMagic();
         MalformedResourcesAreRejected();
         OriginalSenseAndManipulate();
         Console.WriteLine("PASS native equipped battle command grants");
+    }
+
+    private static void QuadraTargets()
+    {
+        byte[] kernel = new byte[3988];
+        kernel[0xE1C] = byte.MaxValue;
+        Ff7BattleRng random = new(kernel, new(new byte[8]));
+        Ff7BattleTargetMasks masks = new(0x37, 0x37, 0, 0x37, 0, 0);
+        foreach (ushort queued in (ReadOnlySpan<ushort>)[0, 0x10, 0x20, 0x30])
+        {
+            ushort group = Ff7NativeBattleTargets.Resolve(0, queued, 0x0F, 0x900, false, masks, random, command: 2, quadraMagic: true);
+            Check(group == 0x30 && random.Capture().Indices[0] == 0, "Quadra must expand a selected enemy or the automatic target to the enemy side before any numerical draw.");
+        }
+        ushort selected = 0x30;
+        for (int pass = 1; pass <= 4; pass++)
+        {
+            selected = Ff7NativeBattleTargets.ResolveNumericalPass(selected, 0x0F, 2, random, quadraMagic: true);
+            Check(selected == 0x20 && random.Capture().Indices[0] == pass, "Quadra must pick one enemy and draw again from the retained singleton on each repeat.");
+        }
+        Check(Ff7NativeBattleTargets.ResolveNumericalPass(0x30, 0x34, 2, random, quadraMagic: true) == 0x30 && Ff7NativeBattleTargets.ResolveNumericalPass(0x30, 0x0F, 3, random, quadraMagic: true) == 0x30 && random.Capture().Indices[0] == 4, "Inherently grouped spells and summons must preserve the whole side without a Quadra draw.");
     }
 
     private static void QuadraChargeExclusions()

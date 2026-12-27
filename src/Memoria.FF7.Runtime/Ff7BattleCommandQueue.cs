@@ -272,7 +272,7 @@ public static class Ff7BattleCommandQueue
         {
             throw new InvalidDataException("A FFVII double command requires a resident magic, summon or item selection.");
         }
-        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, GroupTarget: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.CommandId is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 0x0A or 0x0B or 0x0C or 0x11)))
+        if (command.EquipmentReaction is { } trigger && (!Enum.IsDefined(trigger) || command.Priority != (trigger == Ff7EquipmentReactionTrigger.OnDeath ? 0 : 1) || command is not { ActorSlot: >= 0 and < 3, GuestAttack: false, StatusCountdown: false, MagicSequenceId: null, Message: null, Callback: null } || command.GroupTarget && (command.CommandId != 2 || trigger == Ff7EquipmentReactionTrigger.OnHit) || command.CommandId is not (1 or 2 or 3 or 5 or 6 or 7 or 8 or 9 or 0x0A or 0x0B or 0x0C or 0x11)))
         {
             throw new InvalidDataException("A FFVII equipment reaction requires a native actor and its automatic command class.");
         }

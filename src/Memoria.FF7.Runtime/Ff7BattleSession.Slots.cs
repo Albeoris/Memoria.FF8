@@ -112,7 +112,7 @@ public sealed partial class Ff7BattleSession
             byte summon = RollCaitSummon(Stats(source).Level, random);
             resolved = command with { CommandId = (byte)Ff7BattleCommand.Summon, Argument = summon, TargetMask = 0, MimeSource = null };
             resolved = resolved with { TargetMask = ResolveQueuedTargets(resolved) };
-            byte? selected = ResolveSummon(ref resolved, fromSlots: true);
+            byte? selected = ResolveSummon(resolved, fromSlots: true);
             resolved = resolved with { AttackId = selected };
             return;
         }

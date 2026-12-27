@@ -62,6 +62,10 @@ internal sealed class Ff7SoundChannels(Func<double>? elapsedSeconds = null) : ID
             return;
         }
         Stop(owner);
+        if (resume is null && owner == 1 && Voices.TryGetValue(0, out Voice? activeStream))
+        {
+            activeStream.PublishPan(pan, nativePanVersion);
+        }
         Voice voice = new(output, pcm, rate, channels, pan, gain, sampleIndex, loop, loopStart, loopEnd, fingerprint, resume, nativeVolume, nativeSampleRate == 0 ? rate : nativeSampleRate, nativePitch, nativeLoopDelaySeconds, elapsedSeconds, nativePanVersion, nativeFrequencyVersion, nativeGainVersion);
         voice.SetTempo(tempo);
         Voices.Add(owner, voice);

@@ -302,6 +302,40 @@ public sealed class Ff7BattleAudioTests
     }
 
     [Fact]
+    public void DragonKeepsItsTargetDuplicateWhileTheSurvivingStreamFollowsChannelOne()
+    {
+        Ff7Installation installation = InstalledGame();
+        using GpuTestDevice device = new();
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException());
+        scene.StartNewGame();
+        PcmMixer mixer = new();
+        SetOutput(scene, mixer);
+        Ff7SoundChannels channels = Channels(scene);
+        Invoke(scene, "PlayBattleSound", new Ff7BattleSoundReceipt(34, 105, 24) { Routing = Ff7BattleSoundRouting.PreloadedChannel });
+        Invoke(scene, "PlayBattleSound", new Ff7BattleSoundReceipt(41, 577, 92, 2) { Routing = Ff7BattleSoundRouting.PreloadedChannel });
+        short[] buffer = new short[8192];
+        mixer.Render(buffer);
+        Ff7SoundVoicePosition[] voices = channels.Capture(0);
+        Assert.Equal(new[] { (0, 577), (1, 105), (2, 577) }, voices.Select(voice => (voice.Channel, voice.SoundId)));
+        Assert.Equal(voices[2].Pan, voices[0].Pan);
+        Invoke(scene, "PlayBattleSound", new Ff7BattleSoundReceipt(81, 31, 24) { Routing = Ff7BattleSoundRouting.PreloadedChannel });
+        Ff7SoundVoicePosition[] redirected = channels.Capture(0);
+        Assert.Equal(voices[0].PositionFrames, redirected[0].PositionFrames);
+        Assert.Equal(redirected[1].Pan, redirected[0].Pan);
+        Assert.NotEqual(redirected[2].Pan, redirected[0].Pan);
+        Assert.Equal(voices[2], redirected[2]);
+        Invoke(scene, "PlayBattleSound", new Ff7BattleSoundReceipt(101, 8, 24) { Routing = Ff7BattleSoundRouting.PreloadedChannel });
+        Invoke(scene, "PlayBattleSound", new Ff7BattleSoundReceipt(130, 577, 64) { ReleaseQueueBank = 15 });
+        Assert.Equal(new[] { (0, 577), (1, 8), (2, 577) }, channels.Capture(0).Select(voice => (voice.Channel, voice.SoundId)));
+        for (int block = 0; block < 128; block++)
+        {
+            mixer.Render(buffer);
+        }
+        channels.RetireFinished(false);
+        Assert.Empty(channels.Capture(0));
+    }
+
+    [Fact]
     public void SuperNovaKeepsItsStreamWhileDirectChannelsUseOnlyAvailableBuffers()
     {
         Ff7Installation installation = InstalledGame();

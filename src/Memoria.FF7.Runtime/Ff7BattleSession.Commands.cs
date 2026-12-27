@@ -508,6 +508,7 @@ public sealed partial class Ff7BattleSession
             }
             bool enemies = (flags & 2) != 0;
             bool locked = (flags & 0x10) != 0 || revive;
+            bool closeRange = (flags & 0x20) != 0 && kernel[0].Data.Span[(int)command * 8] == 7;
             Ff7BattleAttack? recovery = command switch
             {
                 Ff7BattleCommand.Magic => ReadCasterSpell(slot, argument),
@@ -522,6 +523,10 @@ public sealed partial class Ff7BattleSession
 
             bool ValidRecipient(Ff7BattleActorState target)
             {
+                if (closeRange && IsCoveredEnemy(target.Actor))
+                {
+                    return false;
+                }
                 if ((target.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0)
                 {
                     return target.Actor.Slot < 3 && (removed & Ff7NativeBattleActionResolver.Death) != 0;
@@ -719,8 +724,11 @@ public sealed partial class Ff7BattleSession
 
     public static int PlayerItemAnimation(bool targetsParty) => targetsParty ? 0x20 : 0x21;
 
-    private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command)
+    private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command) => ResolveQueuedTargets(command, out _);
+
+    private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command, out ushort mimeTargets, bool quadraMagic = false)
     {
+        mimeTargets = 0;
         int slot = command.ActorSlot;
         Ff7BattleAttack? record = ReadCommandAttack(command, AttackRecordSelection.Queued);
         bool megaAllGroup = command.GroupTarget && Ff7NativeBattleAll.SupportsMegaAllGrouping((Ff7BattleCommand)command.CommandId);
@@ -740,7 +748,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
         ushort group0 = Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 0));
         ushort group2 = Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 2));
-        Ff7BattleTargetMasks selection = new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, masks.Targetable, group0, group2, state.WithdrawnMask.GetValueOrDefault());
+        Ff7BattleTargetMasks selection = new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, CloseRangeTargets(masks.Targetable), group0, group2, state.WithdrawnMask.GetValueOrDefault());
         if (record is { AdditionalEffect: 0x1D })
         {
             ushort candidates = (ushort)(masks.TurnEligible | masks.KnockedOut);
@@ -758,8 +766,15 @@ public sealed partial class Ff7BattleSession
             eligible |= (ushort)(selection.KnockedOut & ~selection.ExcludedKnockouts);
         }
         ushort redirected = RedirectNativeSuccessorTargets(command.TargetMask, eligible);
-        ushort targets = Ff7NativeBattleTargets.Resolve(slot, redirected, flags, special, groupCast, selection, random, Actor(slot).Actor.Statuses, command.CommandId);
-        return Ff7NativeBattleTargets.ResolveNumericalPass(targets, flags, command.CommandId, random);
+        ushort targets = Ff7NativeBattleTargets.Resolve(slot, redirected, flags, special, groupCast, selection, random, Actor(slot).Actor.Statuses, command.CommandId, quadraMagic);
+        ushort numerical = Ff7NativeBattleTargets.ResolveNumericalPass(targets, flags, command.CommandId, random, quadraMagic);
+        // Empty automatic requests take their first resolved group before the numerical pass.
+        ushort original = command.TargetMask != 0 ? command.TargetMask : targets;
+        if (original != numerical && CanRememberMimeAction(command))
+        {
+            mimeTargets = original;
+        }
+        return numerical;
     }
 
     private void AdvanceAction(Ff7BattleActionState active)
@@ -783,9 +798,12 @@ public sealed partial class Ff7BattleSession
             return;
         }
         PreparedCast cast = default;
-        if (!active.Applied && !TryPrepareCast(active, out cast, out bool insufficientMp))
+        if (!active.Applied)
         {
-            active = BeginCastFailure(active, insufficientMp);
+            if (!TryPrepareCast(ref active, out cast, out bool insufficientMp))
+            {
+                active = BeginCastFailure(active, insufficientMp);
+            }
             command = active.Command;
         }
         if (!active.Applied)
@@ -799,7 +817,7 @@ public sealed partial class Ff7BattleSession
             BeginDamagePopupCapture(command);
             if (command.CommandId == (byte)Ff7BattleCommand.Summon)
             {
-                byte? selected = ResolveSummon(ref command, cast: cast);
+                byte? selected = ResolveSummon(command, cast: cast);
                 active = active with { ResolvedSummonAttack = selected };
                 command = command with { AttackId = selected };
             }
@@ -816,7 +834,7 @@ public sealed partial class Ff7BattleSession
                 state = state with { LuckySevensMessageUntil = Tick + LuckySevensMessageFrames * LogicUpdatesPerPresentation };
             }
             QueueLuckySevens();
-            RememberMimeAction(IsCaitSlots(active.Command) ? active.Command : command, cast.MpTurboLevel);
+            RememberMimeAction(IsCaitSlots(active.Command) ? active.Command : command, cast.MpTurboLevel, active.MimeTargets != 0 ? active.MimeTargets : active.Command.TargetMask);
             if (animations is not null && (command.CommandId is (byte)Ff7BattleCommand.DoubleCut or (byte)Ff7BattleCommand.FourCut || IsTifaStrike(command)) && capturedDamageContacts is { Count: > 1 } strikes)
             {
                 active = active with { RemainingStrikes = [.. strikes.Skip(1)] };
@@ -836,7 +854,7 @@ public sealed partial class Ff7BattleSession
             {
                 hit = visible;
             }
-            active = active with { Applied = true, PendingDisplayHit = hit, PendingDamagePopups = FinishDamagePopupCapture(), ResourceProjectilePending = hit is not null && command.CommandId is (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw };
+            active = active with { Applied = true, MimeTargets = 0, PendingDisplayHit = hit, PendingDamagePopups = FinishDamagePopupCapture(), ResourceProjectilePending = hit is not null && command.CommandId is (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw };
         }
         Ff7BattleAnimationResources? presentation = active.Animation >= 0 ? animations : null;
         if (presentation is not null)
@@ -1350,7 +1368,6 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        command = PrepareQuadraMagic(command, source);
         Ff7BattleDamageAction action = record is null ? ReadWeaponCommandDamage((Ff7BattleCommand)command.CommandId, party[slot]!.Value.Attack) : Ff7BattleDamageAction.FromAttack(record);
         if (record == null && source.VisitorGauge is { Active: true } weaponGauge && visitors[slot].Gauge?.WeaponPower is { } power)
         {
@@ -1417,7 +1434,8 @@ public sealed partial class Ff7BattleSession
             state = state with { Economy = state.Economy with { Inventory = working }, Inventory = Ff7NativeBattleInventory.Project(working) };
         }
         byte limitGauge = command.CommandId == (byte)Ff7BattleCommand.Limit && command.MimeSource is null && !IsVincentStrike(command) ? Ff7NativeBattleLimits.Consume(source.LimitGauge) : source.LimitGauge;
-        if (!TrySpendAllUse(source, command, out Dictionary<byte, int>? allUses))
+        Dictionary<byte, int>? allUses = source.AllUses;
+        if (!UsesResidentCastRows(command) && !TrySpendAllUse(source, command, out allUses))
         {
             return;
         }
@@ -1425,7 +1443,7 @@ public sealed partial class Ff7BattleSession
         {
             state = state with { VisitorStockSpent = CurrentVisitorInventory().Spend(stock).Spent };
         }
-        Replace(source with { ProvokedByGuest = consumeProvocation ? null : source.ProvokedByGuest, Defending = (command.IsAutomaticAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
+        Replace(source with { ProvokedByGuest = consumeProvocation ? null : source.ProvokedByGuest, Defending = (command.IsAutomaticAction || command.HostAutoPotionInventorySlot.HasValue) && source.Defending, LimitGauge = limitGauge, AllUses = allUses, Actor = source.Actor with { MagicPoints = sourceVitals.Mp } });
         if (additional == 5)
         {
             // A paid escape attempt has an effect even though it produces no damage or camera rows.

@@ -160,6 +160,43 @@ public sealed class Ff7BattleResourceProjectileTests
         Assert.Equal(new Ff7BattleBraverPoint(-3841, -1335, -486), packet.Basis.Right);
     }
 
+    [Theory]
+    [InlineData(5, 1, 0.125f)]
+    [InlineData(7, 0, 0.5f)]
+    public void MotionUsesAdjacentCallbacksWithoutMovingTheSimulation(long tick, int halfStep, float fraction)
+    {
+        Ff7BattleActorMotionTimeline timeline = new();
+        Ff7BattlePrimaryContext context = Context(() => 0);
+        Ff7BattlePrimaryState state = Ff7BattlePrimaryEffects.ScheduleResourceProjectile(new(), 87, 0, 0x10, context);
+        state = Ff7BattlePrimaryEffects.Advance(state, context);
+        timeline.BeginFrame(1, 1, 0);
+        Assert.Null(timeline.SampleProjectiles(state.Draws));
+        Ff7BattlePrimaryState next = Ff7BattlePrimaryEffects.Advance(state, context);
+        var packet = Assert.Single(next.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>());
+        timeline.BeginFrame(2, tick, halfStep / 120d);
+        Ff7BattleProjectileBlend sample = timeline.SampleProjectiles(next.Draws)!.Value;
+        Matrix4x4 middle = sample.WorldTransform(packet);
+        Assert.Equal(333 * fraction, middle.Translation.X);
+        Assert.Equal(333, packet.Position.X);
+        Assert.Equal(1, middle.GetDeterminant(), 4);
+        Assert.Equal(packet.WorldTransform(), sample.WorldTransform(packet with { Part = 1 }));
+        Assert.Equal(packet.WorldTransform(), sample.WorldTransform(packet with { Frame = 0 }));
+        Assert.Equal(packet.WorldTransform(), sample.WorldTransform(packet with { Slot = packet.Slot + 1 }));
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int repeat = 0; repeat < 128; repeat++)
+        {
+            middle = timeline.SampleProjectiles(next.Draws)!.Value.WorldTransform(packet);
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Equal(0, allocated);
+        Assert.Equal(333 * fraction, middle.Translation.X);
+        timeline.BeginFrame(4, 13, 0);
+        Assert.Null(timeline.SampleProjectiles(next.Draws));
+        timeline.Reset();
+        Assert.Null(timeline.SampleProjectiles(next.Draws));
+    }
+
     [Fact]
     public void EveryWeaponDispatchUsesAnInstalledMesh()
     {
@@ -193,12 +230,14 @@ public sealed class Ff7BattleResourceProjectileTests
         Assert.False(Ff7BattlePrimaryEffects.ScheduleResourceProjectile(new(), 127, 0, 0x10, context).HasCallbacks);
 
         Ff7BattlePrimaryState coins = Ff7BattlePrimaryEffects.ScheduleResourceProjectile(new(), null, 0, 0x30, context);
-        for (int tick = 0; tick <= 10; tick++)
+        for (int tick = 0; tick < 10; tick++)
         {
             coins = Ff7BattlePrimaryEffects.Advance(coins, context);
         }
+        Ff7BattleProjectileBlend blend = new(coins.Draws, 0.5f);
+        coins = Ff7BattlePrimaryEffects.Advance(coins, context);
         Assert.Equal(22, coins.Draws.Count);
-        Ff7BattleRenderFrame volley = new(new(new(1000, -420, -1800), new(1000, -420, 820)), []) { PrimaryEffects = coins with { HideScene = true } };
+        Ff7BattleRenderFrame volley = new(new(new(1000, -420, -1800), new(1000, -420, 820)), []) { PrimaryEffects = coins with { HideScene = true }, ProjectileBlend = blend };
         renderer.Render(counter, 1280, 800, volley);
         Assert.True(counter.Count > 0);
         renderer.Render(counter, 1280, 800, volley);

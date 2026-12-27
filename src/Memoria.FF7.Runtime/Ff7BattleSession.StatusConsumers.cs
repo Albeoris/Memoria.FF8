@@ -78,6 +78,6 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleTargetMasks CompelledTargetMasks()
     {
         Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
-        return new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, masks.Targetable, Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 0)), Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 2)));
+        return new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, CloseRangeTargets(masks.Targetable), Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 0)), Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 2)));
     }
 }

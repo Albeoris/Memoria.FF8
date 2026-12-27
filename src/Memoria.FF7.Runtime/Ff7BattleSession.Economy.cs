@@ -296,7 +296,7 @@ public sealed partial class Ff7BattleSession
         {
             if (actor.Actor.PreviousStatuses != actor.Actor.Statuses)
             {
-                Replace(actor with { Actor = actor.Actor with { PreviousStatuses = actor.Actor.Statuses } });
+                Replace(actor with { Actor = Ff7BattleAiCallbacks.CompleteStatusChanges(actor.Actor) });
             }
         }
         state = state with { Economy = Ff7BattleEconomy.FlushReturns(economy) };

@@ -74,7 +74,7 @@ public static partial class Ff7BattlePrimaryEffects
                     basis = ShurikenBasis(aim!, fragment.Angle + frame * fragment.Spin);
                 }
                 int fade = frame < 4 ? (4 - frame) << 10 : age >= 25 ? (age - 25) << 10 : -1;
-                EmitProjectile(pass, shot, position, basis, fade);
+                EmitProjectile(pass, shot, position, basis, fade, i + 1);
                 if (frame == 4)
                 {
                     pass.PositionedSounds.Add(new(345, -1, 64, Point: shot.Target));

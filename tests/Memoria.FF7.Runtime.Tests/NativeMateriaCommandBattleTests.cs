@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -58,6 +60,19 @@ internal static class NativeMateriaCommandBattleTests
 
         AdvanceUntil(thrown, battle => battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any(draw => draw.WeaponSelector is not null) == true);
         Check(thrown.PrimaryEffects!.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Single().WeaponSelector == 1, "Throw must use the inventory weapon index, not its hitmark.");
+        Ff7BattleSnapshot airborne = thrown.Capture();
+        Ff7BattlePrimaryState flight = airborne.PrimaryEffects!;
+        int slot = flight.Slots.OfType<Ff7BattlePrimaryResourceProjectile>().Single().TargetSlot;
+        Check(slot == 4, "Throw must freeze the resolved recipient.");
+        JsonNode oldJson = JsonSerializer.SerializeToNode(airborne)!;
+        JsonNode oldFlight = oldJson["PrimaryEffects"]!;
+        JsonObject oldWeapon = oldFlight["Slots"]!.AsArray().OfType<JsonObject>().Single(entry => entry.ContainsKey("WeaponSelector"));
+        oldWeapon.Remove("TargetSlot");
+        oldWeapon.Remove("Fragments");
+        oldFlight["Draws"]!.AsArray().OfType<JsonObject>().Single(entry => entry.ContainsKey("WeaponSelector")).Remove("Basis");
+        Ff7BattleSession earlier = Session(throwing, oldJson.Deserialize<Ff7BattleSnapshot>()!);
+        AdvanceUntil(earlier, battle => battle.Action is null);
+        Check(earlier.Capture().Inventory.Single(item => item.ItemId == 129).Quantity == 1, "An older flight without a target slot must finish without throwing a second weapon.");
         AdvanceUntil(thrown, battle => battle.PrimaryEffects?.ImpactTargets == 0x10);
         Check(thrown.PrimaryEffects!.PositionedSounds.Any(cue => cue.Sound == 18), "Thrown blade contact must play the weapon sound once at its frozen target.");
 
@@ -73,10 +88,33 @@ internal static class NativeMateriaCommandBattleTests
 
         AdvanceUntil(paid, battle => battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any(draw => draw.WeaponSelector is null) == true);
         Check(paid.PrimaryEffects!.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Count() == 2, "Coin must begin with one pair of projectiles.");
-        Ff7BattleSession restoredPayment = Session(coin, paid.Capture());
+        Ff7BattleSession restoredPayment = Session(coin, JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(paid.Capture()))!);
         AdvanceUntil(paid, battle => battle.PrimaryEffects?.ImpactTargets == 0x30);
         AdvanceUntil(restoredPayment, battle => battle.PrimaryEffects?.ImpactTargets == 0x30);
         Check(paid.Tick == restoredPayment.Tick && BinaryPrimitives.ReadUInt32LittleEndian(restoredPayment.Capture().AiGlobalMemory!.AsSpan(0x38)) == 770, "Restoring the active Coin volley must preserve contact timing without repeating payment.");
+
+        WeakReference[] retired = new WeakReference[16];
+        for (int i = 0; i < retired.Length; i += 2)
+        {
+            (retired[i], retired[i + 1]) = CaptureFlight((i & 2) != 0);
+        }
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Check(retired.All(reference => !reference.IsAlive), "The shared resources retained a projectile packet or battle session after release.");
+        GC.KeepAlive(animations);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        (WeakReference Session, WeakReference Packet) CaptureFlight(bool useCoin)
+        {
+            Ff7BattleSession battle = Ready(useCoin ? coin : throwing, hp: 1000);
+            bool submitted = useCoin ? battle.Submit(0, Ff7BattleCommand.Coin, 43, 0x30) : battle.Submit(0, Ff7BattleCommand.Throw, 129, 0x10);
+            Check(submitted, "Could not start the projectile lifetime check.");
+            AdvanceUntil(battle, current => current.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any() == true);
+            WeakReference packet = new(battle.PrimaryEffects!.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().First());
+            AdvanceUntil(battle, current => current.Action is null);
+            return (new(battle), packet);
+        }
 
         Ff7Progress mimic = Equip(0x2B, otherMateria: 0x31);
         Ff7BattleSession originalSpell = Ready(mimic, hp: 1000);
@@ -132,6 +170,54 @@ internal static class NativeMateriaCommandBattleTests
         AdvanceUntil(slashMime, battle => battle.Action is { Applied: true, Command: { CommandId: 0x18, TargetMask: 0x30, MimeSource: { Command: 0x18 } } });
         Check(slashMime.Actors.Where(actor => actor.Actor.Slot >= 4).Zip(previousHp).All(pair => pair.First.Actor.HitPoints < pair.Second), "Mimed Slash-All must retain both enemy contacts.");
         Check(slashMime.Actors[0].AllUses!.SequenceEqual(slashHistory.Actors[0].AllUses!), "Mimed Slash-All must not consume any group stock.");
+
+        CheckRetargetedThrow();
+
+        void CheckRetargetedThrow()
+        {
+            Ff7Progress equipped = Equip(0x27, otherMateria: 0x2B) with { Inventory = [new(129, 1)] };
+            Ff7BattleSession ready = Ready(equipped, hp: 1000);
+            Check(ready.Submit(0, Ff7BattleCommand.Throw, 129, 0x10), "Throw must initially accept the selected enemy.");
+            Ff7BattleSnapshot queued = ready.Capture();
+            int selected = Array.FindIndex(queued.Actors, actor => actor.Actor.Slot == 4);
+            int replacement = Array.FindIndex(queued.Actors, actor => actor.Actor.Slot == 5);
+            Ff7BattleActorState originalTarget = queued.Actors[selected];
+            queued.Actors[selected] = originalTarget with { Actor = originalTarget.Actor with { Conditions = originalTarget.Actor.Conditions & ~8U } };
+            queued.Actors[replacement] = queued.Actors[replacement] with { Actor = queued.Actors[replacement].Actor with { HitPoints = 1000, MaxHitPoints = 1000 } };
+            Ff7BattleSession redirected = Session(equipped, queued);
+            AdvanceUntil(redirected, battle => battle.Action is { Applied: false, Command: { CommandId: 8, TargetMask: 0x20 } });
+            Ff7BattleSnapshot pendingHit = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(redirected.Capture()))!;
+            Ff7BattleSnapshot withoutSelection = pendingHit with { Action = pendingHit.Action! with { MimeTargets = 0 } };
+            Ff7BattleSession previous = Session(equipped, JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(withoutSelection)));
+            AdvanceUntil(previous, battle => battle.LastHit is { Source: 0, Target: 5 });
+            Check(previous.Capture().MimeHistory is [{ TargetMask: 0x20 }], "A pending action without a recorded selection must retain its known target.");
+            Ff7BattleSession resumed = Session(equipped, pendingHit);
+            AdvanceUntil(resumed, battle => battle.PrimaryEffects?.ImpactTargets == 0x20);
+            Check(resumed.LastHit is { Source: 0, Target: 5 } && resumed.Action?.MimeTargets == 0 && resumed.Capture().MimeHistory is [{ Command: 8, Argument: 129, TargetMask: 0x10 }], "Mime must remember the submitted mask even though Throw hit the replacement.");
+            AdvanceUntil(resumed, battle => battle.Action is null);
+
+            Ff7BattleSnapshot replay = resumed.Capture();
+            replay.Actors[0] = replay.Actors[0] with { Gauge = ushort.MaxValue, AwaitingTurn = true };
+            replay.Actors[selected] = replay.Actors[selected] with { Actor = replay.Actors[selected].Actor with { Conditions = originalTarget.Actor.Conditions } };
+            Ff7BattleSession mime = Session(equipped, replay);
+            Check(mime.Submit(0, Ff7BattleCommand.Mime, 0, 1), "Mime must admit Throw history after the last weapon has been spent.");
+            AdvanceUntil(mime, battle => battle.PrimaryEffects?.ImpactTargets == 0x10);
+            Check(mime.Action?.Command is { CommandId: 8, Argument: 129, TargetMask: 0x10, MimeSource.TargetMask: 0x10 } && mime.LastHit is { Source: 0, Target: 4 }, "The repeated weapon and numerical hit must both return to the original target when it becomes available.");
+            Check(!mime.Capture().Inventory.Any(item => item.ItemId == 129 && item.Quantity > 0), "Repeating Throw must leave the single inventory debit intact.");
+
+            Ff7BattleQueuedCommand automatic = new(2, 0, (byte)Ff7BattleCommand.Throw, 129, 0);
+            Ff7BattleSession unselected = Session(equipped, queued with { Queue = Ff7BattleCommandQueue.Enqueue(Ff7BattleCommandQueueState.Create(), automatic) });
+            AdvanceUntil(unselected, battle => battle.LastHit is { Source: 0, Target: 5 });
+            Check(unselected.Capture().MimeHistory is [{ Command: 8, TargetMask: 0x20 }], "An automatic Throw with no original mask must retain its first resolved target.");
+
+            Ff7BattleSession spell = Ready(mimic, hp: 1000);
+            Check(spell.Submit(0, Ff7BattleCommand.Magic, fire.Argument, 0x10), "The original target must also accept a resident spell.");
+            Ff7BattleSnapshot waiting = spell.Capture();
+            waiting.Actors[selected] = waiting.Actors[selected] with { Actor = waiting.Actors[selected].Actor with { Conditions = originalTarget.Actor.Conditions & ~8U } };
+            Ff7BattleSession deferred = Session(mimic, waiting);
+            AdvanceUntil(deferred, battle => battle.LastHit is { Source: 0, Target: 5 });
+            Check(deferred.Capture().MimeHistory is [{ Command: 2, TargetMask: 0x10 }], "Deferring target resolution until after cast payment must preserve the initial Mime selection.");
+        }
 
         const int conformerWeapon = 100;
         Check(Ff7KernelTextResources.Load(installation).ItemNames[128 + conformerWeapon] == "Conformer" && kernel[5].Data.Span[44 * conformerWeapon + 2] == 0xA3, "The selected original weapon must own the A3 damage formula.");

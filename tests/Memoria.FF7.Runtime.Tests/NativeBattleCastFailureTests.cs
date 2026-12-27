@@ -189,7 +189,8 @@ internal static class NativeBattleCastFailureTests
                         sawMessage = true;
                     }
                 }
-                Check(sawMessage && battle.Action is null && battle.Actors[0] is { Gauge: 0, AwaitingTurn: false, SummonUses: null } && battle.Actors[0].Actor.MagicPoints == remaining, $"Unpaid {command} did not release its turn with resources intact.");
+                Check(sawMessage && battle.Action is null && battle.Actors[0] is { Gauge: 0, AwaitingTurn: false } && battle.Actors[0].Actor.MagicPoints == remaining, $"Unpaid {command} did not release its turn with MP intact.");
+                Check(command == Ff7BattleCommand.Summon ? battle.Actors[0].SummonUses?[(byte)argument] == 0 : battle.Actors[0].SummonUses is null, $"Incorrect summon stock after the {command} refusal.");
                 Check(battle.LastHit is null && battle.Actors[1].Actor.HitPoints == entry.Actors[1].Actor.HitPoints, $"Unpaid {command} made contact.");
             }
         }

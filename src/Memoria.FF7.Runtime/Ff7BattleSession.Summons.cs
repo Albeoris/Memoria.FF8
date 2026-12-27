@@ -27,9 +27,8 @@ public sealed partial class Ff7BattleSession
 
     internal bool HasSummonResources(byte argument) => argument is >= 0x38 and < 0x48 && (argument == 0x38 ? HasChocoMogResources : animations?.ActorResources?.SummonModels?.Banks(argument).Count is > 0);
 
-    private byte? ResolveSummon(ref Ff7BattleQueuedCommand activeCommand, bool fromSlots = false, PreparedCast cast = default)
+    private byte? ResolveSummon(Ff7BattleQueuedCommand command, bool fromSlots = false, PreparedCast cast = default)
     {
-        Ff7BattleQueuedCommand command = activeCommand;
         int slot = command.ActorSlot;
         Ff7BattleActorState source = Actor(slot);
         Ff7BattleSummon? summon = cast.Summon;
@@ -41,17 +40,7 @@ public sealed partial class Ff7BattleSession
         {
             return null;
         }
-        bool spendResources = !fromSlots && command.MimeSource is null;
-        if (!fromSlots)
-        {
-            command = PrepareQuadraMagic(command, source);
-        }
-        int uses = SummonUses(source, summon);
         Ff7BattleActionVitals vitals = BattleContactVitals(source);
-        if (spendResources && uses <= 0 && command.QuadraMagic is null)
-        {
-            return null;
-        }
         if (!fromSlots)
         {
             vitals = vitals with { Mp = cast.RemainingMp };
@@ -79,14 +68,7 @@ public sealed partial class Ff7BattleSession
             }
         }
 
-        Dictionary<byte, int>? remaining = source.SummonUses;
-        if (spendResources && command.QuadraMagic is null)
-        {
-            remaining = remaining is null ? [] : new(remaining);
-            remaining[summon.AttackId] = uses == byte.MaxValue ? uses : uses - 1;
-        }
-        Replace(source with { Defending = command.IsMateriaAction && source.Defending, SummonUses = remaining, QuadraMagicUses = SpendQuadraMagicUse(command, source), Actor = source.Actor with { MagicPoints = vitals.Mp } });
-        activeCommand = command;
+        Replace(source with { Defending = command.IsMateriaAction && source.Defending, Actor = source.Actor with { MagicPoints = vitals.Mp } });
         random.Adopt(transaction);
         bool applied = false;
         for (int repeat = 0; repeat < hits; repeat++)

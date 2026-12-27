@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
@@ -12,11 +13,13 @@ internal sealed class Ff7BattleActorMotionTimeline
     {
         public readonly Ff7BattleActorVisual?[] Actors = new Ff7BattleActorVisual?[10];
         public Ff7BattleSummonModelDraw? Summon;
+        public IReadOnlyList<Ff7BattlePrimaryDraw>? Projectiles;
 
         public void Clear()
         {
             Array.Clear(Actors);
             Summon = null;
+            Projectiles = null;
         }
     }
 
@@ -71,6 +74,16 @@ internal sealed class Ff7BattleActorMotionTimeline
         callback = presentationTick;
         fraction = Fraction(tick, remainderSeconds);
         (previous, current) = history.Sample(presentationTick, fraction, prepare);
+    }
+
+    internal Ff7BattleProjectileBlend? SampleProjectiles(IReadOnlyList<Ff7BattlePrimaryDraw>? draws)
+    {
+        if (current is null)
+        {
+            return null;
+        }
+        current.Projectiles = draws;
+        return draws is { Count: > 0 } && previous?.Projectiles is { Count: > 0 } before ? new(before, fraction) : null;
     }
 
     internal Ff7BattleSummonBlend? SampleSummon(Ff7BattleSummonModelDraw? model, Ff7BattleSummonAnimation? animation)

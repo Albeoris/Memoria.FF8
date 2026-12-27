@@ -8,6 +8,31 @@ namespace Memoria.FF8;
 public sealed class Ff7SoundPanTests
 {
     [Fact]
+    public void DirectChannelOnePublishesItsPanToTheSurvivingStreamBeforeTheFirstMixedFrame()
+    {
+        byte[] pcm = Pcm();
+        string fingerprint = new('E', 64);
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff7SoundChannels sounds = new();
+        sounds.Play(output, pcm, 44100, 2, true, 6000, 0, 59, fingerprint: fingerprint, nativePanVersion: 3);
+        sounds.Play(output, pcm, 44100, 2, false, -6000, 0, 60, fingerprint: fingerprint, stopStream: false, nativePanVersion: 4);
+        short[] frame = new short[2];
+        mixer.Render(frame);
+        Assert.Equal(new short[] { 2000, 2 }, frame);
+        Ff7SoundVoicePosition[] voices = sounds.Capture(0);
+        Assert.Equal(2, voices.Length);
+        Assert.All(voices, voice =>
+        {
+            Assert.Equal(-6000, voice.Pan);
+            Assert.Equal(4, voice.NativePanVersion);
+        });
+        sounds.Play(output, pcm, 44100, 2, true, 6000, 0, 59, fingerprint: fingerprint, nativePanVersion: 4);
+        sounds.Play(output, pcm, 44100, 2, false, 0, 0, 61, fingerprint: fingerprint, stopStream: false, nativePanVersion: 4);
+        Assert.Equal(6000, sounds.Capture(0).Single(voice => voice.Channel == 0).Pan);
+    }
+
+    [Fact]
     public void NativePanPublicationsPreserveAuthoredStreamUntilAnActualWriterAndSurviveColdRestore()
     {
         byte[] pcm = Pcm();

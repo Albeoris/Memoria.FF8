@@ -86,12 +86,22 @@ internal static class NativeMateriaDoubleCommandTests
         Finish(repeated);
         Check(repeated.Actors[0].Actor.MagicPoints == 991 && repeated.Capture().MimeHistory is [{ GroupTarget: true }, { GroupTarget: false }], "The second spell must fall back to a single target when All is exhausted.");
 
+        Ff7BattleSession singleton = Start(ready);
+        Check(singleton.SubmitDoubleCommand(0, Ff7BattleCommand.Magic, new(30, 1, true), ice), "W-Magic must accept the whole party when it consists of one resident.");
+        Finish(singleton);
+        Check(singleton.Actors[0].Actor.MagicPoints == 991 && singleton.Actors[0].AllUses?[30] == 0 && singleton.Capture().MimeHistory is [{ GroupTarget: false, TargetMask: 1 }, { GroupTarget: true, TargetMask: 0x30 }], "A singleton selection must preserve All for the second spell against both enemies.");
+
         Ff7BattleSnapshot limited = Ready(Start().Capture());
         limited.Actors[0] = limited.Actors[0] with { Actor = limited.Actors[0].Actor with { MagicPoints = 4 } };
         Ff7BattleSession oneCast = Start(limited);
         Check(oneCast.SubmitDoubleCommand(0, Ff7BattleCommand.Magic, new(30, 1), fire), "The second spell must use current MP for menu admission, with an independent argument and side.");
         Finish(oneCast);
-        Check(oneCast.Actors[0].Actor.MagicPoints == 0 && oneCast.Actors[0].QuadraMagicUses is null && oneCast.Actors[0].AllUses?[27] == 1, "Insufficient MP after the first spell must prevent the second spell from using any materia charge.");
+        Check(oneCast.Actors[0].Actor.MagicPoints == 0 && oneCast.Actors[0].QuadraMagicUses?[27] == 0 && oneCast.Actors[0].AllUses?[27] == 1, "A failed second spell must consume its Quadra charge before MP admission and preserve All.");
+
+        Ff7BattleSession lastAll = Start(limited);
+        Check(lastAll.SubmitDoubleCommand(0, Ff7BattleCommand.Magic, new(30, 1), ice), "Both Ice selections must be available before the first payment.");
+        Finish(lastAll);
+        Check(lastAll.Actors[0].Actor.MagicPoints == 0 && lastAll.Actors[0].AllUses?[30] == 0, "A failed second group spell must consume its All charge.");
 
         using Ff7Session host = Ff7Session.Restore(installation, initial with { Progress = progress });
         host.Host.StartEncounter(new FieldHostRequest(1L << 40, host.Host.Process.Actors[0].Entity, 7, 0, new FieldBattleCommand(300)), 0);
@@ -104,6 +114,14 @@ internal static class NativeMateriaDoubleCommandTests
         Check(summon.SecondCommandOptions(0, Ff7BattleCommand.Summon, choco).Any(option => option is { Argument: 0x38, RemainingUses: 1 }) && summon.SubmitDoubleCommand(0, Ff7BattleCommand.Summon, choco, shiva), "W-Summon must defer stock spending and admit a distinct second summon.");
         Finish(summon);
         Check(summon.Actors[0].Actor.MagicPoints == 953 && summon.Actors[0].SummonUses?[0x38] == 0 && summon.Actors[0].SummonUses?[0x39] == 0, "W-Summon must spend both costs and each summon stock exactly once.");
+
+        Ff7BattleSnapshot lowMp = Ready(entry.Battle!);
+        lowMp.Actors[0] = lowMp.Actors[0] with { Actor = lowMp.Actors[0].Actor with { MagicPoints = 32 } };
+        using Ff7Session poor = Ff7Session.Restore(installation, entry with { Battle = lowMp });
+        Ff7BattleSession rejected = poor.Battle!;
+        Check(rejected.SubmitDoubleCommand(0, Ff7BattleCommand.Summon, choco, shiva), "The two summons are each affordable before the first executes.");
+        Finish(rejected);
+        Check(rejected.Actors[0].Actor.MagicPoints == 18 && rejected.Actors[0].SummonUses?[0x38] == 0 && rejected.Actors[0].SummonUses?[0x39] == 0, "A rejected second summon must consume its own summon stock without debiting MP.");
 
         void Equip(int slot, byte id)
         {

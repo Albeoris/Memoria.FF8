@@ -103,7 +103,7 @@ public static partial class Ff7BattlePrimaryEffects
         int steps = Math.Min(coin.Age, 4);
         Ff7BattleGungnirPoint position = new((short)(coin.Source.X + coin.Step.X * steps), (short)(coin.Source.Y + coin.Step.Y * steps), (short)(coin.Source.Z + coin.Step.Z * steps));
         int fade = coin.Age < 6 ? -1 : (coin.Age - 6) << 10;
-        pass.Emit(new Ff7BattlePrimaryResourceProjectileDraw(null, position, coin.Basis, fade, fade >= 0));
+        pass.Emit(new Ff7BattlePrimaryResourceProjectileDraw(null, position, coin.Basis, fade, fade >= 0, coin.Age));
         return coin.Age == 10 ? null : coin with { Age = coin.Age + 1 };
     }
 }

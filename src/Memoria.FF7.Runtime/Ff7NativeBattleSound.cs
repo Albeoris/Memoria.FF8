@@ -151,9 +151,17 @@ public static class Ff7NativeBattleSound
 
     public static byte ProjectPointPan(SceneCameraPlacement camera, Vector3 point)
     {
+        return PointPan(ProjectScreenX(camera, point, actor: false));
+    }
+
+    internal static short ProjectScreenX(SceneCameraPlacement camera, Vector3 point, bool actor)
+    {
         Vector3 projected = BattleCameraBasis.Create(camera).Transform(point);
-        short screenX = projected.Z == 0 ? (short)-1 : unchecked((short)(int)(160 + projected.X * 512 / projected.Z));
-        return PointPan(screenX);
+        if (projected.Z == 0 || actor && projected.Z < 0)
+        {
+            return -1;
+        }
+        return unchecked((short)(int)(160 + projected.X * (camera.FocalLength ?? 512) / projected.Z));
     }
 
     public static byte PointPan(short projectedScreenX)

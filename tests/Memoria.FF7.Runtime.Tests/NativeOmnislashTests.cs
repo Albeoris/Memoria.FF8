@@ -23,6 +23,21 @@ internal static class NativeOmnislashTests
         {
             state = Ff7BattlePrimaryEffects.Advance(state, context);
             Check(state.HasOwner(0) == (tick < 279), $"Omnislash callback lifetime changed at {tick}.");
+            int sound = tick switch { 0 => 654, 20 => 392, 30 => 0, 69 => 26, 171 => 48, 185 => 577, 219 => 393, _ => -1 };
+            if (Hits.Contains(tick))
+            {
+                bool final = tick == 243;
+                Check(state.PositionedSounds is [{ Channel: 1 } first, { Channel: 2 } second] && first.Sound == (final ? 645 : 316) && second.Sound == (final ? 554 : 27), $"Omnislash strike changed sound channels at {tick}.");
+            }
+            else
+            {
+                Check(sound == -1 ? state.PositionedSounds.Count == 0 : state.PositionedSounds is [{ } cue] && cue.Sound == sound && cue.Channel == (tick == 20 ? 2 : 1), $"Omnislash changed sound timing or channel at {tick}.");
+            }
+            foreach (var cue in state.PositionedSounds)
+            {
+                Ff7BattleSoundRouting expected = cue.Sound is 654 or 577 or 645 ? Ff7BattleSoundRouting.PreloadedChannel : Ff7BattleSoundRouting.DirectChannel;
+                Check(cue.Routing == expected && cue.Point == (tick == 69 ? new Ff7BattleBraverPoint(375, 0, 1819) : new Ff7BattleBraverPoint(125, 0, 2300)), $"Omnislash changed root pan or sound ownership at {tick}.");
+            }
             foreach (Ff7BattlePrimaryReactionReceipt receipt in state.TargetReactions)
             {
                 Check(receipt.Row == contacts && targets[contacts] == receipt.Target && tick == Hits[contacts], $"Omnislash lost row {contacts} at {tick}.");

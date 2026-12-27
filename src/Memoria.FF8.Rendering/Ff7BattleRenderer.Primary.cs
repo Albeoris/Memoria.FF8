@@ -40,7 +40,7 @@ public sealed partial class Ff7BattleRenderer
         return effectMaterial;
     }
 
-    private void DrawPrimaryEffects(ITriangleRenderer renderer, Ff7BattlePrimaryState state, CameraView view)
+    private void DrawPrimaryEffects(ITriangleRenderer renderer, Ff7BattlePrimaryState state, CameraView view, Ff7BattleProjectileBlend? projectileBlend)
     {
         for (int index = 0; index < state.Draws.Count; index++)
         {
@@ -975,7 +975,7 @@ public sealed partial class Ff7BattleRenderer
                     DrawThrowSpearTrail(renderer, spearTrail, view);
                     break;
                 case Ff7BattlePrimaryResourceProjectileDraw projectile:
-                    DrawResourceProjectile(renderer, projectile, view);
+                    DrawResourceProjectile(renderer, projectile, view, projectileBlend);
                     break;
                 case Ff7BattlePrimaryRocketDraw rocket:
                     DrawRockets(renderer, rocket.State, view);

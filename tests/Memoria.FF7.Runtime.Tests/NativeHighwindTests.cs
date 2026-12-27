@@ -92,7 +92,7 @@ internal static class NativeHighwindTests
                 }
             }
             int sound = tick switch { 53 => 539, 69 or 111 => 547, 140 => 124, _ => -1 };
-            Check(sound == -1 ? state.PositionedSounds.Count == 0 : state.PositionedSounds is [{ Actor: -1, FallbackPan: 64 } cue] && cue.Sound == sound && cue.Channel == (tick == 53 ? 2 : 1), "Highwind changed the sound pan or channel.");
+            Check(sound == -1 ? state.PositionedSounds.Count == 0 : state.PositionedSounds is [{ Actor: -1, FallbackPan: 64, Routing: Ff7BattleSoundRouting.PreloadedChannel } cue] && cue.Sound == sound && cue.Channel == (tick == 53 ? 2 : 1), "Highwind changed the sound pan or preloaded channel.");
         }
         Check(contacts == 18 && pulses == 16 && counts.SequenceEqual([400, 20, 2400, 384, 320]) && random.Capture().CrtSeed == 0x30040731, "Highwind changed the geometry counts or random stream.");
         Check(state.SoundReleases is [{ Sound: 547, QueueBank: 15 }, { Sound: 124, QueueBank: 15 }, { Sound: 539, QueueBank: 15 }], "Highwind leaked a cached sound.");

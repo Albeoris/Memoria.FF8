@@ -16,7 +16,7 @@ public static class Ff7NativeBattleTargets
         return Resolve(sourceSlot, queued, targetFlags, specialFlags, groupCast, masks, random);
     }
 
-    public static ushort Resolve(int sourceSlot, ushort queued, byte targetFlags, ushort specialFlags, bool groupCast, Ff7BattleTargetMasks masks, Ff7BattleRng random, uint sourceStatuses = 0, byte command = 0)
+    public static ushort Resolve(int sourceSlot, ushort queued, byte targetFlags, ushort specialFlags, bool groupCast, Ff7BattleTargetMasks masks, Ff7BattleRng random, uint sourceStatuses = 0, byte command = 0, bool quadraMagic = false)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)sourceSlot, 10u);
         ArgumentNullException.ThrowIfNull(random);
@@ -58,7 +58,7 @@ public static class Ff7NativeBattleTargets
 
         int targets = queued & eligible;
         bool selectedGroup = originalCount != 1;
-        if ((targetFlags & 0x0C) == 4 || (targets != 0 && originalCount > 1))
+        if (quadraMagic || (targetFlags & 0x0C) == 4 || (targets != 0 && originalCount > 1))
         {
             int allowedGroup = (targets & Party) == 0 ? Enemies : Party;
             if ((targets & masks.FacingGroup0) == 0)
@@ -75,12 +75,12 @@ public static class Ff7NativeBattleTargets
         if (targets == 0)
         {
             targets = eligible & defaultSide;
-            if ((targetFlags & 0x0C) == 0x0C && !selectedGroup)
+            if (!quadraMagic && (targetFlags & 0x0C) == 0x0C && !selectedGroup)
             {
                 targets = Pick(targets, random);
             }
         }
-        if ((targetFlags & 4) == 0 || ((targetFlags & 8) != 0 && sourceSlot < 3 && selectedGroup && !groupCast))
+        if (!quadraMagic && ((targetFlags & 4) == 0 || ((targetFlags & 8) != 0 && sourceSlot < 3 && selectedGroup && !groupCast)))
         {
             targets = Pick(targets, random);
         }
@@ -91,10 +91,11 @@ public static class Ff7NativeBattleTargets
         return (ushort)targets;
     }
 
-    public static ushort ResolveNumericalPass(ushort targets, byte targetFlags, byte command, Ff7BattleRng random)
+    public static ushort ResolveNumericalPass(ushort targets, byte targetFlags, byte command, Ff7BattleRng random, bool quadraMagic = false)
     {
         ArgumentNullException.ThrowIfNull(random);
-        return (targetFlags & 0x80) != 0 && command != 3 ? (ushort)Pick(targets, random) : targets;
+        bool pickOne = (targetFlags & 0x80) != 0 || quadraMagic && (targetFlags & 0x0C) != 4;
+        return command != 3 && pickOne ? (ushort)Pick(targets, random) : targets;
     }
 
     private static int Pick(int mask, Ff7BattleRng random)

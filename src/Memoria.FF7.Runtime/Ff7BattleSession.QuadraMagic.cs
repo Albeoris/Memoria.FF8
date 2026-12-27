@@ -14,42 +14,24 @@ public sealed partial class Ff7BattleSession
         return profile.QuadraMagicUses == 0 ? 0 : actor.QuadraMagicUses?.GetValueOrDefault(profile.Argument, profile.QuadraMagicUses) ?? profile.QuadraMagicUses;
     }
 
-    private static bool CanUseQuadraMagic(Ff7BattleQueuedCommand command)
+    private int SpendQuadraMagicUse(Ff7BattleQueuedCommand command, Ff7BattleActorState actor)
     {
-        return !command.GuestAttack && command.CommandId is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon &&
-            (command.Priority >= 5 || command.EquipmentReaction is not null || command.MimeSource is not null);
-    }
-
-    private Ff7BattleQueuedCommand PrepareQuadraMagic(Ff7BattleQueuedCommand command, Ff7BattleActorState actor)
-    {
-        if (command.QuadraMagic is not null || command.TargetMask == 0 || !CanUseQuadraMagic(command))
-        {
-            return command;
-        }
-        if (command.MimeSource is { } original)
-        {
-            return original.QuadraMagicCasts > 0 ? command with { QuadraMagic = new(original.QuadraMagicCasts, command.TargetMask) } : command;
-        }
         Ff7LinkedCommandEffect profile = QuadraMagicProfile(command.ActorSlot, command.CommandId, command.Argument);
-        return QuadraMagicUses(actor, profile) > 0 ? command with { QuadraMagic = new(profile.QuadraMagicCasts, command.TargetMask) } : command;
-    }
-
-    private Dictionary<byte, int>? SpendQuadraMagicUse(Ff7BattleQueuedCommand command, Ff7BattleActorState actor)
-    {
-        if (command.QuadraMagic is not { Followup: false } || command.MimeSource is not null)
+        int uses = QuadraMagicUses(actor, profile);
+        if (uses <= 0)
         {
-            return actor.QuadraMagicUses;
+            return 0;
         }
-        Ff7LinkedCommandEffect profile = QuadraMagicProfile(command.ActorSlot, command.CommandId, command.Argument);
         Dictionary<byte, int> remaining = actor.QuadraMagicUses is null ? [] : new(actor.QuadraMagicUses);
-        remaining[profile.Argument] = QuadraMagicUses(actor, profile) - 1;
-        return remaining;
+        remaining[profile.Argument] = uses - 1;
+        Replace(actor with { QuadraMagicUses = remaining });
+        return profile.QuadraMagicCasts;
     }
 
     private bool ContinueQuadraMagic(Ff7BattleActionState active)
     {
         Ff7BattleQueuedCommand command = active.Command;
-        if (command.QuadraMagic is not { Remaining: > 1 } series || state.EscapeSpellPending || Outcome != Ff7BattleOutcome.Fighting || !CanAct(Actor(command.ActorSlot)))
+        if (command.QuadraMagic is not { Remaining: > 1 } series || state.EscapeSpellPending || Outcome != Ff7BattleOutcome.Fighting)
         {
             return false;
         }
@@ -67,6 +49,10 @@ public sealed partial class Ff7BattleSession
         if (targets == 0)
         {
             return false;
+        }
+        if (!summon)
+        {
+            targets = Ff7NativeBattleTargets.ResolveNumericalPass(targets, ReadKernelAttack(command.Argument).TargetFlags, command.CommandId, random, quadraMagic: true);
         }
         Ff7BattleQueuedCommand next = command with { TargetMask = targets, QuadraMagic = series with { Remaining = series.Remaining - 1, Followup = true } };
         PublishNativeActionContext(next);
@@ -101,7 +87,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        if (action.ActorSlot is < 0 or >= 3 || guestEquipmentSlots.Contains(action.ActorSlot) || !CanUseQuadraMagic(action) || series.InitialTargets is 0 or > 0x3FF || series.Remaining < 1)
+        if (!UsesResidentCastRows(action) || guestEquipmentSlots.Contains(action.ActorSlot) || series.InitialTargets is 0 or > 0x3FF || series.Remaining < 1)
         {
             throw new InvalidDataException("FFVII Quadra Magic has an invalid battle action owner.");
         }

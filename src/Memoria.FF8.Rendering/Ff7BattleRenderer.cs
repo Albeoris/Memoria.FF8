@@ -41,6 +41,7 @@ public sealed record Ff7BattleRenderFrame(SceneCameraPlacement Camera, IReadOnly
     public Ff7BattlePrimaryState? PrimaryEffects { get; init; }
     public Ff7BattleSummonModelDraw? SummonModel { get; init; }
     public Ff7BattleSummonAnimation? SummonAnimation { get; init; }
+    public Ff7BattleProjectileBlend? ProjectileBlend { get; init; }
     public Ff7BattleSummonBlend? SummonBlend { get; init; }
     public IReadOnlySet<NativeBattleArenaPrimitiveId> SuppressArenaPrimitives { get; init; } = ImmutableHashSet<NativeBattleArenaPrimitiveId>.Empty;
 }
@@ -428,7 +429,7 @@ public sealed partial class Ff7BattleRenderer
             }
             if (primary is not null)
             {
-                DrawPrimaryEffects(renderer, primary, view);
+                DrawPrimaryEffects(renderer, primary, view, frame.ProjectileBlend);
             }
             if (primary?.HideScene != true || primary.SceneActorMask != 0)
             {

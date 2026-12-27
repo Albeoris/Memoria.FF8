@@ -47,7 +47,7 @@ internal static class NativeCidDragonTests
             Check(state.HasCallbacks == (tick < 139), "Dragon released the stage fade at the wrong time.");
             Check(state.ImpactTargets == (tick == 61 ? 16 : 0), "Dragon changed the flight delay.");
             int sound = tick switch { 34 => 105, 41 => 577, 81 => 31, 101 => 8, _ => -1 };
-            Check(sound == -1 ? state.PositionedSounds.Count == 0 : state.PositionedSounds is [{ } cue] && cue.Sound == sound && cue.Channel == (tick == 41 ? 2 : 1) && cue.Point?.X == (tick == 41 ? 500 : -500), "Dragon changed point pan, timing or channel.");
+            Check(sound == -1 ? state.PositionedSounds.Count == 0 : state.PositionedSounds is [{ Routing: Ff7BattleSoundRouting.PreloadedChannel } cue] && cue.Sound == sound && cue.Channel == (tick == 41 ? 2 : 1) && cue.Point?.X == (tick == 41 ? 500 : -500), "Dragon changed point pan, timing or preloaded channel.");
             foreach (var draw in state.Draws)
             {
                 switch (draw)

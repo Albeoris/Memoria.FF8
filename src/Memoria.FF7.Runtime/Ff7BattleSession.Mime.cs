@@ -8,14 +8,19 @@ public sealed record Ff7BattleMimeAction(int SourceSlot, byte Command, ushort Ar
 
 public sealed partial class Ff7BattleSession
 {
-    private void RememberMimeAction(Ff7BattleQueuedCommand command, byte mpTurboLevel)
+    private bool CanRememberMimeAction(Ff7BattleQueuedCommand command)
     {
-        if (command.MimeSource is not null || command.CommandId is (byte)Ff7BattleCommand.Mime or >= 0x20 || command.Priority == 3 || command.StatusCountdown || command.QuadraMagic is { Followup: true } || ResidentPlayerStats(command.ActorSlot) is null)
+        return command.MimeSource is null && command.CommandId is not (byte)Ff7BattleCommand.Mime and < 0x20 && command.Priority != 3 && !command.StatusCountdown && command.QuadraMagic is not { Followup: true } && ResidentPlayerStats(command.ActorSlot) is not null;
+    }
+
+    private void RememberMimeAction(Ff7BattleQueuedCommand command, byte mpTurboLevel, ushort mimeTargets)
+    {
+        if (!CanRememberMimeAction(command))
         {
             return;
         }
 
-        Ff7BattleMimeAction entry = new(command.ActorSlot, command.CommandId, command.Argument, command.TargetMask, command.GroupTarget, CommandEquipmentEffects(command), command.DoubleCommandId ?? command.MagicSequenceId)
+        Ff7BattleMimeAction entry = new(command.ActorSlot, command.CommandId, command.Argument, mimeTargets, command.GroupTarget, CommandEquipmentEffects(command), command.DoubleCommandId ?? command.MagicSequenceId)
         {
             MpTurboLevel = mpTurboLevel,
             QuadraMagicCasts = command.QuadraMagic?.Remaining ?? 0
@@ -73,6 +78,12 @@ public sealed partial class Ff7BattleSession
 
     private void ValidateMimeSnapshot(Ff7BattleSnapshot snapshot)
     {
+        bool IsResidentCommand(int slot, byte command) => slot is >= 0 and < 3 && !guestEquipmentSlots.Contains(slot) && party[slot] is not null && command is > 0 and < 0x20 and not (byte)Ff7BattleCommand.Mime;
+        if (snapshot.Action is { MimeTargets: not 0 } pending && (pending.Applied || (pending.MimeTargets & ~0x3F7) != 0 || pending.Command.MimeSource is not null || !IsResidentCommand(pending.Command.ActorSlot, pending.Command.CommandId)))
+        {
+            throw new InvalidDataException("A retained FFVII Mime target selection requires an unapplied resident command.");
+        }
+
         bool Owned(Ff7BattleMimeAction action)
         {
             bool cast = action.Command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon;
@@ -80,7 +91,7 @@ public sealed partial class Ff7BattleSession
             {
                 return false;
             }
-            return action.SourceSlot is >= 0 and < 3 && !guestEquipmentSlots.Contains(action.SourceSlot) && party[action.SourceSlot] is not null && action.Command is > 0 and < 0x20 and not (byte)Ff7BattleCommand.Mime && (action.TargetMask & 0x3F7) == action.TargetMask && action.SequenceId is null or > 0;
+            return IsResidentCommand(action.SourceSlot, action.Command) && (action.TargetMask & 0x3F7) == action.TargetMask && action.SequenceId is null or > 0;
         }
         if (snapshot.MimeHistory is { } history && (history.Length > 2 || history.Any(action => action is null || !Owned(action))))
         {

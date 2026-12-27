@@ -125,8 +125,13 @@ public static class BattleRigidPose
         {
             return Rotation(previous, extra);
         }
-        Quaternion from = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Rotation(previous, extra)));
-        Quaternion to = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Rotation(current, extra)));
+        return BlendRotation(Rotation(previous, extra), Rotation(current, extra), fraction);
+    }
+
+    public static Matrix4x4 BlendRotation(Matrix4x4 previous, Matrix4x4 current, float fraction)
+    {
+        Quaternion from = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(previous));
+        Quaternion to = Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(current));
         return Matrix4x4.CreateFromQuaternion(Quaternion.Slerp(from, to, fraction));
     }
 

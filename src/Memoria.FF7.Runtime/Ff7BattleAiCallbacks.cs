@@ -8,6 +8,30 @@ public sealed record Ff7BattleAiCounterPlan(Ff7BattleAiActor Target, ushort Proc
 
 public static class Ff7BattleAiCallbacks
 {
+    internal static Ff7BattleAiActor CompleteStatusChanges(Ff7BattleAiActor actor)
+    {
+        uint previous = actor.PreviousStatuses ?? actor.Statuses;
+        uint conditions = actor.Conditions;
+        uint hp = actor.HitPoints;
+        if (((previous ^ actor.Statuses) & Ff7NativeBattleActionResolver.Death) != 0)
+        {
+            bool dead = (actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0;
+            if (actor.Slot >= 4)
+            {
+                conditions = dead ? conditions & ~0x18U : conditions | 0x18U;
+            }
+            if (!dead)
+            {
+                conditions &= ~0x2000U;
+                if (hp == 0)
+                {
+                    hp = actor.MaxHitPoints;
+                }
+            }
+        }
+        return actor with { PreviousStatuses = actor.Statuses, Conditions = conditions, HitPoints = hp };
+    }
+
     internal static ushort ProjectTurnEligible(ushort allocated, ushort targetable, ushort active, ushort knockedOut)
     {
         return (ushort)(allocated & ((~knockedOut & 0x00F) | ((active | targetable) & 0x3F0)));

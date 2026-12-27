@@ -97,6 +97,14 @@ internal static class NativeQuadraMagicTests
                 if (active.Action is { Applied: true, Command: { QuadraMagic: { } series } action } && action.ActorSlot == slot && series.Remaining == casts - shown)
                 {
                     shown++;
+                    if (command == Ff7BattleCommand.Magic)
+                    {
+                        Check(action.TargetMask is 0x10 or 0x20 && series.InitialTargets == action.TargetMask, "Quadra Fire must choose a single numerical target from the selected side and retain it across repeats.");
+                    }
+                    else
+                    {
+                        Check(action.TargetMask == 0x30, "Quadra Shiva must strike the complete enemy side on every pass.");
+                    }
                     Ff7BattleActorState actor = active.Actors[0];
                     Check(actor.QuadraMagicUses?[ability] == uses - 1 && actor.Actor.MagicPoints == 999 - option.Cost, "Every Quadra cast must share one charge and one MP payment.");
                     Check(group ? actor.AllUses?[ability] == 1 : actor.SummonUses?.ContainsKey(ability) != true, "Quadra must not spend an ordinary All or summon use.");
