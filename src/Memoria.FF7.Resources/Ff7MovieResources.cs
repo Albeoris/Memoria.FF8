@@ -7,6 +7,7 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
 {
     public bool IsVideoReplacement { get; init; }
     public string? ExternalAudioPath { get; init; }
+    public string? ExternalVoicePath { get; init; }
 
     /// <summary>Startup films are addressed by filename and have no field camera or script timeline.</summary>
     public static Ff7MovieResources? FindOpeningMovie(Ff7Installation installation, string name)
@@ -31,7 +32,7 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
             }
             path = original;
         }
-        return new(path, null) { IsVideoReplacement = selected is not null, ExternalAudioPath = installation.Replacement($"movies/{name}.ogg") };
+        return SelectMovie(installation, name, path, selected is not null, null);
     }
 
     public static Ff7MovieResources Load(Ff7Installation installation, int movieId, Ff7PcExecutableData? native = null, int disc = 1)
@@ -40,11 +41,11 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
         native ??= Ff7PcExecutableData.Load(installation);
         (string name, string? cameraName) = native.ReadMovie(movieId, disc);
         string? video = installation.Replacement($"movies/{name}");
-        string? audio = installation.Replacement($"movies/{System.IO.Path.GetFileNameWithoutExtension(name)}.ogg");
+        string stem = System.IO.Path.GetFileNameWithoutExtension(name);
         string path = video ?? ResolveOriginalPath(installation, name);
         if (cameraName is null)
         {
-            return new(path, null) { IsVideoReplacement = video is not null, ExternalAudioPath = audio };
+            return SelectMovie(installation, stem, path, video is not null, null);
         }
         using LgpArchive archive = installation.OpenArchive(Ff7ResourceRole.MovieCameraArchive);
         IReadOnlyList<LgpEntry> members = archive.Find(cameraName);
@@ -64,7 +65,17 @@ public sealed record Ff7MovieResources(string Path, IReadOnlyList<PcMovieCamera>
                 cameras = SelectLogicalCameras(cameras, PcMovieCameras.Read(bytes));
             }
         }
-        return new(path, cameras) { IsVideoReplacement = video is not null, ExternalAudioPath = audio };
+        return SelectMovie(installation, stem, path, video is not null, cameras);
+    }
+
+    private static Ff7MovieResources SelectMovie(Ff7Installation installation, string stem, string path, bool replacement, IReadOnlyList<PcMovieCamera>? cameras)
+    {
+        return new(path, cameras)
+        {
+            IsVideoReplacement = replacement,
+            ExternalAudioPath = installation.Replacement($"movies/{stem}.ogg"),
+            ExternalVoicePath = installation.Replacement($"movies/{stem}_va.ogg")
+        };
     }
 
     // Some video packs insert camera samples between the original records. Both the scene and the field VM

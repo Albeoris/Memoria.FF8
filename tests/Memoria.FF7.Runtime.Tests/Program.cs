@@ -3,6 +3,12 @@ using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
+if (args.Contains("--native-message-lifecycle-only", StringComparer.Ordinal))
+{
+    NativeMessageLifecycleTests.Run();
+    return 0;
+}
+
 if (args.Contains("--conditional-resources-only", StringComparer.Ordinal))
 {
     ConditionalResourceTests.Run();

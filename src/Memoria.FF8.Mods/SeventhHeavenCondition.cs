@@ -4,7 +4,7 @@ using Memoria.FF7.Resources;
 
 namespace Memoria.FF8.Mods;
 
-internal sealed record SeventhHeavenCondition(string Key, bool NeedsState, Func<Ff7Installation, Func<Ff7ResourceContext, bool>> Bind);
+internal sealed record SeventhHeavenCondition(string Key, bool NeedsState, bool IsFieldCondition, Func<SeventhHeavenMarkers, Func<Ff7ResourceContext, bool>> Bind);
 
 public static partial class JunctionModImporter
 {
@@ -20,15 +20,19 @@ public static partial class JunctionModImporter
         {
             string path = expression.Attribute("ApplyTo")?.Value ?? "";
             string key = expression.ToString(SaveOptions.DisableFormatting);
-            bool needsState = expression.DescendantsAndSelf("RuntimeVar").Any(node => node.Attribute("Var")?.Value.StartsWith("Byte:", StringComparison.OrdinalIgnoreCase) != true);
+            string[] variables = expression.DescendantsAndSelf("RuntimeVar")
+                .Select(node => RequiredAttribute(node, "Var"))
+                .Where(variable => !variable.StartsWith("Byte:", StringComparison.OrdinalIgnoreCase)).ToArray();
+            bool needsState = variables.Length > 0;
+            bool fieldOnly = needsState && variables.All(variable => variable == "FieldID");
             var bind = ParseRule(expression, 0);
             if (expression.Name == "RuntimeVar" && path.Length == 0 && folder.Elements().Count(child => child.Name != "ActiveWhen") == 1
-                && TryOriginalMarker(RequiredAttribute(expression, "Var"), out uint address) && !ParseValues(RequiredAttribute(expression, "Values"))(Ff7Installation.OriginalModMarker(address)!.Value))
+                && TryMarker(RequiredAttribute(expression, "Var"), out uint address) && !SeventhHeavenMarkers.CanMatch(address, ParseValues(RequiredAttribute(expression, "Values"))))
             {
-                // A folder for a different executable profile has no selectable files in either installation.
+                // Keep both branches when a reviewed marker can change the original value at mount time.
                 return active ? rules : null;
             }
-            rules[path.Length == 0 ? "" : NormalizePath(path)] = new(key, needsState, bind);
+            rules[path.Length == 0 ? "" : NormalizePath(path)] = new(key, needsState, fieldOnly, bind);
         }
         if (rules.Count == 0)
         {
@@ -37,7 +41,7 @@ public static partial class JunctionModImporter
         return active ? rules : null;
     }
 
-    private static Func<Ff7Installation, Func<Ff7ResourceContext, bool>> ParseRule(XElement expression, int depth)
+    private static Func<SeventhHeavenMarkers, Func<Ff7ResourceContext, bool>> ParseRule(XElement expression, int depth)
     {
         if (depth > 64 || depth != 0 && expression.Attribute("ApplyTo") is not null || expression.Nodes().OfType<XText>().Any(text => !string.IsNullOrWhiteSpace(text.Value)))
         {
@@ -49,11 +53,11 @@ public static partial class JunctionModImporter
             RequireLeaf(expression);
             string variable = RequiredAttribute(expression, "Var");
             Func<int, bool> matches = ParseValues(RequiredAttribute(expression, "Values"));
-            if (TryOriginalMarker(variable, out uint address))
+            if (TryMarker(variable, out uint address))
             {
-                return installation =>
+                return markers =>
                 {
-                    bool match = matches(installation.ReadOriginalModMarker(address));
+                    bool match = matches(markers.Read(address));
                     return _ => match;
                 };
             }
@@ -74,9 +78,9 @@ public static partial class JunctionModImporter
         var children = expression.Elements().Select(child => ParseRule(child, depth + 1)).ToArray();
         if (expression.Name == "Not" && children.Length == 1)
         {
-            return installation =>
+            return markers =>
             {
-                Func<Ff7ResourceContext, bool> child = children[0](installation);
+                Func<Ff7ResourceContext, bool> child = children[0](markers);
                 return state => !child(state);
             };
         }
@@ -85,9 +89,9 @@ public static partial class JunctionModImporter
         {
             throw Unsupported(expression);
         }
-        return installation =>
+        return markers =>
         {
-            var tests = children.Select(bind => bind(installation)).ToArray();
+            var tests = children.Select(bind => bind(markers)).ToArray();
             return state =>
             {
                 foreach (var test in tests)
@@ -102,7 +106,7 @@ public static partial class JunctionModImporter
         };
     }
 
-    private static bool TryOriginalMarker(string variable, out uint address)
+    private static bool TryMarker(string variable, out uint address)
     {
         address = 0;
         return variable.StartsWith("Byte:0x", StringComparison.OrdinalIgnoreCase)

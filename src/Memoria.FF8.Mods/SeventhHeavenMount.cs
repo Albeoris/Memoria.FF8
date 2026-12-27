@@ -34,6 +34,7 @@ public sealed class SeventhHeavenMount : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             HashSet<string> enabled = new(StringComparer.OrdinalIgnoreCase);
             Ff7ModOptions settings = installation.ModOptions;
+            SeventhHeavenMarkers markers = new(installation);
             foreach (ModPackage package in catalog.Packages.Where(package => package.Format == ModFormat.SeventhHeaven && package.Status == ModEffectiveStatus.Active).Reverse())
             {
                 if (package.JunctionMetadata?.GameLanguages is { Count: > 0 } languages && !languages.Contains("ANY", StringComparer.OrdinalIgnoreCase) && !languages.Contains(installation.Language, StringComparer.OrdinalIgnoreCase))
@@ -46,6 +47,10 @@ public sealed class SeventhHeavenMount : IDisposable
                 }
                 if (package.JunctionMetadata is { } metadata)
                 {
+                    foreach (SeventhHeavenMarker marker in metadata.SeventhHeavenMarkers)
+                    {
+                        markers.Enable(marker);
+                    }
                     settings = settings with
                     {
                         AdvancedBlinking = metadata.AdvancedBlinking ?? settings.AdvancedBlinking,
@@ -66,7 +71,7 @@ public sealed class SeventhHeavenMount : IDisposable
                 Func<Ff7ResourceContext, bool>? test = null;
                 if (file.Ff7Condition is { } condition && !conditions.TryGetValue(condition.Key, out test))
                 {
-                    test = condition.Bind(installation);
+                    test = condition.Bind(markers);
                     conditions.Add(condition.Key, test);
                 }
                 if (test is not null && file.Ff7Condition is { NeedsState: false })

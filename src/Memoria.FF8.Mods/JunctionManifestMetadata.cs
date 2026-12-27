@@ -36,6 +36,7 @@ public sealed record JunctionManifestMetadata
     public string? VideoExtension { get; init; }
     public bool? UseExternalMusic { get; init; }
     public bool ExternalOpeningMusic { get; init; }
+    public IReadOnlyList<SeventhHeavenMarker> SeventhHeavenMarkers { get; internal init; } = [];
     public bool? AdvancedBlinking { get; init; }
     public bool? ExternalSfx { get; init; }
     public bool? CenterExternalSfx { get; init; }

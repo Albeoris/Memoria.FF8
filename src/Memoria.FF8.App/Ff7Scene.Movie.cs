@@ -122,7 +122,8 @@ internal sealed partial class Ff7Scene
             {
                 CameraRecordCount = cameras?.Count ?? 0,
                 SnapshotCameraFrame = (frame, words) => cameraTrack.SnapshotAt(frame, words),
-                ExternalAudioPath = resource.ExternalAudioPath
+                ExternalAudioPath = resource.ExternalAudioPath,
+                Voice = Ff7MovieSource.VoiceLayer(resource)
             };
             selectedFile = selected;
             return source;
@@ -187,7 +188,7 @@ internal sealed partial class Ff7Scene
             movieSourceIdentity = MovieIdentity(state);
             PublishMovieCameraFrame(Session!.Host, source, state.Frame);
             double startSeconds = state.Frame / source.LogicalFramesPerSecond;
-            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, startSeconds, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile, externalAudioPath: source.ExternalAudioPath);
+            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, startSeconds, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile, externalAudioPath: source.ExternalAudioPath, audioOverlay: source.Voice);
         }
         if (movieCompletionPending)
         {

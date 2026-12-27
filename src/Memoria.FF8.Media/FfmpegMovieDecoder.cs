@@ -15,6 +15,7 @@ public sealed record MovieInformation(int Width, int Height, double FramesPerSec
     public MovieFileVersion? SourceVersion { get; internal init; }
 }
 public sealed record MovieFrame(long Index, byte[] Rgba);
+internal sealed record MovieAudioOverlay(string Path, double Gain);
 
 /// <summary>Read-only decoding of installed AVI files. FFmpeg is a separate cached tool, not a runtime recompiler dependency.</summary>
 public sealed partial class FfmpegMovieDecoder : IDisposable
@@ -38,7 +39,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     {
     }
 
-    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected, string? externalAudioPath = null, int? timelineStartFrame = null)
+    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected, string? externalAudioPath = null, int? timelineStartFrame = null, MovieAudioOverlay? audioOverlay = null)
     {
         Information = information ?? Probe(toolsDirectory, moviePath);
         using MovieFileRead? temporarySelection = OperatingSystem.IsWindows() && selected is null && Information.SourceVersion?.IsVerified == true ? new(moviePath) : null;
@@ -81,9 +82,10 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         }
         try
         {
+            string[] inputs = AudioInputs(toolsDirectory, moviePath, externalAudioPath, audioOverlay, offset);
             // External sound follows the movie seek and stops at the end of the video, even for a longer track.
-            string[] audioLimit = externalAudioPath is null ? [] : ["-t", Math.Max(0, Information.DurationSeconds - startSeconds).ToString("0.#########", CultureInfo.InvariantCulture)];
-            audio = Start(executable, ["-v", "error", "-ss", offset, "-i", externalAudioPath ?? moviePath, .. audioLimit, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1"]);
+            string[] audioLimit = externalAudioPath is null && audioOverlay is null ? [] : ["-t", Math.Max(0, Information.DurationSeconds - startSeconds).ToString("0.#########", CultureInfo.InvariantCulture)];
+            audio = Start(executable, ["-v", "error", .. inputs, .. audioLimit, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1"]);
         }
         catch
         {
@@ -96,7 +98,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         try
         {
             videoTask = Task.Run(ReadVideo);
-            audioTask = Task.Run(() => ReadAudio(externalAudioPath is not null));
+            audioTask = Task.Run(() => ReadAudio(externalAudioPath is not null || audioOverlay is not null));
         }
         catch
         {
@@ -109,6 +111,38 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             cancellation.Dispose();
             throw;
         }
+    }
+
+    private static string[] AudioInputs(string toolsDirectory, string moviePath, string? externalAudioPath, MovieAudioOverlay? overlay, string offset)
+    {
+        if (overlay is null)
+        {
+            return ["-ss", offset, "-i", externalAudioPath ?? moviePath];
+        }
+        string gain = overlay.Gain.ToString(CultureInfo.InvariantCulture);
+        // Resample explicitly after the input seek. An implicit rate conversion can
+        // run before trimming, changing the sample phase between layers on resume.
+        const string format = "aresample=44100,aformat=channel_layouts=stereo";
+        if (externalAudioPath is null && !HasEmbeddedAudio(toolsDirectory, moviePath))
+        {
+            return ["-ss", offset, "-i", overlay.Path, "-af", $"{format},volume={gain}"];
+        }
+        // Mix before queueing PCM so both layers share one playback clock and pause together.
+        string mix = $"[0:a:0]{format}[main];[1:a:0]{format}[extra];[main][extra]amix=inputs=2:duration=longest:normalize=0:weights='1 {gain}'";
+        return ["-ss", offset, "-i", externalAudioPath ?? moviePath, "-ss", offset, "-i", overlay.Path, "-filter_complex", mix];
+    }
+
+    private static bool HasEmbeddedAudio(string toolsDirectory, string moviePath)
+    {
+        using Process probe = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffprobe"), "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", moviePath);
+        Task<string> errors = probe.StandardError.ReadToEndAsync();
+        string index = probe.StandardOutput.ReadToEnd();
+        probe.WaitForExit();
+        if (probe.ExitCode != 0)
+        {
+            throw new InvalidDataException(errors.GetAwaiter().GetResult());
+        }
+        return !string.IsNullOrWhiteSpace(index);
     }
 
     public MovieInformation Information { get; }

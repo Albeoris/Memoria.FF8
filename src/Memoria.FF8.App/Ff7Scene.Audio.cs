@@ -21,6 +21,7 @@ internal sealed partial class Ff7Scene
     private Ff7MusicCache? musicCache;
     private Ff7FieldHost? audioHost;
     private int audioTrack = -1;
+    private Ff7Installation? musicResources;
     private bool audioPaused;
     private bool musicRepeats;
 
@@ -72,31 +73,37 @@ internal sealed partial class Ff7Scene
         }
         int track = session.Battle?.MusicTrack ?? state.NativeMusicTrack ?? (state.Music is null || state.Music.Track < 0 ? 0 : session.Host.ResolveNativeMusicTrack(state.Music.Track));
         track = Ff7FieldHost.NormalizeNativeMusicTrack(track, session.Host.ExternalOpeningMusic);
-        if (track == 0)
-        {
-            pendingMusic = null;
-        }
-        if (track != audioTrack)
-        {
-            StopMusicAudio();
-            audioTrack = track;
-            if (track != 0)
-            {
-                audioNative ??= Ff7PcExecutableData.Load(installation);
-                if ((uint)track >= audioNative.MusicNames.Count)
-                {
-                    throw new InvalidDataException("FFVII music state exceeds the admitted native table.");
-                }
-                Ff7NativeMusicTimeline timeline = session.Host.DescribeNativeMusic(track);
-                PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.None;
-                BeginMusicDecode(audioNative.MusicNames[track], repeat, (prepared, fingerprint) => StartFieldMusic(track, timeline, prepared, fingerprint), pendingMusic?.Track == track ? pendingMusic : null);
-                Console.WriteLine($"ff7-music={audioNative.MusicNames[track]} nativeTrack={track}");
-            }
-        }
+        UpdateFieldMusic(session.CurrentResources, track);
         musicDecoder?.Pump();
         musicPlayback?.SetGain(FieldMusicGain(state));
         soundChannels.RetireFinished(audioPaused);
         audioOutput.ThrowIfFailed();
+    }
+
+    private void UpdateFieldMusic(Ff7Installation resources, int track)
+    {
+        Ff7Installation? previous = musicResources;
+        musicResources = resources;
+        if (track == audioTrack && (track == 0 || previous is null || ReferenceEquals(previous, resources) || resources.HasSameMusicSource(previous, audioNative!.MusicNames[track])))
+        {
+            return;
+        }
+        StopMusicAudio();
+        audioTrack = track;
+        if (track == 0)
+        {
+            pendingMusic = null;
+            return;
+        }
+        audioNative ??= Ff7PcExecutableData.Load(installation);
+        if ((uint)track >= audioNative.MusicNames.Count)
+        {
+            throw new InvalidDataException("FFVII music state exceeds the admitted native table.");
+        }
+        Ff7NativeMusicTimeline timeline = Session!.Host.DescribeNativeMusic(track);
+        PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.None;
+        BeginMusicDecode(audioNative.MusicNames[track], repeat, (prepared, fingerprint) => StartFieldMusic(track, timeline, prepared, fingerprint), pendingMusic?.Track == track ? pendingMusic : null, resources);
+        Console.WriteLine($"ff7-music={audioNative.MusicNames[track]} nativeTrack={track}");
     }
 
     private int FieldMusicGain(Ff7FieldProcess state)
@@ -130,19 +137,20 @@ internal sealed partial class Ff7Scene
         musicSource = new(track, fingerprint, pcm.SampleRate, pcm.Channels, 0, prepared.LoopStartFrames, prepared.EndFrames, false);
     }
 
-    private void BeginMusicDecode(string name, PcmMusicRepeat repeat, Action<IPreparedMusic, string> start, Ff7MusicVoicePosition? saved = null)
+    private void BeginMusicDecode(string name, PcmMusicRepeat repeat, Action<IPreparedMusic, string> start, Ff7MusicVoicePosition? saved = null, Ff7Installation? resources = null)
     {
         musicDecoder ??= new AudioDecodeQueue(ExceptionDispatchInfo.Throw);
         Ff7MusicCache cache = musicCache ??= new();
+        Ff7Installation selected = resources ?? installation;
         async Task<(IPreparedMusic Music, string Fingerprint)> Prepare(CancellationToken token)
         {
-            string path = Ff7MusicResources.ResolvePath(installation, name);
+            string path = Ff7MusicResources.ResolvePath(selected, name);
             if (Path.GetExtension(path).ToLowerInvariant() is ".psf" or ".minipsf")
             {
-                Ff7PsfMusic stream = await Ff7PsfMusic.PrepareAsync(installation, name, path, repeat == PcmMusicRepeat.WholeTrackIfUntagged, saved, token).ConfigureAwait(false);
+                Ff7PsfMusic stream = await Ff7PsfMusic.PrepareAsync(selected, name, path, repeat == PcmMusicRepeat.WholeTrackIfUntagged, saved, token).ConfigureAwait(false);
                 return (stream, stream.Fingerprint);
             }
-            return await cache.PrepareAsync(mediaToolsDirectory, installation, name, repeat, token).ConfigureAwait(false);
+            return await cache.PrepareAsync(mediaToolsDirectory, selected, name, repeat, token).ConfigureAwait(false);
         }
         musicDecoder.Queue(MusicDecodeOwner, Prepare, result => start(result.Music, result.Fingerprint), discard: result => (result.Music as IDisposable)?.Dispose());
     }
@@ -454,6 +462,7 @@ internal sealed partial class Ff7Scene
         musicDecoder?.Dispose();
         musicDecoder = null;
         musicCache = null;
+        musicResources = null;
         audioTrack = -1;
         audioPaused = false;
     }

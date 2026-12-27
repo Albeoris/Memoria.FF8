@@ -55,8 +55,20 @@ Put the models in `Base/char/aaaa.hrc` and `Alternate/char/aaaa.hrc`. **Compare*
 
 * `FieldID`, `PPV` (story progress), `CloudWeapon`, `BarretWeapon`, `AerisWeapon` and `CidWeapon` accept integers, comma-separated lists and inclusive ranges. Expressions can use `And`, `Or` and `Not`. An expression with `ApplyTo="char/aaaa.hrc"` takes precedence over the folder-wide expression for that file.
 * The session selects field sections on entry. A save retains the selection that loaded the running field script. Older saves use their recorded field, story progress and equipment. Models and portraits can change while the field is active. The battle model archive stays fixed through the current battle.
-* State-dependent sources include field, character, battle, world model, Chocobo, Highway and portrait assets and OGG movie soundtracks. Checks for known original compatibility markers use the verified installation image. The importer never reads arbitrary process memory or applies executable patches.
+* State-dependent sources include field, character, battle, world model, Chocobo, Highway and portrait assets and OGG movie soundtracks. OGG and WAV music can also depend on `FieldID` and compatibility markers. Changing fields keeps the current track playing when its source stays the same.
 * Some mods need an option selection before they supply any resources. For cmh175 Battle Models, choose a model such as `option.Cloud=1`. For Cosmos Limit Break, use `option.UNCROP=0` under `[Mod]` and enable the package.
+
+## Compatibility markers
+
+Install the original packages directly. On a verified FFVII PC installation the loader recognizes three reviewed HEXT files by their complete SHA-256 digests. It makes their flags available to manifest conditions before selecting any files from enabled FFVII packages. A marker under a selected `ModFolder` follows that option. A marker in the package's root `hext` folder applies whenever the package is active. Disabling the last provider restores the original value on the next mount.
+
+| Package | Effect on resource selection |
+| --- | --- |
+| [Tsunamods] Arranged Soundtrack, [Tsunamods] EDMusic FF7 Soundtrack, Deet's XG Music, OST Music Remastered, Symphonic Remasters: Redux | When the opening option is active, Cosmo Memory leaves `movies/opening_va.ogg` to the soundtrack. The main movie soundtrack follows normal load order. The music cue keeps its original timing. |
+| Hardcore Mod | Conditions can select files for Hardcore. Gameplay changes come from the package's resources. |
+| New Threat 2.0 Vanilla Combat | Conditions can select New Threat files, including Wizard Staff's spell names. The marker leaves battle formulas unchanged. |
+
+Choose one campaign. New Threat 2.0 Vanilla Combat declares a conflict with Hardcore. The importer checks all executable content, including inactive options. Any additional unrecognized patch blocks the package. The loader never writes to the original executable, executes patch instructions or exposes HEXT files as resources.
 
 ## FFNx package settings
 
@@ -78,7 +90,7 @@ External world meshes, FFNx shader programs, global display presets and voice pl
 | `flevel/<field>.chunk.1` through `.chunk.9` | Replace one section of the decompressed field. Other sections retain their selected contents. |
 | Menu portraits | Read native TEX files or matching DDS and PNG portraits, including the `_00` suffix. |
 | External textures | Select DDS, PNG or uncompressed Windows BMP images by resource name and palette. Consumers include battle stages, enemy models, supported magic textures, the world map, minigames, western field fonts, the title background, the Coin panel, Game Over, opening credits and ending credits. |
-| Music and movies | Resolve OGG or WAV tracks and AVI, MP4, MKV or WebM clips on demand. A matching `movies/opening.ogg` or WAV supplies audio for the selected movie, including after a seek. A movie pack can also replace `moviecam.lgp` or individual CAM members. Playback requires the normal media tools. |
+| Music and movies | Resolve OGG or WAV tracks and AVI, MP4, MKV or WebM clips on demand. A matching `movies/opening.ogg` or WAV supplies audio for the selected movie, including after a seek. A separate `movies/opening_va.ogg` mixes over the selected audio at three times its recorded amplitude. The same naming rule applies to other movies. A movie pack can also replace `moviecam.lgp` or individual CAM members. Playback requires the normal media tools. |
 
 The two digits at the end of `world/dfx_01.dds` select palette 1. Other palettes continue to use their selected images or the original TEX. Battle pages use names such as `battle/STAGE01_T00_00.dds` and `battle/ENEMY166_T00_00.dds`. For western field glyphs, select the original FFVII text font to use `menu/usfont_a_l` and `menu/usfont_b_l` pages. The common interface font and Japanese character banks have separate layouts.
 
@@ -96,4 +108,4 @@ Enable one Prelude Credits variant at a time. The library can compare the six ba
 
 Each image appears only where the corresponding original resource is used. Some minigame screens and battle effects still lack a renderer.
 
-The importer rejects ReShade presets, shader programs, executable patches, HEXT, plugins and scripts. It also rejects unsupported dynamic conditions, driver settings, and unknown selected resource paths. Exporter notes, model source files, preview art and renamed backups do not replace game assets. A diagnostic identifies unaddressable external font pages, including extra mini-avatar palettes. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.
+The importer rejects ReShade presets, shader programs, plugins, scripts and all executable patches except the [reviewed compatibility markers](#compatibility-markers). It also rejects unsupported dynamic conditions, driver settings, and unknown selected resource paths. Exporter notes, model source files, preview art and renamed backups do not replace game assets. A diagnostic identifies unaddressable external font pages, including extra mini-avatar palettes. A missing required mod prevents activation. File replacements require no compatibility package. Support for a resource address does not guarantee that every scripted event in a custom campaign can run.

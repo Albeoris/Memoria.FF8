@@ -111,7 +111,7 @@ internal sealed partial class Ff7Scene
         StopMovie();
         Ff7MovieSource source = ResolveMovie(id, out MovieFileRead? selected);
         using MovieFileRead? selectedFile = selected;
-        movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile, externalAudioPath: source.ExternalAudioPath);
+        movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled, nativeInformation: source.NativeInformation, selectedFile: selectedFile, externalAudioPath: source.ExternalAudioPath, audioOverlay: source.Voice);
         endingMovieFrame = 0;
         endingPhase = phase;
     }

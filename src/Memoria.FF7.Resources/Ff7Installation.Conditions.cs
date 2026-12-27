@@ -15,8 +15,8 @@ public sealed partial class Ff7Installation
     private Ff7Installation? BaseSelection { get; init; }
     private bool[]? ActiveConditions { get; init; }
 
-    /// <summary>Only these archives are reselected by the session at their resource load boundaries.</summary>
-    public static bool SupportsConditionalReplacement(string path)
+    /// <summary>Only resources reselected by the session at their load boundaries support dynamic conditions.</summary>
+    public static bool SupportsConditionalReplacement(string path, bool isFieldCondition = false)
     {
         if (ParseTarget(path, null) is not { } target)
         {
@@ -24,6 +24,10 @@ public sealed partial class Ff7Installation
         }
         if (target.Member is null && target.Image is null)
         {
+            if (isFieldCondition && target.File.StartsWith("music/", StringComparison.Ordinal))
+            {
+                return Path.GetExtension(path).ToLowerInvariant() is ".ogg" or ".wav";
+            }
             return target.File.StartsWith("movies/", StringComparison.Ordinal) && target.File.EndsWith(".ogg", StringComparison.Ordinal);
         }
         return target.File switch
@@ -39,7 +43,7 @@ public sealed partial class Ff7Installation
     public static byte? OriginalModMarker(uint address) => address switch
     {
         0x719C60 => 137,
-        0x914B1A or 0x914B1D or 0x914B20 or 0x913FAE => 0,
+        0x914B1A or 0x914B1D or 0x914B1E or 0x914B20 or 0x913FAE => 0,
         0x92229B => 14,
         _ => null
     };
@@ -51,11 +55,22 @@ public sealed partial class Ff7Installation
         {
             throw new NotSupportedException("Unknown FFVII compatibility marker.");
         }
+        if (!HasDigitalDiscMedia)
+        {
+            throw new InvalidDataException("FFVII compatibility markers require a supported PC installation profile.");
+        }
         byte actual = PcExecutableImage.ReadVirtual(address, 1)[0];
         return actual == expected ? actual : throw new InvalidDataException("Unexpected FFVII original compatibility marker.");
     }
 
     public bool HasConditionalReplacements => SourceTable is not null;
+
+    /// <summary>Compare the selected track without extracting either source on the game thread.</summary>
+    public bool HasSameMusicSource(Ff7Installation other, string name)
+    {
+        string key = $"music/{name}";
+        return ReferenceEquals(pcExecutableImage, other.pcExecutableImage) && ReferenceEquals(replacements?.Files.GetValueOrDefault(key), other.replacements?.Files.GetValueOrDefault(key));
+    }
 
     /// <summary>Sources are ordered from lowest to highest priority. The initial view contains only unconditional files.</summary>
     public Ff7Installation WithConditionalReplacements(IEnumerable<Ff7ReplacementSource> sources, Func<string, Ff7MenuPortrait>? decodePortrait = null, Func<string, PcTextureImage>? decodeTexture = null)

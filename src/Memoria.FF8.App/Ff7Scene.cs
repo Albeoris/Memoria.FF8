@@ -19,7 +19,11 @@ internal sealed record Ff7MovieSource(string Path, MovieInformation Information,
 {
     public int CameraRecordCount { get; init; }
     public string? ExternalAudioPath { get; init; }
+    public MovieAudioOverlay? Voice { get; init; }
     public Func<int, long, PcMovieCamera?>? SnapshotCameraFrame { get; init; }
+
+    // FFNx starts the independent _va layer at three times the movie master gain.
+    public static MovieAudioOverlay? VoiceLayer(Ff7MovieResources resource) => resource.ExternalVoicePath is { } path ? new(path, 3) : null;
 
     public MovieInformation NativeInformation => new(Information.Width, Information.Height, LogicalFramesPerSecond, NativeFrameCount / LogicalFramesPerSecond, NativeFrameCount);
 

@@ -24,16 +24,30 @@ public static class SeventhHeavenModImporter
             throw new NotSupportedException("7th Heaven requires a mod folder or a standalone .iro archive.");
         }
         (XElement root, IReadOnlyList<JunctionReplacement> files) = JunctionModImporter.ReadSource(sourcePath);
+        Dictionary<string, SeventhHeavenMarker> markers = new(StringComparer.OrdinalIgnoreCase);
         foreach (JunctionReplacement file in files)
         {
-            // Patches and plugins can be picked up independently of the selected asset folders.
-            if (JunctionModImporter.IsExecutableContent(file.SourcePath) || IsPluginOrScript(file.SourcePath))
+            // Inspect every executable payload, including disabled options, before publishing any resources.
+            if (!IsPluginOrScript(file.SourcePath))
             {
-                throw new NotSupportedException($"7th Heaven executable content is unsupported: {file.SourcePath}.");
+                if (!JunctionModImporter.IsExecutableContent(file.SourcePath))
+                {
+                    continue;
+                }
+                if (SeventhHeavenMarkers.Recognize(file) is { } marker)
+                {
+                    markers.Add(file.SourcePath, marker);
+                    continue;
+                }
             }
+            throw new NotSupportedException($"7th Heaven executable content is unsupported: {file.SourcePath}.");
+        }
+        if (markers.Count != 0)
+        {
+            files = files.Where(file => !markers.ContainsKey(file.SourcePath)).ToArray();
         }
         SeventhHeavenManifest.Normalize(root, files);
-        JunctionModPackage selected = Select(sourcePath, root, files, optionOverrides);
+        JunctionModPackage selected = Select(sourcePath, root, files, markers, optionOverrides);
         if (!requireReplacements || selected.Files.Count != 0)
         {
             return selected;
@@ -45,7 +59,7 @@ public static class SeventhHeavenModImporter
             Dictionary<string, int> alternative = new(selected.Manifest.Options, StringComparer.OrdinalIgnoreCase) { [choice.Setting] = choice.Value };
             try
             {
-                if (Select(sourcePath, root, files, alternative).Files.Count > 0)
+                if (Select(sourcePath, root, files, markers, alternative).Files.Count > 0)
                 {
                     return selected;
                 }
@@ -58,10 +72,14 @@ public static class SeventhHeavenModImporter
         throw new NotSupportedException("No supported FFVII replacements are selected.");
     }
 
-    private static JunctionModPackage Select(string sourcePath, XElement root, IReadOnlyList<JunctionReplacement> files, IReadOnlyDictionary<string, int>? optionOverrides)
+    private static JunctionModPackage Select(string sourcePath, XElement root, IReadOnlyList<JunctionReplacement> files, IReadOnlyDictionary<string, SeventhHeavenMarker> markers, IReadOnlyDictionary<string, int>? optionOverrides)
     {
         JunctionModImporter.ManifestSelection selection = JunctionModImporter.SelectManifest(root, files, optionOverrides, JunctionModImporter.ManifestMode.SeventhHeaven);
         JunctionManifestMetadata metadata = selection.Metadata;
+        if (markers.Count != 0)
+        {
+            metadata = metadata with { SeventhHeavenMarkers = SeventhHeavenMarkers.Select(markers, root, selection.Folders) };
+        }
         // IRO manifests authored under a decimal-comma locale still identify one decimal release.
         if (metadata.Version is { } version && version.Split(',') is [string major, string minor] &&
             major.Length > 0 && minor.Length > 0 && major.All(char.IsAsciiDigit) && minor.All(char.IsAsciiDigit))
@@ -211,7 +229,7 @@ public static class SeventhHeavenModImporter
                         throw new NotSupportedException($"Unsupported 7th Heaven replacement '{pathInMod}' for FFVII resource '{relativePath}'.");
                     }
                 }
-                if (condition is { NeedsState: true } && !Ff7Installation.SupportsConditionalReplacement(relativePath))
+                if (condition is { NeedsState: true } && !Ff7Installation.SupportsConditionalReplacement(relativePath, condition.IsFieldCondition))
                 {
                     throw new NotSupportedException($"Unsupported dynamic 7th Heaven resource '{relativePath}'.");
                 }

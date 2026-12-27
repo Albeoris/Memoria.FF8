@@ -90,7 +90,7 @@ internal sealed partial class Ff7Scene
                 // Some releases omit a publisher film. A replacement can still supply it.
                 return true;
             }
-            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Resource.Path, 0, source.Info, audioEnabled, externalAudioPath: source.Resource.ExternalAudioPath);
+            movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Resource.Path, 0, source.Info, audioEnabled, externalAudioPath: source.Resource.ExternalAudioPath, audioOverlay: Ff7MovieSource.VoiceLayer(source.Resource));
             openingProbe = null;
         }
         movie.Update();

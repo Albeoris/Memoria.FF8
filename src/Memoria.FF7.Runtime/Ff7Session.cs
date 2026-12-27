@@ -592,6 +592,11 @@ public sealed partial class Ff7Session : IDisposable
             Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 122, (byte)((flags & 127) | (adjusted.Underwater ? 128 : 0)));
             return new(true);
         }
+        if (command is FieldMessageSpeedCommand speed)
+        {
+            Progress = Progress with { NativeMessageSpeed = speed.NativeSpeed };
+            return new(true);
+        }
         if (command is FieldTimerCommand timer)
         {
             Progress = Progress with { Clock = Clock with { CountdownSeconds = timer.Seconds } };

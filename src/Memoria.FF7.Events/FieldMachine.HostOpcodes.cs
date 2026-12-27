@@ -41,6 +41,9 @@ public sealed partial class FieldMachine
                 return Host(id, new FieldBackgroundCommand(FieldBackgroundOperation.Scroll, scrollLayer, R16(id, 1, 3), R16(id, 2, 5)), 7);
             case 0x0F when B(id, 1) == 0xF5:
                 return Host(id, new FieldControlCommand(FieldControlKind.CursorDisabled, B(id, 2)), 3);
+            case 0x0F when B(id, 1) == 0xF8:
+                // The script scale increases with speed. The saved setting increases with delay.
+                return Host(id, new FieldMessageSpeedCommand((byte)(255 - R8(id, 4, 3))), 4);
             case 0x0F when B(id, 1) == 0xFB:
                 return Host(id, new FieldControlCommand(FieldControlKind.BattleMusicSuppressed, B(id, 2)), 3);
             case 0x20:
