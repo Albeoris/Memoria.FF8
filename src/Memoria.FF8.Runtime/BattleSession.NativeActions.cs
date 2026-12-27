@@ -678,6 +678,15 @@ public sealed partial class BattleSession
         {
             damage = recipient.CurrentHp;
         }
+        if (drainDamage is null && action.Ability == BattleAbility.Magic && native.Command == 2 && actor.MagicPoints?.Spells.GetValueOrDefault(action.Id)?.AbsorbHp is { } absorb)
+        {
+            int recovered = absorb(damage, recipient.CurrentHp);
+            if (recovered != 0)
+            {
+                drainDamage = Math.Abs(recovered);
+                drainHealing = recovered > 0;
+            }
+        }
         RecordNativeActionMemory(actor, recipient, command);
         if (damage >= 0)
         {

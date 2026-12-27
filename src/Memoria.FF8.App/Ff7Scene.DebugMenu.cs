@@ -10,7 +10,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
-    private readonly WorldSwitchRequest<Ff7Session> deferredSwitch = new();
+    private WorldSwitchRequest<Ff7Session>? deferredSwitch;
     private MenuController? debugRoom;
     private bool debugPointerPressed;
 
@@ -56,6 +56,7 @@ internal sealed partial class Ff7Scene
 
         if (WorldSwitchRequested is not null)
         {
+            deferredSwitch ??= new();
             deferredSwitch.Connect(menu, () => Session?.Battle != null ? Session : null,
                 () => CanSwitchWorld ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
                 RequestWorldSwitch, notice =>

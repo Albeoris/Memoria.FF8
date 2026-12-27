@@ -27,8 +27,7 @@ internal static class CrossoverBattleAbilityRules
 
     private static bool IsMoogleDance(BattleNativeAction action)
     {
-        return action is { KernelSection: 9, KernelIndex: 6, AttackType: 24, HitCount: 1 } &&
-            action is { Command: 38, ActionId: 255 } or { Command: 254, SummonEffect.Kind: GuardianEffectKind.MiniMog };
+        return action.Command is 38 or 254 && NativeBattleOrdinaryCommandRules.IsMoogleDance(action);
     }
 
     public static string? UnsupportedReason(BattleNativeAction action)

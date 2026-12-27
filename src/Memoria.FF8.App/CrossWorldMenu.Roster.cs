@@ -23,7 +23,17 @@ internal sealed partial class CrossWorldMenu
         };
     }
 
-    private string[] Names(SessionGame game)
+    private void ShowRoster()
+    {
+        if (CanInspect)
+        {
+            OpenDetails();
+            return;
+        }
+        pendingRoster = LoadNames(SessionGame.Ff8);
+    }
+
+    private Task<string[]> LoadNames(SessionGame game)
     {
         object? revision = RosterRevision(draft, game);
         bool story = game == Host && game is SessionGame.Ff7 or SessionGame.Ff8;
@@ -35,11 +45,17 @@ internal sealed partial class CrossWorldMenu
             names = new(revision, Task.Run(() => ReadRosterNames(current, game, resources, story)));
             rosterNames[key] = names;
         }
-        if (names.Loading.IsFaulted)
+        return names.Loading;
+    }
+
+    private string[] Names(SessionGame game)
+    {
+        Task<string[]> loading = LoadNames(game);
+        if (loading.IsFaulted)
         {
-            notice ??= names.Loading.Exception!.GetBaseException().Message;
+            notice ??= loading.Exception!.GetBaseException().Message;
         }
-        return names.Loading.IsCompletedSuccessfully ? names.Loading.Result : FallbackNames(game);
+        return loading.IsCompletedSuccessfully ? loading.Result : FallbackNames(game);
     }
 
     // Inventory edits do not rename a guest or change which story actor owns a slot.

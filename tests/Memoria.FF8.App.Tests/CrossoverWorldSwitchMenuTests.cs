@@ -89,8 +89,7 @@ public sealed class CrossoverWorldSwitchMenuTests
         Rectangle bounds = device.Device.Viewport.Bounds;
         menu.Apply(MenuInput.Tab);
         WaitForPreparation(menu, bounds);
-        string? notice = (string?)typeof(CrossWorldMenu).GetField("notice", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(menu);
-        Assert.StartsWith("Semantic · ", notice);
+        Assert.StartsWith("Semantic · ", menu.Notice);
         menu.Apply(MenuInput.PageDown);
         menu.Apply(MenuInput.Confirm);
         WaitForPreparation(menu, bounds);

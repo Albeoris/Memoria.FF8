@@ -390,10 +390,12 @@ public sealed partial class BattleUnit
         {
             Member.Hp = Hp;
             Member.Mp = Mp;
-            Member.Status = !Expelled && Supports(SupportAbility.GuardianMog) ? 0 : (int)(Status & 127);
+            Member.Status = ExitStatus(Status, Expelled, Supports(SupportAbility.GuardianMog));
             Member.Trance = BattleTrance.Exit(Trance, Has(BattleCondition.Trance));
         }
     }
+
+    internal static int ExitStatus(uint status, bool expelled, bool guardianMog) => !expelled && guardianMog ? 0 : (int)(status & 127);
 }
 
 public enum BattleActionKind

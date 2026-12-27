@@ -36,6 +36,7 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
     public Func<int, int, int>? MagicDamage { get; init; }
     /// <summary>Upper bound for HP damage to one target at this contact. Null uses the host's normal limit.</summary>
     public int? DamageLimit { get; init; }
+    internal int? FixedDamage { get; init; }
     public BattleCondition RequiredCondition { get; init; }
     public BattleCondition ConsumedCondition { get; init; }
     public bool ChangesStats { get; init; }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Memoria.Battle;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -44,6 +45,21 @@ public sealed class CrossoverNineInSevenTests
         Assert.False(standard.DoubleCast);
         Assert.True(dual.DoubleCast);
         Assert.Equal(standard.Cost / 2, dual.Cost);
+        int[] before = [.. caster.AbilityPoints];
+        int experience = caster.Experience;
+        visitors.Apply(caster.Slot, caster.Hp, caster.Mp, 100, 100, 0, 0, rules.Initial, expelled: true);
+        Assert.Equal(before, caster.AbilityPoints);
+        Assert.Equal(experience, caster.Experience);
+        visitors.Apply(caster.Slot, caster.Hp, caster.Mp, 100, 100, BattleCondition.Virus, BattleCondition.Virus);
+        Assert.Equal(before, caster.AbilityPoints);
+        Assert.Equal(experience, caster.Experience);
+        caster.EquippedSupport |= 1UL << (int)SupportAbility.AbilityUp;
+        visitors.Apply(caster.Slot, caster.Hp, caster.Mp, 1, 1, 0, BattleCondition.Virus);
+        PartyMember control = session.Progress.Party.Members[caster.Slot];
+        session.Award(control, 1, 1);
+        Assert.True(control.AbilityPoints.Sum() > before.Sum());
+        Assert.Equal(2 * (control.AbilityPoints.Sum() - before.Sum()), caster.AbilityPoints.Sum() - before.Sum());
+        Assert.Equal(experience + 1, caster.Experience);
     }
 
     [Fact]
@@ -57,8 +73,10 @@ public sealed class CrossoverNineInSevenTests
         using Ff9Resources resources = new(ix!);
         Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
         nine.Machine.Globals[16] = 1;
-        nine.Award(nine.Progress.Party.Members[1], 5000, 0);
-        nine.Progress.Party.Members[1].Trance = 254;
+        PartyMember mage = nine.Progress.Party.Members[1];
+        nine.Award(mage, 5000, 0);
+        mage.Hp = mage.MaxHp;
+        mage.Trance = 254;
         using CrossoverFf9Guest visitors = new(ix!, nine.Capture());
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         Ff7BattleSpell[] spells = Ff7NativeBattleSpells.Catalog(kernel).ToArray();
@@ -79,6 +97,11 @@ public sealed class CrossoverNineInSevenTests
         AdvanceUntil(() => battle.ReadyPlayer == 0);
         Assert.Equal(caster.Gauge!.Initial, battle.Actors[0].VisitorGauge);
         Assert.False(battle.CanUseDoubleCommand(0, Ff7BattleCommand.Magic));
+        Ff7BattleSnapshot previous = battle.Capture();
+        previous.Actors[0] = previous.Actors[0] with { VisitorGauge = null, LimitGauge = 17 };
+        battle = Start(caster, previous);
+        Assert.Equal(caster.Gauge.Initial, battle.Actors[0].VisitorGauge);
+        Assert.Equal(0, battle.Actors[0].LimitGauge);
         AdvanceUntil(() => battle.Actors[0].VisitorGauge?.Active == true && battle.ReadyPlayer == 0);
         Assert.True(battle.Actors[0].Actor.HitPoints < caster.Hp);
         Assert.Equal(0, battle.Actors[0].LimitGauge);
@@ -93,11 +116,11 @@ public sealed class CrossoverNineInSevenTests
         Assert.True(lastCast.Submit(0, spell.Command, spell.Argument, pick.Targets));
         Assert.True(battle.SubmitDoubleCommand(0, spell.Command, pick, pick));
         Assert.Equal(caster.Mp, battle.Actors[0].Actor.MagicPoints);
-        battle = Start(caster, battle.Capture());
+        battle = Start(caster, JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
         Assert.True(battle.Actors[0].VisitorGauge?.Active);
         AdvanceUntil(() => battle.Actors[0].Actor.MagicPoints < caster.Mp);
         Assert.Equal(caster.Mp - spell.Cost, battle.Actors[0].Actor.MagicPoints);
-        battle = Start(caster, battle.Capture());
+        battle = Start(caster, JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
         CombatGauge spent = caster.Gauge.Spend(caster.Gauge.Spend(new CombatGauge(255, true), true), true);
         AdvanceUntil(() => battle.Actors[0].VisitorGauge == spent);
         Assert.Equal(caster.Mp - spell.Cost * 2, battle.Actors[0].Actor.MagicPoints);
@@ -111,6 +134,7 @@ public sealed class CrossoverNineInSevenTests
         Assert.True(restored.AbilityPoints.Sum() > before.Sum());
 
         visitors.Session.Award(visitors.Member(0), 5000, 0);
+        visitors.Member(0).Hp = visitors.Member(0).MaxHp;
         Ff7BattleVisitor thief = Ff7Scene.PrepareBattleVisitor(0, visitors, 0, spells);
         battle = Start(thief);
         AdvanceUntil(() => battle.ReadyPlayer == 0);

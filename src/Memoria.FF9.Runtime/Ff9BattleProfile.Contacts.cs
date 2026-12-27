@@ -54,9 +54,12 @@ public static partial class Ff9BattleProfile
         {
             statuses |= BattleCondition.Death;
         }
+        int? fixedDamage = null;
         if (effect.Operation == CombatOperation.FixedDamage)
         {
-            int amount = Math.Clamp(power, 0, 9999);
+            // The two native bytes cannot encode every guest's fixed HP amount.
+            int amount = Math.Max(0, power);
+            fixedDamage = amount;
             power = amount / 100;
             rate = amount % 100;
         }
@@ -70,6 +73,7 @@ public static partial class Ff9BattleProfile
             TargetLevelMultiple = contact.TargetLevelMultiple,
             IgnoreDefense = contact.IgnoreDefense,
             MagicDamage = contact.MagicDamage,
+            FixedDamage = fixedDamage,
             DamageLimit = contact.DamageLimit
         };
     }

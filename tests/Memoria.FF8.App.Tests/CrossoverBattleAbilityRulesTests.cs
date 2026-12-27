@@ -1,6 +1,7 @@
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
+using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -545,6 +546,22 @@ public sealed class CrossoverBattleAbilityRulesTests
     {
         BattlePlayerStats stats = new(17, 8, 6, 8, 20, 16, 100, 0, new int[8], 0, 0);
         return new(0, 100, 100, 7, 0, stats, new(0, 0, []), Action(9), new(0, 5, 0, 10, []), 0, [2], []);
+    }
+
+    [Fact]
+    public void DirectContactKeepsConditionsAndRatesThatDoNotFitAnIntermediateBattleRecord()
+    {
+        BattleNativeAction status = Action(2) with { Power = 0, Element = 0, Statuses0 = 0x40, Statuses1 = 1u << 13, StatusAttack = 37 };
+        var contact = Ff8CombatActions.DescribeContact(status, status, false, 12, 0, null);
+        BattleGuestCommand bound = Ff9BattleProfile.BindContact("Condition", 0, contact);
+        Assert.Null(bound.UnavailableReason);
+        Assert.Equal(BattleCondition.Zombie | BattleCondition.Float, bound.Statuses);
+        Assert.Equal(37, bound.Attack.Rate);
+        BattleNativeAction summon = Action(11) with { LevelModifier = 4, PowerModifier = 3 };
+        BattleGuestCommand guardian = Ff9BattleProfile.BindContact("Summon", 0, Ff8CombatActions.DescribeContact(summon, summon, false, 12, 6, 16666));
+        Assert.Null(guardian.UnavailableReason);
+        Assert.Equal(16666, guardian.DamageLimit);
+        Assert.Equal(NativeBattleDamage.GuardianForce(80, 36, 12, 4, 3, 6, 100), guardian.MagicDamage!(80, 100));
     }
 
     private static BattleNativeAction Action(byte type)

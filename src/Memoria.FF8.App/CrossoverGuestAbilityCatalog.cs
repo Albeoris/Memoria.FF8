@@ -88,7 +88,7 @@ internal static class CrossoverGuestAbilityCatalog
             BattleNativeAction? action = command switch
             {
                 28 or EngineGuardianAbilities.SightUnseeingCommand => kit.Attack with { Command = command, DispatchCommand = command, ActionId = 0, TargetFlags = binding.TargetFlags, Name = binding.Name },
-                38 => nativeActions.SingleOrDefault(action => action is { Command: 240, ActionId: 6, KernelSection: 9, KernelIndex: 6, MagicId: 96, AttackType: 24, HitCount: 1 }) is { } dance
+                38 => nativeActions.SingleOrDefault(action => action is { Command: 240, MagicId: 96 } && NativeBattleOrdinaryCommandRules.IsMoogleDance(action)) is { } dance
                     ? dance with { Command = command, DispatchCommand = command, ActionId = binding.ActionId, TargetFlags = binding.TargetFlags, Name = binding.Name, PresentationInvocation = new(command, dance.ActionId) }
                     : null,
                 _ => nativeActions.SingleOrDefault(action => action.Command == command && action.ActionId == binding.ActionId && action.CrisisLevel is null)

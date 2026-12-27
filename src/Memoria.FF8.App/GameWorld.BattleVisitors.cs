@@ -45,7 +45,7 @@ internal sealed partial class GameWorld
                 SessionGame.Ff9 => ReadVisitor(nine!, mapping.AppearanceCharacter),
                 _ => throw new InvalidDataException("Unknown source of the visiting party member.")
             };
-            party[index] = BindVisitor(party[index], guest, BattleResources.ActionDefinitions, BattleResources.ReadNativeCommand);
+            party[index] = BindVisitor(party[index], guest, BattleResources.ActionDefinitions, BattleResources.ReadNativeCommand, BattleResources.NativeCommandVariants);
         }
         return party;
     }
@@ -69,7 +69,7 @@ internal sealed partial class GameWorld
         return guest with { GaugeRules = rules, Spells = spells, Unsupported = [.. guest.Unsupported.Union(active.Unsupported)] };
     }
 
-    internal static BattleCombatantDefinition BindVisitor(BattleCombatantDefinition resident, CrossoverVisitor guest, IEnumerable<BattleActionDefinition> actions, Func<byte, BattleNativeCommandBinding> command)
+    internal static BattleCombatantDefinition BindVisitor(BattleCombatantDefinition resident, CrossoverVisitor guest, IEnumerable<BattleActionDefinition> actions, Func<byte, BattleNativeCommandBinding> command, NativeBattleCommandVariant[]? variants = null)
     {
         static int ByteStat(int value) => Math.Clamp(value, 0, byte.MaxValue);
         CombatAffinities equipment = guest.Equipment;
@@ -94,8 +94,10 @@ internal sealed partial class GameWorld
         {
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matched.Select(pair => pair.Source)).Select(spell => spell.Name)]
         };
-        ImmutableArray<byte> slots = matched.Length == 0 && pool.Unavailable.IsEmpty ? [1, 4, 0, 0] : [1, 2, 4, 0];
-        ImmutableArray<BattleNativeCommandBinding> commands = slots.Where(slot => slot != 0).Select(command).ToImmutableArray();
+        byte physicalCommand = guest.Theft == CombatTheft.Mug ? (byte)12 : (byte)1;
+        byte theft = guest.Theft == CombatTheft.Steal ? variants?.FirstOrDefault(rule => rule.Kind == NativeBattleCommandVariantKind.Theft)?.Command ?? 0 : (byte)0;
+        ImmutableArray<byte> slots = matched.Length == 0 && pool.Unavailable.IsEmpty ? [physicalCommand, 4, theft, 0] : [physicalCommand, 2, 4, theft];
+        ImmutableArray<BattleNativeCommandBinding> commands = BattlePartyProjection.ReadCommandBindings(slots, command);
         BattleNativeAction? physical = resident.NativeAttack is { } weapon ? weapon with
         {
             AttackType = 1,
@@ -148,7 +150,7 @@ internal sealed partial class GameWorld
             NativeStartsWithFullGauge = false,
             NativeCommands = commands,
             NativeCommandSlots = slots,
-            Abilities = slots.Where(slot => slot != 0).Select(BattleCommandPresentation.AbilityFor).ToArray(),
+            Abilities = BattlePartyProjection.ReadCommandAbilities(commands),
             NativeMagicInventory = null,
             MagicStocks = [],
             GaugeRules = guest.GaugeRules,

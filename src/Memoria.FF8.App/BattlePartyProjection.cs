@@ -183,10 +183,15 @@ internal static class BattlePartyProjection
 
     private static ImmutableArray<BattleNativeCommandBinding> ReadCommandBindings(ImmutableArray<byte> slots, BattleAssets resources)
     {
-        return slots.Where(command => command != 0).Distinct().Select(resources.ReadNativeCommand).ToImmutableArray();
+        return ReadCommandBindings(slots, resources.ReadNativeCommand);
     }
 
-    private static BattleAbility[] ReadCommandAbilities(ImmutableArray<BattleNativeCommandBinding> commands)
+    internal static ImmutableArray<BattleNativeCommandBinding> ReadCommandBindings(ImmutableArray<byte> slots, Func<byte, BattleNativeCommandBinding> read)
+    {
+        return slots.Where(command => command != 0).Distinct().Select(read).ToImmutableArray();
+    }
+
+    internal static BattleAbility[] ReadCommandAbilities(ImmutableArray<BattleNativeCommandBinding> commands)
     {
         return commands.Select(binding => BattleCommandPresentation.AbilityFor(binding.Command)).Distinct().ToArray();
     }

@@ -94,8 +94,13 @@ public sealed partial class Ff9Battle
             case 24:
                 return ReduceDefenses(target, ability);
             case 26:
+                if (_guestCast?.Current.FixedDamage is int fixedDamage)
+                {
+                    return Math.Min(fixedDamage, HitPointLimit(false));
+                }
+                return ability.Power * 100 + ability.Rate;
             case 28:
-                return ability.Program == 26 || actor.Hp == 1 ? ability.Power * 100 + ability.Rate : null;
+                return actor.Hp == 1 ? ability.Power * 100 + ability.Rate : null;
             case 27:
                 return !target.Has(BattleCondition.EasyKill | BattleCondition.Petrify | BattleCondition.Death) && MagicHits(actor, target, ability) ? target.Hp - ability.Power : null;
             case 29:

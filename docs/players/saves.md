@@ -16,7 +16,11 @@ Difficulty is stored in each Memoria save and standalone battle snapshot. Saves 
 
 The active game selects its own player save bank. F5/F6 and F9/F10 have the same actions in both games. FFVII slots, quick saves and autosaves live in the `ff7` subdirectory of the player save directory; FFVIII retains its existing directory. Opening a combined save selects the current game if it has a continuation. The IX quick slot uses `ff9/quick.ffsave`. Use the title screen's **Cross-world** file picker to select a journey saved in another bank.
 
-Open **Cross-world** in the VII party menu or use F2. Choose a destination and assign visiting characters. The first visit starts the native opening and later visits resume that world. Read [Cross-world play](../developers/cross-world.md) before importing progress.
+Open **Cross-world** in the VII party menu or use F2. Choose a destination and assign visiting characters. During battle the switch waits until results are settled. Request the switch again to cancel it.
+
+**Guest inventory** lets you change supported equipment, materia, abilities, junctions and Guardian Forces without leaving the current story. A field item or spell can help another visiting character. The owner pays the cost once. **Apply** commits the changes together with the party. Canceling the editor discards them. Save afterward to keep the updated campaign.
+
+The first visit starts the native opening and later visits resume that world. Read [Cross-world play](../developers/cross-world.md) before importing progress.
 
 Memoria preserves progress when opening older FFVII saves. When a combined save contains FFVII automatic exploration history for unavailable events, newly written saves store those records in a compact format. Earlier releases cannot open that format. Keep a save from the earlier release if you plan to switch back.
 

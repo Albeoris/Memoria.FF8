@@ -1,5 +1,4 @@
 using Memoria.Battle;
-using Memoria.FF7.Runtime;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -106,27 +105,12 @@ internal sealed class CrossoverFf9Guest : IDisposable
                 unsupported.Add(name);
             }
         }
-        return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, (weapon.Category & 1) == 0, equipment, spells, unsupported);
+        return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, (weapon.Category & 1) == 0, equipment, spells, unsupported) { Theft = Theft(slot, trance) };
     }
 
-    internal void Apply(int slot, int hp, int mp, int experience, int abilityPoints, BattleCondition statuses, BattleCondition transferred, CombatGauge? gauge = null)
+    internal void Apply(int slot, int hp, int mp, int experience, int abilityPoints, BattleCondition statuses, BattleCondition transferred, CombatGauge? gauge = null, bool expelled = false)
     {
-        PartyMember member = Member(slot);
-        if ((uint)hp > member.MaxHp || (uint)mp > member.MaxMp)
-        {
-            throw new InvalidDataException("The visiting FFIX character's vitals exceed their equipped maximum.");
-        }
-        member.Hp = hp;
-        member.Mp = mp;
-        member.Status = member.HasSupport(SupportAbility.GuardianMog) ? 0 : (int)(((uint)member.Status & ~(uint)transferred | (uint)(statuses & transferred)) & byte.MaxValue);
-        if (gauge.HasValue && Trance(slot) is { } rules)
-        {
-            member.Trance = rules.Exit(gauge.Value);
-        }
-        if (hp > 0 && ((BattleCondition)member.Status & (BattleCondition.Petrify | BattleCondition.Virus | BattleCondition.Zombie)) == 0 && (experience > 0 || abilityPoints > 0))
-        {
-            session.Award(member, experience, abilityPoints);
-        }
+        session.ReturnVisitor(Member(slot), hp, mp, experience, abilityPoints, statuses, transferred, gauge, expelled);
     }
 
     internal byte[] Capture() => session.Capture();
@@ -134,39 +118,5 @@ internal sealed class CrossoverFf9Guest : IDisposable
     public void Dispose()
     {
         resources.Dispose();
-    }
-}
-
-internal sealed record CrossoverVisitor(string Name, int Level, int Hp, int MaxHp, int Mp, int MaxMp, int Strength, int Attack, int Defense, int Magic, int MagicDefense, int Speed, int Evade, int MagicEvade, int Luck, bool BackRow, bool LongRange, CombatAffinities Equipment, IReadOnlyList<CombatSpell> Spells, IReadOnlyList<string> Unsupported, int Accuracy = 100)
-{
-    internal CombatGaugeRules? GaugeRules { get; init; }
-
-    internal static CrossoverVisitor FromSeven(CrossoverFf7Guest guest)
-    {
-        Ff7CharacterState actor = guest.Character;
-        Ff7CharacterSheetStats stats = guest.Stats;
-        SpellTemplate[] catalog = guest.SpellCatalog.Select(spell => Ff7BattleProfile.DescribeSpell(spell.Attack)).OfType<SpellTemplate>().ToArray();
-        List<CombatSpell> spells = [];
-        List<string> unsupported = [];
-        foreach (CrossoverFf7Guest.SpellSource source in guest.ReadSpells())
-        {
-            if (source.Contacts <= 0 || Ff7BattleProfile.DescribeSpell(source.Attack) is not { } effect || source.Targets.Scope == TargetScope.Random)
-            {
-                unsupported.Add(source.Name);
-                continue;
-            }
-
-            spells.Add(CombatSpell.Learn(source.Name, source.Attack.CastingCost, effect, catalog) with
-            {
-                Targets = source.Targets,
-                GroupUses = source.Targets.Scope == TargetScope.SelectableGroup ? source.GroupUses : null,
-                Uses = source.Category == Ff7BattleCommand.Summon && source.Uses != byte.MaxValue ? source.Uses : null,
-                Contacts = source.Contacts,
-                RepeatUses = source.Link.QuadraMagicUses,
-                Repetitions = Math.Max(1, source.Link.QuadraMagicCasts),
-                ScaleDamage = source.ScaleDamage
-            });
-        }
-        return new(guest.Name, actor.Level, stats.HitPoints, stats.MaximumHitPoints, stats.MagicPoints, stats.MaximumMagicPoints, stats.Strength, Math.Max(1, stats.Attack - stats.Strength), stats.Defense, stats.MagicAttack, stats.MagicDefense, stats.Dexterity, stats.DefensePercent, stats.MagicDefensePercent, stats.Luck, (actor.NativeRecord[32] & 1) == 0, stats.LongRangeAttack, Ff7BattleProfile.Affinities(stats.Equipment), spells, unsupported, stats.AttackPercent) { GaugeRules = guest.LimitRules };
     }
 }

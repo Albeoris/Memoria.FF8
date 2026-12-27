@@ -101,14 +101,24 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleActorState InitializeVisitorGauge(Ff7BattleActorState actor)
     {
-        CombatGaugeRules? rules = visitors.GetValueOrDefault(actor.Actor.Slot)?.Gauge;
+        Ff7BattleVisitor? visitor = visitors.GetValueOrDefault(actor.Actor.Slot);
+        CombatGaugeRules? rules = visitor?.Gauge;
         if (actor.VisitorGauge.HasValue && rules == null)
         {
             throw new InvalidDataException("A saved visitor gauge requires its source battle profile.");
         }
-        if (rules != null && !actor.VisitorGauge.HasValue)
+        if (visitor != null && !actor.VisitorGauge.HasValue)
         {
-            return actor with { VisitorGauge = rules.Initial };
+            // Older encounters stored only the host's unused Limit gauge.
+            Dictionary<byte, int> uses = visitor.GroupUses();
+            if (actor.AllUses != null)
+            {
+                foreach ((byte ability, int remaining) in actor.AllUses)
+                {
+                    uses[ability] = remaining;
+                }
+            }
+            return actor with { VisitorGauge = rules?.Initial, LimitGauge = 0, AllUses = uses };
         }
         return actor;
     }

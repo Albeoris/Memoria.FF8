@@ -110,7 +110,8 @@ public sealed partial class BattleSession
                         break;
                     }
                     bool theft = FindNativeCommandVariant(command.NativeQueuedCommand ?? native.Command, native.ActionId, NativeBattleCommandVariantKind.Theft)?.Matches(native) == true;
-                    if (hit == 0 && ((command.NativeQueuedCommand ?? native.Command) == 12 || theft))
+                    bool linkedTheft = !recipient.IsPlayer && command.Ability == BattleAbility.Magic && native.Command == 2 && actor.MagicPoints?.Spells.GetValueOrDefault(command.ActionId)?.Steal == true;
+                    if (hit == 0 && ((command.NativeQueuedCommand ?? native.Command) == 12 || theft || linkedTheft))
                     {
                         ResolveNativeMug(actor, recipient);
                     }

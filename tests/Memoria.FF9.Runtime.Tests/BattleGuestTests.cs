@@ -37,6 +37,8 @@ internal static class BattleGuestTests
         CheckChargedOrder(resources, cancel: false, damageLimit: 16000, expectedDamage: 16000);
         CheckChargedOrder(resources, cancel: false, damageLimit: 16000, expectedDamage: 16000, linked: true);
         CheckChargedOrder(resources, cancel: false, damageLimit: int.MaxValue, expectedDamage: 27000);
+        CheckChargedOrder(resources, cancel: false, fixedDamage: 34000);
+        CheckChargedOrder(resources, cancel: false, damageLimit: 32000, expectedDamage: 32000, fixedDamage: 34000);
         CheckWeaponOrder(resources, menu: false);
         CheckWeaponOrder(resources, menu: true);
         Console.WriteLine("FFIX guest profiles, field recovery, contact sequences, charges, cancellation and settlement passed.");
@@ -299,7 +301,7 @@ internal static class BattleGuestTests
         }
     }
 
-    private static void CheckChargedOrder(Ff9Resources resources, bool cancel, int? damageLimit = null, int expectedDamage = 9999, bool linked = false)
+    private static void CheckChargedOrder(Ff9Resources resources, bool cancel, int? damageLimit = null, int expectedDamage = 9999, bool linked = false, int? fixedDamage = null)
     {
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
@@ -308,9 +310,10 @@ internal static class BattleGuestTests
         int selections = 0;
         int completed = 0;
         int defeated = 0;
-        CombatContact effect = new(new SpellEffect(CombatOperation.Damage), new CombatTargeting(TargetScope.Group, false, false), 1, 0)
+        CombatOperation operation = fixedDamage.HasValue ? CombatOperation.FixedDamage : CombatOperation.Damage;
+        CombatContact effect = new(new SpellEffect(operation), new CombatTargeting(TargetScope.Group, false, false), fixedDamage ?? 1, 0)
         {
-            MagicDamage = (_, _) => linked ? 9000 : 27000,
+            MagicDamage = fixedDamage.HasValue ? null : (_, _) => linked ? 9000 : 27000,
             DamageLimit = damageLimit
         };
         BattleGuestCommand contact = Ff9BattleProfile.BindContact("Contact", 0, effect);

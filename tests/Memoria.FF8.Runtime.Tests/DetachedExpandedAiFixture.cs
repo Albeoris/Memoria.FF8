@@ -95,7 +95,13 @@ internal static class DetachedExpandedAiFixture
     {
         try
         {
-            return typeof(BattleSession).GetMethod(method, PrivateMethods)!.Invoke(battle, arguments);
+            MethodInfo selected = typeof(BattleSession).GetMethod(method, PrivateMethods)!;
+            ParameterInfo[] parameters = selected.GetParameters();
+            if (arguments.Length < parameters.Length && parameters.Skip(arguments.Length).All(parameter => parameter.HasDefaultValue))
+            {
+                arguments = [.. arguments, .. parameters.Skip(arguments.Length).Select(parameter => parameter.DefaultValue)];
+            }
+            return selected.Invoke(battle, arguments);
         }
         catch (TargetInvocationException error) when (error.InnerException is not null)
         {

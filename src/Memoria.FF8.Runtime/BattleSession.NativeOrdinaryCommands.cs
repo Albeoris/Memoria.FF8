@@ -5,6 +5,12 @@ public static class NativeBattleOrdinaryCommandRules
     public const int DarksideMultiplier = 3;
     public const int KamikazeMultiplier = 5;
 
+    public static bool IsMoogleDance(BattleNativeAction? action)
+    {
+        return action is { KernelSection: 9, KernelIndex: 6, AttackType: 24, HitCount: 1 } &&
+            action is { Command: 240, ActionId: 6 } or { Command: 38, ActionId: 255 } or { Command: 254, SummonEffect.Kind: GuardianEffectKind.MiniMog };
+    }
+
     public static int DarksideCost(int maximumHitPoints) => maximumHitPoints / 10;
     public static int ProjectLevel(int currentLevel, byte power, int maximumLevel) => Math.Clamp(power * currentLevel / 8, 1, maximumLevel);
 }

@@ -282,7 +282,7 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             noticeWindow.Advance(gameTime.ElapsedGameTime);
             PumpEnemyIntegration();
-            if (deferredSwitch.Pending && deferredSwitch.TakeWhenReady(Session, CanSwitchWorld && !IsPlayerMenuOpen && debugRoom?.IsOpen != true))
+            if (deferredSwitch is { Pending: true } && deferredSwitch.TakeWhenReady(Session, CanSwitchWorld && !IsPlayerMenuOpen && debugRoom?.IsOpen != true))
             {
                 RequestWorldSwitch();
                 return;

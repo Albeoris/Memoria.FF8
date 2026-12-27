@@ -68,7 +68,7 @@ public sealed partial class BattleRewards
             throw new InvalidOperationException("The battle rewards have already been applied.");
         }
 
-        BattleUnit[] eligible = units.Where(unit => !unit.Expelled && unit.Member is { Hp: > 0 } member && (member.Status & 0x45) == 0).ToArray();
+        BattleUnit[] eligible = units.Where(unit => unit.Member is { } member && Eligible(member, unit.Expelled)).ToArray();
         int recipients = eligible.Count(unit => unit.Guest?.CanGainExperience ?? unit.Member!.Experience < 9999999);
         int share = recipients > 0 ? Experience / recipients : 0;
         if (units.Any(unit => unit.Member?.HasSupport(SupportAbility.Millionaire) == true))
@@ -96,6 +96,11 @@ public sealed partial class BattleRewards
         }
 
         Paid = true;
+    }
+
+    internal static bool Eligible(PartyMember member, bool expelled)
+    {
+        return !expelled && member.Hp > 0 && ((BattleCondition)member.Status & (BattleCondition.Petrify | BattleCondition.Virus | BattleCondition.Zombie)) == 0;
     }
 
     internal static BattleMemberReward Award(PartyMember member, PartyCatalog catalog, byte[] globals, int experience, int abilityPoints)

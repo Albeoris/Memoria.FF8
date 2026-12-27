@@ -13,9 +13,26 @@ internal static class NativeBattleCommandGrantTests
         EnemySkillBitsAndCopies();
         ReplacementsAndCommandUpgrades();
         DoubleCommandGrants();
+        VisitorDoubleMagic();
         MalformedResourcesAreRejected();
         OriginalSenseAndManipulate();
         Console.WriteLine("PASS native equipped battle command grants");
+    }
+
+    private static void VisitorDoubleMagic()
+    {
+        Ff7BattleSpell Spell(byte id, ushort cost)
+        {
+            Ff7BattleAttack record = Ff7BattleAttack.Read(new byte[Ff7BattleAttack.RecordSize]);
+            return new Ff7BattleSpell(id, record with { CastingCost = cost });
+        }
+        Ff7VisitorMenu menu = new([Spell(1, 0), Spell(2, 4), Spell(3, 10)])
+        {
+            DoubleCastSpells = new HashSet<ushort> { 2, 3 }
+        };
+        Check(!menu.CanCastTwice(null, 7) && menu.CanCastTwice(null, 8), "A visitor must be able to afford two spells in the same casting menu.");
+        Check(!menu.CanCastTwice(1, 100), "A cheap single-cast spell must not open the double-cast command.");
+        Check(!menu.CanCastTwice(3, 13) && menu.CanCastTwice(3, 14), "The second spell must fit the MP left by the selected first spell.");
     }
 
     private static void DoubleCommandGrants()

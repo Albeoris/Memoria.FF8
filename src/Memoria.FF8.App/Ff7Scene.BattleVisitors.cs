@@ -91,9 +91,8 @@ internal sealed partial class Ff7Scene
         Ff7BattleVisitor visitor = PrepareBattleVisitor(story, visitors.Read(slot), catalog);
         return visitor with
         {
-            Commands = visitor.Commands with { Theft = visitors.Theft(slot, false) },
             Gauge = gauge,
-            ActiveCommands = gauge == null ? null : VisitorMenu(visitors.Read(slot, true), catalog) with { Theft = visitors.Theft(slot, true) }
+            ActiveCommands = gauge == null ? null : VisitorMenu(visitors.Read(slot, true), catalog)
         };
     }
 
@@ -123,6 +122,7 @@ internal sealed partial class Ff7Scene
         }).ToArray();
         return new(spells)
         {
+            Theft = guest.Theft,
             DoubleCastSpells = matches.Where(pair => pair.Source.DoubleCast).Select(pair => (ushort)pair.Host.AttackId).ToHashSet(),
             SpellNames = matches.ToDictionary(pair => pair.Host.AttackId, pair => pair.Source.Name),
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matches.Select(pair => pair.Source)).Select(spell => spell.Name)]
@@ -145,7 +145,7 @@ internal sealed partial class Ff7Scene
             Ff7BattleAiActor actor = participant.Actor;
             BattleCondition statuses = (BattleCondition)CrossoverFf9Affinity.NineStatuses(actor.Statuses);
             BattleCondition transferred = (BattleCondition)CrossoverFf9Affinity.NineStatuses(uint.MaxValue);
-            visitors.Apply(slot, checked((int)actor.HitPoints), actor.MagicPoints, checked((int)(reward?.Experience ?? 0)), checked((int)(reward?.AbilityPoints ?? 0)), statuses, transferred, participant.VisitorGauge);
+            visitors.Apply(slot, checked((int)actor.HitPoints), actor.MagicPoints, checked((int)(reward?.Experience ?? 0)), checked((int)(reward?.AbilityPoints ?? 0)), statuses, transferred, participant.VisitorGauge, participant.RemovedFromParty);
         }
         return source with { Ff9Payload = visitors.Capture() };
     }

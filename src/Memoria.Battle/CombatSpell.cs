@@ -28,6 +28,8 @@ public sealed record CombatSpell(string Name, int Cost, SpellTemplate Template, 
     public bool RequiresGauge { get; init; }
     public int? GroupUses { get; init; }
     public int? Uses { get; init; }
+    public bool Steal { get; init; }
+    public Func<int, int, int>? AbsorbHp { get; init; }
     public int Contacts { get; init; } = 1;
     public int RepeatUses { get; init; }
     public int Repetitions { get; init; } = 1;

@@ -22,8 +22,8 @@ internal sealed partial class CrossWorldMenu : IDisposable
     private MonoGameUiCanvas? canvas;
     private SpriteBatch? detailBatch;
     private SeventhHeavenMount? mount;
-    private bool CanPrepareRoster => Host != SessionGame.Ff8 && worlds.Contains(SessionGame.Ff8) && !draft.HasWorld(SessionGame.Ff8);
-    private bool CanInspect => Host == SessionGame.Ff7 && worlds.Contains(SessionGame.Ff8) && draft.HasWorld(SessionGame.Ff8);
+    private bool CanShowRoster => Host != SessionGame.Ff8 && worlds.Contains(SessionGame.Ff8);
+    private bool CanInspect => Host == SessionGame.Ff7 && CanShowRoster && draft.HasWorld(SessionGame.Ff8);
     private readonly SessionGame[] worlds;
     private readonly CombinedSessionSave original;
     private readonly bool starting;
@@ -41,8 +41,9 @@ internal sealed partial class CrossWorldMenu : IDisposable
     private string? file;
     private Task<string?>? picker;
     private Task<CombinedSessionSave>? pending;
-    private CombinedSessionSave? beforePreview;
-    private CombinedSessionSave Campaign => HasInventoryChanges ? draft : beforePreview ?? draft;
+    private Task<string[]>? pendingRoster;
+    private WorldPreview? preview;
+    private CombinedSessionSave Campaign => preview?.ApplyChanges(draft) ?? draft;
     private enum PendingAction { Import, Roster, Inventory, Apply }
     private PendingAction pendingAction;
     private string? bank;
@@ -51,7 +52,29 @@ internal sealed partial class CrossWorldMenu : IDisposable
     private SessionGame Host => worlds[destination];
     private int InventoryRow => 3 + WorldRoster.Count(Host);
     private int ApplyRow => InventoryRow + 1;
-    internal bool Busy => pending != null || picker != null;
+    internal bool Busy => pending != null || picker != null || pendingRoster != null;
+    internal string? Notice => notice;
+
+    // An inventory operation replaces only the payer's payload and any recipient's payload.
+    // A prepared world that the player only inspected stays outside the campaign.
+    private sealed record WorldPreview(CombinedSessionSave Before, CombinedSessionSave Prepared)
+    {
+        internal CombinedSessionSave ApplyChanges(CombinedSessionSave current)
+        {
+            if (ReferenceEquals(current, Prepared))
+            {
+                return Before;
+            }
+            bool changedEight = !ReferenceEquals(current.Ff8Payload, Prepared.Ff8Payload);
+            return Before with
+            {
+                Ff7 = ReferenceEquals(current.Ff7, Prepared.Ff7) ? Before.Ff7 : current.Ff7,
+                Ff8Payload = changedEight ? current.Ff8Payload : Before.Ff8Payload,
+                Ff8PayloadFormat = changedEight ? current.Ff8PayloadFormat : Before.Ff8PayloadFormat,
+                Ff9Payload = ReferenceEquals(current.Ff9Payload, Prepared.Ff9Payload) ? Before.Ff9Payload : current.Ff9Payload
+            };
+        }
+    }
 
     internal CrossWorldMenu(GraphicsDevice device, LaunchOptions options, CombinedSessionSave current, MouseState mouse, Action<CombinedSessionSave> accept, Action cancel, bool starting = false, bool fullCombat = true, Func<string, string, string>? localize = null, GameplayPreferences? preferences = null)
     {
@@ -182,15 +205,17 @@ internal sealed partial class CrossWorldMenu : IDisposable
             cancel();
             return;
         }
-        if (input == MenuInput.Tab && CanPrepareRoster)
+        if (input == MenuInput.Tab && CanShowRoster)
         {
             pendingAction = PendingAction.Roster;
-            pending = Task.Run(() => CrossWorldSession.PrepareWorlds(draft, [SessionGame.Ff8], options, fullCombat, preferences));
-            return;
-        }
-        if (input == MenuInput.Tab && CanInspect)
-        {
-            OpenDetails();
+            if (draft.HasWorld(SessionGame.Ff8))
+            {
+                ShowRoster();
+            }
+            else
+            {
+                pending = Task.Run(() => CrossWorldSession.PrepareWorlds(draft, [SessionGame.Ff8], options, fullCombat, preferences));
+            }
             return;
         }
         if (input is MenuInput.Up or MenuInput.Down or MenuInput.Tab)
@@ -224,7 +249,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
                 edited.UnionWith(editedBeforeFile ?? []);
                 editedBeforeFile = null;
                 extended = null;
-                beforePreview = null;
+                preview = null;
                 ResetInventory();
             }
             else if (CrossWorldSession.CanImport(Campaign))
@@ -282,6 +307,12 @@ internal sealed partial class CrossWorldMenu : IDisposable
 
     private void Poll()
     {
+        if (pendingRoster is { IsCompleted: true } lookup)
+        {
+            pendingRoster = null;
+            notice = string.Join(" · ", lookup.GetAwaiter().GetResult().Where((_, slot) => ExtendedRoster || !NativeCharacterVitals.IsExtendedRosterCharacter(slot)));
+            return;
+        }
         if (picker is { IsCompleted: true } dialog)
         {
             picker = null;
@@ -308,20 +339,16 @@ internal sealed partial class CrossWorldMenu : IDisposable
             }
             else if (pendingAction is PendingAction.Inventory or PendingAction.Roster)
             {
-                beforePreview ??= draft;
+                preview = new(Campaign, result);
                 draft = result;
                 extended = null;
                 if (pendingAction == PendingAction.Inventory)
                 {
                     OpenInventory();
                 }
-                else if (CanInspect)
-                {
-                    OpenDetails();
-                }
                 else
                 {
-                    notice = string.Join(" · ", Names(SessionGame.Ff8).Where((_, slot) => ExtendedRoster || !NativeCharacterVitals.IsExtendedRosterCharacter(slot)));
+                    ShowRoster();
                 }
             }
             else
@@ -332,7 +359,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
                 draft = result;
                 mappings = selected;
                 extended = null;
-                beforePreview = null;
+                preview = null;
                 ResetInventory();
                 notice = string.Join(" + ", CrossWorldSession.Worlds.Where(result.HasWorld).Select(CrossWorldSession.Name));
             }
@@ -451,8 +478,9 @@ internal sealed partial class CrossWorldMenu : IDisposable
             text.DrawLineClipped(batch, left, font, new(panel.X + row, y + row * 0.09f), color, strip, family);
             text.DrawLineClipped(batch, right, font, new(panel.Center.X, y + row * 0.09f), color, strip, family);
         }
-        Row(0, Label("destination", "Destination"), $"‹  {CrossWorldSession.Name(Host)}   ·   {(Campaign.HasWorld(Host) ? Label("continue", "Continue") : Label("new", "New Game"))}  ›");
-        Row(1, bank != null ? Label("slot", "Choose FFVII slot") : file != null ? Label("remove", "Remove selection") : Label("file", "Choose one save"), bank != null ? $"‹  {bankSlot + 1} / 15  ›" : file ?? (CrossWorldSession.CanImport(Campaign) ? Label("browse", "Browse…") : Label("linked", "Already linked")));
+        CombinedSessionSave campaign = Campaign;
+        Row(0, Label("destination", "Destination"), $"‹  {CrossWorldSession.Name(Host)}   ·   {(campaign.HasWorld(Host) ? Label("continue", "Continue") : Label("new", "New Game"))}  ›");
+        Row(1, bank != null ? Label("slot", "Choose FFVII slot") : file != null ? Label("remove", "Remove selection") : Label("file", "Choose one save"), bank != null ? $"‹  {bankSlot + 1} / 15  ›" : file ?? (CrossWorldSession.CanImport(campaign) ? Label("browse", "Browse…") : Label("linked", "Already linked")));
         Row(2, Label("reset", "Reset this party"), Label("originals", "Original characters"));
         for (int i = 0; i < WorldRoster.Count(Host); i++)
         {
@@ -460,8 +488,8 @@ internal sealed partial class CrossWorldMenu : IDisposable
             Row(3 + i, Names(Host)[i], m == null ? Label("original", "Original") : $"‹  {CrossWorldSession.Name(m.AppearanceGame)}   ·   {Names(m.AppearanceGame)[m.AppearanceCharacter]}  ›");
         }
         Row(InventoryRow, Label("inventory", "Guest inventory"), HasInventoryChanges ? "✓  ›" : CanOpenInventory ? "›" : "—");
-        Row(ApplyRow, Label("apply", "Apply"), Busy ? Label("busy", "Preparing…") : $"{(!Campaign.HasWorld(Host) ? Label("new", "New Game") : Label("continue", "Continue"))}  {CrossWorldSession.Name(Host)}");
-        string help = notice ?? Label("controls", "↑ ↓ Select   ← → Change   Confirm to choose   Cancel to return") + (CanInspect ? "    " + Label("details", "Tab · FFVIII portraits and animations") : CanPrepareRoster ? "    " + Label("roster", "Tab · Prepare FFVIII roster") : "");
+        Row(ApplyRow, Label("apply", "Apply"), Busy ? Label("busy", "Preparing…") : $"{(!campaign.HasWorld(Host) ? Label("new", "New Game") : Label("continue", "Continue"))}  {CrossWorldSession.Name(Host)}");
+        string help = notice ?? Label("controls", "↑ ↓ Select   ← → Change   Confirm to choose   Cancel to return") + (CanInspect ? "    " + Label("details", "Tab · FFVIII portraits and animations") : CanShowRoster ? "    " + Label("roster", "Tab · Prepare FFVIII roster") : "");
         text.DrawWrappedClipped(batch, help, font * 0.78f, new(panel.X + row, panel.Y + row * 18.45f), panel.Width - row * 2, notice == null ? Color.LightBlue : gold, panel, family);
         batch.End();
     }

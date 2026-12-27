@@ -548,6 +548,7 @@ internal sealed partial class GameWorld
     private BattleDefinition BindExpandedEnemyMug(BattleDefinition definition)
     {
         if (!definition.Combatants.Any(actor => actor.IsPlayer && (actor.NativeCommandSlots.Contains((byte)12) ||
+            actor.MagicPoints?.Spells.Values.Any(spell => spell.Steal) == true ||
             definition.NativeCommandVariants?.Any(rule => rule.Kind == NativeBattleCommandVariantKind.Theft && actor.NativeCommandSlots.Contains(rule.Command)) == true)))
         {
             return definition;

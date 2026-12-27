@@ -215,7 +215,7 @@ public sealed partial class BattleSession
 
     private static bool IsExpandedMiniMogAction(BattleNativeAction? action)
     {
-        return action is { Command: 38, ActionId: 255, KernelSection: 9, KernelIndex: 6, MagicId: 96, AttackType: 24, HitCount: 1, TargetFlags: null };
+        return action is { Command: 38, MagicId: 96, TargetFlags: null } && NativeBattleOrdinaryCommandRules.IsMoogleDance(action);
     }
 
     private static BattleActionDefinition ExpandedOrdinaryCommandDefinition(BattleCombatant actor, BattleNativeAction native)
