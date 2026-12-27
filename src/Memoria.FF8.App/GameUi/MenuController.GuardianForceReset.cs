@@ -53,7 +53,7 @@ public sealed partial class MenuController
 
     private string GuardianResetName(NativeCharacterVitals vitals, int id)
     {
-        return id < 16 ? readGuardianResetName!(id) : vitals.GetGuardianDefinition(id)!.Name!;
+        return id < 16 ? readGuardianResetName!(id) : GuardianRosterText.Name(vitals.GetGuardianDefinition(id)!, SystemText);
     }
 
     private IReadOnlyList<MenuEntry> GuardianForceResetEntries()

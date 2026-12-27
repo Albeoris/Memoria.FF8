@@ -55,7 +55,7 @@ A roster supports the original 16 slots and up to 16 new definitions across all 
 | `abilityKeys` | Engine abilities to learn with AP. Each key may occur once per GF. Specifying just keys on an original GF adds them to the existing tree. |
 | `finishBelowOrEqualPercent` | Optional 1–100 with `damagePower`. A damaging hit can finish a surviving target at or below this percentage of maximum HP. Zantetsuken immunity prevents the extra execution. |
 | `inheritSharedAbilities` | With the Gilgamesh unlock, inherit Odin’s learned abilities and partial AP for entries shared by both trees. |
-| `oncePerBattle` | Share a summon allowance across manual and automatic routes. For Phoenix this includes Phoenix Pinion. |
+| `oncePerBattle` | Manual GF and automatic summons share one use per battle. As of engine 0.9.47 each Phoenix Pinion spends one item independently, even after the GF or automatic summon has been used. |
 | `requireLearnedLimit` | Only include learned Angelo techniques in GF selection. Wishing Star stays exclusive to Combine. |
 
 ## Shared abilities
@@ -108,6 +108,17 @@ Rinoa can summon Angelo through GF without a Limit turn. MiniMog summoned throug
 
 ## Extended Guardian Forces
 
-For a working example, install **Extended Guardian Forces** in the Mod Catalog. The [package definitions](https://github.com/Albeoris/Memoria.Mods/blob/main/mods/extended-guardians/gameplay/gf-definitions.json) give each new GF the GF command, an individual ability tree and all SumMag and GFHP tiers. All except Angelo can learn Boost. Support actions and attacks with fixed damage do not gain damage from Boost.
+For a working example, install **Extended Guardian Forces** in the Mod Catalog. The [package definitions](https://github.com/Albeoris/Memoria.Mods/blob/main/mods/extended-guardians/gameplay/gf-definitions.json) give each new GF the GF command, an individual ability tree and all GFHP tiers. Only the following manual GF attacks benefit from SumMag and Boost.
 
-The original automatic triggers remain available in **GF → Learn**. Manual Odin can finish a susceptible enemy with up to 10% HP left after damage. Gilgamesh succeeds Odin. Phoenix can appear once per battle across all routes. Rinoa’s GF summon picks among learned Angelo techniques and eligible Howl. Wishing Star stays exclusive to Combine.
+| Guardian | Attacks affected by SumMag and Boost | Boost duration at the original rate |
+| --- | --- | --- |
+| Odin | The damage of Zantetsuken before its finishing check. | 13 seconds |
+| Gilgamesh | Excalibur, Masamune and the damage of Zantetsuken. Excalipoor always deals one damage. | 18 seconds for each damaging sword except Excalipoor |
+| Phoenix | The fire damage of Rebirth Flame. Revival restores the usual HP. | 12 seconds |
+| Boko | ChocoFire, ChocoFlare, ChocoMeteor and ChocoBocle. | 10, 12, 16 and 17 seconds respectively |
+
+MiniMog heals GFs, Moomba calculates damage from the target’s current HP, and Angelo uses physical or support effects. Their trees omit both SumMag and Boost. Automatic summons and item uses keep their own formulas.
+
+Engine 0.9.47 opens Boost at animation entry and commits it before the first hit or Zantetsuken's earlier split decision. The 30 Hz battle presentation keeps the same closing frame for these attacks. Original GFs still read their timing from the kernel. The normal Boost rules apply, including the red cross, penalties and 100% damage when left untouched.
+
+The original automatic triggers remain available in **GF → Learn**. Manual Odin can finish a susceptible enemy with up to 10% HP left after damage. Gilgamesh succeeds Odin. Phoenix can appear once per battle through GF or automatic recovery. You can also use as many Phoenix Pinions as you have, in any order. Rinoa’s GF summon picks among learned Angelo techniques and eligible Howl. Wishing Star stays exclusive to Combine.

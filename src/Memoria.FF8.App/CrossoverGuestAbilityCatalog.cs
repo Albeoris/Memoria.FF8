@@ -72,7 +72,7 @@ internal static class CrossoverGuestAbilityCatalog
                     summon = summon with { Attacks = summon.Attacks.Select(BindGuardianPresentation).ToImmutableArray() };
                     action = summon.Attacks[0];
                 }
-                choices.Add(new(Key(action.Command, action.ActionId), action.Command, "GF", definition.DisplayName ?? definition.Name, action, gf.HitPoints, gf.HitPoints == 0 ? "This Guardian Force is knocked out." : null)
+                choices.Add(new(Key(action.Command, action.ActionId), action.Command, "GF", definition.DisplayName ?? definition.Name, action, gf.HitPoints, gf.HitPoints == 0 ? GuardianRosterText.KnockedOut : null)
                 {
                     GuardianSummon = summon,
                     AbilityLevel = definition.Level,

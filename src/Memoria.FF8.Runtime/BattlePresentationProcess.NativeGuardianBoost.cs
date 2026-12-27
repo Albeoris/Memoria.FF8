@@ -45,7 +45,13 @@ public sealed partial class BattlePresentationProcess
             ? summon.Attacks.First(candidate => candidate.SummonEffect == effect)
             : profile.NativeAction!;
         (byte delay, byte duration) = GuardianEffectRules.BoostTiming(attack);
-        return NativeBattleGuardianBoost.Register(delay, duration, profile.NativeGuardianBoostAvailable!.Value, resources.GuardianBoostProfile) with { ActionId = actionId };
+        NativeBattleGuardianBoost widget = NativeBattleGuardianBoost.Register(delay, duration, profile.NativeGuardianBoostAvailable!.Value, resources.GuardianBoostProfile) with { ActionId = actionId };
+        if (attack.SummonEffect is { Kind: not GuardianEffectKind.Native } && Cadence == NativeBattleFrameCadence.Data30)
+        {
+            // The independent animation advances twice per logic step. Keep the same closing frame.
+            widget = widget with { Remaining = (short)(widget.Remaining / 2) };
+        }
+        return widget;
     }
 
     private void AdvanceNativeGuardianBoost()

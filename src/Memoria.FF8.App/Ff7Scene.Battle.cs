@@ -915,11 +915,15 @@ internal sealed partial class Ff7Scene
 
     private string CommandName(Ff7BattleCommandOption option, int owner)
     {
+        CrossoverGuestHostActions? guest = mixedCombat?.GuestAt(owner);
         if (option.DisplayName is not null)
         {
+            if (option.Category == "GF" && guest?.GetGuestGuardianDefinition(option.Argument) is { Name: not null } definition && definition.Name == option.DisplayName)
+            {
+                return GuardianRosterText.Name(definition, (key, name) => SystemTextCatalog.Translate(localizeSystemText, key, name));
+            }
             return option.DisplayName;
         }
-        CrossoverGuestHostActions? guest = mixedCombat?.GuestAt(owner);
         if (option.Command == Ff7BattleCommand.Item)
         {
             if (guest is { HasOriginItems: true })

@@ -389,6 +389,7 @@ internal sealed partial class Ff7Scene
         float fontSize = 22 * scale * textScale;
         float width = 704 * scale;
         string reason = option.UnsupportedReason ?? throw new ArgumentException("An unavailable ability requires a reason.", nameof(option));
+        reason = GuardianRosterText.Rejection(reason, localize);
         float reasonHeight = canvas.MeasureText(reason, fontSize, width).Height;
         float hintHeight = canvas.MeasureText(hint, fontSize, width).Height;
         float height = (reasonHeight + hintHeight) / scale + 88;

@@ -92,7 +92,7 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (IsPhoenixPinion(original))
         {
-            return original.TargetFlags is byte target && (target & 0x30) == 0 ? CrossoverBattleAbilityRules.UnsupportedReason(original) : "Phoenix requires its original enemy group selection.";
+            return original.TargetFlags is byte target && (target & 0x30) == 0 ? CrossoverBattleAbilityRules.UnsupportedReason(original) : GuardianRosterText.PhoenixTarget;
         }
         if (original.Command != 4 || original.PresentationOnly || original.DispatchCommand is not (null or 4) || original.AttackType is not (4 or 5 or 28 or 32))
         {
@@ -137,22 +137,17 @@ internal sealed partial class CrossoverGuestHostActions
     {
         if (original.ActionId == PhoenixPinion)
         {
-            if (LimitedSupportGuardian(GuardianAutoSummon.Phoenix) is int id && ((encounter.GuardianProgress.Summoned & (1u << id)) != 0 ||
-                encounter.PhoenixUnlockedByPinion || encounter.Items?.AllPending.Any(item => item.Selection.ItemId == PhoenixPinion && item.Selection.ActorSlot != ActorSlot) == true))
-            {
-                return "Phoenix can only be summoned once per battle.";
-            }
             if (!HasAcquiredSupportGuardian)
             {
-                return "Phoenix Pinion requires at least one acquired Guardian Force.";
+                return GuardianRosterText.PhoenixRequiresGuardian;
             }
             if (!encounter.HasCompleteSavedBattleFlags)
             {
-                return "Phoenix Pinion requires the complete saved FFVIII battle flags.";
+                return GuardianRosterText.PhoenixFlags;
             }
             if (HasOccupiedGuestSummon || host.IsGuestAutomaticSummonOccupied || host.Action?.Command.CommandId == (byte)Ff7BattleCommand.Summon)
             {
-                return "A summon is already active.";
+                return GuardianRosterText.SummonActive;
             }
         }
         return OriginItemUnsupportedReason(original);

@@ -147,12 +147,28 @@ public static class GuardianEffectRules
         {
             return (attack.RawRecord[128], attack.RawRecord[129]);
         }
-        // Independent actions have no kernel timing bytes. Open one second at animation entry.
-        if (attack.SummonEffect is { Kind: not GuardianEffectKind.Native })
+        // Independent summons have no kernel timing bytes. Start on invocation, like the native GFs.
+        // Leave time to commit damage before the first contact or the earlier Zantetsuken split decision.
+        if (attack.SummonEffect is not { Kind: not GuardianEffectKind.Native })
         {
-            return (0, 1);
+            throw new InvalidDataException("The selected GF attack lacks its Boost timing.");
         }
-        throw new InvalidDataException("The selected GF attack lacks its Boost timing.");
+        if (!UsesBoost(attack))
+        {
+            return (0, 0);
+        }
+        byte duration = attack.MagicId switch
+        {
+            187 => 13, // Odin
+            327 or 328 or 329 => 18, // Gilgamesh
+            140 => 12, // Rebirth Flame
+            97 => 10, // ChocoFire
+            98 => 12, // ChocoFlare
+            99 => 16, // ChocoMeteor
+            100 => 17, // ChocoBocle
+            _ => throw new InvalidDataException($"No Boost timing is defined for summon animation {attack.MagicId}.")
+        };
+        return (0, duration);
     }
 
     public static bool ChoosesRandomTarget(BattleNativeAction attack)

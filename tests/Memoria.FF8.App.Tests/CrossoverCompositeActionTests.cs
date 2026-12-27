@@ -109,6 +109,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
         private readonly CrossoverArenaSurfaceCapture? arenaCapture;
         private readonly NativePocketStationState? pocket;
         private readonly bool guardianOncePerBattle;
+        private readonly int phoenixPinions;
         private Ff7BattleSession host;
         private CrossoverGunbladeHostAttack attack = null!;
         private CrossoverGuestHostActions provider = null!;
@@ -119,7 +120,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
 
         private readonly CrossoverAngelWingRules? angelWingRules;
 
-        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4, GuardianDefinition? guardianDefinition = null, ushort? guardianHp = null, int? fragileEnemySlot = null, uint fragileEnemyHp = 1, NativePocketStationState? pocket = null, bool guardianOncePerBattle = false, Func<Ff7BattleGuestVitalsBinding, Ff7BattleGuestVitalsBinding>? configureGuest = null)
+        public Fixture(string name, byte character, byte crisis, int? deadTarget = null, CrossoverArenaSurfaceCapture? arenaCapture = null, bool soloGuestParty = false, bool damagedAllies = false, int? sourceHP = null, bool nativeProcess = false, bool allFinishers = false, GameplayPreferences? preferences = null, AngelWingPolicy? angelWingTactics = null, string? weightedAngelWingSpell = null, IReadOnlyList<string>? additionalStockedSpells = null, bool guardianBoost = false, bool acquiredGuardianForSupport = false, bool inclusiveLowHitPointThreshold = false, int formationId = 300, ushort requestFlags = 4, GuardianDefinition? guardianDefinition = null, ushort? guardianHp = null, int? fragileEnemySlot = null, uint fragileEnemyHp = 1, NativePocketStationState? pocket = null, bool guardianOncePerBattle = false, Func<Ff7BattleGuestVitalsBinding, Ff7BattleGuestVitalsBinding>? configureGuest = null, int phoenixPinions = 0)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -131,6 +132,7 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             this.arenaCapture = arenaCapture;
             this.pocket = pocket;
             this.guardianOncePerBattle = guardianOncePerBattle;
+            this.phoenixPinions = phoenixPinions;
             game = new(ff8!);
             assets = new(ff8!);
             if (character >= 6)
@@ -170,7 +172,8 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
                 origin.GuardianForces[id] = extra with { HitPoints = guardianHp ?? origin.Definitions.GuardianForceMaximum(id, extra) };
                 origin = origin.ToggleGuardianForceJunction(row, id);
                 int guardianCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
-                origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)(magicCommand | guardianCommand << 8) } };
+                int itemCommand = phoenixPinions > 0 ? origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)4) + 20 : 0;
+                origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)(magicCommand | guardianCommand << 8 | itemCommand << 16) } };
             }
             else if (guardian is not null)
             {
@@ -1015,17 +1018,21 @@ public sealed class CrossoverCompositeActionTests(ITestOutputHelper output)
             {
                 attack.PrepareStanding(host.VisualPlacement(0));
             }
-            GameplaySaveEconomy? economy = nativeProcess ? GameplaySaveEconomy.Capture(game.ReadNewGameEconomy()) : null;
+            GameplaySaveEconomy? economy = nativeProcess || phoenixPinions > 0 ? GameplaySaveEconomy.Capture(game.ReadNewGameEconomy()) : null;
             if (economy is not null)
             {
                 NativeItemStock[] items = economy.Items.ToArray();
+                if (phoenixPinions > 0)
+                {
+                    Assert.Equal(phoenixPinions, NativeBattleItemStockRules.Add(items, CrossoverGuestHostActions.PhoenixPinion, phoenixPinions));
+                }
                 for (int item = 101; item <= 108; item++)
                 {
                     NativeBattleItemStockRules.Add(items, item, 3);
                 }
                 economy = economy with { Items = items };
             }
-            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules, InclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold, PocketStation = pocket, GuardianOncePerBattle = guardianOncePerBattle };
+            CrossoverGuestEncounter encounter = new(roster, origin, host, attack.GlobalRandom, NativeCrtRandomState.FromColdProcess(), economy, saved?.EncounterState(), preferences) { AngelWingRules = angelWingRules, InclusiveLowHitPointThreshold = inclusiveLowHitPointThreshold, PocketStation = pocket, GuardianOncePerBattle = guardianOncePerBattle, HasCompleteSavedBattleFlags = phoenixPinions > 0 };
             provider = new(roster, kit, attack, host, game, assets, encounter, saved?.ActorState(), originLimitOptions: nativeProcess ? (ushort)0 : null, originLimitUiRandom: nativeProcess ? NativePlaytimeState.FromColdProcess().CreateBattleUiRandom() : null);
             provider.BindLimitProgress(learned);
             if (nativeProcess)

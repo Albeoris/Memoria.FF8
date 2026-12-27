@@ -52,6 +52,51 @@ public sealed class CrossoverGuardianBattleRulesTests
     }
 
     [Fact]
+    public void PhoenixPinionsCanBeUsedRepeatedlyBeforeAndAfterTheGuardianSummon()
+    {
+        const ushort pinion = CrossoverGuestHostActions.PhoenixPinion;
+        GuardianDefinition phoenix = new() { Id = "tests/rebirth", Name = "Rebirth", Effects = [new(GuardianEffectKind.Phoenix)], AutoSummon = GuardianAutoSummon.Phoenix, OncePerBattle = true };
+        using CrossoverCompositeActionTests.Fixture fixture = new("Rebirth", 0, 0, soloGuestParty: true, guardianDefinition: phoenix, phoenixPinions: 3);
+        fixture.BindAutomaticSupport(0, 0);
+        Ff7BattleSession host = fixture.ProcessHost;
+        CrossoverGuestHostActions guest = fixture.ProcessProvider;
+        void WaitForNextTurn()
+        {
+            for (int tick = 0; tick < 10000; tick++)
+            {
+                host.Advance();
+                Assert.True(host.GuestAbilityFailure is null, host.GuestAbilityFailure?.Reason);
+                if (host.ReadyPlayer == 0 && !guest.ProcessActive && guest.Invocation is null && host.Action is null && !host.IsGuestAutomaticSummonOccupied)
+                {
+                    return;
+                }
+            }
+            Assert.Fail("Phoenix did not return control to the summoner.");
+        }
+        void UsePinion(int remaining, bool guardianSpent)
+        {
+            Assert.Null(guest.ItemUnsupportedReason(pinion));
+            Assert.True(host.SubmitGuestItem(0, 4, pinion));
+            WaitForNextTurn();
+            Assert.Equal(remaining, guest.ItemStock(pinion));
+            CrossoverGuestHostActionsSnapshot snapshot = guest.Capture();
+            Assert.True(snapshot.Items!.PhoenixUnlockedByPinion);
+            Assert.Equal(3 - remaining, snapshot.Items.Ledger.Count(debit => debit.Selection.ItemId == pinion && !debit.Refunded));
+            CrossoverGuestGuardianProgress guardians = snapshot.GuardianProgress ?? CrossoverGuestGuardianProgress.Empty;
+            Assert.Equal(guardianSpent ? 1u << 16 : 0u, guardians.Summoned);
+            Assert.Equal(!guardianSpent, guardians.AllowsAutomaticSummon(guest.WorkingStock, GuardianAutoSummon.Phoenix));
+        }
+        UsePinion(2, false);
+        UsePinion(1, false);
+        Ff7BattleCommandOption option = Assert.Single(host.Commands(0), command => command.Category == "GF");
+        Assert.True(host.Submit(0, Ff7BattleCommand.Magic, option.Argument, option.ValidTargets));
+        WaitForNextTurn();
+        UsePinion(0, true);
+        Assert.False(host.SubmitGuestItem(0, 4, pinion));
+        Assert.False(guest.StartGuardianForceCharge(option.Argument, option.ValidTargets, true));
+    }
+
+    [Fact]
     public void GuestGuardPassivesCoverBothSidesAndRecoveryBelongsToTheWearer()
     {
         GuardianDefinition phoenix = new() { Id = "tests/rebirth", Name = "Rebirth", Effects = [new(GuardianEffectKind.Phoenix)] };

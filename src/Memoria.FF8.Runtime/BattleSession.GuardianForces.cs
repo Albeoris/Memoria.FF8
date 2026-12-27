@@ -93,16 +93,13 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        bool Reserved(BattleAbility ability, int action, BattleReservedItemFollowup? followup, BattleNativePlayerReaction? reaction, BattleNativeAction? native)
+        bool Reserved(BattleNativePlayerReaction? reaction, BattleNativeAction? native)
         {
-            if (guardian.AutoSummon == GuardianAutoSummon.Phoenix && (ability == BattleAbility.Item && action == PhoenixPinionItem || followup?.ItemId == PhoenixPinionItem || reaction == BattleNativePlayerReaction.PhoenixRevival))
-            {
-                return true;
-            }
-            return reaction == BattleNativePlayerReaction.AutomaticGuardian && GuardianBattleRules.AutomaticKind(native) == guardian.AutoSummon;
+            return reaction == BattleNativePlayerReaction.PhoenixRevival && guardian.AutoSummon == GuardianAutoSummon.Phoenix ||
+                reaction == BattleNativePlayerReaction.AutomaticGuardian && GuardianBattleRules.AutomaticKind(native) == guardian.AutoSummon;
         }
-        return actions.Any(command => Reserved(command.Ability, command.ActionId, command.NativeItemFollowup, command.NativePlayerReaction, command.NativeAction)) ||
-            ActiveAction is { } active && Reserved(active.Ability, active.ActionId, active.NativeItemFollowup, active.NativePlayerReaction, active.NativeAction);
+        return actions.Any(command => Reserved(command.NativePlayerReaction, command.NativeAction)) ||
+            ActiveAction is { } active && Reserved(active.NativePlayerReaction, active.NativeAction);
     }
 
     private void RegisterGuardianForceSummon(BattleCombatant actor, BattleActionPresentation command)
@@ -115,7 +112,6 @@ public sealed partial class BattleSession
         {
             { Ability: BattleAbility.GuardianForce, GuardianFormInvocation: null, NativeQueuedCommand: 254 }
                 when definition.GuardianForceOncePerBattle || definition.MagicVitals?.GetGuardianDefinition(command.ActionId)?.OncePerBattle == true => command.ActionId,
-            { Ability: BattleAbility.Item, ActionId: PhoenixPinionItem, IndependentGuardian.Action: not null } => LimitedGuardian(GuardianAutoSummon.Phoenix),
             { NativePlayerReaction: BattleNativePlayerReaction.PhoenixRevival } => LimitedGuardian(GuardianAutoSummon.Phoenix),
             { NativePlayerReaction: BattleNativePlayerReaction.AutomaticGuardian } => LimitedGuardian(GuardianBattleRules.AutomaticKind(command.NativeAction)),
             _ => null
@@ -309,8 +305,8 @@ public sealed partial class BattleSession
         summonedGuardianForceMask = summonedMask;
         uint allowedMask = guardianForces.Values.Where(gf => gf.Acquired && (definition.GuardianForceOncePerBattle || definition.MagicVitals?.GetGuardianDefinition(gf.Id)?.OncePerBattle == true))
             .Aggregate(0u, (mask, gf) => mask | 1u << gf.Id);
-        // A Pinion unlocks the GF in the result projection, after recording its use here.
-        if (((script.SavedBattleFlagsSetMask & 4) != 0 || definition.GuaranteesPhoenixRecovery) && LimitedGuardian(GuardianAutoSummon.Phoenix) is int phoenix)
+        // Guaranteed recovery can summon Phoenix before acquisition.
+        if (definition.GuaranteesPhoenixRecovery && LimitedGuardian(GuardianAutoSummon.Phoenix) is int phoenix)
         {
             allowedMask |= 1u << phoenix;
         }

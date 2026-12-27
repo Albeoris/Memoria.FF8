@@ -790,6 +790,10 @@ public sealed partial class BattleHudController
         {
             return pool.Spells.GetValueOrDefault(action.Id)?.Name ?? action.Name;
         }
+        if (hasGuardianForceNames && action is { Ability: BattleAbility.GuardianForce, Id: >= 16, GuardianSummon: not null })
+        {
+            return FormatBattleText(guardianForceName(action.Id));
+        }
         string label = multiItemCommand is not null && multiItemPickCount == 0 ? action.Name : localizedActionName?.Invoke(action) ?? action.DisplayName ?? action.Name;
         string formatted = FormatBattleText(label);
         return SelectedCommand == BattleAbility.Draw && action.DisplayName == "????" ? "????" : formatted;

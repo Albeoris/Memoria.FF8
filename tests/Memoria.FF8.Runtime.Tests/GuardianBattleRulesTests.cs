@@ -91,12 +91,13 @@ public sealed class GuardianBattleRulesTests
     [Theory]
     [InlineData(254)]
     [InlineData(245)]
-    [InlineData(4)]
-    public void OneGuardianSharesItsLimitAcrossAutomaticManualAndItemSummons(int route)
+    [InlineData(0)]
+    public void PinionsOnlySpendItemsWhileAutomaticAndManualPhoenixShareOneSummon(int route)
     {
         GuardianDefinition phoenix = new() { Id = "tests/rebirth", Name = "Rebirth", AutoSummon = GuardianAutoSummon.Phoenix, Effects = [new(GuardianEffectKind.Phoenix)], OncePerBattle = true };
         NativeCharacterVitals vitals = MagicSystemFixture.Create().DeepCopy().WithGuardianRoster([phoenix]);
-        if (route != 4)
+        bool acquired = route != 0;
+        if (acquired)
         {
             vitals = vitals.AcquireGuardianForce(16);
         }
@@ -105,28 +106,51 @@ public sealed class GuardianBattleRulesTests
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(), MagicVitals = vitals,
             NativeSavedBattleFlagsKnownMask = 255, NativeSavedBattleFlags = 0,
             Combatants = [new() { Id = "ally", Name = "Ally", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }],
-            GuardianForces = [new(16, 100, 100, route != 4)]
+            GuardianForces = [new(16, 100, 100, acquired)],
+            Items = [new(31, 3)]
         }, BattleAtbMode.Normal);
         BattleNativeAction pinion = BattleSession.NativePhoenixRevivalAction() with { Command = 4, AttackType = 14, ActionId = 31 };
         BattleNativeAction automatic = pinion with { Command = 245, ActionId = 1, AttackType = 11 };
         BattleTargetRequest request = new(new BattleTargetSelection.SideGroup(BattleTargetSide.Enemies), BattleTargetEligibility.Living, false, BattleTargetReplacement.None);
-        BattleActionPresentation summon = new("ally", "enemy", BattleActionPhase.Recovery, request, route switch { 254 => BattleAbility.GuardianForce, 245 => BattleAbility.EnemyAbility, _ => BattleAbility.Item }, route switch { 254 => 16, 245 => 1, _ => 31 })
+        BattleActionPresentation item = new("ally", "enemy", BattleActionPhase.Recovery, request, BattleAbility.Item, 31)
+        {
+            NativeQueuedCommand = 4,
+            NativeAction = pinion,
+            IndependentGuardian = new(automatic with { Command = 244 }, 1, null)
+        };
+        void UsePinion(int remaining)
+        {
+            Assert.False(battle.IsGuardianCommandBlocked(pinion));
+            DetachedExpandedAiFixture.InvokeBattle(battle, "ConsumeNativeItem", 31);
+            DetachedExpandedAiFixture.InvokeBattle(battle, "SetNativeSavedBattleFlag", (byte)4);
+            DetachedExpandedAiFixture.InvokeBattle(battle, "RegisterGuardianForceSummon", battle.Combatants[0], item);
+            BattleSnapshot saved = battle.Capture();
+            Assert.Equal(4, saved.NativeScriptState.SavedBattleFlagsSetMask & 4);
+            battle = DetachedExpandedAiFixture.Restore(saved);
+            Assert.Equal(remaining, battle.Items.Where(stock => stock.Id == 31).Sum(stock => stock.Count));
+        }
+        bool Available() => Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(battle, "IsGuardianForceAvailableForSummon", 16));
+        bool CanFlyIn() => Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(battle, "AllowsAutomaticSummon", GuardianAutoSummon.Phoenix));
+        UsePinion(2);
+        UsePinion(1);
+        Assert.False(battle.HasUsedGuardianForceSummon(16));
+        Assert.Equal(acquired, Available());
+        Assert.Equal(acquired, CanFlyIn());
+        if (!acquired)
+        {
+            return;
+        }
+        BattleActionPresentation summon = new("ally", "enemy", BattleActionPhase.Recovery, request, route == 254 ? BattleAbility.GuardianForce : BattleAbility.EnemyAbility, route == 254 ? 16 : 1)
         {
             NativeQueuedCommand = (byte)route,
             NativeAction = route == 245 ? automatic : null,
-            NativePlayerReaction = route == 245 ? BattleNativePlayerReaction.AutomaticGuardian : null,
-            IndependentGuardian = route == 4 ? new(automatic, 1, null) : null
+            NativePlayerReaction = route == 245 ? BattleNativePlayerReaction.AutomaticGuardian : null
         };
-        Assert.False(battle.IsGuardianCommandBlocked(pinion));
-        if (route == 4)
-        {
-            DetachedExpandedAiFixture.InvokeBattle(battle, "SetNativeSavedBattleFlag", (byte)4);
-        }
         DetachedExpandedAiFixture.InvokeBattle(battle, "RegisterGuardianForceSummon", battle.Combatants[0], summon);
-        BattleSession restored = DetachedExpandedAiFixture.Restore(battle.Capture());
-        Assert.True(restored.HasUsedGuardianForceSummon(16));
-        Assert.True(restored.IsGuardianCommandBlocked(pinion));
-        Assert.False(Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(restored, "TryQueueExpandedPhoenixRecovery")));
-        Assert.False(Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(restored, "IsGuardianForceAvailableForSummon", 16)));
+        UsePinion(0);
+        Assert.True(battle.HasUsedGuardianForceSummon(16));
+        Assert.False(Available());
+        Assert.False(CanFlyIn());
+        Assert.False(Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(battle, "TryQueueExpandedPhoenixRecovery")));
     }
 }

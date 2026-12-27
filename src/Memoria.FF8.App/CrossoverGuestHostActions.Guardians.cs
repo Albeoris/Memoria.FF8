@@ -167,6 +167,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         return ability >= 0xFE40 && ability - 0xFE40 < encounter.Working.GuardianForces.Length;
     }
 
+    internal GuardianDefinition? GetGuestGuardianDefinition(ushort ability)
+    {
+        return IsGuardianForceAbility(ability) ? encounter.Working.GetGuardianDefinition(GuardianId(ability)) : null;
+    }
+
     public bool TriggersPhoenixRevival(ushort ability)
     {
         return IsGuardianForceAbility(ability) && NativeAbility(ability).SummonEffect is { Kind: GuardianEffectKind.Phoenix };
@@ -191,22 +196,21 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
         int id = GuardianId(ability);
         if (encounter.GuardianProgress.GuardianHp(encounter.Working, id) == 0)
         {
-            return "This Guardian Force is knocked out.";
+            return GuardianRosterText.KnockedOut;
         }
         if (encounter.GuardianCharge is { } charge && (charge.Caster != ActorSlot || charge.Ability != ability))
         {
-            return "A Guardian Force is already being summoned.";
+            return GuardianRosterText.Charging;
         }
-        if (encounter.GuardianCharge is null && ((encounter.GuardianProgress.Summoned & (1u << id)) != 0 ||
-            LimitedSupportGuardian(GuardianAutoSummon.Phoenix) == id && (encounter.PhoenixUnlockedByPinion || encounter.Items?.AllPending.Any(item => item.Selection.ItemId == PhoenixPinion) == true)))
+        if (encounter.GuardianCharge is null && (encounter.GuardianProgress.Summoned & (1u << id)) != 0)
         {
-            return "This Guardian Force has already been summoned in this battle.";
+            return GuardianRosterText.Spent;
         }
         if (encounter.GuardianCharge is null && summon is not null && !summon.CanSelectAttack(originLimitProgress?.AngeloFlags ?? 0, IsGuardianAttackEffective))
         {
-            return "This Guardian Force has no available effect.";
+            return GuardianRosterText.NoEffect;
         }
-        return encounter.GuardianProgress.Compatibility(encounter.Working, kit.RecordRow)?.Length == encounter.Working.GuardianForces.Length ? null : "Summoning requires this character's saved Guardian Force compatibility.";
+        return encounter.GuardianProgress.Compatibility(encounter.Working, kit.RecordRow)?.Length == encounter.Working.GuardianForces.Length ? null : GuardianRosterText.MissingCompatibility;
     }
 
     public bool StartGuardianForceCharge(ushort ability, ushort targets, bool group)
@@ -399,8 +403,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestGuardia
 
     private void CompleteGuardianAffinity(BattleNativeAction? action, bool drawn)
     {
-        GuardianAutoSummon trigger = action is not null && IsPhoenixPinion(action) ? GuardianAutoSummon.Phoenix : GuardianBattleRules.AutomaticKind(action);
-        if (LimitedSupportGuardian(trigger) is int owner)
+        if (LimitedSupportGuardian(GuardianBattleRules.AutomaticKind(action)) is int owner)
         {
             encounter.GuardianProgress = encounter.GuardianProgress with { Summoned = encounter.GuardianProgress.Summoned | (1u << owner) };
         }

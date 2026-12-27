@@ -73,6 +73,30 @@ public sealed partial class GameplaySaveGuardianForceTests
         Assert.Equal(250, loaded.GuardianForceAbilities(16).Single(entry => entry.Ability == Assert.Single(loaded.MenuDefinitions.Extensions).Ability).RequiredPoints);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovedSummonBonusesStayDormantAndDoNotTakeNewAp(bool keepSumMag)
+    {
+        NativeCharacterVitals stock = AdditionalGuardianSource();
+        var costs = stock.MenuDefinitions.AbilityPoints.SetItem(83, 40).SetItem(87, 40).SetItem(91, 10);
+        stock = stock with { MenuDefinitions = stock.MenuDefinitions with { AbilityPoints = costs } };
+        GuardianDefinition original = ExtraGuardian with { Learned = [21], Abilities = [83, 87, 91] };
+        GuardianDefinition updated = original with { Abilities = keepSumMag ? [83, 87] : [87] };
+        NativeCharacterVitals old = stock.WithGuardianRoster([original]).AcquireGuardianForce(16);
+        old = old.SelectGuardianForceLearning(16, 91).AwardGuardianForceAbilityPoints(16, 10);
+        old = old.SelectGuardianForceLearning(16, 83).AwardGuardianForceAbilityPoints(16, 12);
+        NativeCharacterVitals loaded = RoundTrip(Document(old)).Characters.Restore(stock.WithGuardianRoster([updated]));
+        Assert.False(loaded.GuardianForces[16].HasLearnedAbility(91));
+        Assert.DoesNotContain(loaded.GuardianForceAbilities(16), entry => entry.Ability == 91 || !keepSumMag && entry.Ability == 83);
+        Assert.Equal(keepSumMag ? 83 : 87, loaded.GuardianForces[16].Learning);
+        loaded = loaded.AwardGuardianForceAbilityPoints(16, 3);
+        NativeCharacterVitals restored = RoundTrip(Document(loaded)).Characters.Restore(stock.WithGuardianRoster([original]));
+        Assert.True(restored.GuardianForces[16].HasLearnedAbility(91));
+        Assert.Equal(keepSumMag ? 15 : 12, restored.GuardianForceAbilities(16).Single(entry => entry.Ability == 83).Progress);
+        Assert.Equal(keepSumMag ? 0 : 3, restored.GuardianForceAbilities(16).Single(entry => entry.Ability == 87).Progress);
+    }
+
     [Fact]
     public void KeyOnlyOverlayPreservesAnOriginalTreeAndItsProgressAfterRemoval()
     {

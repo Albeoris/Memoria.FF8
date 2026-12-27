@@ -155,7 +155,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (IsGuardianForceAbility(ability))
         {
-            return GuardianCharge is { Queued: true } charge && charge.Ability == ability ? GuardianUnavailableReason(ability) : "This Guardian Force has no completed charge.";
+            return GuardianCharge is { Queued: true } charge && charge.Ability == ability ? GuardianUnavailableReason(ability) : GuardianRosterText.NotReady;
         }
         if (IsDrawCast(ability))
         {

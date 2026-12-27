@@ -56,10 +56,62 @@ public sealed class ExtendedGuardianBattleTests
         Run(new GuardianDefinition { Id = "tests/blade", Name = "Blade", Effects = [new(GuardianEffectKind.Odin)], DamagePower = 90, FinishBelowOrEqualPercent = 10 }, maximumDamage: 8);
     }
 
-    [Fact]
-    public void ChargedPhoenixRevivesAndSpendsTheAllowanceForAllRoutes()
+    [Theory]
+    [InlineData(GuardianEffectKind.Odin, 0)]
+    [InlineData(GuardianEffectKind.Gilgamesh, 7)]
+    [InlineData(GuardianEffectKind.Gilgamesh, 9)]
+    [InlineData(GuardianEffectKind.Gilgamesh, 10)]
+    [InlineData(GuardianEffectKind.Boko, 0)]
+    [InlineData(GuardianEffectKind.Boko, 1)]
+    [InlineData(GuardianEffectKind.Boko, 2)]
+    [InlineData(GuardianEffectKind.Boko, 3)]
+    public void ChargedGuardianCanExceedBaseDamageBeforeImpact(GuardianEffectKind kind, int variant)
     {
-        Run(new GuardianDefinition { Id = "tests/rebirth", Name = "Rebirth", Effects = [new(GuardianEffectKind.Phoenix)], AutoSummon = GuardianAutoSummon.Phoenix, OncePerBattle = true });
+        GuardianEffect effect = new(kind, kind == GuardianEffectKind.Gilgamesh ? variant : 0);
+        GuardianDefinition guardian = new() { Id = "tests/charged", Name = "Charged", DamagePower = 90, Effects = [effect], Learned = [21, 86, 91] };
+        var boosted = Run(guardian, repeatedBoost: true, bokoStage: kind == GuardianEffectKind.Boko ? variant : null);
+        Assert.InRange(boosted.Percent, 101, 250);
+        Assert.True(boosted.Damage > 0);
+    }
+
+    [Theory]
+    [InlineData(GuardianEffectKind.Boko)]
+    [InlineData(GuardianEffectKind.Odin)]
+    public void BoostClosesBeforeImpactAtThirtyHertz(GuardianEffectKind kind)
+    {
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("guardian-rate-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            string package = Path.Combine(mods, "Memoria", "BattlePresentation");
+            Directory.CreateDirectory(Path.Combine(package, "tables"));
+            File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"battle-rate-fixture","name":"Battle presentation","package":"Fixtures","description":{"en":"Battle timing fixture."}}""");
+            File.WriteAllText(Path.Combine(package, NativeBattlePresentationRateResources.DocumentPath), """{"schemaVersion":1,"hostRate":30}""");
+            using GameResourceHost resources = new(TestResources.GameDirectory, applicationBaseDirectory: temporary.FullName, watch: false, modLocations: new(mods, [mods], mods, mods));
+            GuardianDefinition guardian = new() { Id = "tests/charged", Name = "Charged", DamagePower = 90, Effects = [new(kind)], Learned = [21, 86, 91] };
+            var boosted = Run(guardian, repeatedBoost: true, thirtyHertzResources: resources);
+            Assert.InRange(boosted.Percent, 101, 250);
+            Assert.True(boosted.Damage > 0);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ChargedPhoenixRevivesAndLeavesThePinionAvailable()
+    {
+        GuardianDefinition phoenix = new() { Id = "tests/rebirth", Name = "Rebirth", Effects = [new(GuardianEffectKind.Phoenix)], AutoSummon = GuardianAutoSummon.Phoenix, OncePerBattle = true, Learned = [21] };
+        var baseline = Run(phoenix, learnedBoost: false);
+        var trained = Run(phoenix with { Learned = [21, 86] }, learnedBoost: false);
+        var boosted = Run(phoenix with { Learned = [21, 86, 91] }, repeatedBoost: true);
+        Assert.True(baseline.Damage > 0);
+        Assert.True(trained.Damage > baseline.Damage, $"SumMag: {baseline.Damage} -> {trained.Damage}");
+        Assert.InRange(boosted.Percent, 101, 250);
+        Assert.True(boosted.Damage > trained.Damage);
+        Assert.Equal(baseline.RevivedHp, trained.RevivedHp);
+        Assert.Equal(trained.RevivedHp, boosted.RevivedHp);
     }
 
     [Theory]
@@ -82,11 +134,20 @@ public sealed class ExtendedGuardianBattleTests
         Run(new GuardianDefinition { Id = "tests/last", Name = "Last", Effects = [new(GuardianEffectKind.Boko)], Learned = [20, 21, 22, 23], Abilities = [91], SummonAffinity = 250 }, 31, learnedBoost: false);
     }
 
-    private static void Run(GuardianDefinition definition, int guardianId = 16, bool learnedBoost = true, int? maximumDamage = null, uint? howlMissing = null)
+    private static (int Damage, int RevivedHp, int Percent) Run(GuardianDefinition definition, int guardianId = 16, bool learnedBoost = true, int? maximumDamage = null, uint? howlMissing = null, bool repeatedBoost = false, int? bokoStage = null, GameResourceHost? thirtyHertzResources = null)
     {
         string directory = TestResources.GameDirectory;
-        using GameAssets assets = new(directory);
+        using GameAssets assets = new(directory, resources: thirtyHertzResources?.Resources, modelOverrides: thirtyHertzResources);
+        if (thirtyHertzResources is not null)
+        {
+            Assert.Equal(30, assets.ReadNativeBattleGraphicsRules().PresentationHostRate);
+        }
         GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory());
+        if (bokoStage is int stage)
+        {
+            NativePocketStationState pocket = assets.ReadNewGamePocketStation();
+            field = field with { PocketStation = pocket with { Raw = pocket.Raw.SetItem(45, checked((byte)stage)) } };
+        }
         if (howlMissing.HasValue)
         {
             field = field with { LimitProgress = field.LimitProgress! with { AngeloFlags = 0x10 } };
@@ -199,6 +260,9 @@ public sealed class ExtendedGuardianBattleTests
         List<NativeBattleActionHeaderSlot> attacks = [];
         HashSet<BattleActionHeaderReference> seen = [];
         bool pressed = false;
+        int boostPercent = 0;
+        int nextPress = 0;
+        bool receivedBoostedHit = false;
         NativeBattleContactHalf[] contacts = [];
         BattleSession? resumed = null;
         for (int tick = 0; tick < 6000 && !battle.Events.Skip(start).Any(entry => entry.ActorId == casterId && entry.Kind == "ActionComplete"); tick++)
@@ -208,15 +272,25 @@ public sealed class ExtendedGuardianBattleTests
                 world.ApplyBattleInput(new(BattleInputKind.AdvanceTurn));
             }
             battle.PublishNativeGuardianBoostMappedButtons(0x100);
-            if (!pressed && battle.NativeGuardianBoost is { Enabled: true, Phase: 4, Window: 1 })
+            if (battle.NativeGuardianBoost is { } widget)
+            {
+                boostPercent = Math.Max(boostPercent, widget.Percent);
+            }
+            if ((!pressed || repeatedBoost && tick >= nextPress) && battle.NativeGuardianBoost is { Enabled: true, Phase: 4, Window: 1, PendingPress: false })
             {
                 pressed = battle.PressNativeGuardianBoost();
+                nextPress = tick + 2;
                 if (definition.Effects.Length > 1)
                 {
                     resumed = battle.ForkForContinuation();
                 }
             }
             world.ApplyBattleInput(new(BattleInputKind.Tick));
+            if (repeatedBoost && pressed && process.LastFrameServices?.ReadOrderedReceipts().OfType<NativeBattlePresentationContactReceived>().Any() == true)
+            {
+                Assert.False(battle.NativeGuardianBoost is { Phase: < 6 });
+                receivedBoostedHit = true;
+            }
             if (resumed is not null)
             {
                 resumed.PublishNativeGuardianBoostMappedButtons(0x100);
@@ -228,7 +302,7 @@ public sealed class ExtendedGuardianBattleTests
             {
                 if (header.Slot.Command == 254 && header.Slot.Source == owner)
                 {
-                    if (header.Slot.PresentationData is { SplitOnDefeat: true })
+                    if (repeatedBoost || header.Slot.PresentationData is { SplitOnDefeat: true } or { SummonEffect.Kind: GuardianEffectKind.Phoenix })
                     {
                         contacts = process.ActionPackets.ReadHeaderContacts(header.Reference).Select(packet => packet.Primary).ToArray();
                     }
@@ -246,6 +320,10 @@ public sealed class ExtendedGuardianBattleTests
             }
         }
         Assert.Single(battle.Events.Skip(start), entry => entry.ActorId == casterId && entry.Kind == "ActionComplete");
+        if (repeatedBoost)
+        {
+            Assert.True(receivedBoostedHit);
+        }
         Assert.Equal(definition.Compatibility - definition.SummonAffinity, caster.GuardianForceCompatibility![guardianId]);
         Assert.Equal(gil, battle.Capture().NativeGil!.Gil);
         Assert.Equal(definition.Mode == GuardianEffectMode.Random || howlMissing.HasValue ? 1 : plan.Attacks.Length, attacks.Count);
@@ -275,7 +353,7 @@ public sealed class ExtendedGuardianBattleTests
                 Assert.True(restored.HasUsedGuardianForceSummon(guardianId));
                 Assert.False(restored.CanSelectExpandedGuardianForce(caster.Id, guardianId));
                 BattleActionDefinition pinion = Assert.Single(restored.ActionDefinitions, candidate => candidate.Ability == BattleAbility.Item && candidate.Id == 31);
-                Assert.True(restored.IsGuardianCommandBlocked(pinion.NativeAction));
+                Assert.False(restored.IsGuardianCommandBlocked(pinion.NativeAction));
             }
         }
         if (kind == GuardianEffectKind.MiniMog)
@@ -300,5 +378,6 @@ public sealed class ExtendedGuardianBattleTests
             Assert.Equal(battle.GuardianForces, resumed.GuardianForces);
         }
         Assert.Null(process.ActiveActionToken);
+        return (contacts.Sum(contact => contact.PresentedAmount), kind == GuardianEffectKind.Phoenix ? battle.Combatants.Single(actor => actor.Id == "party-1").CurrentHp : 0, boostPercent);
     }
 }

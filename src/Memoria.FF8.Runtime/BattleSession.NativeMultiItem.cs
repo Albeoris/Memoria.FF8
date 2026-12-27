@@ -51,10 +51,6 @@ public sealed partial class BattleSession
         }
         foreach (var group in selection.Picks.GroupBy(pick => pick.ItemId))
         {
-            if (group.Key == PhoenixPinionItem && group.Count() > 1 && LimitedGuardian(GuardianAutoSummon.Phoenix).HasValue)
-            {
-                throw new InvalidOperationException("Phoenix can only be summoned once per battle.");
-            }
             if (nativeItems.Where(stock => stock.ItemId == group.Key).Sum(stock => stock.Count) < group.Count())
             {
                 throw new InvalidOperationException("The selected battle item stock cannot cover both picks.");
