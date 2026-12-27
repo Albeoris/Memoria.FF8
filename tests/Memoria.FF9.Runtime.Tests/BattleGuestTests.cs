@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.Battle;
 using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -32,6 +33,12 @@ internal static class BattleGuestTests
         CheckSeries(resources, lethal: false, cancel: true);
         CheckChargedOrder(resources, cancel: false);
         CheckChargedOrder(resources, cancel: true);
+        CheckChargedOrder(resources, cancel: false, damageLimit: 3000, expectedDamage: 3000);
+        CheckChargedOrder(resources, cancel: false, damageLimit: 16000, expectedDamage: 16000);
+        CheckChargedOrder(resources, cancel: false, damageLimit: 16000, expectedDamage: 16000, linked: true);
+        CheckChargedOrder(resources, cancel: false, damageLimit: int.MaxValue, expectedDamage: 27000);
+        CheckWeaponOrder(resources, menu: false);
+        CheckWeaponOrder(resources, menu: true);
         Console.WriteLine("FFIX guest profiles, field recovery, contact sequences, charges, cancellation and settlement passed.");
     }
 
@@ -121,6 +128,7 @@ internal static class BattleGuestTests
         internal int Calls;
         internal BattleGuestResult? Result;
         internal BattleGuestCommand? Support;
+        internal BattleGuestCommand? Weapon;
         internal PartyMember Field { get; } = new() { Hp = 300, MaxHp = 340, Level = 15, Spirit = 20, Mp = 21, MaxMp = 24, Status = (int)BattleCondition.Blind };
         internal (int Slot, int Hp, int Mp, int Status) LastFieldChange;
 
@@ -153,6 +161,7 @@ internal static class BattleGuestTests
             };
             return new BattleGuest(name, stats, Support == null ? [spell, spell with { Name = "Unavailable", UnavailableReason = "Unsupported targeting." }] : [Support])
             {
+                WeaponCommand = Weapon,
                 Elements = new BattleElementDefense(4, 0, 0, 0),
                 Reproject = () => new BattleGuest(name, new PartyMember { MaxHp = Stock == 0 ? 290 : 340, Dexterity = 27, Magic = 47, Strength = 21, Spirit = 19, Attack = 35 }, [])
                 {
@@ -290,22 +299,36 @@ internal static class BattleGuestTests
         }
     }
 
-    private static void CheckChargedOrder(Ff9Resources resources, bool cancel)
+    private static void CheckChargedOrder(Ff9Resources resources, bool cancel, int? damageLimit = null, int expectedDamage = 9999, bool linked = false)
     {
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 1, -1, -1];
         int ticks = 0;
+        int selections = 0;
         int completed = 0;
         int defeated = 0;
+        CombatContact effect = new(new SpellEffect(CombatOperation.Damage), new CombatTargeting(TargetScope.Group, false, false), 1, 0)
+        {
+            MagicDamage = (_, _) => linked ? 9000 : 27000,
+            DamageLimit = damageLimit
+        };
+        BattleGuestCommand contact = Ff9BattleProfile.BindContact("Contact", 0, effect);
         BattleGuestCommand summon = new("Charge", new BattleAttack(8, 9, 1, 0, 0, 16, 0, 0, 0, 0, 0), 0)
         {
+            DamageLimit = 1,
+            ActivateLinks = linked ? _ => new BattleGuestLinks(ScaleDamage: amount => amount * 2) : null,
             Charge = new BattleGuestCharge(() => 12, (_, elapsed) =>
             {
                 ticks = elapsed;
                 return cancel && elapsed == 9 ? null : elapsed <= 10 ? 0 : 1;
             }, _ => false),
-            MagicDamage = (_, _) => 9999,
+            SelectContact = random =>
+            {
+                Require(ticks >= 22 && (uint)random() <= 255, "the admitted summon draws a contact from the battle RNG");
+                selections++;
+                return contact;
+            },
             Completed = () => completed++,
             DefeatedTarget = () => defeated++
         };
@@ -338,12 +361,66 @@ internal static class BattleGuestTests
         Require(!actor.Queued, "a finished or interrupted charge releases its owner");
         if (cancel)
         {
-            Require(ticks == 9 && completed == 0 && defeated == 0 && battle.Actions.Count == 0, "interrupted charge grants no progress");
+            Require(ticks == 9 && selections == 0 && completed == 0 && defeated == 0 && battle.Actions.Count == 0, "interrupted charge grants no progress");
         }
         else
         {
-            Require(ticks >= 22 && completed == 1 && defeated == 2 && battle.Actions is [{ TargetMask: 48, Damage: 19998 }], "one completed charge credits both defeated targets");
+            Require(ticks >= 22 && selections == 1 && completed == 1 && defeated == 2, "one completed charge credits both defeated targets");
+            Require(battle.Actions is [{ TargetMask: 48, Damage: var total }] && total == expectedDamage * 2, $"selected summon contact deals {expectedDamage} damage to each target");
         }
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
+    }
+
+    private static void CheckWeaponOrder(Ff9Resources resources, bool menu)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        int activated = 0;
+        int completed = 0;
+        BattleGuestCommand weapon = new("Strike", new BattleAttack(8, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0), 0)
+        {
+            UseWeapon = true,
+            RandomTarget = true,
+            Contacts = 4,
+            Accuracy = 255,
+            ActivateLinks = _ =>
+            {
+                activated++;
+                return new BattleGuestLinks(ScaleDamage: _ => 1);
+            },
+            Completed = () => completed++
+        };
+        Provider provider = new() { Weapon = weapon, Support = weapon with { Visible = () => false } };
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26, retainEffectGraphics: false, guests: provider);
+        IBattleEventHost host = battle;
+        BattleUnit actor = battle.Units[0];
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, unit == actor ? ushort.MaxValue : 0);
+        }
+        for (int i = 0; i < 80 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        if (menu)
+        {
+            Press(Ff9Session.MenuButton);
+            Require(!battle.Choices.Any(choice => choice.Guest != null), "locked techniques stay out of the command list");
+            Press(Ff9Session.ConfirmButton);
+            Require(battle.SelectedMask == 48, "weapon replacement selects its enemy pool");
+        }
+        Press(Ff9Session.ConfirmButton);
+        for (int i = 0; i < 300 && actor.Queued; i++)
+        {
+            battle.Tick();
+        }
+        Require(activated == 1 && completed == 1 && battle.Actions.Count == 4 && battle.Actions.All(hit => hit.Kind == BattleActionKind.Attack && hit.TargetMask is 16 or 32), "replacement contacts run once per order from both attack entry points");
 
         void Press(int button)
         {

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Memoria.Battle;
 
 namespace Memoria.FF8.Runtime;
 
@@ -48,6 +49,7 @@ public sealed record BattlePartyResult([property: JsonRequired] byte Row, [prope
 {
     public NativeMagicStock[]? MagicInventoryAfter { get; init; }
     [JsonIgnore]
+    public CombatGauge? GaugeAfter { get; init; }
     public int? MagicPointsAfter { get; init; }
 }
 

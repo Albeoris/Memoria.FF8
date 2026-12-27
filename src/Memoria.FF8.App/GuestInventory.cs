@@ -14,11 +14,12 @@ internal enum GuestInventorySection
     Junctions,
     Commands,
     Abilities,
-    Row
+    Row,
+    Recovery
 }
 
-/// <summary>One draft revision, one owner, one native menu operation. Entries never translate an item number between games.</summary>
-internal abstract class GuestInventory : IDisposable
+/// <summary>One draft revision, one payer, one native menu operation. Entries never translate an item number between games.</summary>
+internal abstract partial class GuestInventory : IDisposable
 {
     internal sealed class Entry
     {
@@ -44,6 +45,9 @@ internal abstract class GuestInventory : IDisposable
         internal string? Unavailable { get; }
         internal GuestInventorySection? Section { get; }
         internal bool CanOpen => open is not null;
+        internal GuestInventory? Recipient { get; init; }
+        internal bool GroupRecovery { get; init; }
+        internal Func<CombinedSessionSave, CombinedSessionSave>? Publish { get; init; }
 
         internal Entry[] Open()
         {
@@ -63,6 +67,7 @@ internal abstract class GuestInventory : IDisposable
             {
                 throw new InvalidOperationException(Unavailable ?? "Choose an action first.");
             }
+            Recipient?.RequireCurrent(current);
             if (Interlocked.Exchange(ref owner.committed, 1) != 0)
             {
                 throw new InvalidOperationException("This menu action was already applied.");
@@ -78,6 +83,10 @@ internal abstract class GuestInventory : IDisposable
             if (!next.HasWorld(owner.Origin) || unchanged != current)
             {
                 throw new InvalidOperationException("A native menu operation changed an unrelated world.");
+            }
+            if (Publish is not null)
+            {
+                next = Publish(next);
             }
             // The title editor can prepare the guest's world before creating the destination.
             CombinedSessionSave validation = current.HasWorld(current.ActiveGame) ? next : CrossoverSaveAdapter.SelectWorld(next, owner.Origin);
@@ -97,7 +106,8 @@ internal abstract class GuestInventory : IDisposable
         Source = source;
         Origin = actor.AppearanceGame;
         Character = actor.AppearanceCharacter;
-        Party = mappings.Where(mapping => mapping.StoryGame == actor.StoryGame && mapping.AppearanceGame == Origin).Select(mapping => mapping.AppearanceCharacter).Distinct().ToArray();
+        roster = mappings.Where(mapping => mapping.StoryGame == actor.StoryGame).ToArray();
+        Party = roster.Where(mapping => mapping.AppearanceGame == Origin).Select(mapping => mapping.AppearanceCharacter).Distinct().ToArray();
         this.localize = localize;
         if (!Party.Contains(Character) || !source.HasWorld(Origin) || Origin == actor.StoryGame || source.Ff7?.Battle is not null || source.MixedBattlePayload is not null)
         {
@@ -111,7 +121,7 @@ internal abstract class GuestInventory : IDisposable
     protected int[] Party { get; }
     internal abstract string Name { get; }
     internal abstract string Summary { get; }
-    internal abstract Entry[] Sections();
+    protected abstract Entry[] OwnerSections();
 
     internal static GuestInventory Open(LaunchOptions options, CombinedSessionSave source, CharacterAppearanceMapping actor, CharacterAppearanceMapping[] mappings, Func<string, string, string>? localize = null)
     {
@@ -125,6 +135,7 @@ internal abstract class GuestInventory : IDisposable
         };
         try
         {
+            menu.options = options;
             menu.Load(options);
             return menu;
         }
@@ -147,6 +158,7 @@ internal abstract class GuestInventory : IDisposable
         }
         Source = next;
         accepted = null;
+        CloseRecipient();
         ReloadOwner();
         committed = 0;
     }
@@ -188,6 +200,7 @@ internal abstract class GuestInventory : IDisposable
         if (!disposed)
         {
             disposed = true;
+            CloseRecipient();
             Release();
         }
     }

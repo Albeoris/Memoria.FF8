@@ -336,6 +336,7 @@ internal sealed partial class Ff9Scene : IDisposable
         CloseTitle();
         CloseMovie();
         DisposeBattleAudio();
+        ReleaseGuestPortraits();
         DisposeNaming();
         endingText?.Dispose();
         battleEntry?.Dispose();
@@ -345,7 +346,6 @@ internal sealed partial class Ff9Scene : IDisposable
         icons?.Dispose();
         tutorialIcons?.Dispose();
         faces?.Dispose();
-        ReleaseGuestPortraits();
         DisposeWorldInterface();
         foreach (Texture2D texture in uiTextures.Values)
         {

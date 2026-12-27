@@ -282,6 +282,11 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             noticeWindow.Advance(gameTime.ElapsedGameTime);
             PumpEnemyIntegration();
+            if (deferredSwitch.Pending && deferredSwitch.TakeWhenReady(Session, CanSwitchWorld && !IsPlayerMenuOpen && debugRoom?.IsOpen != true))
+            {
+                RequestWorldSwitch();
+                return;
+            }
             if (ActivePlayerMenu?.IsCapturingControls != true && PlayerSaveRequested is not null && (semanticInput.Save || semanticInput.QuickLoad || semanticInput.SaveMenu || semanticInput.LoadMenu))
             {
                 PlayerSaveRequested.Invoke(semanticInput);

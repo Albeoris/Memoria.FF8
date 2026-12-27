@@ -150,7 +150,7 @@ public sealed partial class BattleSession
 
     private bool GuardianForceIsAssignedToActor(BattleCombatant actor, int guardianForce)
     {
-        return actor.IsPlayer && actor.NativeActorIndex is >= 0 and < NativeBattleSlots.AllyCount && actor.MagicRecordId is int row && magicVitals is not null &&
+        return actor.IsPlayer && actor.NativeActorIndex is >= 0 and < NativeBattleSlots.AllyCount && actor.LoadoutRow is int row && magicVitals is not null &&
             (magicVitals.Records[row].Junction.GuardianForces & (1 << guardianForce)) != 0;
     }
 

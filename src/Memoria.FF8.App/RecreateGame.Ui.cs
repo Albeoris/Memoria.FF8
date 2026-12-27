@@ -187,7 +187,13 @@ internal sealed partial class RecreateGame
             gameMenus.TexturesRequested += OpenTextureBrowser;
             gameMenus.ConnectSceneInspector(() => SceneInspectorAvailable, OpenSceneInspector);
         }
-        gameMenus.ConnectWorldSwitch(Ff8WorldSwitchUnavailable, OpenCrossoverSetup, () => LocalizeAuthored("crossworld.menu", "Cross-world"), () => LocalizeAuthored("crossworld.help", "Choose a world and assign visiting characters."));
+        deferredSwitch.Connect(gameMenus, () => debugBattle == null && session.HasActiveBattle ? session : null, Ff8WorldSwitchUnavailable, OpenCrossoverSetup, notice =>
+        {
+            gameMenus.Close();
+            keyboard.SuppressHeldUiInput();
+            SynchronizeUiMoviePause();
+            ShowSaveNotice(notice);
+        }, LocalizeAuthored);
     }
 
     private MenuData ReadLiveMenuData()

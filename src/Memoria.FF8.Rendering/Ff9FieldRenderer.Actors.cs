@@ -13,6 +13,20 @@ public sealed partial class Ff9FieldRenderer
     private readonly UnitySkinCache skins = new();
     private FieldVertex[] fieldVertices = [];
 
+    internal static CrossoverMotion Locomotion(FieldActor actor, bool moving)
+    {
+        int clip = actor.CurrentMotion(moving);
+        if (clip <= 0 || clip == actor.Idle)
+        {
+            return CrossoverMotion.Standing;
+        }
+        if (clip == actor.Run)
+        {
+            return CrossoverMotion.Running;
+        }
+        return clip == actor.Walk ? CrossoverMotion.Walking : CrossoverMotion.Standing;
+    }
+
     private void DrawActors(ITriangleRenderer target, FieldState state, FieldBackground scene, View view, int queue, bool masked)
     {
         int mirrorQueue = passes.Mirror.Fields.Contains(state.Map) ? passes.Mirror.Queue : passes.Actor[0].Queue;
@@ -68,7 +82,7 @@ public sealed partial class Ff9FieldRenderer
                 {
                     if (actor.HiddenMeshes.Count == 0 || pose.Model.Nodes.Any(node => Ff9ModelVisibility.FieldVisible(node.Path, actor) && Ff9ModelVisibility.MeshIndex(node.Name) >= 0))
                     {
-                        CrossoverMotion motion = !moving.Contains(id) ? CrossoverMotion.Standing : actor.Speed >= 60 ? CrossoverMotion.Running : CrossoverMotion.Walking;
+                        CrossoverMotion motion = Locomotion(actor, moving.Contains(id));
                         CrossoverActorMesh mesh = provider.Sample(slot, motion, state.Frame);
                         Matrix4x4 scale = mesh.Fit(CrossoverUnityActor.HostHeight(pose.Model));
                         foreach (CrossoverActorPart part in mesh.Parts)

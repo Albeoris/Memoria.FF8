@@ -80,13 +80,13 @@ public sealed partial class Ff9Battle
         return gem < 0 ? 0 : _progress.ItemCount(gem);
     }
 
-    private int CapMagicDamage(int damage)
+    private int CapMagicDamage(int damage, bool recovery = false)
     {
         if (_currentCommand is { ShortSummon: true })
         {
-            damage = damage * 2 / 3;
+            damage = (int)(damage * 2L / 3);
         }
-        return Math.Min(9999, damage);
+        return Math.Min(HitPointLimit(recovery), damage);
     }
 
     private int? Atomos(BattleUnit actor, BattleUnit target, BattleAttack ability, ref BattleImpactSymbol symbols)
@@ -104,7 +104,7 @@ public sealed partial class Ff9Battle
             return null;
         }
         percent = Math.Min(100, percent + SummonBonus(actor, _currentCommand!.Value.Ability));
-        int amount = CapMagicDamage(target.MaxHp * percent / 100);
+        int amount = CapMagicDamage(target.MaxHp * percent / 100, recovery);
         return recovery ? -amount : amount;
     }
 

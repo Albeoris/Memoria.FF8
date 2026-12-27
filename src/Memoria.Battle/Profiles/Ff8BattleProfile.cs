@@ -34,6 +34,21 @@ public static class Ff8BattleProfile
         (1UL << 32, CombatCondition.Vit0),
         (1UL << 33, CombatCondition.AngelWing));
 
+    public static CombatTargeting Targets(byte flags, bool revive = false)
+    {
+        bool allies = (flags & 0x40) == 0;
+        bool eitherSide = (flags & 0x0C) == 4;
+        TargetScope scope = (flags & 0x30) switch
+        {
+            0x20 => TargetScope.Everyone,
+            0x10 when allies && (flags & 0x0C) == 8 => TargetScope.Self,
+            0 when (flags & 2) != 0 => TargetScope.Random,
+            0 => TargetScope.Group,
+            _ => TargetScope.Single
+        };
+        return new(scope, allies, eitherSide, revive);
+    }
+
     public static byte Targets(CombatTargeting targets, byte original)
     {
         int side = (targets.Allies ? 0 : 0x40) | (targets.EitherSide ? 4 : 0);

@@ -61,7 +61,8 @@ public sealed partial class BattleSession
     private (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[] PlanNativeHits(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction native, Func<BattleCombatant[]>? selectRecipients = null)
     {
         //48E830 resolves every random target/Cover mask before the first48FE20 formula consumes RNG.
-        var plan = new (BattleCombatant[], BattleModelOwner?)[native.HitCount];
+        int contacts = command.Ability == BattleAbility.Magic && native.Command == 2 && actor.MagicPoints is { } pool ? pool.ContactCount(command.ActionId) : native.HitCount;
+        var plan = new (BattleCombatant[], BattleModelOwner?)[contacts];
         BattleCombatant? interceptor = null;
         for (int hit = 0; hit < plan.Length; hit++)
         {
@@ -192,7 +193,7 @@ public sealed partial class BattleSession
         {
             return (NativeSavedStatusBits(actor) & 1) == 0;
         }
-        uint statuses = EncounterMulticastStatusBits(actor);
+        uint statuses = MagicRepetitionStatuses(actor, command.ActionId, encounter: true);
         if (context.RepeatMode == 1 && (statuses & 0x60000) == 0 || context.RepeatMode == 2 && (statuses & 0x40000) == 0)
         {
             return false;

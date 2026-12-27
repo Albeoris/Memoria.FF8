@@ -47,7 +47,19 @@ internal sealed class CrossoverFf9Guest : IDisposable
         return members[slot];
     }
 
-    internal CrossoverVisitor Read(int slot)
+    internal CombatGaugeRules? Trance(int slot) => session.Trance(Member(slot));
+
+    internal CombatTheft Theft(int slot, bool trance)
+    {
+        PartyMember member = Member(slot);
+        if (!session.CanSteal(member, trance))
+        {
+            return CombatTheft.None;
+        }
+        return member.HasSupport(SupportAbility.Mug) ? CombatTheft.Mug : CombatTheft.Steal;
+    }
+
+    internal CrossoverVisitor Read(int slot, bool trance = false)
     {
         PartyMember member = Member(slot);
         BattleUnit actor = session.CreateVisitor(member);
@@ -69,20 +81,23 @@ internal sealed class CrossoverFf9Guest : IDisposable
             {
                 return null;
             }
-            return CrossoverGuestSpell.FromFf9(action, mask) is { } effect ? new(effect, action.Power) : null;
+            return Ff9BattleProfile.DescribeSpell(action, mask) is { } effect ? new(effect, action.Power) : null;
         }
 
-        SpellTemplate[] catalog = session.Catalog.Menus[member.MenuType].SelectMany(id => session.Catalog.Commands[id].Abilities)
+        int[] commands = trance ? session.Catalog.TranceMenus[member.MenuType] : session.Catalog.Menus[member.MenuType];
+        SpellTemplate[] catalog = commands.SelectMany(id => session.Catalog.Commands[id].Abilities)
             .Distinct().Select(Describe).OfType<SpellTemplate>().ToArray();
         List<CombatSpell> spells = [];
         List<string> unsupported = [];
-        foreach (BattleChoice choice in session.LearnedSpells(member).DistinctBy(choice => choice.Ability))
+        foreach (BattleChoice choice in session.LearnedSpells(member, trance).DistinctBy(choice => choice.Ability))
         {
             string name = session.SpellName(choice.Ability);
             if (Describe(choice.Ability) is { } template)
             {
                 spells.Add(CombatSpell.Learn(name, choice.Cost, template, catalog) with
                 {
+                    SourceId = choice.Ability,
+                    DoubleCast = Ff9Battle.DoubleCast(choice.CommandId),
                     Targets = Ff9BattleProfile.Targets(session.Catalog.Abilities[choice.Ability])
                 });
             }
@@ -94,7 +109,7 @@ internal sealed class CrossoverFf9Guest : IDisposable
         return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, (weapon.Category & 1) == 0, equipment, spells, unsupported);
     }
 
-    internal void Apply(int slot, int hp, int mp, int experience, int abilityPoints, BattleCondition statuses, BattleCondition transferred)
+    internal void Apply(int slot, int hp, int mp, int experience, int abilityPoints, BattleCondition statuses, BattleCondition transferred, CombatGauge? gauge = null)
     {
         PartyMember member = Member(slot);
         if ((uint)hp > member.MaxHp || (uint)mp > member.MaxMp)
@@ -103,7 +118,11 @@ internal sealed class CrossoverFf9Guest : IDisposable
         }
         member.Hp = hp;
         member.Mp = mp;
-        member.Status = (int)(((uint)member.Status & ~(uint)transferred | (uint)(statuses & transferred)) & byte.MaxValue);
+        member.Status = member.HasSupport(SupportAbility.GuardianMog) ? 0 : (int)(((uint)member.Status & ~(uint)transferred | (uint)(statuses & transferred)) & byte.MaxValue);
+        if (gauge.HasValue && Trance(slot) is { } rules)
+        {
+            member.Trance = rules.Exit(gauge.Value);
+        }
         if (hp > 0 && ((BattleCondition)member.Status & (BattleCondition.Petrify | BattleCondition.Virus | BattleCondition.Zombie)) == 0 && (experience > 0 || abilityPoints > 0))
         {
             session.Award(member, experience, abilityPoints);
@@ -120,31 +139,34 @@ internal sealed class CrossoverFf9Guest : IDisposable
 
 internal sealed record CrossoverVisitor(string Name, int Level, int Hp, int MaxHp, int Mp, int MaxMp, int Strength, int Attack, int Defense, int Magic, int MagicDefense, int Speed, int Evade, int MagicEvade, int Luck, bool BackRow, bool LongRange, CombatAffinities Equipment, IReadOnlyList<CombatSpell> Spells, IReadOnlyList<string> Unsupported, int Accuracy = 100)
 {
+    internal CombatGaugeRules? GaugeRules { get; init; }
+
     internal static CrossoverVisitor FromSeven(CrossoverFf7Guest guest)
     {
         Ff7CharacterState actor = guest.Character;
         Ff7CharacterSheetStats stats = guest.Stats;
-        SpellTemplate[] catalog = guest.SpellCatalog.Select(spell => CrossoverGuestSpell.FromFf7(spell.Attack)).OfType<SpellTemplate>().ToArray();
+        SpellTemplate[] catalog = guest.SpellCatalog.Select(spell => Ff7BattleProfile.DescribeSpell(spell.Attack)).OfType<SpellTemplate>().ToArray();
         List<CombatSpell> spells = [];
         List<string> unsupported = [];
-        foreach (Ff7BattleSpell spell in guest.Spells)
+        foreach (CrossoverFf7Guest.SpellSource source in guest.ReadSpells())
         {
-            string name = guest.SpellName(spell.AttackId);
-            if (CrossoverGuestSpell.FromFf7(spell.Attack) is { } effect)
+            if (source.Contacts <= 0 || Ff7BattleProfile.DescribeSpell(source.Attack) is not { } effect || source.Targets.Scope == TargetScope.Random)
             {
-                CombatTargeting targets = Ff7BattleProfile.Targets(spell.Attack.TargetFlags, effect.Effect.Operation == CombatOperation.Revive);
-                int uses = stats.GroupTargeting.FirstOrDefault(entry => entry.Command == Ff7BattleCommand.Magic && entry.Ability == spell.AttackId).Uses ?? 0;
-                spells.Add(CombatSpell.Learn(name, spell.Attack.CastingCost, effect, catalog) with
-                {
-                    GroupUses = targets.Scope == TargetScope.SelectableGroup && uses > 0 ? uses : null,
-                    Targets = targets.Scope == TargetScope.SelectableGroup && uses == 0 ? targets with { Scope = TargetScope.Single } : targets
-                });
+                unsupported.Add(source.Name);
+                continue;
             }
-            else
+
+            spells.Add(CombatSpell.Learn(source.Name, source.Attack.CastingCost, effect, catalog) with
             {
-                unsupported.Add(name);
-            }
+                Targets = source.Targets,
+                GroupUses = source.Targets.Scope == TargetScope.SelectableGroup ? source.GroupUses : null,
+                Uses = source.Category == Ff7BattleCommand.Summon && source.Uses != byte.MaxValue ? source.Uses : null,
+                Contacts = source.Contacts,
+                RepeatUses = source.Link.QuadraMagicUses,
+                Repetitions = Math.Max(1, source.Link.QuadraMagicCasts),
+                ScaleDamage = source.ScaleDamage
+            });
         }
-        return new(guest.Name, actor.Level, stats.HitPoints, stats.MaximumHitPoints, stats.MagicPoints, stats.MaximumMagicPoints, stats.Strength, Math.Max(1, stats.Attack - stats.Strength), stats.Defense, stats.MagicAttack, stats.MagicDefense, stats.Dexterity, stats.DefensePercent, stats.MagicDefensePercent, stats.Luck, (actor.NativeRecord[32] & 1) == 0, stats.LongRangeAttack, Ff7BattleProfile.Affinities(stats.Equipment), spells, unsupported, stats.AttackPercent);
+        return new(guest.Name, actor.Level, stats.HitPoints, stats.MaximumHitPoints, stats.MagicPoints, stats.MaximumMagicPoints, stats.Strength, Math.Max(1, stats.Attack - stats.Strength), stats.Defense, stats.MagicAttack, stats.MagicDefense, stats.Dexterity, stats.DefensePercent, stats.MagicDefensePercent, stats.Luck, (actor.NativeRecord[32] & 1) == 0, stats.LongRangeAttack, Ff7BattleProfile.Affinities(stats.Equipment), spells, unsupported, stats.AttackPercent) { GaugeRules = guest.LimitRules };
     }
 }

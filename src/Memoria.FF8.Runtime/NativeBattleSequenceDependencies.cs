@@ -54,6 +54,20 @@ public static class NativeBattleSequenceDependencies
     /// <summary>Magic and item sequences hold the delivery pose across their B9 timed waits.</summary>
     public static byte ReadPlayerHeldPose(NativeBattleGraphicsResource resource, byte sequence) => ReadPlayerPose(resource, sequence, 0xB9);
 
+    /// <summary>Victory may hold or repeat the same clip. A multi-clip script requires its native playback owner.</summary>
+    public static byte ReadPlayerVictoryPose(NativeBattleGraphicsResource resource, byte sequence)
+    {
+        HashSet<byte?> poses = [];
+        Scan(resource, sequence, (_, _, _, pose) =>
+        {
+            if (pose.HasValue)
+            {
+                poses.Add(pose);
+            }
+        }, trackPose: true);
+        return UniquePlayerPose(sequence, poses);
+    }
+
     /// <summary>A2 restores the previous stance after a hit. A3 makes the down pose the new stance.</summary>
     public static byte ReadPlayerReactionPose(NativeBattleGraphicsResource resource, byte sequence, bool knockedOut) => ReadPlayerPose(resource, sequence, knockedOut ? (byte)0xA3 : (byte)0xA2);
 
@@ -73,7 +87,11 @@ public static class NativeBattleSequenceDependencies
                 launches.Add(pose);
             }
         }, trackPose: true);
-        HashSet<byte?> poses = candidates.Count == 0 ? launches : candidates;
+        return UniquePlayerPose(sequence, candidates.Count == 0 ? launches : candidates);
+    }
+
+    private static byte UniquePlayerPose(byte sequence, HashSet<byte?> poses)
+    {
         if (poses.Count != 1 || poses.Single() is not byte selected)
         {
             throw new NotSupportedException($"Player sequence {sequence} does not identify a unique body pose.");

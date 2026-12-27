@@ -57,11 +57,7 @@ public sealed partial class Ff9Session
 
         // Wait-for-animation concerns explicit playback only. Event expressions
         // also read the current frame of ordinary idle and locomotion cycles.
-        int clip = actor.Idle;
-        if (moved && actor.Walk > 0)
-        {
-            clip = actor.Speed >= 60 && actor.Run > 0 ? actor.Run : actor.Walk;
-        }
+        int clip = actor.AutomaticMotion(moved);
         if (clip <= 0 || actor.Model < 0)
         {
             animation.Clip = -1;

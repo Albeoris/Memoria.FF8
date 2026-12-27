@@ -130,7 +130,7 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
         BattleAssets assets = ff8Models ??= new BattleAssets(options.GameDirectory, ff8Host!.Resources, ff8Host);
         NativeCharacterVitals vitals = ff8Save!.RestoreCharacterVitals(Ff8!.ReadNewGameCharacterVitals());
         CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(CrossoverGuestRecord.WithLoadoutMaximumHp(vitals, ff8Save.BattleLoadouts), assets, character, source: ff8Save);
-        CrossoverFf8Motions motions = new(Ff8.ReadNativeBattleCommandSequences());
+        CrossoverFf8Motions motions = new(Ff8, kit.WeaponProfile);
         return CapturedPose<CrossoverFf8BattleActorVisual>(Matrix4x4.CreateRotationX(MathF.PI), motion => BattleLoadoutModelPreview.PrepareMotion(assets, character, kit.Costume, kit.Weapon, motion, motions), CrossoverFf8BattleActorRenderer.CaptureActorGeometry);
     }
 

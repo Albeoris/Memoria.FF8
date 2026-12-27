@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 using Memoria.FF9.Formats;
@@ -31,7 +32,7 @@ internal sealed class Ff9GuestInventory(CombinedSessionSave source, CharacterApp
         return menu.ChoicesFor(Session.Catalog, Progress, Member);
     }
 
-    internal override Entry[] Sections()
+    protected override Entry[] OwnerSections()
     {
         return
         [
@@ -41,6 +42,57 @@ internal sealed class Ff9GuestInventory(CombinedSessionSave source, CharacterApp
             Category(GuestInventorySection.Support, "Support abilities", Support, $"{Member.Capacity}/{Member.MaxCapacity}"),
             Category(GuestInventorySection.Row, "Row", SwapRow, Member.Row == 0 ? Text("front", "Front") : Text("back", "Back"))
         ];
+    }
+
+    protected override RecoveryTarget ReadTarget(int character) => FieldMagic.ReadTarget(guest.Member(character));
+
+    protected override CombinedSessionSave Receive(CombinedSessionSave paid, Delivery[] changes)
+    {
+        foreach ((int character, FieldRecovery transfer) in changes)
+        {
+            RecoveryTarget result = transfer.Result!.Value;
+            int clear = (int)(Ff9BattleProfile.Conditions.Write(transfer.Cleared) & byte.MaxValue);
+            int? mp = result.Mp == transfer.Target.Mp ? null : result.Mp;
+            Progress.Party.SetFieldVitals(character, result.Hp, mp, clear);
+        }
+        return paid with { Ff9Payload = Session.Capture() };
+    }
+
+    private IEnumerable<int> GroupSpells()
+    {
+        return Choices(PartyAction.Magic).Where(spell => FieldMagic.CanSplit(Session.Catalog.Abilities[spell]));
+    }
+
+    protected override bool SupportsGroups(int count) => count <= Progress.Party.Slots.Length && GroupSpells().Any();
+
+    protected override Entry[] GroupActions(GroupMember[] members)
+    {
+        return GroupSpells().Select(spell =>
+        {
+            var action = Session.Catalog.Abilities[spell];
+            bool eligible = FieldMagic.CanCast(Member, action, Session.HighSpellCost) && members.Any(member => FieldMagic.CanRecover(Session.Catalog, action, member.Target));
+            return TreatGroup(Session.SpellName(spell), $"MP {FieldMagic.Cost(action, Session.HighSpellCost)}", members,
+                transfers => Changed(Session.RecoverWithMagic(Character, spell, transfers)), eligible);
+        }).ToArray();
+    }
+
+    protected override Entry[] RecoveryActions(RecoveryTarget target)
+    {
+        List<Entry> actions = [];
+        foreach (int item in Choices(PartyAction.Item).Where(item => (Session.Catalog.Items[item].Type & 1) != 0))
+        {
+            actions.Add(Treat(Item(item), $"×{Progress.ItemCount(item)}", target,
+                transfer => Changed(Session.RecoverWithItem(Character, item, transfer)),
+                PartyMenu.CanRecover(item, Session.Catalog, target)));
+        }
+        foreach (int spell in Choices(PartyAction.Magic))
+        {
+            var action = Session.Catalog.Abilities[spell];
+            actions.Add(Treat(Session.SpellName(spell), $"MP {FieldMagic.Cost(action, Session.HighSpellCost)}", target,
+                transfer => Changed(Session.RecoverWithMagic(Character, spell, transfer)),
+                FieldMagic.CanCast(Member, action, Session.HighSpellCost) && FieldMagic.CanRecover(Session.Catalog, action, target)));
+        }
+        return actions.ToArray();
     }
 
     private Entry[] Items()

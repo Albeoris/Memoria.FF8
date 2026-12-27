@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Memoria.Battle;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -66,11 +67,11 @@ public sealed partial class Ff7BattleSession
         return loadout.Grants ??= Ff7NativeBattleCommandGrants.Read(character, kernel);
     }
 
-    private IReadOnlyList<Ff7BattleSpell> NativeBattleSpells(int slot)
+    private IReadOnlyList<Ff7BattleSpell> NativeBattleSpells(int slot, bool? activeMenu = null)
     {
-        if (visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor))
+        if (VisitorCommands(slot, activeMenu) is { } menu)
         {
-            return visitor.Spells;
+            return menu.Spells;
         }
         NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
         return loadout.Spells ??= Ff7NativeBattleSpells.Read(characters[slot]!, kernel);
@@ -181,6 +182,7 @@ public sealed partial class Ff7BattleSession
         private readonly uint? coinGil;
         private readonly NativeCommandLoadout loadout;
         private readonly byte limitGauge;
+        private readonly bool activeMenu;
         private readonly KeyValuePair<byte, int>[] allUses;
         private readonly KeyValuePair<byte, int>[] summonUses;
         private readonly KeyValuePair<byte, int>[] quadraMagicUses;
@@ -197,6 +199,7 @@ public sealed partial class Ff7BattleSession
             inventory = session.state.Inventory.ToArray();
             coinGil = menu.All.Any(option => option.Command == Ff7BattleCommand.Coin) ? session.BattleGil : null;
             limitGauge = source.LimitGauge;
+            activeMenu = source.VisitorGauge?.Active == true;
             allUses = source.AllUses?.ToArray() ?? [];
             summonUses = source.SummonUses?.ToArray() ?? [];
             quadraMagicUses = source.QuadraMagicUses?.ToArray() ?? [];
@@ -205,6 +208,10 @@ public sealed partial class Ff7BattleSession
 
         public bool Matches(Ff7BattleSession session, Ff7BattleActorState source, IFf7BattleGuestAttack? selectedProvider, object? selectedToken, NativeCommandLoadout currentLoadout)
         {
+            if (activeMenu != (source.VisitorGauge?.Active == true))
+            {
+                return false;
+            }
             if (slot != source.Actor.Slot || !ReferenceEquals(provider, selectedProvider) || !ReferenceEquals(token, selectedToken) || !ReferenceEquals(loadout, currentLoadout) || actors.Length != session.state.Actors.Length || !inventory.AsSpan().SequenceEqual(session.state.Inventory) || coinGil is uint priorGil && priorGil != session.BattleGil || limitGauge != source.LimitGauge || !SameUses(allUses, source.AllUses) || !SameUses(summonUses, source.SummonUses) || !SameUses(quadraMagicUses, source.QuadraMagicUses))
             {
                 return false;
@@ -355,14 +362,14 @@ public sealed partial class Ff7BattleSession
             }
             return guest.ToArray();
         }
-        foreach (Ff7NativeBattleCommandGrant grant in NativeCommandGrants(slot))
+        Ff7VisitorMenu? visitor = VisitorCommands(slot);
+        foreach (Ff7BattleCommand command in GrantedCommands(slot, visitor))
         {
-            Ff7BattleCommand command = (Ff7BattleCommand)grant.Command;
             if (commands.Any(option => option.Command == command))
             {
                 continue;
             }
-            string name = commandResources?.Name(grant.Command) ?? command.ToString();
+            string name = commandResources?.Name((byte)command) ?? command.ToString();
             if (command == Ff7BattleCommand.EnemySkill)
             {
                 foreach (byte skill in NativeEnemySkills(slot))
@@ -417,7 +424,7 @@ public sealed partial class Ff7BattleSession
                 commands.Add(option);
                 continue;
             }
-            if (IsPlayerTheftCommand(grant.Command))
+            if (IsPlayerTheftCommand((byte)command))
             {
                 Ff7BattleCommandOption option = Option(command, 0, stats.AttackTargetFlags) with { DisplayName = name, Category = name };
                 ushort valid = Mask(state.Actors.Where(target => (option.ValidTargets & 1 << target.Actor.Slot) != 0 && PlayerTheftUnavailableReason(target.Actor.Slot) is null));
@@ -435,20 +442,20 @@ public sealed partial class Ff7BattleSession
         List<Ff7BattleCommandOption> menu = new(commands.Count);
         foreach (Ff7BattleCommandOption option in commands)
         {
-            byte id = MenuCommandId(slot, option.Command);
+            byte id = MenuCommandId(slot, option.Command, option.Argument);
             int cost = option.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Summon or Ff7BattleCommand.EnemySkill ? option.Cost : 0;
             if (!Ff7NativeBattleStatuses.CanUseCommand(actor.Actor.Statuses, (byte)option.Command, option.Argument, cost, actor.Actor.Conditions))
             {
                 continue;
             }
             Ff7BattleCommandOption entry = Ff7NativeBattleAll.SupportsMegaAllGrouping(option.Command) ? option with { GroupUses = GroupUses(actor, option.Command) } : option;
-            if (option.Command == Ff7BattleCommand.Magic && visitors.TryGetValue(slot, out Ff7BattleVisitor? caster))
+            if (option.Command == Ff7BattleCommand.Magic && visitor != null)
             {
-                entry = entry with { DisplayName = caster.SpellNames.GetValueOrDefault(checked((byte)option.Argument)) };
+                entry = entry with { DisplayName = visitor.SpellNames.GetValueOrDefault(checked((byte)option.Argument)) };
             }
             menu.Add(id == (byte)option.Command ? entry : entry with { Category = commandResources?.Name(id) });
         }
-        if (!autoPlay && visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor))
+        if (!autoPlay && visitor != null)
         {
             for (int index = 0; index < visitor.Unavailable.Count; index++)
             {
@@ -491,7 +498,7 @@ public sealed partial class Ff7BattleSession
 
     public bool Submit(int slot, Ff7BattleCommand command, ushort argument, ushort targets, bool group = false)
     {
-        if (MenuCommandId(slot, command) != (byte)command)
+        if (MenuCommandId(slot, command, argument) != (byte)command)
         {
             return false;
         }
@@ -562,6 +569,11 @@ public sealed partial class Ff7BattleSession
         else if (command == Ff7BattleCommand.Limit && argument == 0xAC)
         {
             StartCaitSlots(slot, targets);
+        }
+        else if (command == Ff7BattleCommand.Magic && actor.VisitorGauge?.Active == true)
+        {
+            Ff7BattleQueuedCommand cast = new(Ff7BattleCommandQueue.ReadyPriority((byte)command), slot, (byte)command, argument, targets, GroupTarget: group) { ActiveVisitorMenu = true };
+            state = state with { Queue = Ff7BattleCommandQueue.StageReady(state.Queue, cast) };
         }
         else
         {
@@ -1114,6 +1126,7 @@ public sealed partial class Ff7BattleSession
             }
             else
             {
+                SpendVisitorGauge(command);
                 CompleteGuestMagic(command);
             }
         }
@@ -1290,6 +1303,11 @@ public sealed partial class Ff7BattleSession
             command = PrepareQuadraMagic(command, source);
         }
         Ff7BattleDamageAction action = record is null ? ReadWeaponCommandDamage((Ff7BattleCommand)command.CommandId, party[slot]!.Value.Attack) : Ff7BattleDamageAction.FromAttack(record);
+        if (record == null && source.VisitorGauge is { Active: true } weaponGauge && visitors[slot].Gauge?.WeaponPower is { } power)
+        {
+            int adjusted = power(weaponGauge, Ff7BattleProfile.Conditions.Read(source.Actor.Statuses), action.Power);
+            action = action with { Power = (byte)Math.Clamp(adjusted, 0, byte.MaxValue) };
+        }
         action = Ff7NativeBattleDamage.BindBattleOperands(action, source.Actor.HitPoints, source.Actor.MaxHitPoints, battleEscapes, ElapsedSeconds);
         action = action with { LinkedMateriaEffects = MimeCommandEffects(command), QuadraMagic = command.QuadraMagic is not null };
         if (cast.MpTurboLevel > 0)
@@ -1380,7 +1398,7 @@ public sealed partial class Ff7BattleSession
                     presentationRows?.Add(new(target, (Actor(target).Actor.Statuses & Ff7NativeBattleStatuses.Petrify) == 0));
                 }
             }
-            foreach (Ff7BattleActorState ally in state.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty && actor.Actor.Slot != slot && !IsGuestVitalsSlot(actor.Actor.Slot)).ToArray())
+            foreach (Ff7BattleActorState ally in state.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty && actor.Actor.Slot != slot && !IsGuestVitalsSlot(actor.Actor.Slot) && !IsVisitor(actor.Actor.Slot)).ToArray())
             {
                 Replace(ally with { LimitGauge = byte.MaxValue });
             }
@@ -1563,7 +1581,15 @@ public sealed partial class Ff7BattleSession
         }
         else if (targetSlot < 3 && target.VincentForm is null && !IsGuestVitalsSlot(targetSlot) && command.ActorSlot >= 4 && !action.TargetsMagicPoints && result.Damage.Damage > 0)
         {
-            gauge = Ff7NativeBattleLimits.GainFromEnemyDamage(gauge, result.Damage.Damage, native.MaxHitPoints, native.Statuses, limitDivisors[targetSlot], (GetOriginBattleStatuses(targetSlot) & Ff7GuestBattleStatuses.OriginAura) != 0);
+            if (!visitors.TryGetValue(targetSlot, out Ff7BattleVisitor? visitor))
+            {
+                gauge = Ff7NativeBattleLimits.GainFromEnemyDamage(gauge, result.Damage.Damage, native.MaxHitPoints, native.Statuses, limitDivisors[targetSlot], (GetOriginBattleStatuses(targetSlot) & Ff7GuestBattleStatuses.OriginAura) != 0);
+            }
+            else if (!preview && target.VisitorGauge is { } current && visitor.Gauge is { } rules)
+            {
+                CombatCondition ailments = Ff7BattleProfile.Conditions.Read(result.Target.Statuses);
+                target = target with { VisitorGauge = rules.ReceiveHit(current, ailments, result.Damage.Damage, checked((int)native.MaxHitPoints), () => random.NextWord()) };
+            }
         }
         Ff7BattleStatusTimers timers = Ff7NativeBattleStatusClock.Apply(target.Timers, native.Statuses, result.Target.Statuses);
         uint conditions = action.BackAttack && !result.Damage.Missed ? native.Conditions ^ 0x80u : native.Conditions;

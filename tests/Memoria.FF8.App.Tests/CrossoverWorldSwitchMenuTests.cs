@@ -17,6 +17,44 @@ public sealed class CrossoverWorldSwitchMenuTests
     [Theory]
     [InlineData(MenuPresentation.Vector)]
     [InlineData(MenuPresentation.Classic)]
+    public void BattleRequestCanBeCancelledAndOpensOnceAfterSettlementInTheSameSession(MenuPresentation presentation)
+    {
+        MenuController menu = new(() => new(), _ => Assert.Fail("Unexpected gameplay action")) { Presentation = presentation };
+        object owner = new();
+        int opened = 0;
+        bool fighting = true;
+        WorldSwitchRequest<object> request = new();
+        request.Connect(menu, () => fighting ? owner : null, () => fighting ? "Battle in progress" : null,
+            () => opened++, _ => menu.Close(), (_, fallback) => fallback);
+
+        void Choose()
+        {
+            menu.Open("debug-room", demo: true);
+            menu.SelectEntry("debug-room", "world-switch");
+            menu.Navigate(MenuInput.Confirm);
+        }
+
+        Choose();
+        Assert.False(menu.IsOpen);
+        Assert.True(request.Pending);
+        Assert.False(request.TakeWhenReady(owner, false));
+        Choose();
+        Assert.False(request.Pending);
+        Choose();
+        Assert.False(request.TakeWhenReady(new(), true));
+        Assert.False(request.Pending);
+        Choose();
+        Assert.Equal(0, opened);
+        fighting = false;
+        Assert.True(request.TakeWhenReady(owner, true));
+        Assert.False(request.TakeWhenReady(owner, true));
+        Choose();
+        Assert.Equal(1, opened);
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Vector)]
+    [InlineData(MenuPresentation.Classic)]
     public void TitleAndDebugRoomOpenTheSameEditorButOnlyLivePlayNeedsSavePermission(MenuPresentation presentation)
     {
         MenuData data = new();
@@ -35,6 +73,128 @@ public sealed class CrossoverWorldSwitchMenuTests
         menu.SelectEntry("debug-room", "world-switch");
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal(2, opened);
+    }
+
+    [Fact]
+    public void RosterPreviewShowsSavedGuestNamesWithoutAssigningThem()
+    {
+        LaunchOptions options = new();
+        Assert.SkipUnless(Directory.Exists(options.GameDirectory) && Directory.Exists(options.Ff9GameDirectory), "Select installed FFVIII and FFIX resources.");
+        using GameAssets assets = new(options.GameDirectory);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false);
+        CombinedSessionSave source = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff9 }, document);
+        using GpuTestDevice device = new();
+        CombinedSessionSave? accepted = null;
+        using CrossWorldMenu menu = new(device.Device, options, source, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: true);
+        Rectangle bounds = device.Device.Viewport.Bounds;
+        menu.Apply(MenuInput.Tab);
+        WaitForPreparation(menu, bounds);
+        string? notice = (string?)typeof(CrossWorldMenu).GetField("notice", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(menu);
+        Assert.StartsWith("Semantic · ", notice);
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Confirm);
+        WaitForPreparation(menu, bounds);
+        Assert.NotNull(accepted);
+        Assert.Empty(accepted.Mappings);
+        Assert.Null(accepted.Ff7);
+        Assert.Same(source.Ff8Payload, accepted.Ff8Payload);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyTheEditedGuestWorldSurvivesRosterPreview(bool previewFirst)
+    {
+        LaunchOptions options = new();
+        Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
+        CharacterAppearanceMapping[] roles = CharacterMappingAssociations.Assign([], SessionGame.Ff7, 0, SessionGame.Ff9, 0);
+        CombinedSessionSave source = CrossWorldSession.Prepare(new() { ActiveGame = SessionGame.Ff7 }, SessionGame.Ff7, roles, options);
+        using CrossoverFf9Guest original = new(options.Ff9GameDirectory, source.Ff9Payload!);
+        using GpuTestDevice device = new();
+        CombinedSessionSave? accepted = null;
+        using CrossWorldMenu menu = new(device.Device, options, source, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: true);
+        Rectangle bounds = device.Device.Viewport.Bounds;
+
+        void PreviewRoster()
+        {
+            menu.Apply(MenuInput.Tab);
+            WaitForPreparation(menu, bounds);
+            menu.Apply(MenuInput.Cancel);
+        }
+
+        if (previewFirst)
+        {
+            PreviewRoster();
+        }
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Up);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Up);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Cancel);
+        menu.Apply(MenuInput.Cancel);
+        if (!previewFirst)
+        {
+            PreviewRoster();
+        }
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Confirm);
+        WaitForPreparation(menu, bounds);
+        Assert.NotNull(accepted);
+        using CrossoverFf9Guest edited = new(options.Ff9GameDirectory, accepted.Ff9Payload!);
+        Assert.NotEqual(original.Member(0).Row, edited.Member(0).Row);
+        Assert.Equal(roles, accepted.Mappings);
+        Assert.Null(accepted.Ff8Payload);
+        Assert.Null(accepted.Ff8PayloadFormat);
+    }
+
+    private static void WaitForPreparation(CrossWorldMenu menu, Rectangle bounds)
+    {
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            menu.Update(default, default, bounds, false);
+            return !menu.Busy;
+        }, TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void PreviewingInventoryBeforeFirstVisitDoesNotLinkAnUnusedWorld()
+    {
+        LaunchOptions options = new();
+        Assert.SkipUnless(Directory.Exists(options.Ff7GameDirectory) && Directory.Exists(options.Ff9GameDirectory), "Select installed FFVII and FFIX resources.");
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        Rectangle bounds = device.Device.Viewport.Bounds;
+        CombinedSessionSave? accepted = null;
+        using CrossWorldMenu menu = new(device.Device, options, new() { ActiveGame = SessionGame.Ff9 }, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: true);
+
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Right);
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Up);
+        menu.Apply(MenuInput.Confirm);
+        WaitForPreparation(menu, bounds);
+        menu.Draw(batch, bounds, "Arial");
+        menu.Apply(MenuInput.Confirm);
+        menu.Draw(batch, bounds, "Arial");
+        menu.Apply(MenuInput.Cancel);
+        menu.Apply(MenuInput.Cancel);
+        menu.Apply(MenuInput.PageUp);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Confirm);
+        WaitForPreparation(menu, bounds);
+        Assert.NotNull(accepted);
+        Assert.Empty(accepted.Mappings);
+        Assert.Null(accepted.Ff7);
+        Assert.True(CrossWorldSession.CanImport(accepted));
     }
 
     [Fact]

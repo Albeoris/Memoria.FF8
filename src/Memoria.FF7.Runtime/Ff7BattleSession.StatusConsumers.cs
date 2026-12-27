@@ -37,6 +37,10 @@ public sealed partial class Ff7BattleSession
         {
             return actor;
         }
+        if (actor.VisitorGauge is { } gauge && visitors.GetValueOrDefault(actor.Actor.Slot)?.Gauge is { } rules)
+        {
+            actor = actor with { VisitorGauge = rules.KnockOut(gauge) };
+        }
         actor = actor with
         {
             Actor = actor.Actor with { HitPoints = 0 },

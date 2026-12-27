@@ -17,7 +17,7 @@ public sealed partial class BattleSession
     public bool UsesBloodMagic(string actorId)
     {
         BattleCombatant actor = GetActor(actorId);
-        return actor.IsPlayer && actor.MagicPoints is null && actor.MagicRecordId is int row && magicVitals?.HasEquippedCommand(row, EngineGuardianAbilities.BloodMagic) == true && GetGuardianForm(actorId) is null;
+        return actor.IsPlayer && actor.LoadoutRow is int row && magicVitals?.HasEquippedCommand(row, EngineGuardianAbilities.BloodMagic) == true && GetGuardianForm(actorId) is null;
     }
 
     private void PayBloodMagicCost(BattleCombatant actor)

@@ -15,6 +15,33 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverOutboundBattleTests
 {
     [Fact]
+    public void GuestChargesAreIndependentOfMpAndGroupUsesAndRejectCorruptRestoration()
+    {
+        CombatSpell choice = new("Spell", 4, new(new(CombatOperation.Damage), 6), 0)
+        {
+            Targets = new(TargetScope.SelectableGroup, false, false),
+            Uses = 2,
+            GroupUses = 1
+        };
+        BattleMagicPoints pool = new(20, 20, System.Collections.Immutable.ImmutableDictionary<int, CombatSpell>.Empty.Add(3, choice));
+        pool.Validate();
+        Assert.Equal(2, pool.Quote(3).Available);
+        BattleMagicPoints once = pool.Spend(3, true);
+        Assert.Equal(16, once.Current);
+        Assert.Equal(1, once.Quote(3).Available);
+        Assert.False(once.CanGroup(3));
+        Assert.Throws<InvalidOperationException>(() => once.Spend(3, true));
+        BattleMagicPoints twice = once.Spend(3, false);
+        Assert.Equal(12, twice.Current);
+        Assert.False(twice.Quote(3).Allowed);
+        Assert.Throws<InvalidOperationException>(() => twice.Spend(3, false));
+        Assert.Throws<InvalidDataException>(() => (once with { Uses = once.Uses.SetItem(3, 3) }).Validate());
+        Assert.Throws<InvalidDataException>(() => (once with { GroupUses = once.GroupUses.SetItem(3, -1) }).Validate());
+        Assert.True(pool.CanGroup(3));
+        Assert.Equal(0, Ff7BattleProfile.StatusThreshold(0));
+    }
+
+    [Fact]
     public void ProfilesRoundTripEachBitAndPreserveUntranslatableSourceState()
     {
         foreach (ConditionMap profile in new[] { Ff7BattleProfile.Conditions, Ff8BattleProfile.Conditions, Ff9BattleProfile.Conditions })
@@ -187,9 +214,10 @@ public sealed class CrossoverOutboundBattleTests
     }
 
     [Theory]
-    [InlineData(SessionGame.Ff7)]
-    [InlineData(SessionGame.Ff9)]
-    public void QueuedVisitorMagicSpendsOnceOnCompletionAndContinuesFromAPrivateFork(SessionGame source)
+    [InlineData(SessionGame.Ff7, false)]
+    [InlineData(SessionGame.Ff7, true)]
+    [InlineData(SessionGame.Ff9, false)]
+    public void QueuedVisitorMagicSpendsOnceOnCompletionAndContinuesFromAPrivateFork(SessionGame source, bool repeat)
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -216,7 +244,24 @@ public sealed class CrossoverOutboundBattleTests
         BattleSession original = world.PrepareBattleEntry(512, 0, 0, BattleAtbMode.Normal).Battle;
         BattleCombatant caster = original.Combatants.First(actor => actor.IsPlayer);
         BattleMagicPoints pool = Assert.IsType<BattleMagicPoints>(caster.MagicPoints);
-        BattleActionDefinition spell = original.ActionDefinitions.First(action => action.Ability == BattleAbility.Magic && action.Effect == BattleActionEffect.Damage && pool.Costs.ContainsKey(action.Id));
+        BattleActionDefinition spell = original.ActionDefinitions.First(action => action.Ability == BattleAbility.Magic && action.Effect == BattleActionEffect.Damage && pool.Spells.ContainsKey(action.Id));
+        if (repeat)
+        {
+            BattleDefinition definition = original.ReadDefinition();
+            CombatSpell linked = pool.Spells[spell.Id] with { Uses = 1, RepeatUses = 1, Repetitions = 4 };
+            pool = new(pool.Current, pool.Maximum, pool.Spells.SetItem(spell.Id, linked));
+            definition = definition with
+            {
+                Combatants = definition.Combatants.Select(actor => actor.Id == caster.Id ? actor with { MagicPoints = pool } :
+                    actor.IsPlayer ? actor : actor with { MaximumHp = 9999, CurrentHp = 9999 }).ToArray()
+            };
+            original = new BattleSession(definition, BattleAtbMode.Normal);
+            caster = original.Combatants.First(actor => actor.IsPlayer);
+            Assert.Equal(4, caster.MagicPoints!.ContactCount(spell.Id));
+        }
+        Assert.Null(caster.LoadoutRow);
+        Assert.Equal(0, original.GetMagicStockCapacity(caster.Id, spell.Id));
+        Assert.Null(original.GetMagicJunctionOwner(caster.Id, spell.Id));
         for (int tick = 0; tick < 1200 && !original.ReadyPlayerCommandOrder.Contains(caster); tick++)
         {
             original.Tick();
@@ -242,9 +287,14 @@ public sealed class CrossoverOutboundBattleTests
             {
                 active.Tick();
             }
-            int remaining = pool.Current - pool.Costs[spell.Id];
+            int remaining = pool.Current - pool.Spells[spell.Id].Cost;
             Assert.Equal(remaining, active.Combatants[0].MagicPoints!.Current);
-            Assert.Equal(remaining / pool.Costs[spell.Id], active.QuoteMagic(caster.Id, spell.Id).Available);
+            Assert.Equal(repeat ? 1 : remaining / pool.Spells[spell.Id].Cost, active.QuoteMagic(caster.Id, spell.Id).Available);
+            if (repeat)
+            {
+                Assert.Equal(4, active.Events.Count(entry => entry.ActorId == caster.Id && entry.TargetId == target.Id && entry.Kind == "Damage"));
+                Assert.Equal(1, active.Combatants[0].MagicPoints!.ContactCount(spell.Id));
+            }
             Assert.Equal(vitals.GetMagicCount(0, spell.Id), active.MagicVitals!.GetMagicCount(0, spell.Id));
             Assert.Empty(active.MagicVitals!.MagicSystem.Reservations);
         }
@@ -264,7 +314,7 @@ public sealed class CrossoverOutboundBattleTests
         CrossoverVisitor profile = visitors.Read(1);
         IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         Ff7BattleVisitor visitor = Ff7Scene.PrepareBattleVisitor(0, profile, Ff7NativeBattleSpells.Catalog(kernel));
-        Assert.NotEmpty(visitor.Spells);
+        Assert.NotEmpty(visitor.Commands.Spells);
         SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[324];
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
@@ -322,6 +372,8 @@ public sealed class CrossoverOutboundBattleTests
         session.StartNewGame();
         using GameWorld world = new(session, viii!, sharedAssets: game);
         world.EnsureField();
+        nine.Machine.Globals[16] = 1;
+        nine.Progress.Party.Members[0].Trance = 254;
         NativeCharacterVitals source = game.ReadNewGameCharacterVitals().AcquireGuardianForce(1).ToggleGuardianForceJunction(0, 1).Rest();
         source = source with { CombatParty = [0, 1, 255] };
         session.SetCharacterVitals(source);
@@ -344,6 +396,23 @@ public sealed class CrossoverOutboundBattleTests
         Assert.Equal(seven.Progress.Characters[0].Name, visitors[0].Name);
         Assert.Equal(nine.CharacterName(nine.Progress.Party.Members[0]), visitors[1].Name);
         Assert.All(visitors, actor => Assert.NotNull(actor.MagicPoints));
+        BattleCombatant attacker = active.Combatants.First(actor => !actor.IsPlayer);
+        Assert.True(visitors[0].Gauge.HasValue);
+        Assert.Equal(new CombatGauge(254, false), visitors[1].Gauge);
+        CombatGauge? before = visitors[0].Gauge;
+        active.UpdateDamageGauge(visitors[1], visitors[0], visitors[0].MaximumHp / 2);
+        Assert.Equal(before, visitors[0].Gauge);
+        active.UpdateDamageGauge(attacker, visitors[0], visitors[0].MaximumHp / 2);
+        Assert.True(visitors[0].Gauge!.Value.Value > before!.Value.Value);
+        for (int attempt = 0; attempt < 10 && visitors[1].Gauge?.Active != true; attempt++)
+        {
+            active.UpdateDamageGauge(attacker, visitors[1], 1);
+        }
+        Assert.True(visitors[1].Gauge?.Active);
+        BattleSession continuation = active.ForkForContinuation();
+        Assert.Equal(visitors[0].Gauge, continuation.Combatants[0].Gauge);
+        Assert.Equal(visitors[1].Gauge, continuation.Combatants[1].Gauge);
+        Assert.True(continuation.Combatants[1].MagicPoints!.GaugeActive);
         for (int frame = 0; frame < 1800 && active.Outcome == BattleOutcome.Active; frame++)
         {
             BattleCombatant? player = active.ReadyPlayerCommandOrder.FirstOrDefault();
@@ -370,6 +439,8 @@ public sealed class CrossoverOutboundBattleTests
         Ff9Session returned = Ff9Session.Restore(resources, saved.Ff9Payload!, retainEffectGraphics: false);
         Assert.Equal(nine.Progress.Party.Members[0].Experience + world.LastBattleRewards.CharacterExperience[1], returned.Progress.Party.Members[0].Experience);
         Assert.Equal(visitors[1].CurrentHp, returned.Progress.Party.Members[0].Hp);
+        Assert.Equal(0, returned.Progress.Party.Members[0].Trance);
+        Assert.Equal(visitors[0].Gauge!.Value.Value, saved.Ff7.Progress.Characters[0].NativeRecord[15]);
         Assert.Throws<InvalidOperationException>(() => world.ApplyBattleResult(occurrence, result, admittedDefinition: active.ReadDefinition()));
         Assert.Equal(1, commits);
     }

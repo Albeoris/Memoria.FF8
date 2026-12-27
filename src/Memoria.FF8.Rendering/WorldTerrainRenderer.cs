@@ -434,7 +434,7 @@ public sealed partial class WorldTerrainRenderer
             Vertex Point(int index) => new(Vector3.Transform(part.Positions[index], transform), part.Uvs[index], part.Color(index));
             for (int i = 0; i < part.Indices.Length; i += 3)
             {
-                Draw(Point(part.Indices[i]), Point(part.Indices[i + 1]), Point(part.Indices[i + 2]), part.Texture, part.Material.Blend != TriangleBlend.Replace, part.Material.Blend);
+                Draw(Point(part.Indices[i]), Point(part.Indices[i + 1]), Point(part.Indices[i + 2]), part.Texture, part.Material.Blend != TriangleBlend.Replace);
             }
         }
     }

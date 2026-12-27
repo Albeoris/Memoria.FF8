@@ -142,8 +142,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.TurnOrderPreview => ReadTurnOrderPreview(),
             UiImageKind.SystemTimerDigit => ReadTimerDigit(source.Id),
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
-            UiImageKind.CharacterPortrait => CharacterPortrait(source.Id),
-            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(CharacterPortrait(source.Id)),
+            UiImageKind.CharacterPortrait => CharacterPortrait(source),
+            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(CharacterPortrait(source)),
             UiImageKind.HostArtwork => hostImages.GetValueOrDefault(source.Id) ?? throw new InvalidOperationException($"Host artwork {source.Id} is not registered."),
             UiImageKind.GuardianForcePortrait => ReadGuardianPortrait(source.Id),
             UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(ReadGuardianPortrait(source.Id)),
@@ -171,9 +171,13 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
         };
     }
 
-    private PixelImage CharacterPortrait(int character)
+    private PixelImage CharacterPortrait(UiImageSource source)
     {
-        return GuestPortraits?.Portrait(character) ?? Portraits.GetCharacterPortrait(character);
+        if (!source.UseSavedIdentity && GuestPortraits?.Portrait(source.Id) is { } portrait)
+        {
+            return portrait;
+        }
+        return Portraits.GetCharacterPortrait(source.Id);
     }
 
     private PixelImage ReadGuardianPortrait(int portrait)

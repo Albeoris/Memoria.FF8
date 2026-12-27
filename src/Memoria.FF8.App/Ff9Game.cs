@@ -13,6 +13,7 @@ namespace Memoria.FF8;
 internal sealed class Ff9Game : GamePresentationHost
 {
     private readonly Ff9GameStart start;
+    private readonly WorldSwitchRequest<Ff9Session> deferredSwitch = new();
     private Ff9Session? session;
     private readonly string mediaToolsDirectory;
     private readonly Ff9AutoPlayController? automatic;
@@ -113,7 +114,16 @@ internal sealed class Ff9Game : GamePresentationHost
 
     private bool UpdateCrossWorld(GameTime time, InputFrame input)
     {
-        if (transfer == null && crossWorld == null && keyboard.DebugRoomRequested && automatic == null)
+        bool available = transfer == null && crossWorld == null && automatic == null;
+        if (available && keyboard.DebugRoomRequested && session is { GameOver: false } current && (current.Battle != null || scene.ShowingResult || deferredSwitch.Pending))
+        {
+            bool pending = deferredSwitch.Toggle(current);
+            string key = pending ? "crossworld.after-battle" : "crossworld.cancelled";
+            scene.Notice(Resources.Localization.SystemTextCatalog.Translate(null, key, pending ? "Open after battle" : "Pending switch cancelled.", start.Resources.Language));
+            return true;
+        }
+        bool ready = available && session is { GameOver: false, Battle: null } && !scene.ShowingResult && !session.State.Naming.HasValue;
+        if (deferredSwitch.TakeWhenReady(session?.GameOver == true ? null : session, ready) || available && keyboard.DebugRoomRequested)
         {
             OpenCrossWorld();
             return true;

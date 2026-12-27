@@ -71,6 +71,7 @@ internal sealed partial class CrossWorldMenu
             return;
         }
         inventory = GuestInventory.Open(options, draft, member, mappings, Label);
+        inventory.DisplayName = (game, id) => Names(game)[id];
         ShowInventorySections(0);
     }
 
@@ -113,6 +114,10 @@ internal sealed partial class CrossWorldMenu
                     draft = operation.Commit(draft);
                     HasInventoryChanges = true;
                     KeepRosterNames(inventory!.Origin, previousDraft);
+                    if (operation.Recipient is { } recipient)
+                    {
+                        KeepRosterNames(recipient.Origin, previousDraft);
+                    }
                     inventory.Refresh(draft);
                     ShowInventorySections(section);
                     inventoryMessage = Label("inventory.saved", "Updated in this draft. Choose Apply to keep the changes.");
@@ -225,11 +230,12 @@ internal sealed partial class CrossWorldMenu
         }
         Line("‹  " + Label("inventory", "Guest inventory"), 0.35f, gold, size: 1.18f);
         Line(inventory is null ? CrossWorldSession.Name(Host) : $"{CrossWorldSession.Name(inventory.Origin)}   ·   {inventory.Name}   ·   {inventory.Summary}", 1.65f, Color.LightBlue);
-        Line(inventoryPage?.Title ?? Label("inventory.choose", "Choose a guest"), 2.8f, Color.White);
+        GuestInventory? target = inventoryPage?.Entries.FirstOrDefault() is { GroupRecovery: false } first ? first.Recipient : null;
+        Line(target is null ? inventoryPage?.Title ?? Label("inventory.choose", "Choose a guest") : $"→  {target.Name}   ·   {target.Summary}", 2.8f, Color.White);
         int start = InventoryCursor / InventoryPageSize * InventoryPageSize;
         if (InventoryCount > 0)
         {
-            Line($"{InventoryCursor + 1} / {InventoryCount}", 2.8f, Color.LightBlue, right: true);
+            Line($"{InventoryCursor + 1} / {InventoryCount}", target is null ? 2.8f : 0.35f, Color.LightBlue, right: true);
         }
         else
         {

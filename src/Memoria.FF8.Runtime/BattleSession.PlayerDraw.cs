@@ -202,7 +202,7 @@ public sealed partial class BattleSession
             throw new InvalidOperationException("The selected Draw spell is absent from the source.");
         }
         BattleDrawQuantityRule? rule = definition.DrawPolicy?.Quantity;
-        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && actor.MagicRecordId is int row
+        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && actor.LoadoutRow is int row
             && actor.MagicOwner?.Invoke().Records[row].Junction.GuardianForceAssignments.Contains(gf) == true;
         int quantity = NativeBattleDrawRules.Quantity(actor.Level, source.Level, actor.Magic, spell.DrawResist, entry.Resistance, random, rule, assignedGuardianForce);
         return quantity > 0 ? Math.Min(100, quantity + definition.Tuning.DrawBonus) : 0;

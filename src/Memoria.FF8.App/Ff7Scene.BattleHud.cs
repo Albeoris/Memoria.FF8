@@ -226,10 +226,12 @@ internal sealed partial class Ff7Scene
             }
             BattleHudElement.DrawGauge(canvas, layout.AtbGauge(y), guardian?.Gauge ?? actor.Gauge / (float)ushort.MaxValue, guardian is null && actor.AwaitingTurn, alive, guardian is not null, Ff7AtbStatus(actor.Actor.Statuses));
             BattleHudElement.DrawStatusBadges(canvas, theme, layout, textScale, presentationSeconds, Ff7StatusBadges(actor.Actor.Statuses, installation.Localizer), 520, y + partyRow.StatusOffset, 150);
-            if (!battle.IsVisitor(slot) && actor.LimitGauge != 0)
+            byte gaugeValue = actor.VisitorGauge?.Value ?? actor.LimitGauge;
+            if (gaugeValue != 0)
             {
-                float fill = 100 * actor.LimitGauge / (float)byte.MaxValue;
-                canvas.Fill(layout.Rect(832, y + 26, fill, 3), actor.LimitGauge == byte.MaxValue ? new(255, 255, 0) : new(240, 128, 128));
+                float fill = 100 * gaugeValue / byte.MaxValue;
+                bool active = actor.VisitorGauge?.Active ?? gaugeValue == byte.MaxValue;
+                canvas.Fill(layout.Rect(832, y + 26, fill, 3), active ? new(255, 255, 0) : new(240, 128, 128));
             }
             row++;
         }

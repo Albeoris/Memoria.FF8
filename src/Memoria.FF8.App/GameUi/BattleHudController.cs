@@ -788,7 +788,7 @@ public sealed partial class BattleHudController
     {
         if (SelectedCommand == BattleAbility.Magic && SelectedActor?.MagicPoints is { } pool)
         {
-            return pool.Names.GetValueOrDefault(action.Id) ?? action.Name;
+            return pool.Spells.GetValueOrDefault(action.Id)?.Name ?? action.Name;
         }
         string label = multiItemCommand is not null && multiItemPickCount == 0 ? action.Name : localizedActionName?.Invoke(action) ?? action.DisplayName ?? action.Name;
         string formatted = FormatBattleText(label);

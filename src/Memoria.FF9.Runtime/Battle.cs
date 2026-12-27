@@ -123,7 +123,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             PartyMember story = progress.Party.Members[member];
             BattleGuest? guest = _guests.GetValueOrDefault(member);
             PartyMember player = guest?.Enter(story) ?? story;
-            bool gauge = guest == null && globals[16] != 0 && (player.Category & 16) == 0 && (player.Slot != 2 || globals[17] == 0);
+            bool gauge = guest == null && BattleTrance.Enabled(player, globals);
             _slots[nextSlot] = new BattleUnit(nextSlot, i, player, catalog, ambush, gauge, guest);
             nextSlot++;
         }

@@ -45,7 +45,7 @@ public sealed partial class BattleHudController
             MagicCastQuote quote = session.QuoteMagic(SelectedActor!.Id, action.Id);
             if (SelectedActor.MagicPoints is { } pool)
             {
-                return pool.Costs.TryGetValue(action.Id, out int cost) ? $"{cost} MP" : "—";
+                return pool.Spells.TryGetValue(action.Id, out var source) ? $"{source.Cost} MP" : "—";
             }
             if (quote.FailsMagicRequirement)
             {

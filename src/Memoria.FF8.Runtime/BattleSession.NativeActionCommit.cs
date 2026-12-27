@@ -24,6 +24,10 @@ public sealed partial class BattleSession
         CompleteNativeOrdinaryCommand(actor, command);
         RegisterGuardianForceSummon(actor, command);
         bool continueAffinity = CompleteNativeActionInventory(actor, command, silencedMagic);
+        if (!silencedMagic)
+        {
+            CompleteGaugeCommand(actor, command);
+        }
         if (continueAffinity && command.MagicCasts.IsDefaultOrEmpty)
         {
             CompleteGuardianForceAffinity(actor, command);

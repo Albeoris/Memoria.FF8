@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
@@ -12,6 +13,28 @@ internal readonly struct CrossoverFf8Motions(ImmutableArray<byte> commands)
     private readonly byte item = NativeBattleActionGraphics.ResolvePlayerSequence(4, 0, 0, commands);
     private const byte Hit = 4;
     private static byte Knockout => NativeBattleGraphicsModels.PlayerStandingSequence(2);
+    private readonly GameAssets? game;
+    private readonly BattleWeaponProfile? weaponProfile;
+
+    internal CrossoverFf8Motions(GameAssets game, BattleWeaponProfile? weaponProfile = null) : this(game.ReadNativeBattleCommandSequences())
+    {
+        this.game = game;
+        this.weaponProfile = weaponProfile;
+    }
+
+    internal (NativeBattleGraphicsResource Resource, byte Clip) Victory(BattleAssets assets, int character, int costume, int weapon)
+    {
+        var sections = game?.ReadNativeBattleGraphicsRules().VictoryModelSections ?? throw new InvalidDataException("A visiting victory pose requires the original model and animation bank table.");
+        NativeBattleGraphicsResource resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = character, Costume = costume, WeaponId = weapon, WeaponProfile = weaponProfile });
+        NativeBattleVictoryModelSection? selected = NativeBattleVictoryResources.Section(sections, resource.CombatStyleModelId ?? character);
+        byte sequence = NativeBattleVictoryResources.ResidentSequence;
+        if (selected is not null)
+        {
+            resource = NativeBattleVictoryResources.ReadAnimationBank(assets.ReadNativeBattleFile(NativeBattleVictoryResources.FileId), resource, selected.Section);
+            sequence = NativeBattleVictoryResources.AlternateSequence;
+        }
+        return (resource, NativeBattleSequenceDependencies.ReadPlayerVictoryPose(resource, sequence));
+    }
 
     internal CrossoverMotion Motion(byte? sequence, bool fallen)
     {

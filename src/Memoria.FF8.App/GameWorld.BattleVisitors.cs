@@ -42,12 +42,31 @@ internal sealed partial class GameWorld
             CrossoverVisitor guest = mapping.AppearanceGame switch
             {
                 SessionGame.Ff7 => CrossoverVisitor.FromSeven(new(seven ??= visitingWorlds.OpenFf7(), state.Ff7 ?? throw new InvalidDataException("A visiting FFVII party requires its saved world."), mapping.AppearanceCharacter)),
-                SessionGame.Ff9 => nine!.Read(mapping.AppearanceCharacter),
+                SessionGame.Ff9 => ReadVisitor(nine!, mapping.AppearanceCharacter),
                 _ => throw new InvalidDataException("Unknown source of the visiting party member.")
             };
             party[index] = BindVisitor(party[index], guest, BattleResources.ActionDefinitions, BattleResources.ReadNativeCommand);
         }
         return party;
+    }
+
+    private static CrossoverVisitor ReadVisitor(CrossoverFf9Guest source, int slot)
+    {
+        CrossoverVisitor guest = source.Read(slot);
+        if (source.Trance(slot) is not { } rules)
+        {
+            return guest;
+        }
+        CrossoverVisitor active = source.Read(slot, trance: true);
+        var unlocked = active.Spells.ToDictionary(spell => spell.SourceId!.Value);
+        List<CombatSpell> spells = [];
+        foreach (CombatSpell normal in guest.Spells)
+        {
+            // Keep a queued cast valid when the actor changes form before their turn.
+            spells.Add(unlocked.Remove(normal.SourceId!.Value, out CombatSpell? upgraded) ? normal with { DoubleCastWhileActive = upgraded.DoubleCast } : normal);
+        }
+        spells.AddRange(unlocked.Values.Select(spell => spell with { RequiresGauge = true }));
+        return guest with { GaugeRules = rules, Spells = spells, Unsupported = [.. guest.Unsupported.Union(active.Unsupported)] };
     }
 
     internal static BattleCombatantDefinition BindVisitor(BattleCombatantDefinition resident, CrossoverVisitor guest, IEnumerable<BattleActionDefinition> actions, Func<byte, BattleNativeCommandBinding> command)
@@ -70,12 +89,9 @@ internal sealed partial class GameWorld
         {
             resistances[bit] = (immune & (1UL << bit)) != 0 ? (byte)200 : (byte)100;
         }
-        var matched = CombatSpell.Bind(guest.Spells, actions, CrossoverGuestSpell.FromFf8).ToArray();
-        BattleMagicPoints pool = new(guest.Mp, guest.MaxMp, matched.ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.Cost))
+        var matched = CombatSpell.Bind(guest.Spells, actions, Ff8CombatActions.DescribeSpell).ToArray();
+        BattleMagicPoints pool = new(guest.Mp, guest.MaxMp, matched.ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source))
         {
-            GroupUses = matched.Where(pair => pair.Source.GroupUses.HasValue).ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.GroupUses!.Value),
-            Targeting = matched.Where(pair => pair.Source.Targets.HasValue).ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.Targets!.Value),
-            Names = matched.ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.Name),
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matched.Select(pair => pair.Source)).Select(spell => spell.Name)]
         };
         ImmutableArray<byte> slots = matched.Length == 0 && pool.Unavailable.IsEmpty ? [1, 4, 0, 0] : [1, 2, 4, 0];
@@ -135,6 +151,7 @@ internal sealed partial class GameWorld
             Abilities = slots.Where(slot => slot != 0).Select(BattleCommandPresentation.AbilityFor).ToArray(),
             NativeMagicInventory = null,
             MagicStocks = [],
+            GaugeRules = guest.GaugeRules,
             MagicPoints = pool,
             EquipmentIds = []
         };
@@ -163,12 +180,12 @@ internal sealed partial class GameWorld
             if (mapping.AppearanceGame == SessionGame.Ff7)
             {
                 CrossoverFf7Guest guest = new(installation ??= worlds.OpenFf7(), seven!, mapping.AppearanceCharacter);
-                seven = guest.Apply(seven!, participant.HitPointsAfter, mp, experience, points);
+                seven = guest.Apply(seven!, participant.HitPointsAfter, mp, experience, points, participant.GaugeAfter);
             }
             else
             {
                 BattleCondition statuses = CrossoverFf9Affinity.FromEight(participant.StatusAfter, 0);
-                nine!.Apply(mapping.AppearanceCharacter, participant.HitPointsAfter, mp, experience, points, statuses, CrossoverFf9Affinity.FromEight(byte.MaxValue, 0));
+                nine!.Apply(mapping.AppearanceCharacter, participant.HitPointsAfter, mp, experience, points, statuses, CrossoverFf9Affinity.FromEight(byte.MaxValue, 0), participant.GaugeAfter);
             }
         }
         CombinedSessionSave updated = state with { Ff7 = seven, Ff9Payload = nine?.Capture() ?? state.Ff9Payload };

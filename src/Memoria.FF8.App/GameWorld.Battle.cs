@@ -238,7 +238,7 @@ internal sealed partial class GameWorld
             NativeBattleExperienceDefinition experience = assets.ReadNativeBattleExperienceDefinition();
             replacementCandidates = eligibleRows.ToImmutableDictionary(row => row, row => admitted[row] with
             {
-                NativeStartsWithFullGauge = (experience.ReadCharacterAbilityFlags(entryVitals.Records[row].Junction.Abilities) & 0x10000) != 0
+                NativeStartsWithFullGauge = admitted[row].MagicPoints is null && (experience.ReadCharacterAbilityFlags(entryVitals.Records[row].Junction.Abilities) & 0x10000) != 0
             });
         }
         NativeBattleRandomState random = NativeBattleRandomState.Initialize(nativeSeed);
@@ -847,7 +847,7 @@ internal sealed partial class GameWorld
                     magic.Add(new BattleMagicChange(checked((byte)spell), checked((byte)before), after - before));
                 }
             }
-            party.Add(new BattlePartyResult(checked((byte)row), original.CharacterId, original.HitPoints.Minimum, checked((ushort)player.CurrentHp), original.Status, status, magic.ToArray()) { MagicInventoryAfter = magicAfter is null ? player.NativeMagicSlots.ToArray() : null, MagicPointsAfter = player.MagicPoints?.Current });
+            party.Add(new BattlePartyResult(checked((byte)row), original.CharacterId, original.HitPoints.Minimum, checked((ushort)player.CurrentHp), original.Status, status, magic.ToArray()) { MagicInventoryAfter = magicAfter is null ? player.NativeMagicSlots.ToArray() : null, MagicPointsAfter = player.MagicPoints?.Current, GaugeAfter = player.Gauge });
         }
         List<BattleItemConsumption> items = [];
         foreach (NativeItemStock stock in economy.Items.Where(stock => stock.ItemId != 0 && stock.Count != 0))

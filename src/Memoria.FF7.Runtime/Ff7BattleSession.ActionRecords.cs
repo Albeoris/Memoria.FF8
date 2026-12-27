@@ -14,9 +14,9 @@ public sealed partial class Ff7BattleSession
 
     private static readonly ConditionalWeakTable<KernelSection, KernelAttackRows> KernelAttacks = new();
 
-    private Ff7BattleAttack ReadCasterSpell(int slot, ushort ability)
+    private Ff7BattleAttack ReadCasterSpell(int slot, ushort ability, bool? activeMenu = null)
     {
-        return visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor) && visitor.Spells.FirstOrDefault(spell => spell.AttackId == ability) is { } spell
+        return VisitorCommands(slot, activeMenu)?.Spells.FirstOrDefault(spell => spell.AttackId == ability) is { } spell
             ? spell.Attack : ReadKernelAttack(ability);
     }
 
@@ -59,7 +59,7 @@ public sealed partial class Ff7BattleSession
         return command.CommandId switch
         {
             0x20 => ReadSceneAttack(command),
-            (byte)Ff7BattleCommand.Magic => ReadCasterSpell(command.ActorSlot, SelectedAttackId(command, selection)),
+            (byte)Ff7BattleCommand.Magic => ReadCasterSpell(command.ActorSlot, SelectedAttackId(command, selection), command.ActiveVisitorMenu),
             (byte)Ff7BattleCommand.Summon when selection != AttackRecordSelection.Damage => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
             (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => ReadNativeResourceAttack(command),

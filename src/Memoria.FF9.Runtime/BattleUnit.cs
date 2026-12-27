@@ -391,7 +391,7 @@ public sealed partial class BattleUnit
             Member.Hp = Hp;
             Member.Mp = Mp;
             Member.Status = !Expelled && Supports(SupportAbility.GuardianMog) ? 0 : (int)(Status & 127);
-            Member.Trance = Has(BattleCondition.Trance) ? 0 : Trance;
+            Member.Trance = BattleTrance.Exit(Trance, Has(BattleCondition.Trance));
         }
     }
 }

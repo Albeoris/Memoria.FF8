@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Memoria.Battle;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -85,6 +86,7 @@ public enum BattleStatusKind
 public sealed record BattleCombatantDefinition
 {
     [JsonIgnore]
+    public CombatGaugeRules? GaugeRules { get; init; }
     public BattleMagicPoints? MagicPoints { get; init; }
     [JsonIgnore]
     public uint? StatusPassiveFlags => MagicPoints is null ? NativePlayerStatRules?.NativeStatusPassiveFlags : 0u;
@@ -467,9 +469,12 @@ public enum BattleAutoReviveState
 public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {
     [JsonIgnore]
+    public CombatGauge? Gauge { get; init; }
     public int? MagicPoints { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableDictionary<int, int>? GroupMagicUses { get; init; }
+    public ImmutableDictionary<int, int>? MagicUses { get; init; }
+    public ImmutableDictionary<int, int>? MagicRepeatUses { get; init; }
     public byte[] DrawnMagicIds { get; init; } = [];
     public byte? LimitTurnCrisis { get; init; }
     public bool ReceivedInvincibility { get; init; }
@@ -634,6 +639,7 @@ public sealed partial class BattleCombatant
         NativeStatusTimers = Enumerable.Repeat((short)-1111, 14 + savedStatusTimers).ToArray();
         MutableGuardianForceCompatibility = definition.GuardianForceCompatibility?.ToArray();
         this.definition = definition;
+        RestoreGauge(null);
         RestoreMagicPoints(null);
         this.useExpandedEnemyTypes = useExpandedEnemyTypes && !definition.IsPlayer;
         nativeLimitFamilies = definition.NativeLimitFamilies is { } families ? Array.AsReadOnly(families) : null;
@@ -948,9 +954,11 @@ public sealed partial class BattleCombatant
     internal Func<NativeCharacterVitals>? MagicOwner { get; set; }
     internal Action<NativeCharacterVitals>? SetMagicOwner { get; set; }
     public int? MagicRecordId => definition.MagicRecordId;
+    // The story row still identifies an occupant for scripts and results. Its junctions belong to the resident.
+    internal int? LoadoutRow => MagicPoints is null ? MagicRecordId : null;
     internal NativeMagicStock[] NativeMagicInventory => MagicOwner is not null && MagicRecordId is int row ? MagicOwner().Records[MagicOwner().MagicSystem.SharedMagicStock ? 0 : row].MagicInventory : nativeMagicInventory;
     public IReadOnlyList<BattleStock> MagicStocks => MagicPoints is { } pool
-        ? pool.Costs.Keys.Order().Select(id => new BattleStock(id, Math.Min(100, pool.Quote(id).Available))).ToArray()
+        ? pool.Spells.Keys.Order().Select(id => new BattleStock(id, Math.Min(100, pool.Quote(id).Available))).ToArray()
         : (MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
     public IReadOnlyList<NativeMagicStock> NativeMagicSlots => Array.AsReadOnly(NativeMagicInventory);
     public IReadOnlyList<BattleDrawSpell> DrawSpells => nativeDrawSlots.Where(slot => slot.Id is > 0 and < 64).Select(slot => new BattleDrawSpell(slot.Id, slot.Resistance)).ToArray();

@@ -24,7 +24,7 @@ public sealed partial class Ff7BattleSession
         byte turbo = 0;
         if (slot < 3 && command.CommandId == (byte)Ff7BattleCommand.Magic)
         {
-            IReadOnlyList<Ff7BattleSpell> spells = NativeBattleSpells(slot);
+            IReadOnlyList<Ff7BattleSpell> spells = NativeBattleSpells(slot, command.ActiveVisitorMenu);
             for (int index = 0; index < spells.Count; index++)
             {
                 Ff7BattleSpell spell = spells[index];

@@ -501,7 +501,7 @@ public sealed partial class BattleSession
             NativeExamTimer = NativeExamTimer,
             Outcome = Outcome,
             DebugOutcome = DebugOutcome,
-            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { MagicPoints = actor.MagicPoints?.Current, GroupMagicUses = actor.MagicPoints?.GroupUses, NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, AutoReviveState = actor.AutoReviveState, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
+            Combatants = combatants.Select(actor => new BattleCombatantSnapshot(actor.Id, actor.HumanHitPoints, actor.Atb) { Gauge = actor.Gauge, MagicPoints = actor.MagicPoints?.Current, GroupMagicUses = actor.MagicPoints?.GroupUses, MagicUses = actor.MagicPoints?.Uses, MagicRepeatUses = actor.MagicPoints?.RepeatUses, NativeAtb = actor.NativeAtb, NativeRearFacingFreeze = actor.NativeRearFacingFreeze, LimitTurnCrisis = actor.LimitTurnCrisis, ReceivedInvincibility = actor.ReceivedInvincibility, AutoReviveState = actor.AutoReviveState, GuardianForceCompatibility = actor.GuardianForceCompatibility?.ToArray(), NativeMagicInventory = actor.NativeMagicInventory.ToArray(), NativeDrawSlots = actor.NativeDrawSlots.ToArray(), DrawnMagicIds = actor.DrawnMagicIds.ToArray(), NativeParticipant = CaptureNativeParticipant(actor), NativeStatus = CaptureNativeStatus(actor) }).ToArray(),
             NativeAllocations = CaptureNativeAllocations(),
             PartyOccupancyChanges = PartyOccupancyChanges,
             PendingPartyReplacements = pendingPartyReplacements,
@@ -834,6 +834,7 @@ public sealed partial class BattleSession
         ushort? deathCount = target.IsPlayer && finalizeDeath ? NextNativePlayerDeathCount(target) : null;
         int diagnosticBeforeHp = target.CurrentHp;
         target.CurrentHp = nativeDeath ? 0 : unchecked(target.CurrentHp - applied);
+        UpdateDamageGauge(nativeSource, target, applied);
         ObserveDiagnosticResolution("damage", actor, target, amount, diagnosticBeforeHp, target.CurrentHp);
         if (target.CurrentHp == 0 && finalizeDeath)
         {
@@ -1530,7 +1531,8 @@ public sealed partial class BattleSession
             }
             RestoreNativeParticipant(actor, participant);
             actor.RestoreMagicInventory(saved.NativeMagicInventory ?? throw new InvalidDataException("Battle snapshot lacks its physical magic inventory; migrate it explicitly."));
-            actor.RestoreMagicPoints(saved.MagicPoints, saved.GroupMagicUses);
+            actor.RestoreGauge(saved.Gauge);
+            actor.RestoreMagicPoints(saved.MagicPoints, saved.GroupMagicUses, saved.MagicUses, saved.MagicRepeatUses);
             actor.RestoreDrawnMagic(saved.DrawnMagicIds);
             actor.RestoreDrawSlots(saved.NativeDrawSlots ?? throw new InvalidDataException("Battle snapshot lacks its physical Draw bank; migrate it explicitly."));
             actor.ReprojectNativePlayerStatistics();
@@ -1862,7 +1864,7 @@ public sealed partial class BattleSession
         }
         bool formEntry = ability == BattleAbility.GuardianForce && actorId == targetId && GetGuardianForm(actorId) is { Phase: BattleGuardianFormPhase.Charging };
         bool validTargetSide = native || formEntry || ability == BattleAbility.Attack || (ability == BattleAbility.Draw ? actor.IsPlayer != target.IsPlayer : CanSelectEitherTargetSide(FindAction(ability, actionId)) || (actor.IsPlayer == target.IsPlayer) == FindAction(ability, actionId).Allies);
-        if (ability == BattleAbility.Magic && actor.MagicPoints is { } pool && pool.Targeting.TryGetValue(actionId, out var targets))
+        if (ability == BattleAbility.Magic && actor.MagicPoints?.Spells.GetValueOrDefault(actionId)?.Targets is { } targets)
         {
             validTargetSide = targets.CanSelect(actorId == targetId, actor.IsPlayer == target.IsPlayer);
         }
@@ -1904,7 +1906,7 @@ public sealed partial class BattleSession
 
     private bool HasRetainedReservedCommand(BattleCombatant actor, byte command)
     {
-        return actor.IsPlayer && actor.NativeCommandSlots.Length == 4 && !actor.NativeCommandSlots.Contains(command) && actor.MagicRecordId is int row && definition.MagicVitals is { } vitals && (uint)row < vitals.Records.Length && vitals.GetReservedBattleCommand(row) == command;
+        return actor.IsPlayer && actor.NativeCommandSlots.Length == 4 && !actor.NativeCommandSlots.Contains(command) && actor.LoadoutRow is int row && definition.MagicVitals is { } vitals && (uint)row < vitals.Records.Length && vitals.GetReservedBattleCommand(row) == command;
     }
 
     private void PublishAdvanceTurnCandidateWithTerminal(BattleSession candidate, BattlePresentationProcess process, BattlePresentationProcess.PreparedTerminal preparation)
@@ -1990,7 +1992,8 @@ public sealed partial class BattleSession
             actor.AutoReviveState = replacement.AutoReviveState;
             actor.IsBusy = replacement.IsBusy;
             actor.RestoreMagicInventory(replacement.NativeMagicInventory);
-            actor.RestoreMagicPoints(replacement.MagicPoints?.Current, replacement.MagicPoints?.GroupUses);
+            actor.RestoreGauge(replacement.Gauge);
+            actor.RestoreMagicPoints(replacement.MagicPoints?.Current, replacement.MagicPoints?.GroupUses, replacement.MagicPoints?.Uses, replacement.MagicPoints?.RepeatUses);
             actor.RestoreDrawnMagic(replacement.DrawnMagicIds.ToArray());
             actor.RestoreDrawSlots(replacement.NativeDrawSlots.ToArray());
             actor.ReprojectNativePlayerStatistics();

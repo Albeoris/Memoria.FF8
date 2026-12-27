@@ -286,7 +286,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         if (!ReferenceEquals(artwork.GuestPortraits, appearance))
         {
             artwork.GuestPortraits = appearance;
-            InvalidateImages(key => key.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale);
+            InvalidateImages(key => !key.UseSavedIdentity && key.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale);
         }
     }
 

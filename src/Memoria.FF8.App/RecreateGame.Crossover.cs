@@ -17,6 +17,7 @@ internal sealed partial class RecreateGame
     private Ff7Scene? ff7Scene;
     internal Ff7Scene? ActiveFf7Scene => ff7Scene;
     internal GameResourceHost ActiveResourceHost => resourceHost ?? throw new InvalidOperationException("The selected game resources are unavailable.");
+    private readonly WorldSwitchRequest<GameSession> deferredSwitch = new();
     private CrossWorldMenu? crossoverSetup;
     private CrossoverAppearance? crossWorldAppearance;
     private CombinedSessionSave? pendingMixedOriginResume;
@@ -325,6 +326,12 @@ internal sealed partial class RecreateGame
             resourceHost?.Pump(boundaryReason: "Saved FFVIII mod changes will apply after returning from FFVII.");
             ApplyDisplaySettings();
             UpdateAchievements();
+        }
+        if (deferredSwitch.Pending && deferredSwitch.TakeWhenReady(InFf7 || session.State.Scene == SceneKind.Title ? null : session,
+            !InFf7 && crossoverSetup == null && !focusPaused && !updateSave.Paused && !saveMenu.IsOpen && gameMenus?.IsOpen != true && Ff8WorldSwitchUnavailable() == null))
+        {
+            OpenCrossoverSetup();
+            return true;
         }
         if (InFf7 || crossoverSetup is not null)
         {

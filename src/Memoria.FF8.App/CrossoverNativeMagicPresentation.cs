@@ -80,39 +80,7 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
 // Only a mixed cast uses foreign actor keys. Other battle snapshot formats own their own model references.
 internal sealed class CrossoverNativeMagicSnapshotConverter : JsonConverter<CrossoverNativeMagicPresentationState>
 {
-    private sealed record SavedOwner(BattleSide Side, BattleForeignPresentationKey? Presentation);
-
-    private sealed class OwnerConverter : JsonConverter<BattleModelOwner>
-    {
-        public override BattleModelOwner? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-        {
-            SavedOwner owner = JsonSerializer.Deserialize<SavedOwner>(ref reader, options) ?? throw new JsonException("Missing mixed model owner.");
-            // Earlier snapshots wrote Side alone. Restore rebinds those recipients and participants by host slot.
-            if (owner.Presentation is null)
-            {
-                return null;
-            }
-            return owner.Side switch
-            {
-                BattleSide.Allies => new BattleForeignPartyModel(owner.Presentation),
-                BattleSide.Enemies => new BattleForeignEnemyModel(owner.Presentation),
-                _ => throw new JsonException("Invalid mixed model side.")
-            };
-        }
-
-        public override void Write(Utf8JsonWriter writer, BattleModelOwner value, JsonSerializerOptions options)
-        {
-            BattleForeignPresentationKey key = value switch
-            {
-                BattleForeignPartyModel party => party.Presentation,
-                BattleForeignEnemyModel enemy => enemy.Presentation,
-                _ => throw new JsonException("Mixed presentation requires a foreign model owner.")
-            };
-            JsonSerializer.Serialize(writer, new SavedOwner(value.Side, key), options);
-        }
-    }
-
-    private static readonly OwnerConverter Owners = new();
+    private static readonly BattleModelOwnerConverter Owners = new() { RebindMissingIdentity = true };
 
     public override CrossoverNativeMagicPresentationState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {

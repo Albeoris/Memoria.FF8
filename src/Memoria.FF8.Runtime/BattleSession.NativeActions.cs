@@ -571,6 +571,10 @@ public sealed partial class BattleSession
                 damage = ModifyNativeMagicDamage(recipient, native, damage);
             }
         }
+        if (action.Ability == BattleAbility.Magic && actor.MagicPoints?.Spells.GetValueOrDefault(action.Id)?.ScaleDamage is { } scale)
+        {
+            damage = scale(damage, actor.MagicPoints.Repeats(action.Id), command.TargetRequest.Selection is BattleTargetSelection.SideGroup);
+        }
         bool drainFormula = physical || native.UsesMagicDamageFormula || native.AttackType is 5 or 6 && !curative;
         int? drainDamage = null;
         bool drainHealing = false;
@@ -840,6 +844,10 @@ public sealed partial class BattleSession
     private int NativePhysicalFormulaPower(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, byte? previewCommand = null, int? preparedPower = null)
     {
         int basePower = preparedPower ?? PrepareNativeFormulaOperands(actor, action).Power;
+        if (actor.Gauge is { } gauge && actor.SourceDefinition.GaugeRules?.WeaponPower is { } weaponPower && action.Command == 1)
+        {
+            basePower = weaponPower(gauge, GaugeConditions(actor), basePower);
+        }
         byte command = previewCommand ?? action.Command;
         if (FindWeaponSetupPower(actor, action, command) is { } setup)
         {

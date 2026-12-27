@@ -82,7 +82,19 @@ internal sealed partial class Ff7Scene
         }
         using CrossoverFf9Guest visitors = new(Ff9GameDirectory, source.Ff9Payload ?? throw new InvalidDataException("A visiting FFIX party requires its saved world."));
         visitorSpellCatalog ??= Ff7NativeBattleSpells.Catalog(KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path))).ToArray();
-        return mappings.Select(mapping => PrepareBattleVisitor(mapping.StoryCharacter, visitors.Read(mapping.AppearanceCharacter), visitorSpellCatalog)).ToArray();
+        return mappings.Select(mapping => PrepareBattleVisitor(mapping.StoryCharacter, visitors, mapping.AppearanceCharacter, visitorSpellCatalog)).ToArray();
+    }
+
+    internal static Ff7BattleVisitor PrepareBattleVisitor(int story, CrossoverFf9Guest visitors, int slot, IReadOnlyList<Ff7BattleSpell> catalog)
+    {
+        CombatGaugeRules? gauge = visitors.Trance(slot);
+        Ff7BattleVisitor visitor = PrepareBattleVisitor(story, visitors.Read(slot), catalog);
+        return visitor with
+        {
+            Commands = visitor.Commands with { Theft = visitors.Theft(slot, false) },
+            Gauge = gauge,
+            ActiveCommands = gauge == null ? null : VisitorMenu(visitors.Read(slot, true), catalog) with { Theft = visitors.Theft(slot, true) }
+        };
     }
 
     internal static Ff7BattleVisitor PrepareBattleVisitor(int story, CrossoverVisitor guest, IEnumerable<Ff7BattleSpell> catalog)
@@ -92,7 +104,15 @@ internal sealed partial class Ff7Scene
         Ff7EquipmentEffects equipment = Ff7BattleProfile.Equipment(guest.Equipment);
         Ff7BattleDamageAction attack = new(0x11, 16, ByteStat(guest.Accuracy), LongRange: guest.LongRange, CanBeBlinded: true, UsePhysicalStats: true) { NativeElements = equipment.AttackElements, NativePhysicalCategory = true };
         Ff7BattlePlayerStats stats = new(actor, attack, guest.LongRange ? (byte)0x13 : (byte)0x33, equipment.AttackElements) { Equipment = equipment, AttackFlags = 0xFFFB };
-        var matches = CombatSpell.Bind(guest.Spells, catalog, spell => CrossoverGuestSpell.FromFf7(spell.Attack)).ToArray();
+        return new(story, guest.Name, checked((ushort)guest.Hp), checked((ushort)guest.MaxHp), checked((ushort)guest.Mp), checked((ushort)guest.MaxMp), stats, VisitorMenu(guest, catalog))
+        {
+            WeaponStatusThreshold = Ff7BattleProfile.StatusThreshold(guest.Equipment.OnHitChance)
+        };
+    }
+
+    private static Ff7VisitorMenu VisitorMenu(CrossoverVisitor guest, IEnumerable<Ff7BattleSpell> catalog)
+    {
+        var matches = CombatSpell.Bind(guest.Spells, catalog, spell => Ff7BattleProfile.DescribeSpell(spell.Attack)).ToArray();
         Ff7BattleSpell[] spells = matches.Select(pair => pair.Host with
         {
             Attack = pair.Host.Attack with
@@ -101,9 +121,9 @@ internal sealed partial class Ff7Scene
                 TargetFlags = pair.Source.Targets is { } targets ? Ff7BattleProfile.Targets(targets, selectable: true) : pair.Host.Attack.TargetFlags
             }
         }).ToArray();
-        return new(story, guest.Name, checked((ushort)guest.Hp), checked((ushort)guest.MaxHp), checked((ushort)guest.Mp), checked((ushort)guest.MaxMp), stats, spells)
+        return new(spells)
         {
-            WeaponStatusThreshold = Ff7BattleProfile.StatusThreshold(guest.Equipment.OnHitChance),
+            DoubleCastSpells = matches.Where(pair => pair.Source.DoubleCast).Select(pair => (ushort)pair.Host.AttackId).ToHashSet(),
             SpellNames = matches.ToDictionary(pair => pair.Host.AttackId, pair => pair.Source.Name),
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matches.Select(pair => pair.Source)).Select(spell => spell.Name)]
         };
@@ -125,7 +145,7 @@ internal sealed partial class Ff7Scene
             Ff7BattleAiActor actor = participant.Actor;
             BattleCondition statuses = (BattleCondition)CrossoverFf9Affinity.NineStatuses(actor.Statuses);
             BattleCondition transferred = (BattleCondition)CrossoverFf9Affinity.NineStatuses(uint.MaxValue);
-            visitors.Apply(slot, checked((int)actor.HitPoints), actor.MagicPoints, checked((int)(reward?.Experience ?? 0)), checked((int)(reward?.AbilityPoints ?? 0)), statuses, transferred);
+            visitors.Apply(slot, checked((int)actor.HitPoints), actor.MagicPoints, checked((int)(reward?.Experience ?? 0)), checked((int)(reward?.AbilityPoints ?? 0)), statuses, transferred, participant.VisitorGauge);
         }
         return source with { Ff9Payload = visitors.Capture() };
     }

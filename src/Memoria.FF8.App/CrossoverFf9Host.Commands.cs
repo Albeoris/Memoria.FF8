@@ -6,6 +6,28 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverFf9Host
 {
+    private BattleGuestCommand SevenLimit(CrossoverFf7Guest member, Ff7BattleSpell limit)
+    {
+        string name = member.LimitName(limit.AttackId);
+        var record = limit.Attack;
+        int contacts = Ff7BattleSession.ContactCount(Ff7BattleCommand.Limit, record);
+        if (record.AdditionalEffect == 0 && contacts > 0)
+        {
+            record = record with { AdditionalEffect = byte.MaxValue };
+        }
+        Ff7BattleDamageAction action = Ff7BattleDamageAction.FromAttack(record);
+        BattleGuestCommand command = Spell(name, action, record, action.NativeElements, record.TargetFlags, 0);
+        return Present(command with
+        {
+            Attack = command.Attack with { Category = (byte)(command.Attack.Category & ~2) },
+            Contacts = Math.Max(1, contacts),
+            Accuracy = action.Accuracy,
+            ForceCritical = action.ForceCritical,
+            Visible = () => Ff7NativeBattleLimits.IsReady(member.LimitGauge),
+            Spend = member.SpendLimit
+        });
+    }
+
     private static IReadOnlyList<BattleGuestCommand> AddedCut(CrossoverFf7Guest member, Ff7LinkedCommandEffect link)
     {
         if (!link.Effects.HasFlag(Ff7MateriaCommandEffect.AddedCut))

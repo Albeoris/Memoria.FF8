@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Memoria.Battle;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
@@ -126,15 +127,7 @@ public static class Ff7NativeFieldRecovery
         }
 
         (Ff7CharacterState caster, Target target, ushort cost) = recovery;
-        int maxHp = target.MaxHp;
-        int hp = spellId switch
-        {
-            7 => maxHp / 4,
-            8 => maxHp,
-            51 => maxHp,
-            _ => Math.Min(maxHp, target.HitPoints + CureAmount(caster, spellId, kernel, statModifiers))
-        };
-        int remaining = casterId == 10 ? caster.MagicPoints : caster.MagicPoints - cost;
+        (int hp, int remaining) = MagicVitals(caster, target, cost, casterId, spellId, kernel, statModifiers);
         if (target.Resident is { } resident && caster.Id == resident.Id)
         {
             result = Update(progress, WithVitals(resident, hp, remaining));
@@ -155,9 +148,47 @@ public static class Ff7NativeFieldRecovery
         return true;
     }
 
+    private static (int Hp, int Mp) MagicVitals(Ff7CharacterState caster, Target target, ushort cost, int casterId, int spellId, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> statModifiers)
+    {
+        int hp = spellId switch
+        {
+            7 => target.MaxHp / 4,
+            8 or 51 => target.MaxHp,
+            _ => Math.Min(target.MaxHp, target.HitPoints + CureAmount(caster, spellId, kernel, statModifiers))
+        };
+        return (hp, casterId == 10 ? caster.MagicPoints : caster.MagicPoints - cost);
+    }
+
+    internal static Ff7Progress? RecoverWithItem(Ff7Progress progress, int itemId, IReadOnlyList<KernelSection> kernel, FieldRecovery transfer)
+    {
+        if (ResolveItem(progress, itemId, kernel, Target.From(transfer.Target)) is not { } recovery ||
+            !Ff7NativeBattleActionResolver.TrySpendItem(progress.Inventory, (ushort)itemId, out Ff7InventorySlot[] stock) ||
+            !transfer.Stage(recovery.HitPoints, recovery.MagicPoints))
+        {
+            return null;
+        }
+        return progress with { Inventory = stock };
+    }
+
+    internal static Ff7Progress? RecoverWithMagic(Ff7Progress progress, int casterId, int spellId, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> statModifiers, FieldRecovery transfer)
+    {
+        if (ResolveMagic(progress, casterId, spellId, kernel, null, Target.From(transfer.Target)) is not { } recovery)
+        {
+            return null;
+        }
+        (Ff7CharacterState caster, Target target, ushort cost) = recovery;
+        (int hp, int remaining) = MagicVitals(caster, target, cost, casterId, spellId, kernel, statModifiers);
+        return transfer.Stage(hp) ? Update(progress, WithVitals(caster, caster.HitPoints, remaining)) : null;
+    }
+
     private static (Target Target, int HitPoints, int MagicPoints)? ResolveItem(Ff7Progress progress, int itemId, int targetId, IReadOnlyList<KernelSection> kernel, IReadOnlyCollection<int>? guests, IFf7GuestFieldRecovery? guestRecovery)
     {
-        if (!SupportsItem(itemId, kernel) || ReadTarget(progress, targetId, guests, guestRecovery) is not { } target || Ff7NativeInventory.Quantity(progress.Inventory, itemId) <= 0)
+        return ResolveItem(progress, itemId, kernel, ReadTarget(progress, targetId, guests, guestRecovery));
+    }
+
+    private static (Target Target, int HitPoints, int MagicPoints)? ResolveItem(Ff7Progress progress, int itemId, IReadOnlyList<KernelSection> kernel, Target? selected)
+    {
+        if (!SupportsItem(itemId, kernel) || selected is not { } target || Ff7NativeInventory.Quantity(progress.Inventory, itemId) <= 0)
         {
             return null;
         }
@@ -167,12 +198,17 @@ public static class Ff7NativeFieldRecovery
 
     private static (Ff7CharacterState Caster, Target Target, ushort Cost)? ResolveMagic(Ff7Progress progress, int casterId, int spellId, int targetId, IReadOnlyList<KernelSection> kernel, IReadOnlyCollection<int>? guests, IFf7GuestFieldRecovery? guestRecovery)
     {
+        return ResolveMagic(progress, casterId, spellId, kernel, guests, ReadTarget(progress, targetId, guests, guestRecovery));
+    }
+
+    private static (Ff7CharacterState Caster, Target Target, ushort Cost)? ResolveMagic(Ff7Progress progress, int casterId, int spellId, IReadOnlyList<KernelSection> kernel, IReadOnlyCollection<int>? guests, Target? selected)
+    {
         if (!SupportsMagic(spellId) || Resident(progress, casterId, guests) is not { } caster || caster.HitPoints == 0)
         {
             return null;
         }
         Ff7BattleSpell? spell = ReadMagic(caster, kernel).SingleOrDefault(candidate => candidate.AttackId == spellId);
-        if (spell is null || !CanSpendMagicPoints(caster, spell) || ReadTarget(progress, targetId, guests, guestRecovery) is not { } target || !CanCastMagic(target, spellId))
+        if (spell is null || !CanSpendMagicPoints(caster, spell) || selected is not { } target || !CanCastMagic(target, spellId))
         {
             return null;
         }
@@ -189,6 +225,7 @@ public static class Ff7NativeFieldRecovery
     private readonly record struct Target(Ff7CharacterState? Resident, int HitPoints, int MaxHp, int MagicPoints, int MaxMp)
     {
         public static Target From(Ff7CharacterState member) => new(member, member.HitPoints, Maximum(member, 56), member.MagicPoints, Maximum(member, 58));
+        public static Target From(RecoveryTarget member) => new(null, member.Hp, member.MaxHp, member.Mp, member.MaxMp);
     }
 
     /// <summary>Writes active, recoverable party rows in native slot order and returns the count.</summary>

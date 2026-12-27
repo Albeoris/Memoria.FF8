@@ -1,5 +1,7 @@
 using System.Globalization;
 using Albeoris.Games.FF8.Jsm.Core;
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
@@ -76,7 +78,7 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
         host?.Dispose();
     }
 
-    internal override Entry[] Sections()
+    protected override Entry[] OwnerSections()
     {
         string? Sealed(PlayerActionKind action) => NativeFieldMenuSeals.Blocks(action, Input) ? NativeFieldMenuSeals.BlockedMessage : null;
         return
@@ -145,9 +147,84 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
         return used.Changed ? Save(used.Vitals, used.Economy) : throw new InvalidOperationException(Unavailable);
     }
 
+    private BattleNativePlayerStatRules Rules(int row) => catalog.ReadStatRules(Vitals, row, document.BattleLoadouts?.ResolveWeaponId(Vitals.Records[row].CharacterId));
+
+    protected override RecoveryTarget ReadTarget(int character)
+    {
+        NativeCharacterVital record = Vitals.Records[character];
+        CombatCondition conditions = Ff8BattleProfile.Conditions.Read(record.Status & (ulong)byte.MaxValue);
+        bool exact = record.HitPoints.Minimum == record.HitPoints.Maximum;
+        int spirit = Rules(character).Project(Vitals.GetMagicInventory(character), record.Growth).Spirit;
+        int maximum = CrossoverGuestRecord.MaximumHitPoints(Vitals, character, character, CrossoverGuestRecord.ResolveMaximumHpWeapon(document.BattleLoadouts, character));
+        int hp = record.HitPoints.Minimum;
+        bool available = exact && hp <= maximum && (hp == 0 || !conditions.HasFlag(CombatCondition.Death));
+        return new(hp, maximum, 0, 0, spirit, available, conditions & ~CombatCondition.Death);
+    }
+
+    protected override CombinedSessionSave Receive(CombinedSessionSave paid, Delivery[] changes)
+    {
+        NativeCharacterVitals next = Vitals;
+        foreach ((int character, FieldRecovery transfer) in changes)
+        {
+            next = next.ReceiveRecovery(character, transfer);
+        }
+        GameplaySaveComponentDocument owner = ReferenceEquals(paid.Ff8Payload, Source.Ff8Payload) ? document : CrossoverSaveAdapter.ReadFf8(paid);
+        return CrossoverSaveAdapter.WithFf8(paid, owner with { Characters = SaveCharacters(next) });
+    }
+
+    private IEnumerable<(MenuItem Row, int Id, NativeFieldItem Item)> RecoveryItems(bool group)
+    {
+        foreach (MenuItem row in data.Items.Where(row => row.Quantity > 0 && row.NativeFieldUseSupported))
+        {
+            int id = int.Parse(row.Id.AsSpan("item-".Length), CultureInfo.InvariantCulture);
+            if (catalog.ItemDefinition(id)?.NativeUse is { SupportsRecovery: true } item && ((item.TargetFlags & 8) != 0) == group)
+            {
+                yield return (row, id, item);
+            }
+        }
+    }
+
+    protected override bool SupportsGroups(int count) => RecoveryItems(true).Any();
+
+    protected override Entry[] GroupActions(GroupMember[] members)
+    {
+        GroupMember[] eligible = members.Where(member => !member.Local || Vitals.IsRosterMember(member.Character)).ToArray();
+        if (eligible.Length < 2)
+        {
+            return [];
+        }
+        return RecoveryItems(true).Select(choice => TreatGroup(choice.Row.Name, $"×{choice.Row.Quantity}", eligible, transfers =>
+        {
+            NativeEconomy next = choice.Item.Recover(choice.Id, Vitals, state.Economy!, Input, transfers);
+            return transfers.Any(transfer => transfer.Result.HasValue) ? Save(Vitals, next) : throw new InvalidOperationException(Unavailable);
+        }, eligible.Any(member => choice.Item.CanRecover(choice.Id, Vitals, Input, member.Target, all: true)))).ToArray();
+    }
+
+    protected override Entry[] RecoveryActions(RecoveryTarget target)
+    {
+        List<Entry> actions = [];
+        foreach ((MenuItem row, int id, NativeFieldItem item) in RecoveryItems(false))
+        {
+            actions.Add(Treat(row.Name, $"×{row.Quantity}", target, transfer =>
+            {
+                NativeEconomy next = item.Recover(id, Vitals, state.Economy!, Input, transfer);
+                return transfer.Result.HasValue ? Save(Vitals, next) : throw new InvalidOperationException(Unavailable);
+            }, item.CanRecover(id, Vitals, Input, target)));
+        }
+        BattleNativePlayerStatRules rules = Rules(Character);
+        foreach (MenuMagic magic in data.Magic.Where(magic => magic.CharacterId == member.Id && magic.SpellId is int spell && catalog.IsFieldMagic(spell, Input.CommandSeals)))
+        {
+            int spell = magic.SpellId!.Value;
+            bool eligible = NativeCharacterVitals.CanRecoverWithMagic(spell, rules, target);
+            actions.Add(Treat(magic.Name, magic.StockPresentation, target,
+                transfer => Save(NativeMagicMenuInput.ApplyRecovery(Vitals, Character, spell, transfer, state.WorldControls, Rules, Input, catalog.IsFieldMagic)),
+                eligible && data.SupportedActions.Contains($"magic-use:{magic.Id}")));
+        }
+        return actions.ToArray();
+    }
+
     private Entry[] Magic()
     {
-        BattleNativePlayerStatRules Rules(int row) => catalog.ReadStatRules(Vitals, row, document.BattleLoadouts?.ResolveWeaponId(Vitals.Records[row].CharacterId));
         return data.Magic.Where(magic => magic.CharacterId == member.Id && magic.SpellId is int spell && catalog.IsFieldMagic(spell, Input.CommandSeals)).Select(magic =>
             Group(magic.Name, magic.StockPresentation, () => Party.Select(target =>
             {
@@ -254,14 +331,18 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
         {
             throw new InvalidOperationException(Unavailable);
         }
-        GameplaySaveCharacters original = document.Characters;
-        NativeCharacterVital[] records = next.Records.Select((record, row) => record with { CharacterId = original.Records[row].CharacterId }).ToArray();
-        GameplaySaveCharacters characters = GameplaySaveCharacters.Capture(next with { Records = records, CombatParty = original.CombatParty, DreamEnabled = original.DreamEnabled });
         return CrossoverSaveAdapter.WithFf8(Source, document with
         {
-            Characters = characters,
+            Characters = SaveCharacters(next),
             Economy = economy is null ? document.Economy : GameplaySaveEconomy.Capture(economy),
             Limits = limits is null ? document.Limits : GameplaySaveLimitProgress.Capture(limits)
         });
+    }
+
+    private GameplaySaveCharacters SaveCharacters(NativeCharacterVitals next)
+    {
+        GameplaySaveCharacters original = document.Characters;
+        NativeCharacterVital[] records = next.Records.Select((record, row) => record with { CharacterId = original.Records[row].CharacterId }).ToArray();
+        return GameplaySaveCharacters.Capture(next with { Records = records, CombatParty = original.CombatParty, DreamEnabled = original.DreamEnabled });
     }
 }

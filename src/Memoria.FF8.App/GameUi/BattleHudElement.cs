@@ -436,6 +436,12 @@ internal sealed partial class BattleHudElement : UiElement
         {
             DrawGauge(canvas, atbBounds, gauge, ready, shownAlive, cast is not null, gaugeStatus);
         }
+        if (actor.Gauge is { } special)
+        {
+            UiRect bar = new(atbBounds.X, atbBounds.Y + atbBounds.Height - 2, atbBounds.Width, 2);
+            canvas.Fill(bar, new UiColor(28, 24, 38));
+            canvas.Fill(bar with { Width = bar.Width * special.Value / byte.MaxValue }, special.Active ? new UiColor(255, 195, 86) : new UiColor(190, 122, 240));
+        }
         if (drewPartyHpGauges && theme is VectorUiTheme vector)
         {
             DrawHpGauge(canvas, vector, hpBounds, actor, cast, form, presented, hp);

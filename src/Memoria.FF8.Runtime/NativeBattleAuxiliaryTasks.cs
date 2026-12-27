@@ -29,8 +29,12 @@ public sealed record NativeBattleAuxiliaryTask([property: JsonRequired] ushort F
 {
     [JsonRequired] public NativeBattleAuxiliaryProgram? Program { get; init; }
     [JsonRequired] public uint UnknownByteMask { get; init; }
-    [JsonIgnore] public BattleModelOwner? ModelOwner { get; init; }
-    [JsonIgnore] public BattleModelOwner? TargetOwner { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(BattleModelOwnerConverter))]
+    public BattleModelOwner? ModelOwner { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(BattleModelOwnerConverter))]
+    public BattleModelOwner? TargetOwner { get; init; }
 }
 
 public sealed record NativeBattleAuxiliaryStep(NativeBattleAuxiliaryState State, ushort? CameraBlend)

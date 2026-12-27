@@ -1,21 +1,60 @@
+using Memoria.Battle;
+
 namespace Memoria.FF7.Runtime;
 
-/// <summary>A visiting combatant in a story slot, using the host command transaction and battle animations.</summary>
-public sealed record Ff7BattleVisitor(int StoryCharacter, string Name, ushort Hp, ushort MaximumHp, ushort Mp, ushort MaximumMp, Ff7BattlePlayerStats Stats, IReadOnlyList<Ff7BattleSpell> Spells)
+public sealed record Ff7VisitorMenu(IReadOnlyList<Ff7BattleSpell> Spells)
 {
     public IReadOnlyDictionary<byte, string> SpellNames { get; init; } = new Dictionary<byte, string>();
-    public byte WeaponStatusThreshold { get; init; }
     public IReadOnlyList<string> Unavailable { get; init; } = [];
+    public CombatTheft Theft { get; init; }
+    public IReadOnlySet<ushort> DoubleCastSpells { get; init; } = new HashSet<ushort>();
 
-    internal Dictionary<byte, int> GroupUses() => Spells.Where(spell => (spell.Attack.TargetFlags & 8) != 0).ToDictionary(spell => spell.AttackId, _ => Ff7NativeBattleAll.UnlimitedUses);
+    internal bool CanCastTwice(ushort? first, int mp)
+    {
+        int cheapest = int.MaxValue;
+        int? reserved = null;
+        foreach (Ff7BattleSpell spell in Spells)
+        {
+            if (!DoubleCastSpells.Contains(spell.AttackId))
+            {
+                continue;
+            }
+            cheapest = Math.Min(cheapest, spell.Attack.CastingCost);
+            if (first == spell.AttackId)
+            {
+                reserved = spell.Attack.CastingCost;
+            }
+        }
+        return cheapest <= mp && (first.HasValue ? reserved : cheapest) <= mp - cheapest;
+    }
+
+    internal void Validate()
+    {
+        if (Spells.Select(spell => spell.AttackId).Distinct().Count() != Spells.Count || Spells.Any(spell => !Ff7NativeBattleActionResolver.SupportsResidentAttack(spell.Attack)))
+        {
+            throw new InvalidDataException("A visiting FFVII participant requires unique supported commands.");
+        }
+    }
+}
+
+/// <summary>A visiting combatant in a story slot, using the host command transaction and battle animations.</summary>
+public sealed record Ff7BattleVisitor(int StoryCharacter, string Name, ushort Hp, ushort MaximumHp, ushort Mp, ushort MaximumMp, Ff7BattlePlayerStats Stats, Ff7VisitorMenu Commands)
+{
+    public byte WeaponStatusThreshold { get; init; }
+    public CombatGaugeRules? Gauge { get; init; }
+    public Ff7VisitorMenu? ActiveCommands { get; init; }
+
+    internal Dictionary<byte, int> GroupUses() => Commands.Spells.Concat(ActiveCommands?.Spells ?? []).Where(spell => (spell.Attack.TargetFlags & 8) != 0).DistinctBy(spell => spell.AttackId).ToDictionary(spell => spell.AttackId, _ => Ff7NativeBattleAll.UnlimitedUses);
 
     internal void Validate()
     {
         if (string.IsNullOrWhiteSpace(Name) || MaximumHp == 0 || Hp > MaximumHp || Mp > MaximumMp || Stats.Actor.Level == 0 ||
-            Spells.Select(spell => spell.AttackId).Distinct().Count() != Spells.Count || Spells.Any(spell => !Ff7NativeBattleActionResolver.SupportsResidentAttack(spell.Attack)))
+            ActiveCommands != null && Gauge == null)
         {
-            throw new InvalidDataException("A visiting FFVII participant requires a complete battle profile and unique supported commands.");
+            throw new InvalidDataException("A visiting FFVII participant requires a complete battle profile.");
         }
+        Commands.Validate();
+        ActiveCommands?.Validate();
     }
 }
 
@@ -24,6 +63,55 @@ public sealed partial class Ff7BattleSession
     private readonly Dictionary<int, Ff7BattleVisitor> visitors = [];
 
     public bool IsVisitor(int slot) => visitors.ContainsKey(slot);
+
+    private Ff7VisitorMenu? VisitorCommands(int slot, bool? activeMenu = null)
+    {
+        if (!visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor))
+        {
+            return null;
+        }
+        bool active = activeMenu ?? Actor(slot).VisitorGauge?.Active == true;
+        return active && visitor.ActiveCommands != null ? visitor.ActiveCommands : visitor.Commands;
+    }
+
+    private IEnumerable<Ff7BattleCommand> GrantedCommands(int slot, Ff7VisitorMenu? visitor)
+    {
+        if (visitor != null)
+        {
+            if (visitor.Theft != CombatTheft.None)
+            {
+                yield return visitor.Theft == CombatTheft.Mug ? Ff7BattleCommand.Mug : Ff7BattleCommand.Steal;
+            }
+            yield break;
+        }
+        foreach (Ff7NativeBattleCommandGrant grant in NativeCommandGrants(slot))
+        {
+            yield return (Ff7BattleCommand)grant.Command;
+        }
+    }
+
+    private void SpendVisitorGauge(Ff7BattleQueuedCommand command)
+    {
+        if (visitors.GetValueOrDefault(command.ActorSlot)?.Gauge is { } rules && Actor(command.ActorSlot) is { VisitorGauge: { Active: true } gauge } actor)
+        {
+            bool doubleCast = command.CommandId == (byte)Ff7BattleCommand.Magic && VisitorCommands(command.ActorSlot, command.ActiveVisitorMenu)?.DoubleCastSpells.Contains(command.Argument) == true;
+            Replace(actor with { VisitorGauge = rules.Spend(gauge, doubleCast) });
+        }
+    }
+
+    private Ff7BattleActorState InitializeVisitorGauge(Ff7BattleActorState actor)
+    {
+        CombatGaugeRules? rules = visitors.GetValueOrDefault(actor.Actor.Slot)?.Gauge;
+        if (actor.VisitorGauge.HasValue && rules == null)
+        {
+            throw new InvalidDataException("A saved visitor gauge requires its source battle profile.");
+        }
+        if (rules != null && !actor.VisitorGauge.HasValue)
+        {
+            return actor with { VisitorGauge = rules.Initial };
+        }
+        return actor;
+    }
 
     private void BindVisitors(IReadOnlyList<Ff7BattleVisitor>? participants, int[] partyIds, IReadOnlyList<Ff7BattleGuestSlotState>? guests)
     {

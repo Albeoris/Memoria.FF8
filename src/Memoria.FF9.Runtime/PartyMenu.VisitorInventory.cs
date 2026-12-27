@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
@@ -7,6 +8,33 @@ public sealed partial class PartyMenu
     public static void ToggleRow(PartyMember member)
     {
         member.Row ^= 1;
+    }
+
+    public static bool CanRecover(int id, PartyCatalog catalog, RecoveryTarget target)
+    {
+        return RecoveryItem(id, catalog, target) is not null;
+    }
+
+    private static ItemEffect? RecoveryItem(int id, PartyCatalog catalog, RecoveryTarget target)
+    {
+        int status = unchecked((int)Ff9BattleProfile.Conditions.Write(target.Conditions));
+        return target.Available ? ApplicableItem(id, catalog, target, status) : null;
+    }
+
+    internal static bool Recover(int id, PartyCatalog catalog, GameProgress progress, FieldRecovery transfer)
+    {
+        if (progress.ItemCount(id) <= 0 || RecoveryItem(id, catalog, transfer.Target) is not { } effect || transfer.Result is not null)
+        {
+            return false;
+        }
+        CombatCondition clear = effect.Program is 62 or 73 ? Ff9BattleProfile.Conditions.Read((uint)effect.Status) : CombatCondition.None;
+        (int hp, int mp) = clear != CombatCondition.None ? (transfer.Target.Hp, transfer.Target.Mp) : Recovery(effect, progress, transfer.Target);
+        if (!transfer.Stage(hp, mp, clear))
+        {
+            return false;
+        }
+        progress.RemoveItem(id, 1);
+        return true;
     }
 
     internal static bool TryUseOwnedItem(int id, PartyCatalog catalog, GameProgress progress, PartyMember target)
@@ -48,6 +76,24 @@ public sealed partial class Ff9Session
             throw new InvalidOperationException("A visiting character requires its original saved FFIX party outside battle.");
         }
         return Progress.Party.Members[slot];
+    }
+
+    public bool RecoverWithItem(int character, int item, FieldRecovery transfer)
+    {
+        PartyMenu menu = new() { Action = PartyAction.Item };
+        return menu.ChoicesFor(Catalog, Progress, InventoryMember(character)).Contains(item) && PartyMenu.Recover(item, Catalog, Progress, transfer);
+    }
+
+    public bool RecoverWithMagic(int character, int spell, FieldRecovery transfer)
+    {
+        return RecoverWithMagic(character, spell, [transfer]);
+    }
+
+    public bool RecoverWithMagic(int character, int spell, IReadOnlyList<FieldRecovery> transfers)
+    {
+        PartyMember caster = InventoryMember(character);
+        PartyMenu menu = new() { Action = PartyAction.Magic };
+        return menu.ChoicesFor(Catalog, Progress, caster).Contains(spell) && FieldMagic.Recover(Catalog, Progress, caster, Catalog.Abilities[spell], transfers, HighSpellCost);
     }
 
     public bool UseVisitorItem(int character, int item)

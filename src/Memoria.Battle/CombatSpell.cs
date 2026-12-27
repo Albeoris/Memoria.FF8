@@ -22,7 +22,16 @@ public readonly record struct SpellTemplate(SpellEffect Effect, int Power);
 public sealed record CombatSpell(string Name, int Cost, SpellTemplate Template, int Rank)
 {
     public CombatTargeting? Targets { get; init; }
+    public bool DoubleCast { get; init; }
+    public bool DoubleCastWhileActive { get; init; }
+    public int? SourceId { get; init; }
+    public bool RequiresGauge { get; init; }
     public int? GroupUses { get; init; }
+    public int? Uses { get; init; }
+    public int Contacts { get; init; } = 1;
+    public int RepeatUses { get; init; }
+    public int Repetitions { get; init; } = 1;
+    public Func<int, bool, bool, int>? ScaleDamage { get; init; }
 
     public static CombatSpell Learn(string name, int cost, SpellTemplate spell, IEnumerable<SpellTemplate> catalog)
     {

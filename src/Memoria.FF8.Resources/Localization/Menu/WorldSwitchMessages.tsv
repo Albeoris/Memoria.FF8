@@ -1,4 +1,8 @@
 id	en	fr	de	it	es	ja	ru
+crossworld.after-battle	Open after battle	Ouvrir après le combat	Nach dem Kampf öffnen	Apri dopo la battaglia	Abrir después del combate	戦闘後に開く	Открыть после боя
+crossworld.cancel-queue	Cancel pending switch	Annuler le changement	Vorgemerkten Wechsel abbrechen	Annulla il cambio	Cancelar cambio pendiente	切り替え予約を取り消す	Отменить отложенный переход
+crossworld.cancelled	Pending switch cancelled.	Changement annulé.	Wechsel abgebrochen.	Cambio annullato.	Cambio cancelado.	切り替え予約を取り消しました。	Отложенный переход отменён.
+crossworld.roster	Tab · Prepare FFVIII roster	Tab · Préparer l’équipe de FFVIII	Tab · FFVIII-Gruppe vorbereiten	Tab · Prepara la squadra di FFVIII	Tab · Preparar el equipo de FFVIII	Tab · FFVIIIのメンバーを準備	Tab · Подготовить состав FFVIII
 crossworld.menu	Cross-world	Mondes croisés	Weltenwechsel	Tra mondi	Entre mundos	クロスワールド	Миры
 crossworld.help	Choose a world and assign visiting characters.	Choisissez un monde et ses personnages invités.	Welt auswählen und Gastfiguren zuweisen.	Scegli un mondo e assegna i personaggi ospiti.	Elige un mundo y asigna personajes invitados.	世界とゲストキャラクターを選びます。	Выберите мир и назначьте персонажей из других игр.
 crossworld.destination	Destination	Destination	Zielwelt	Destinazione	Destino	移動先	Куда перейти

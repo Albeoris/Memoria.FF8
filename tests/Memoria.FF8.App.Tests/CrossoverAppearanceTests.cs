@@ -1,4 +1,5 @@
 using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -13,6 +14,71 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverAppearanceTests
 {
+    [Fact]
+    public void ScriptedMotionAndMissingRunClipUseTheSameSelectionAsTheHost()
+    {
+        FieldActor actor = new() { Idle = 10, Walk = 11, Run = 12, Speed = 60 };
+        Assert.Equal(CrossoverMotion.Running, Ff9FieldRenderer.Locomotion(actor, true));
+        actor.Run = 0;
+        Assert.Equal(CrossoverMotion.Walking, Ff9FieldRenderer.Locomotion(actor, true));
+        actor.Animation.Clip = actor.Idle;
+        Assert.Equal(CrossoverMotion.Standing, Ff9FieldRenderer.Locomotion(actor, true));
+        actor.Animation.Clip = actor.Walk;
+        Assert.Equal(CrossoverMotion.Walking, Ff9FieldRenderer.Locomotion(actor, false));
+    }
+
+    [Fact]
+    public void InstalledSeventhWorldLeadersPresentNinthBodiesThroughTheirOriginalTransform()
+    {
+        string? seventh = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ninth = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(seventh) && Directory.Exists(ninth), "Select installed FFVII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(seventh!);
+        using Ff7WorldResources world = Ff7WorldResources.Load(installation);
+        using Ff9Resources resources = new(ninth!);
+        int[] leaders = [0, 2, 8];
+        CombinedSessionSave saved = new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff9Payload = Ff9Session.NewGame(resources).Capture(),
+            Mappings = leaders.Select((leader, slot) => new CharacterAppearanceMapping(SessionGame.Ff7, leader, SessionGame.Ff9, slot, CharacterMappingAssociations.GuestProfile)).ToArray()
+        };
+        using CrossoverAppearance? appearance = CrossoverAppearance.Create(saved, new LaunchOptions { Ff9GameDirectory = ninth });
+        Assert.NotNull(appearance);
+        for (int model = 0; model < leaders.Length; model++)
+        {
+            Ff7WorldCharacterDescriptor descriptor = Ff7PcExecutableData.LoadWorldCharacterDescriptor(installation, model);
+            Ff7WorldModelAdapter adapter = new(descriptor, descriptor.Load(world));
+            int role = leaders[model];
+            var pose = adapter.Create(Vector3.Zero, 0, 0, 0, appearance.ForFf7Field(null), role);
+            var moving = adapter.Create(Vector3.Zero, 0, 1, 1, appearance.ForFf7Field(null), role);
+            Assert.NotEmpty(pose);
+            Assert.Equal(appearance.Sample(role, CrossoverMotion.Running, 1).Parts.Sum(part => part.Indices.Length / 3), moving.Count);
+            Assert.False(pose.Select(triangle => triangle.A.Position).SequenceEqual(moving.Select(triangle => triangle.A.Position)));
+        }
+    }
+
+    [Fact]
+    public void InstalledWorldAvatarUsesTheWorldDepthAndFogPass()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFVIII resources.");
+        using WorldAssets assets = new(path!);
+        PixelImage texture = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
+        CrossoverActorPart part = new([Vector3.Zero, new(-1, -1, 0), new(1, -1, 0)], [Vector2.Zero, Vector2.UnitX, Vector2.UnitY], [0, 1, 2], new(texture));
+        Capture capture = new() { WatchedTexture = texture };
+        WorldTerrainRenderer renderer = new(assets, 320, 240) { TriangleRenderer = capture };
+        Rendering.WorldCamera camera = new(0, 100, 40, 10, MathF.PI / 3, 500);
+        WorldRenderFrame frame = new(Vector3.Zero, 0, 0, 0, camera, assets.Skies[0], AvatarModel: assets.Squall)
+        {
+            AvatarAppearance = new([part], 1)
+        };
+        renderer.Render(frame);
+        TriangleMaterial material = Assert.Single(capture.WatchedMaterials);
+        Assert.True(material.DepthWrite);
+        Assert.Equal(camera.FarDistance, material.FogEnd);
+    }
+
     [Fact]
     public void WorldAvatarUsesTheControlledFootIdentityAndLeavesVehiclesAlone()
     {
@@ -98,6 +164,8 @@ public sealed class CrossoverAppearanceTests
         NativeBattleGraphicsResource attack = new([1, 0, 4, 0, 7, 0xA0, 11, 0xB9, 0xAA, 0xA0, 12, 0xAA, 13, 0xA2]);
         Assert.Equal(12, NativeBattleSequenceDependencies.ReadPlayerAttackPose(attack, 1));
         Assert.Equal(11, NativeBattleSequenceDependencies.ReadPlayerHeldPose(attack, 1));
+        Assert.Equal(9, NativeBattleSequenceDependencies.ReadPlayerVictoryPose(new([1, 0, 4, 0, 9, 9, 0xA2]), 1));
+        Assert.Throws<NotSupportedException>(() => NativeBattleSequenceDependencies.ReadPlayerVictoryPose(attack, 1));
         NativeBattleGraphicsResource twoWaits = new([1, 0, 4, 0, 7, 0xB9, 2, 9, 0xB9, 4, 0xA2]);
         Assert.Throws<NotSupportedException>(() => NativeBattleSequenceDependencies.ReadPlayerHeldPose(twoWaits, 1));
         NativeBattleGraphicsResource unknown = new([1, 0, 4, 0, 0xAA, 0xA2]);
@@ -143,7 +211,7 @@ public sealed class CrossoverAppearanceTests
         using GameAssets game = new(path!);
         using BattleAssets assets = new(path!);
         var commands = game.ReadNativeBattleCommandSequences();
-        CrossoverFf8Motions motions = new(commands);
+        CrossoverFf8Motions motions = new(game);
         Assert.Equal(CrossoverMotion.Attack, motions.Motion(commands[1], false));
         Assert.Equal(CrossoverMotion.Cast, motions.Motion(commands[2], false));
         Assert.Equal(CrossoverMotion.Item, motions.Motion(commands[4], false));
@@ -152,7 +220,7 @@ public sealed class CrossoverAppearanceTests
         {
             int character = (int)profile.Character;
             int weapon = assets.WeaponDefinitions.First(item => item.CharacterId == character).Id;
-            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Cast, CrossoverMotion.Item })
+            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Cast, CrossoverMotion.Item, CrossoverMotion.Victory })
             {
                 var poses = BattleLoadoutModelPreview.PrepareMotion(assets, character, 0, weapon, motion, motions);
                 Assert.NotEmpty(poses);
@@ -249,6 +317,11 @@ public sealed class CrossoverAppearanceTests
         Assert.NotNull(appearance);
         Assert.False(appearance.HasCharacter(1));
         Assert.Null(appearance.Portrait(1));
+        MenuArtworkProvider artwork = new(eighth!);
+        var savedPortrait = artwork.Read(UiImageSource.SavedPortrait(0));
+        artwork.GuestPortraits = appearance;
+        Assert.Same(savedPortrait, artwork.Read(UiImageSource.SavedPortrait(0)));
+        Assert.NotSame(savedPortrait, artwork.Read(new(UiImageKind.CharacterPortrait, 0)));
         foreach (int slot in new[] { 0, 2 })
         {
             var portrait = appearance.Portrait(slot);
@@ -342,12 +415,19 @@ public sealed class CrossoverAppearanceTests
 
     private sealed class Capture : ITriangleRenderer
     {
+        internal PixelImage? WatchedTexture { get; init; }
+        internal List<TriangleMaterial> WatchedMaterials { get; } = [];
+
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
         }
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
+            if (WatchedTexture is not null && ReferenceEquals(WatchedTexture, material.Texture))
+            {
+                WatchedMaterials.Add(material);
+            }
         }
 
         public void End()

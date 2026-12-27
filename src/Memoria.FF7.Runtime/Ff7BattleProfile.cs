@@ -2,7 +2,7 @@ using Memoria.Battle;
 
 namespace Memoria.FF7.Runtime;
 
-public static class Ff7BattleProfile
+public static partial class Ff7BattleProfile
 {
     public static ConditionMap Conditions { get; } = new(
         (Ff7NativeBattleActionResolver.Death, CombatCondition.Death),
@@ -68,7 +68,7 @@ public static class Ff7BattleProfile
 
     public static int StatusChance(int change) => Math.Clamp((change & 63) * 4 - 1, 0, 100);
 
-    public static byte StatusThreshold(int chance) => chance >= 100 ? (byte)63 : (byte)Math.Clamp((chance + 4) / 4, 0, 25);
+    public static byte StatusThreshold(int chance) => chance <= 0 ? (byte)0 : chance >= 100 ? (byte)63 : (byte)Math.Clamp((chance + 4) / 4, 0, 25);
 
     public static CombatAffinities Affinities(Ff7EquipmentEffects equipment)
     {

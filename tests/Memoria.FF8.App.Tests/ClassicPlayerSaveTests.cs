@@ -303,6 +303,9 @@ public sealed class ClassicPlayerSaveTests : IDisposable
         Match(new UiRect(261, 324, 438, 72), Find(checking, "classic-save-progress").Bounds);
         Advance(menu, 46);
         UiView blocks = Build("blocks");
+        UiImage[] portraits = Descendants(Find(blocks, "classic-save-block-1")).OfType<UiImage>().Where(image => image.Source?.Kind == UiImageKind.CharacterPortrait).ToArray();
+        Assert.Equal(menu.Entries.Single(entry => entry.Slot == 1).PartyPortraits.Count, portraits.Length);
+        Assert.All(portraits, image => Assert.True(image.Source!.Value.GetTextureIdentity().UseSavedIdentity));
         Match(new UiRect(75, 112, 810, 76), Find(blocks, "classic-save-help").Bounds);
         Match(new UiRect(60, 192, 840, 158), Find(blocks, "classic-save-block-1").Bounds);
         Match(new UiRect(60, 350, 840, 158), Find(blocks, "classic-save-block-2").Bounds);

@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Mods;
@@ -40,7 +41,7 @@ internal sealed class Ff7GuestInventory(CombinedSessionSave source, CharacterApp
     private string Item(int? id) => id is int item ? text.ItemNames[item] : Remove;
     private string Materia(int id) => id == byte.MaxValue ? "—" : installation.KernelText.MateriaNames[id];
 
-    internal override Entry[] Sections()
+    protected override Entry[] OwnerSections()
     {
         string? blocked = Menu.CanUsePlayerMenu ? null : Text("locked", "The home party menu is unavailable at this point.");
         return
@@ -50,6 +51,43 @@ internal sealed class Ff7GuestInventory(CombinedSessionSave source, CharacterApp
             Category(GuestInventorySection.Equipment, "Equipment", Equipment, unavailable: blocked),
             Category(GuestInventorySection.Materia, "Materia", MateriaSlots, unavailable: blocked)
         ];
+    }
+
+    protected override RecoveryTarget ReadTarget(int character)
+    {
+        Ff7CharacterSheetStats stats = character == Character ? Stats : new CrossoverFf7Guest(installation, Source.Ff7!, character).Stats;
+        return new(stats.HitPoints, stats.MaximumHitPoints, stats.MagicPoints, stats.MaximumMagicPoints, stats.Spirit, Menu.CanUsePlayerMenu);
+    }
+
+    protected override CombinedSessionSave Receive(CombinedSessionSave paid, Delivery[] changes)
+    {
+        Ff7SessionSave updated = paid.Ff7!;
+        foreach ((int character, FieldRecovery transfer) in changes)
+        {
+            RecoveryTarget result = transfer.Result!.Value;
+            CrossoverFf7Guest member = new(installation, updated, character);
+            updated = member.Apply(updated, result.Hp, result.Mp, 0, 0);
+        }
+        return paid with { Ff7 = updated };
+    }
+
+    protected override Entry[] RecoveryActions(RecoveryTarget target)
+    {
+        List<Entry> actions = [];
+        foreach (Ff7InventorySlot item in Menu.Progress.Inventory.Where(item => item.Quantity > 0 && Menu.SupportsFieldItem(item.ItemId)))
+        {
+            actions.Add(Treat(Item(item.ItemId), $"×{item.Quantity}", target,
+                transfer => Changed(reader.RecoverWithItem(item.ItemId, transfer), reader),
+                reader.RecoverWithItem(item.ItemId, new(target), preview: true)));
+        }
+        foreach (Ff7FieldMagicOption option in Menu.ReadFieldMagicOptions(Character).Where(option => option.CanSelectTarget))
+        {
+            int spell = option.Spell.AttackId;
+            actions.Add(Treat(installation.KernelText.SpellNames[spell], $"MP {option.Spell.Attack.CastingCost}", target,
+                transfer => Changed(reader.RecoverWithMagic(spell, transfer), reader),
+                reader.RecoverWithMagic(spell, new(target), preview: true)));
+        }
+        return actions.ToArray();
     }
 
     private Entry[] Items()

@@ -10,6 +10,10 @@ namespace Memoria.FF8.Rendering;
 /// <summary>An original FFVIII pose and its placement in the host arena's world space.</summary>
 public sealed record CrossoverFf8BattleActorVisual(BattleModel Body, BattleModel? Weapon, NativeBattleGraphicsModel Model, Matrix4x4 OriginToHost)
 {
+    // Bank switches retain the original meshes but replace both animation streams.
+    internal NativeBattleGraphicsResource? AnimationBank { get; init; }
+    internal NativeBattlePoseSource BodyPose => AnimationBank?.PoseSource ?? Body.NativePoseSource ?? throw new InvalidDataException("A visiting actor requires its original body skeleton.");
+    internal NativeBattlePoseSource WeaponPose => AnimationBank?.LinkedPoseSource ?? Weapon?.NativePoseSource ?? throw new InvalidDataException("A visiting actor requires its original linked weapon skeleton.");
     public int? HostSlot { get; init; }
     public NativeBattleModelTextureBinding? BodyTextures { get; init; }
     public NativeBattleEffectTextureState? Textures { get; init; }
@@ -32,7 +36,7 @@ public static class CrossoverFf8BattleActorRenderer
         {
             return;
         }
-        NativeBattlePoseSource pose = visual.Body.NativePoseSource ?? throw new InvalidDataException("Mixed actor shadow requires its original posed body skeleton.");
+        NativeBattlePoseSource pose = visual.BodyPose;
         NativeBattleEffectLocalBounds bounds = NativeBattlePoseMatrices.ShadowBounds5086F0(pose, NativeBattleBodyBoneMatrices.Require(model, pose));
         NativeBattleShadowGeometry geometry = NativeBattlePoseMatrices.ShadowGeometry5088A0(model, bounds, Identity, source, true);
         uint color = model.Color44 ?? throw new InvalidDataException("Mixed actor shadow requires the retained native shadow color.");
@@ -160,7 +164,7 @@ public static class CrossoverFf8BattleActorRenderer
         ImmutableArray<Vector3>.Builder skeleton = ImmutableArray.CreateBuilder<Vector3>();
         ImmutableArray<(Vector3 Start, Vector3 End)>.Builder segments = ImmutableArray.CreateBuilder<(Vector3 Start, Vector3 End)>();
         NativeBattleGraphicsModel model = visual.Model;
-        NativeBattlePoseSource source = visual.Body.NativePoseSource ?? throw new InvalidDataException("Mixed actor geometry requires the original body skeleton.");
+        NativeBattlePoseSource source = visual.BodyPose;
         NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new InvalidDataException("Mixed actor geometry requires the published native world matrix.");
         Vector3 root = Transform(visual, world, default);
         skeleton.Add(root);
@@ -252,7 +256,7 @@ public static class CrossoverFf8BattleActorRenderer
 
     public static Vector3 EffectAnchor(CrossoverFf8BattleActorVisual visual)
     {
-        NativeBattlePoseSource source = visual.Body.NativePoseSource ?? throw new InvalidDataException("Mixed actor geometry requires the original body skeleton.");
+        NativeBattlePoseSource source = visual.BodyPose;
         NativeBattleModuleAnchor anchor = NativeBattlePoseMatrices.ReadAnchor(visual.Model, source);
         return Vector3.Transform(new(anchor.X, anchor.Y, anchor.Z), visual.OriginToHost);
     }
@@ -265,7 +269,7 @@ public static class CrossoverFf8BattleActorRenderer
             throw new InvalidDataException("Actor geometry requires its native FFVIII model identity.");
         }
         NativeBattleActionMatrix world = model.GeometryWorldMatrix ?? throw new InvalidDataException("Mixed actor rendering requires the published native world matrix.");
-        NativeBattlePoseSource bodySource = visual.Body.NativePoseSource ?? throw new InvalidDataException("Mixed actor rendering requires the original body skeleton.");
+        NativeBattlePoseSource bodySource = visual.BodyPose;
         ImmutableArray<NativeBattleActionMatrix> bodyBones = NativeBattleBodyBoneMatrices.Require(model, bodySource).Select(bone => NativeBattleGfMatrices.Compose56C2F0(world, bone)).ToImmutableArray();
         uint bodyMask = model.SequenceState?.MeshMask124 ?? throw new InvalidDataException("Mixed actor rendering requires the native object mask.");
         IReadOnlyList<BattleMesh> bodyMeshes = ReadMeshes(visual.Body);
@@ -291,7 +295,7 @@ public static class CrossoverFf8BattleActorRenderer
         }
         if (weapon is not null && !sharedSkeleton && !visual.SuppressEquipment && (visual.DetachedWeapon is not null || (model.Flags0 & 0x200) == 0))
         {
-            NativeBattlePoseSource weaponSource = weapon.NativePoseSource ?? throw new InvalidDataException("Mixed actor rendering requires the original linked weapon skeleton.");
+            NativeBattlePoseSource weaponSource = visual.WeaponPose;
             ImmutableArray<NativeBattleActionMatrix> weaponBones = visual.DetachedWeapon is { } detached ? Enumerable.Repeat(detached, weaponSource.BoneCount).ToImmutableArray() : NativeBattlePoseMatrices.LinkedGeometryMatrices502D40(model, weaponSource, Identity);
             foreach (BattleMesh mesh in weaponMeshes)
             {

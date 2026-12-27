@@ -5,6 +5,20 @@ using Memoria.Unity.Formats;
 
 namespace Memoria.FF9.Runtime;
 
+public sealed partial class FieldActor
+{
+    internal int AutomaticMotion(bool moving)
+    {
+        if (!moving || Walk <= 0)
+        {
+            return Idle;
+        }
+        return Speed >= 60 && Run > 0 ? Run : Walk;
+    }
+
+    public int CurrentMotion(bool moving) => Animation.Clip >= 0 ? Animation.Clip : AutomaticMotion(moving);
+}
+
 public sealed record FieldActorPose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World)
 {
     internal static Vector3 ModelScale(FieldActor actor) => new Vector3(-(sbyte)actor.Scale.X, (sbyte)actor.Scale.Y, (sbyte)actor.Scale.Z) / 64f;
@@ -154,19 +168,10 @@ public sealed class FieldActorPoses
     private static Matrix4x4[] Sample(Ff9Resources resources, FieldResources field, UnityModel model, FieldActor actor, int frame, int anchor, bool moving)
     {
         FieldAnimationState animation = actor.Animation;
-        int clipId = animation.Clip;
-        if (clipId < 0)
+        int clipId = actor.CurrentMotion(moving);
+        if (animation.Clip < 0 && clipId <= 0)
         {
-            clipId = actor.Idle;
-            if (moving && actor.Walk > 0)
-            {
-                clipId = actor.Speed >= 60 && actor.Run > 0 ? actor.Run : actor.Walk;
-            }
-
-            if (clipId <= 0)
-            {
-                return model.Transforms(anchor: anchor);
-            }
+            return model.Transforms(anchor: anchor);
         }
 
         UnityAnimationClip clip = field.Motions?.Read(clipId) ?? resources.ReadAnimation(clipId);

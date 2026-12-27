@@ -10,7 +10,11 @@ public sealed partial class BattleSession
     public int GetMagicStockCapacity(string actorId, int spellId)
     {
         BattleCombatant actor = GetActor(actorId);
-        if (magicVitals is not null && actor.MagicRecordId is int row)
+        if (actor.MagicPoints is not null)
+        {
+            return 0;
+        }
+        if (magicVitals is not null && actor.LoadoutRow is int row)
         {
             return magicVitals.RemainingMagicStock(row, spellId);
         }
@@ -38,7 +42,7 @@ public sealed partial class BattleSession
 
     public int? GetMagicJunctionOwner(string actorId, int spellId)
     {
-        if (magicVitals is null)
+        if (magicVitals is null || GetActor(actorId).LoadoutRow is not int owner)
         {
             return null;
         }
@@ -46,8 +50,7 @@ public sealed partial class BattleSession
         {
             return MagicJunctionPolicy.GetOwner(magicVitals, spellId);
         }
-        int? row = GetActor(actorId).MagicRecordId;
-        return row is int owner && Enumerable.Range(0, 19).Any(slot => magicVitals.Records[owner].Junction.MagicJunctions[slot] == spellId && magicVitals.JunctionMagicSlotAvailable(owner, slot)) ? owner : null;
+        return Enumerable.Range(0, 19).Any(slot => magicVitals.Records[owner].Junction.MagicJunctions[slot] == spellId && magicVitals.JunctionMagicSlotAvailable(owner, slot)) ? owner : null;
     }
 
     private void InitializeBattleMagic(NativeCharacterVitals? source, bool newEncounter, bool alreadyOwned = false)

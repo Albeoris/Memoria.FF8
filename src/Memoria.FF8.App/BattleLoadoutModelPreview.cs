@@ -85,6 +85,11 @@ internal sealed class BattleLoadoutModelPreview
         var inputs = new NativeBattleSequenceInputs(0, 0);
         model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
         byte? clip = motions.Clip(resource, motion);
+        if (motion == CrossoverMotion.Victory)
+        {
+            (resource, clip) = motions.Victory(resources, character, costume, weaponId);
+            source = resource.PoseSource ?? throw new InvalidDataException("The selected victory animation bank has no body pose.");
+        }
         if (clip is byte selected && (selected >= resource.AnimationFrames.Length || resource.AnimationFrames[selected] == 0 || independentWeapon && selected >= resource.LinkedAnimationFrames.Length))
         {
             throw new InvalidDataException($"The selected player motion has no body or weapon clip {selected}.");
@@ -120,7 +125,7 @@ internal sealed class BattleLoadoutModelPreview
                 model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
             }
             model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, source) };
-            frames[frame] = new(body, weapon, model, placement);
+            frames[frame] = new(body, weapon, model, placement) { AnimationBank = resource };
         }
         return frames;
     }

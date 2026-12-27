@@ -37,7 +37,7 @@ public sealed class GuestInventoryTests
         internal override string Summary => "Summary";
         internal int Charges { get; private set; }
 
-        internal override Entry[] Sections()
+        protected override Entry[] OwnerSections()
         {
             return [Category(GuestInventorySection.Items, "Items", () =>
             [

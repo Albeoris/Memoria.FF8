@@ -10,6 +10,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
+    private readonly WorldSwitchRequest<Ff7Session> deferredSwitch = new();
     private MenuController? debugRoom;
     private bool debugPointerPressed;
 
@@ -55,11 +56,13 @@ internal sealed partial class Ff7Scene
 
         if (WorldSwitchRequested is not null)
         {
-            menu.ConnectWorldSwitch(
+            deferredSwitch.Connect(menu, () => Session?.Battle != null ? Session : null,
                 () => CanSwitchWorld ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
-                RequestWorldSwitch,
-                () => DebugText("crossworld.menu", "Cross-world"),
-                () => DebugText("crossworld.help", "Choose a world and assign visiting characters."));
+                RequestWorldSwitch, notice =>
+                {
+                    EndDebugRoomPresentation();
+                    ShowNotice(notice, 4);
+                }, DebugText);
         }
         if (PerformanceTraceRequested is not null)
         {

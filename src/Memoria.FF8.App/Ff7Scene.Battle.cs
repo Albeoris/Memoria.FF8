@@ -460,7 +460,7 @@ internal sealed partial class Ff7Scene
                 {
                     submitted = pending.Command == current.Command && battle.SubmitDoubleCommand(owner, current.Command, pending.First, new(current.Argument, mask, useAll));
                 }
-                else if (battle.CanUseDoubleCommand(owner, current.Command))
+                else if (battle.CanUseDoubleCommand(owner, current.Command, current.Argument))
                 {
                     Ff7BattleSelection first = new(current.Argument, mask, useAll);
                     IReadOnlyList<Ff7BattleCommandOption> choices = battle.SecondCommandOptions(owner, current.Command, first);
@@ -495,7 +495,7 @@ internal sealed partial class Ff7Scene
             return;
         }
         BattleMenuView menu = ReadBattleMenu(battle, owner);
-        if (firstBattleSelection is { } firstChoice && (semanticInput.Cancel || !battle.CanUseDoubleCommand(owner, firstChoice.Command) || !battle.PlayerMenuCommands(owner).Any(option => option.Command == firstChoice.Command && option.Argument == firstChoice.First.Argument && (option.ValidTargets & firstChoice.First.Targets) != 0)))
+        if (firstBattleSelection is { } firstChoice && (semanticInput.Cancel || !battle.CanUseDoubleCommand(owner, firstChoice.Command, firstChoice.First.Argument) || !battle.PlayerMenuCommands(owner).Any(option => option.Command == firstChoice.Command && option.Argument == firstChoice.First.Argument && (option.ValidTargets & firstChoice.First.Targets) != 0)))
         {
             highlightedBattleArgument = firstChoice.First.Argument;
             firstBattleSelection = null;

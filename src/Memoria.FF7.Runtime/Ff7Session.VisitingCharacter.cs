@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Memoria.Battle;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
@@ -19,11 +20,56 @@ public sealed partial class Ff7Session
             materia = reader.materiaRecords;
             modifiers = reader.executable.NativeMateriaStatModifiers;
             Character = Project(source, identity);
+            LimitGauge = Character.NativeRecord[15];
             Stats = reader.ProjectCharacterSheet(Character, identity);
             Spells = Ff7NativeBattleSpells.Read(Character, kernel);
         }
 
         public Ff7CharacterState Character { get; }
+        public byte LimitGauge { get; private set; }
+
+        public CombatGaugeRules? LimitRules()
+        {
+            if (Stats.LimitTechniques.Count == 0)
+            {
+                return null;
+            }
+            int divisor = Ff7NativeBattleLimits.ReadGaugeDivisor(Character, kernel);
+            byte status = Character.NativeRecord[31];
+            return new CombatGaugeRules(Measure(LimitGauge), ReceiveHit, (gauge, _) => gauge, gauge => gauge.Value, _ => default);
+
+            static CombatGauge Measure(byte amount) => new(amount, Ff7NativeBattleLimits.IsReady(amount));
+
+            CombatGauge ReceiveHit(CombatGauge gauge, CombatCondition conditions, int damage, int maximumHp, Func<int> randomWord)
+            {
+                return Measure(Ff7NativeBattleLimits.GainFromEnemyDamage(gauge.Value, damage, checked((uint)maximumHp), status, divisor));
+            }
+        }
+
+        public void TakeEnemyHit(int damage, int maximumHp)
+        {
+            if (Stats.LimitTechniques.Count > 0)
+            {
+                int divisor = Ff7NativeBattleLimits.ReadGaugeDivisor(Character, kernel);
+                LimitGauge = Ff7NativeBattleLimits.GainFromEnemyDamage(LimitGauge, damage, checked((uint)maximumHp), Character.NativeRecord[31], divisor);
+            }
+        }
+
+        public void KnockOut()
+        {
+            LimitGauge = 0;
+        }
+
+        public bool SpendLimit()
+        {
+            if (!Ff7NativeBattleLimits.IsReady(LimitGauge))
+            {
+                return false;
+            }
+            LimitGauge = Ff7NativeBattleLimits.Consume(LimitGauge);
+            return true;
+        }
+
         public int WeaponModel => Ff7BattleSession.WeaponModelSelector(Character, kernel) & 15;
         public int AttackAnimation => Ff7BattleSession.PlayerAttackAnimation(Character, kernel);
         public Ff7CharacterSheetStats Stats { get; }
@@ -49,7 +95,7 @@ public sealed partial class Ff7Session
             return projected.Characters.Single(character => character.Id == identity);
         }
 
-        public Ff7Progress Settle(Ff7Progress destination, int hp, int mp, int experience, int abilityPoints)
+        public Ff7Progress Settle(Ff7Progress destination, int hp, int mp, int experience, int abilityPoints, CombatGauge? gauge = null)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(experience);
             ArgumentOutOfRangeException.ThrowIfNegative(abilityPoints);
@@ -64,6 +110,7 @@ public sealed partial class Ff7Session
             }
 
             byte[] record = Character.NativeRecord.ToArray();
+            record[15] = hp == 0 ? (byte)0 : gauge?.Value ?? LimitGauge;
             BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), (ushort)hp);
             BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(48), (ushort)mp);
             Ff7CharacterState updated = Character with { NativeRecord = record, HitPoints = hp, MagicPoints = mp };

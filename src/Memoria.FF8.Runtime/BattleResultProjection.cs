@@ -73,6 +73,10 @@ public static partial class BattleResultProjection
         foreach (BattlePartyResult member in result.Party)
         {
             BattleCombatantDefinition? actor = admittedBattle?.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.MagicRecordId == member.Row) ?? admittedBattle?.PartyReplacementCandidates.GetValueOrDefault(member.Row);
+            if (member.GaugeAfter.HasValue && actor?.GaugeRules is null)
+            {
+                throw new InvalidDataException("A gauge result requires a participant with matching rules.");
+            }
             if (actor?.MagicPoints is { } pool)
             {
                 if (member.MagicPointsAfter is not int remaining || (uint)remaining > pool.Maximum || member.HitPointsAfter > actor.MaximumHp)

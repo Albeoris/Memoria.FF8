@@ -17,6 +17,7 @@ public sealed partial class Ff9Battle
     {
         if (!actor.Alive)
         {
+            actor.Guest?.KnockedOut?.Invoke();
             InterruptOrders(actor);
             RemoveReady(actor);
         }

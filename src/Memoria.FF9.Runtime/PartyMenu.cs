@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
@@ -298,6 +299,11 @@ public sealed partial class PartyMenu
 
     private static ItemEffect? ApplicableItem(int id, PartyCatalog catalog, PartyMember member)
     {
+        return ApplicableItem(id, catalog, FieldMagic.ReadTarget(member), member.Status);
+    }
+
+    private static ItemEffect? ApplicableItem(int id, PartyCatalog catalog, RecoveryTarget target, int status)
+    {
         int index = id - (catalog.Items.Length - catalog.ItemEffects.Length);
         if ((uint)index >= catalog.ItemEffects.Length || (catalog.Items[id].Type & 1) == 0)
         {
@@ -306,14 +312,26 @@ public sealed partial class PartyMenu
         ItemEffect effect = catalog.ItemEffects[index];
         bool applicable = effect.Program switch
         {
-            69 => FieldMagic.CanRecover(member) && member.Hp < member.MaxHp,
-            70 => FieldMagic.CanRecover(member) && member.Mp < member.MaxMp,
-            71 => FieldMagic.CanRecover(member) && (member.Hp < member.MaxHp || member.Mp < member.MaxMp),
-            72 => FieldMagic.CanRevive(member),
-            62 or 73 => (member.Status & (int)effect.Status) != 0,
+            69 => target.MissingHp && effect.Power > 0,
+            70 => target.MissingMp && effect.Power > 0,
+            71 => target.MissingHp || target.MissingMp,
+            72 => target.CanRevive,
+            62 or 73 => (status & (int)effect.Status) != 0,
             _ => false
         };
         return applicable ? effect : null;
+    }
+
+    private static (int Hp, int Mp) Recovery(ItemEffect effect, GameProgress progress, RecoveryTarget target)
+    {
+        return effect.Program switch
+        {
+            69 => (Math.Min(target.MaxHp, target.Hp + 10 * effect.Power), target.Mp),
+            70 => (target.Hp, Math.Min(target.MaxMp, target.Mp + 10 * effect.Power)),
+            71 => (target.MaxHp, target.MaxMp),
+            72 => (Math.Min(target.MaxHp, 1 + progress.Random.Byte() % 10), target.Mp),
+            _ => throw new InvalidOperationException("The selected item does not restore HP or MP.")
+        };
     }
 
     private static bool UseItem(int id, PartyCatalog catalog, GameProgress progress, PartyMember member)
@@ -322,25 +340,15 @@ public sealed partial class PartyMenu
         {
             return false;
         }
-        switch (effect.Program)
+        if (effect.Program is 62 or 73)
         {
-            case 69:
-                progress.Party.SetFieldVitals(member.Slot, hp: member.Hp + 10 * effect.Power);
-                return true;
-            case 70:
-                progress.Party.SetFieldVitals(member.Slot, mp: member.Mp + 10 * effect.Power);
-                return true;
-            case 71:
-                progress.Party.SetFieldVitals(member.Slot, hp: member.MaxHp, mp: member.MaxMp);
-                return true;
-            case 72:
-                progress.Party.SetFieldVitals(member.Slot, hp: 1 + progress.Random.Byte() % 10);
-                return true;
-            case 62 or 73:
-                progress.Party.SetFieldVitals(member.Slot, clearStatus: (int)effect.Status);
-                return true;
-            default:
-                return false;
+            progress.Party.SetFieldVitals(member.Slot, clearStatus: (int)effect.Status);
         }
+        else
+        {
+            (int hp, int mp) = Recovery(effect, progress, FieldMagic.ReadTarget(member));
+            progress.Party.SetFieldVitals(member.Slot, hp, mp);
+        }
+        return true;
     }
 }

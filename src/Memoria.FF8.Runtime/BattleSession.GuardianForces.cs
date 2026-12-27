@@ -269,7 +269,7 @@ public sealed partial class BattleSession
 
     private void CompleteGuardianForceAffinity(BattleCombatant actor, BattleActionPresentation command)
     {
-        if (command.GuardianFormInvocation is { Mode: GuardianFormInvocationMode.FinisherWithoutEntry } || !actor.IsPlayer || !guardianForces.Values.Any(gf => gf.Acquired))
+        if (command.GuardianFormInvocation is { Mode: GuardianFormInvocationMode.FinisherWithoutEntry } || actor.MagicPoints is not null || !actor.IsPlayer || !guardianForces.Values.Any(gf => gf.Acquired))
         {
             return;
         }

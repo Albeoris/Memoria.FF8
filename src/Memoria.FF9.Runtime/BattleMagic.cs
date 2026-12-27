@@ -64,7 +64,7 @@ public sealed partial class Ff9Battle
                     return null;
                 }
                 int baseHp = ability.Program == 17 ? target.MaxHp : target.Hp;
-                int amount = Math.Min(9999, baseHp * Math.Min(100, percent) / 100);
+                int amount = Math.Min(HitPointLimit(absorbed), baseHp * Math.Min(100, percent) / 100);
                 return absorbed ? -amount : amount;
             }
             case 19:
@@ -506,7 +506,7 @@ public sealed partial class Ff9Battle
             mpDamage = mana;
             return 0;
         }
-        int amount = CapMagicDamage(raw);
+        int amount = CapMagicDamage(raw, recovery);
         if (drain)
         {
             // Unlike Osmose, Drain applies the rolled amount independently

@@ -2,7 +2,7 @@ using Memoria.Battle;
 
 namespace Memoria.FF9.Runtime;
 
-public static class Ff9BattleProfile
+public static partial class Ff9BattleProfile
 {
     public static ConditionMap Conditions { get; } = new(
         ((uint)BattleCondition.Petrify, CombatCondition.Petrify),

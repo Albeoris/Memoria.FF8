@@ -127,10 +127,17 @@ public sealed partial class Ff9Battle
         {
             return [GuestMagic, 0];
         }
-        int menu = actor.Member!.MenuType;
-        int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[menu] : _catalog.Menus[menu];
-        return commands.AsSpan(0, _catalog.Menus[menu].Length);
+        return ActiveCommands(_catalog, actor.Member!, actor.Has(BattleCondition.Trance));
     }
+
+    internal static ReadOnlySpan<int> ActiveCommands(PartyCatalog catalog, PartyMember member, bool trance)
+    {
+        int menu = member.MenuType;
+        int[] commands = trance ? catalog.TranceMenus[menu] : catalog.Menus[menu];
+        return commands.AsSpan(0, catalog.Menus[menu].Length);
+    }
+
+    public static bool DoubleCast(int commandId) => commandId is 21 or 23;
 
     private void OpenChoices(BattleUnit actor)
     {
@@ -403,7 +410,7 @@ public sealed partial class Ff9Battle
     private void CommitTarget(BattleUnit actor, int ability, int command)
     {
         Command action = new(SelectedAction, actor.Slot, TargetMask(ability, _group), ability, command);
-        if (SelectedAction == BattleActionKind.Spell && command is 21 or 23 && !_firstCast.HasValue)
+        if (SelectedAction == BattleActionKind.Spell && DoubleCast(command) && !_firstCast.HasValue)
         {
             if (_choices.Count > 0)
             {
@@ -494,7 +501,7 @@ public sealed partial class Ff9Battle
             for (int i = 0; i < guest.Spells.Count; i++)
             {
                 BattleGuestCommand spell = guest.Spells[i];
-                if (showUnavailable || CanCastGuest(actor, spell))
+                if (showUnavailable ? spell.Visible?.Invoke() != false : CanCastGuest(actor, spell))
                 {
                     int cost = spell.CompletionHpCost?.Invoke(actor.MaxHp) ?? spell.Cost;
                     yield return new BattleChoice(BattleActionKind.Spell, GuestMagic, first + i, cost, spell.Stock?.Invoke() ?? 0) { Guest = spell };

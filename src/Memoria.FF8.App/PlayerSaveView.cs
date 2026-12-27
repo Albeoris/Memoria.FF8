@@ -327,7 +327,7 @@ internal sealed partial class PlayerSaveView : UiElement
             }
             for (int member = 0; member < portraitCount; member++)
             {
-                portraits.Children.Add(new UiImage { GridRow = member / columns, GridColumn = member % columns, Source = new UiImageSource(UiImageKind.CharacterPortrait, entry.PartyPortraits[member]) });
+                portraits.Children.Add(new UiImage { GridRow = member / columns, GridColumn = member % columns, Source = UiImageSource.SavedPortrait(entry.PartyPortraits[member]) });
             }
             metadata.Children.Add(portraits);
             block.Children.Add(metadata);

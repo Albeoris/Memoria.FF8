@@ -34,13 +34,17 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
     public bool IgnoreDefense { get; init; }
     public int TargetLevelMultiple { get; init; }
     public Func<int, int, int>? MagicDamage { get; init; }
+    /// <summary>Upper bound for HP damage to one target at this contact. Null uses the host's normal limit.</summary>
+    public int? DamageLimit { get; init; }
     public BattleCondition RequiredCondition { get; init; }
     public BattleCondition ConsumedCondition { get; init; }
     public bool ChangesStats { get; init; }
     public Func<bool>? Available { get; init; }
+    public Func<bool>? Visible { get; init; }
     public Func<int, int>? CompletionHpCost { get; init; }
     public Func<bool, BattleGuestLinks>? ActivateLinks { get; init; }
     public BattleGuestCharge? Charge { get; init; }
+    public Func<Func<int>, BattleGuestCommand>? SelectContact { get; init; }
     public Action? Completed { get; init; }
     public Action? DefeatedTarget { get; init; }
     public IReadOnlyList<BattleGuestCommand> FollowUps { get; init; } = [];
@@ -53,6 +57,8 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
 public sealed record BattleGuest(string Name, PartyMember Stats, IReadOnlyList<BattleGuestCommand> Spells)
 {
     public BattleGuestCommand? WeaponCommand { get; init; }
+    public Action<int, int>? EnemyDamage { get; init; }
+    public Action? KnockedOut { get; init; }
     public BattleElementDefense Elements { get; init; } = new(0, 0, 0, 0);
     public Func<int, BattleCondition, int?>? ElementPercent { get; init; }
     public byte WeaponElements { get; init; }
@@ -180,7 +186,7 @@ public sealed partial class Ff9Battle
 
     private bool CanCastGuest(BattleUnit actor, BattleGuestCommand spell)
     {
-        return spell.UnavailableReason == null && actor.Mp >= spell.Cost && spell.Stock?.Invoke() is not <= 0 && spell.Available?.Invoke() != false &&
+        return spell.UnavailableReason == null && actor.Mp >= spell.Cost && spell.Visible?.Invoke() != false && spell.Stock?.Invoke() is not <= 0 && spell.Available?.Invoke() != false &&
             (spell.RequiredCondition == 0 || actor.Has(spell.RequiredCondition)) &&
             (spell.Charge == null || _charging == null) &&
             ((spell.Attack.Category & 2) == 0 || !actor.Has(BattleCondition.Silence) && !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic));
@@ -214,14 +220,15 @@ public sealed partial class Ff9Battle
             }
         }
         BattleGuestLinks links = spell.ActivateLinks?.Invoke(grouped) ?? new();
-        _guestCast = new GuestCast(actor.Slot, spell, targets, links);
+        BattleGuestCommand selected = spell.SelectContact?.Invoke(() => _random.Byte()) ?? spell;
+        _guestCast = new GuestCast(actor.Slot, spell, targets, links) { Current = selected };
         for (int cast = 0; cast < links.Casts; cast++)
         {
-            for (int i = cast == 0 ? 1 : 0; i < spell.Contacts; i++)
+            for (int i = cast == 0 ? 1 : 0; i < selected.Contacts; i++)
             {
-                _guestCast.Pending.Enqueue(spell);
+                _guestCast.Pending.Enqueue(selected);
             }
-            foreach (BattleGuestCommand step in spell.FollowUps)
+            foreach (BattleGuestCommand step in selected.FollowUps)
             {
                 for (int i = 0; i < step.Contacts; i++)
                 {

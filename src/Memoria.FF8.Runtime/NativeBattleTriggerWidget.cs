@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Memoria.FF8.Runtime;
 
 /// <summary>4BA560's single registered widget6; contact timing and post-contact close states remain distinct.</summary>
-public sealed record NativeBattleTriggerWidget(BattleModelOwner Actor, [property: JsonRequired] BattleNativeRenzokukenBlock Block, [property: JsonRequired] BattleNativeRenzokukenInputState Input, [property: JsonRequired] bool Visible, [property: JsonRequired] bool PendingTrigger, [property: JsonRequired] byte ClosingPhase, [property: JsonRequired] short ClosingRemaining, [property: JsonRequired] sbyte PreviousMenu957, [property: JsonRequired] sbyte? PreviousMenu955)
+public sealed record NativeBattleTriggerWidget([property: JsonConverter(typeof(BattleModelOwnerConverter))] BattleModelOwner Actor, [property: JsonRequired] BattleNativeRenzokukenBlock Block, [property: JsonRequired] BattleNativeRenzokukenInputState Input, [property: JsonRequired] bool Visible, [property: JsonRequired] bool PendingTrigger, [property: JsonRequired] byte ClosingPhase, [property: JsonRequired] short ClosingRemaining, [property: JsonRequired] sbyte PreviousMenu957, [property: JsonRequired] sbyte? PreviousMenu955)
 {
     public byte? SourceSequence { get; init; }
     public int? SourceAbOffset { get; init; }
@@ -51,7 +51,7 @@ public sealed record NativeBattleTriggerWidgetStep(NativeBattleTriggerWidget Wid
     public byte? VibrationPattern { get; init; }
     public byte? AdditionalVibrationPattern { get; init; }
 }
-public sealed record NativeBattleTriggerReceipt(BattleModelOwner Actor, [property: JsonRequired] short ContactIndex, [property: JsonRequired] short TotalContacts, [property: JsonRequired] short Timing, [property: JsonRequired] short WordD96)
+public sealed record NativeBattleTriggerReceipt([property: JsonConverter(typeof(BattleModelOwnerConverter))] BattleModelOwner Actor, [property: JsonRequired] short ContactIndex, [property: JsonRequired] short TotalContacts, [property: JsonRequired] short Timing, [property: JsonRequired] short WordD96)
 {
     public void Validate(BattleModelRoster roster)
     {

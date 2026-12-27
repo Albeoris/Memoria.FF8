@@ -1,6 +1,26 @@
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
+
 namespace Memoria.FF8.Runtime;
 
-public readonly record struct FieldRecoveryVitals(ushort Hp, ushort Maximum, ushort Status);
+public readonly record struct FieldRecoveryVitals(ushort Hp, ushort Maximum, ushort Status)
+{
+    internal static FieldRecoveryVitals From(RecoveryTarget target)
+    {
+        ushort status = (ushort)(Ff8BattleProfile.Conditions.Write(target.Conditions) & 0x7E);
+        if (target.Hp == 0)
+        {
+            status |= 1;
+        }
+        return new(checked((ushort)target.Hp), checked((ushort)target.MaxHp), status);
+    }
+
+    internal bool Stage(FieldRecovery transfer, int hp, int status)
+    {
+        CombatCondition clear = Ff8BattleProfile.Conditions.Read((ulong)(Status & ~status & 0x7E));
+        return transfer.Stage(hp, clear: clear);
+    }
+}
 
 public interface IFieldRecoveryTargets
 {
@@ -265,32 +285,11 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         int hp = alternate?.Hp ?? target.HitPoints.Minimum;
         int maximum = alternate?.Maximum ?? vitals.GetMagicMaximumHitPoints(row);
         ushort status = alternate?.Status ?? target.Status;
-        if (Type is 0 or 21)
+        if (Recovery(vitals, itemId, hp, maximum, status) is not { } recovery)
         {
-            //4FC1F0: Zombie rejects ordinary recovery; KO suppresses HP recovery.
-            bool zombie = (status & 0x40) != 0 && (StatusMask & 0x40) == 0;
-            if (zombie && Type == 0)
-            {
-                return (vitals, economy, false);
-            }
-            hp = Math.Clamp(hp + ((status & 1) == 0 && !zombie ? Power * 50 : 0), 0, maximum);
-            status = (ushort)(RecomputeStatus(hp, maximum, status) & ~StatusMask);
+            return (vitals, economy, false);
         }
-        else
-        {
-            //4F93E4 and4FC350 accept only KO, then restore partial or full HP.
-            if ((status & 1) == 0)
-            {
-                return (vitals, economy, false);
-            }
-            hp = Type == 1 ? maximum / vitals.Definitions.FieldItemRevivalDivisor : maximum;
-            if (Type == 1 && vitals.Definitions.Revival?.Items == true)
-            {
-                byte percent = vitals.Definitions.RevivalItems?.GetValueOrDefault(itemId, Power) ?? Power;
-                hp = RevivalParameters.Restore(maximum, percent, vitals.Definitions.FieldItemRevivalDivisor);
-            }
-            status = RecomputeStatus(hp, maximum, status);
-        }
+        (hp, status) = recovery;
         if (alternate.HasValue)
         {
             return context!.OtherTargets!.Stage(row, checked((ushort)hp), status) ? (vitals, Consume(economy, slot), true) : (vitals, economy, false);
@@ -305,6 +304,79 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         NativeItemStock stock = inventory.Items[slot];
         inventory.Items[slot] = stock.Count == 1 ? new NativeItemStock(0, 0) : stock with { Count = (byte)(stock.Count - 1) };
         return (next, inventory, true);
+    }
+
+    public bool CanRecover(int itemId, NativeCharacterVitals vitals, NativeInputConfiguration input, RecoveryTarget target, bool all = false)
+    {
+        return target.Available && StageRecovery(itemId, vitals, input, new FieldRecovery(target), all);
+    }
+
+    private bool StageRecovery(int itemId, NativeCharacterVitals vitals, NativeInputConfiguration input, FieldRecovery transfer, bool all)
+    {
+        if (!SupportsRecovery || ((TargetFlags & 8) != 0) != all || !transfer.Target.Available || itemId is <= 0 or > 255 ||
+            input.CommandSeals.HasFlag(NativeCommandSeal.Item) || IsResurrectionItem && input.CommandSeals.HasFlag(NativeCommandSeal.Resurrection))
+        {
+            return false;
+        }
+        FieldRecoveryVitals state = FieldRecoveryVitals.From(transfer.Target);
+        return Recovery(vitals, itemId, state.Hp, state.Maximum, state.Status) is { } effect && state.Stage(transfer, effect.Hp, effect.Status);
+    }
+
+    public NativeEconomy Recover(int itemId, NativeCharacterVitals vitals, NativeEconomy economy, NativeInputConfiguration input, FieldRecovery transfer)
+    {
+        return Recover(itemId, vitals, economy, input, [transfer]);
+    }
+
+    public NativeEconomy Recover(int itemId, NativeCharacterVitals vitals, NativeEconomy economy, NativeInputConfiguration input, IReadOnlyList<FieldRecovery> transfers)
+    {
+        vitals.Validate();
+        economy.Validate();
+        if (vitals.InitOutSha256 != economy.InitOutSha256)
+        {
+            throw new InvalidDataException("Field recovery requires matching saved owners.");
+        }
+        int slot = Array.FindIndex(economy.Items, stock => stock.ItemId == itemId && stock.Count > 0);
+        if (slot < 0 || !FieldRecovery.IsFreshGroup(transfers))
+        {
+            return economy;
+        }
+        bool applied = false;
+        foreach (FieldRecovery transfer in transfers)
+        {
+            applied |= StageRecovery(itemId, vitals, input, transfer, transfers.Count > 1);
+        }
+        return applied ? Consume(economy, slot) : economy;
+    }
+
+    private (int Hp, ushort Status)? Recovery(NativeCharacterVitals vitals, int itemId, int hp, int maximum, ushort status)
+    {
+        if (Type is 0 or 21)
+        {
+            //4FC1F0: Zombie rejects ordinary recovery; KO suppresses HP recovery.
+            bool zombie = (status & 0x40) != 0 && (StatusMask & 0x40) == 0;
+            if (zombie && Type == 0)
+            {
+                return null;
+            }
+            hp = Math.Clamp(hp + ((status & 1) == 0 && !zombie ? Power * 50 : 0), 0, maximum);
+            status = (ushort)(RecomputeStatus(hp, maximum, status) & ~StatusMask);
+        }
+        else
+        {
+            //4F93E4 and4FC350 accept only KO, then restore partial or full HP.
+            if ((status & 1) == 0)
+            {
+                return null;
+            }
+            hp = Type == 1 ? maximum / vitals.Definitions.FieldItemRevivalDivisor : maximum;
+            if (Type == 1 && vitals.Definitions.Revival?.Items == true)
+            {
+                byte percent = vitals.Definitions.RevivalItems?.GetValueOrDefault(itemId, Power) ?? Power;
+                hp = RevivalParameters.Restore(maximum, percent, vitals.Definitions.FieldItemRevivalDivisor);
+            }
+            status = RecomputeStatus(hp, maximum, status);
+        }
+        return (hp, status);
     }
 
     private (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) UseGuardianForce(NativeCharacterVitals vitals, NativeEconomy economy, int itemId, int id, int? forgottenAbility)

@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF7.Resources;
 
 namespace Memoria.FF7.Runtime;
@@ -28,6 +29,29 @@ public sealed partial class Ff7Session
                 Menu.Dispose();
                 throw;
             }
+        }
+
+        public bool RecoverWithItem(int item, FieldRecovery transfer, bool preview = false)
+        {
+            return Menu.CanUsePlayerMenu && Apply(Ff7NativeFieldRecovery.RecoverWithItem(Menu.Progress, item, Menu.FieldRecoveryKernel, transfer), preview);
+        }
+
+        public bool RecoverWithMagic(int spell, FieldRecovery transfer, bool preview = false)
+        {
+            return Menu.CanUsePlayerMenu && Apply(Ff7NativeFieldRecovery.RecoverWithMagic(Menu.Progress, Menu.Progress.Party[0], spell, Menu.FieldRecoveryKernel, Menu.executable.NativeMateriaStatModifiers, transfer), preview);
+        }
+
+        private bool Apply(Ff7Progress? change, bool preview)
+        {
+            if (change is null)
+            {
+                return false;
+            }
+            if (!preview)
+            {
+                Menu.Progress = change;
+            }
+            return true;
         }
 
         public Ff7SessionSave Capture()

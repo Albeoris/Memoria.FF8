@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -60,6 +63,23 @@ public sealed class CrossoverFf9HostTests
     }
 
     [Fact]
+    public void OriginalTargetsKeepTheSelectionPoolAndContactPolicyAcrossHosts()
+    {
+        CombatTargeting self = Ff8BattleProfile.Targets(0x18);
+        CombatTargeting everyone = Ff8BattleProfile.Targets(0x20);
+        CombatTargeting random = Ff8BattleProfile.Targets(0x42);
+        Assert.Equal(TargetScope.Self, self.Scope);
+        Assert.Equal(TargetScope.Everyone, everyone.Scope);
+        Assert.Equal(TargetScope.Random, random.Scope);
+        Assert.Equal(13u, Ff9BattleProfile.Targets(self) & 15);
+        Assert.Equal(12u, Ff9BattleProfile.Targets(everyone) & 15);
+        Assert.Equal(8u, Ff9BattleProfile.Targets(random) & 15);
+        Assert.Equal(0x10, CrossoverBattleAbilityRules.HostTargetFlags(0x18));
+        Assert.Equal(4, CrossoverBattleAbilityRules.HostTargetFlags(0x20));
+        Assert.Equal(0x16, CrossoverBattleAbilityRules.HostTargetFlags(0x42));
+    }
+
+    [Fact]
     public void LinkedCastsRespectNativePriorityAndRecoveryBounds()
     {
         Assert.Equal(60, Ff7NativeBattleDamage.LinkedDamage(100, true, true, false, 2));
@@ -71,6 +91,71 @@ public sealed class CrossoverFf9HostTests
         Assert.Equal(2, Ff7BattleSession.ContactCount(Ff7BattleCommand.DoubleCut, null));
         Assert.Equal(4, Ff7BattleSession.ContactCount(Ff7BattleCommand.FourCut, null));
         Assert.Equal(1, Ff7BattleSession.ContactCount(Ff7BattleCommand.Attack, null));
+    }
+
+    [Fact]
+    public void InstalledSummonAndLinkedMateriaUseSourceChargesWithoutSpendingDuringSelection()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(ix), "Select installed FFVII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session source = Ff7Session.NewGame(installation);
+        Ff7SessionSave saved = source.Capture();
+        var kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        byte[] materia = kernel[8].Data.ToArray();
+        int[] ids = Enumerable.Range(0, materia.Length / 20).ToArray();
+        int master = ids.Single(id => (materia[id * 20 + 13] & 15) == 12);
+        int quadra = ids.Single(id => materia[id * 20 + 14] == 0x63 && (materia[id * 20 + 13] & 15) == 5);
+        Ff7CharacterState[] members = saved.Progress.Characters.ToArray();
+        byte[] record = members[0].NativeRecord.ToArray();
+        record[15] = 0;
+        record.AsSpan(64, 64).Fill(byte.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), (uint)master);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(68), (uint)quadra);
+        members[0] = members[0] with { NativeRecord = record };
+        saved = saved with { Progress = saved.Progress with { Characters = members } };
+        using Ff9Resources resources = new(ix!);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        CombinedSessionSave envelope = new()
+        {
+            ActiveGame = SessionGame.Ff9,
+            Ff7 = saved,
+            Ff9Payload = session.Capture(),
+            Mappings = [new(SessionGame.Ff9, 0, SessionGame.Ff7, 0, CharacterMappingAssociations.GuestProfile)]
+        };
+        LaunchOptions options = new() { Ff7GameDirectory = vii, Ff9GameDirectory = ix };
+        using CrossoverAppearance? appearance = CrossoverAppearance.Create(envelope, options);
+        CrossoverFf9Host visitors = CrossoverFf9Host.Attach(session, envelope, options, appearance);
+        BattleGuest guest = Assert.IsType<BattleGuest>(visitors.Enter(session.Progress.Party.Members[0]));
+        CrossoverFf7Guest origin = new(installation, saved, 0);
+        Ff7BattleSummon summon = origin.Summons.First(entry => entry.Attack.AdditionalEffect == byte.MaxValue && entry.Attack.DamageCalculation == 0x22);
+        Ff7LinkedCommandEffect link = Ff7NativeLinkedCommandEffects.ActionEntry(origin.Stats.LinkedCommandEffects, (byte)Ff7BattleCommand.Summon, summon.AttackId);
+        Assert.True(link.QuadraMagicUses > 0);
+        BattleGuestCommand option = Assert.Single(guest.Spells, spell => spell.Name == origin.SpellName(summon.AttackId));
+        Assert.Null(option.UnavailableReason);
+        Assert.Equal(8, option.Attack.Cursor);
+        Assert.Equal(summon.Attack.CastingCost, option.Cost);
+        Assert.Equal(summon.InitialUses + link.QuadraMagicUses, option.Stock!.Invoke());
+        Assert.True(option.Spend!.Invoke());
+        Assert.Equal(link.QuadraMagicCasts, option.ActivateLinks!.Invoke(true).Casts);
+        Assert.Equal(summon.InitialUses + link.QuadraMagicUses - 1, option.Stock());
+        Assert.Same(envelope, visitors.Current);
+        BattleGuestCommand limit = Assert.Single(guest.Spells, spell => spell.Name == origin.LimitName(origin.Stats.LimitTechniques[0]));
+        Assert.False(limit.Visible!.Invoke());
+        Assert.False(limit.Spend!.Invoke());
+        for (int i = 0; i < 10 && !limit.Visible(); i++)
+        {
+            guest.EnemyDamage!.Invoke(guest.Stats.MaxHp / 2, guest.Stats.MaxHp);
+        }
+        Assert.True(limit.Visible());
+        Assert.Null(limit.UnavailableReason);
+        Assert.True(limit.Spend());
+        Assert.False(limit.Visible());
+        guest.EnemyDamage!.Invoke(guest.Stats.MaxHp / 2, guest.Stats.MaxHp);
+        visitors.Settle([new(0, guest.Stats.Hp, guest.Stats.Mp, 0, 0, 0)], false);
+        Assert.True(visitors.Current.Ff7!.Progress.Characters[0].NativeRecord[15] > 0);
+        Assert.Equal(0, saved.Progress.Characters[0].NativeRecord[15]);
     }
 
     [Fact]

@@ -4,17 +4,21 @@ public readonly record struct Ff7BattleSelection(ushort Argument, ushort Targets
 
 public sealed partial class Ff7BattleSession
 {
-    public bool CanUseDoubleCommand(int slot, Ff7BattleCommand command)
+    public bool CanUseDoubleCommand(int slot, Ff7BattleCommand command, ushort? first = null)
     {
-        if (MenuCommandId(slot, command) == (byte)command)
+        if (MenuCommandId(slot, command, first) == (byte)command)
         {
             return false;
         }
         return PlayerMenuCommands(slot).Any(option => option.Command == command);
     }
 
-    public byte MenuCommandId(int slot, Ff7BattleCommand command)
+    public byte MenuCommandId(int slot, Ff7BattleCommand command, ushort? first = null)
     {
+        if (command == Ff7BattleCommand.Magic && VisitorCommands(slot)?.CanCastTwice(first, Actor(slot).Actor.MagicPoints) == true)
+        {
+            return DoubleCommandId(command);
+        }
         return ResidentPlayerStats(slot) is { } stats && HasDoubleCommand(stats, command) ? DoubleCommandId(command) : (byte)command;
     }
 
@@ -30,7 +34,7 @@ public sealed partial class Ff7BattleSession
 
     public IReadOnlyList<Ff7BattleCommandOption> SecondCommandOptions(int slot, Ff7BattleCommand command, Ff7BattleSelection first)
     {
-        if (MenuCommandId(slot, command) == (byte)command)
+        if (MenuCommandId(slot, command, first.Argument) == (byte)command)
         {
             return [];
         }
@@ -40,11 +44,18 @@ public sealed partial class Ff7BattleSession
             return [];
         }
 
-        // Only the item menu reserves the first selection. MP and materia charges belong to each dispatched action.
+        // Native W-Magic checks each action on dispatch. A visitor's double
+        // cast also reserves the first spell's MP during target selection.
+        Ff7VisitorMenu? visitor = command == Ff7BattleCommand.Magic ? VisitorCommands(slot) : null;
+        int reserved = visitor != null ? menu.Single(option => option.Command == command && option.Argument == first.Argument).Cost : 0;
         List<Ff7BattleCommandOption> choices = [];
         foreach (Ff7BattleCommandOption option in menu)
         {
             if (option.Command != command)
+            {
+                continue;
+            }
+            if (visitor != null && (!visitor.DoubleCastSpells.Contains(option.Argument) || reserved + option.Cost > Actor(slot).Actor.MagicPoints))
             {
                 continue;
             }
@@ -77,7 +88,11 @@ public sealed partial class Ff7BattleSession
 
         Ff7BattleQueuedCommand Create(Ff7BattleSelection choice)
         {
-            return new(Ff7BattleCommandQueue.ReadyPriority((byte)command), slot, (byte)command, choice.Argument, choice.Targets, GroupTarget: choice.Group) { DoubleCommandId = id };
+            return new(Ff7BattleCommandQueue.ReadyPriority((byte)command), slot, (byte)command, choice.Argument, choice.Targets, GroupTarget: choice.Group)
+            {
+                DoubleCommandId = id,
+                ActiveVisitorMenu = Actor(slot).VisitorGauge?.Active == true
+            };
         }
     }
 
@@ -115,7 +130,8 @@ public sealed partial class Ff7BattleSession
         foreach (var pair in commands.Where(command => command.DoubleCommandId.HasValue).GroupBy(command => command.DoubleCommandId!.Value))
         {
             Ff7BattleQueuedCommand owner = pair.First();
-            if (pair.Key > snapshot.NextMagicSequenceId || pair.Count() > 2 || pair.Any(entry => entry.ActorSlot != owner.ActorSlot || entry.CommandId != owner.CommandId) || guestEquipmentSlots.Contains(owner.ActorSlot) || party[owner.ActorSlot] is not { } stats || !HasDoubleCommand(stats, (Ff7BattleCommand)owner.CommandId))
+            bool visitor = owner.CommandId == (byte)Ff7BattleCommand.Magic && VisitorCommands(owner.ActorSlot, owner.ActiveVisitorMenu) is { } menu && pair.All(entry => menu.DoubleCastSpells.Contains(entry.Argument));
+            if (pair.Key > snapshot.NextMagicSequenceId || pair.Count() > 2 || pair.Any(entry => entry.ActorSlot != owner.ActorSlot || entry.CommandId != owner.CommandId || entry.ActiveVisitorMenu != owner.ActiveVisitorMenu) || guestEquipmentSlots.Contains(owner.ActorSlot) || party[owner.ActorSlot] is not { } stats || !visitor && !HasDoubleCommand(stats, (Ff7BattleCommand)owner.CommandId))
             {
                 throw new InvalidDataException("A FFVII double command requires an equipped owner and at most two selections from one menu.");
             }

@@ -36,7 +36,7 @@ public sealed partial class BattleSession
 
     private (NativeBattleCommandVariant Rule, NativeGuardianForceAbilityExtension Ability)? FindNativeRepeatedAttack(BattleCombatant actor, byte command, ushort actionId)
     {
-        if (actor is not { IsPlayer: true, NativeActorIndex: >= 0 and < 3, GuardianFormVitals: null, MagicRecordId: int row } ||
+        if (actor is not { IsPlayer: true, NativeActorIndex: >= 0 and < 3, GuardianFormVitals: null, LoadoutRow: int row } ||
             magicVitals is null || magicVitals.Definitions.AbilityExtensions.IsDefaultOrEmpty || FindNativeCommandVariant(command, actionId, NativeBattleCommandVariantKind.RepeatedWeaponAttack) is not { Sequence: byte sequence } rule)
         {
             return null;

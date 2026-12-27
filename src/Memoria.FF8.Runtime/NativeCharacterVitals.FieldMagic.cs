@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
 
 namespace Memoria.FF8.Runtime;
 
@@ -25,14 +27,63 @@ public sealed partial record NativeCharacterVitals
     /// <summary>Native4F02F0 case22 and4F66B0/4F6770: successful field effects consume one saved stock, without battle RNG.</summary>
     public NativeCharacterVitals CastFieldMagic(int sourceRow, int magicId, int targetRow, BattleNativePlayerStatRules sourceRules, out bool used, IFieldRecoveryTargets? otherTargets = null)
     {
+        RequireFieldMagicRow(targetRow);
+        NativeCharacterVital target = Records[targetRow];
+        FieldRecoveryVitals? alternate = otherTargets?.Read(targetRow);
+        if (alternate is null && target.HitPoints.Minimum != target.HitPoints.Maximum)
+        {
+            throw new NotSupportedException("Field magic requires an exact saved target HP WORD.");
+        }
+        FieldRecoveryVitals state = alternate ?? new(target.HitPoints.Minimum, GetMagicMaximumHitPoints(targetRow), target.Status);
+        return CastRecovery(sourceRow, magicId, sourceRules, state, Stage, out used);
+
+        bool Stage(NativeCharacterVital[] records, int hp, int status)
+        {
+            if (alternate.HasValue)
+            {
+                return otherTargets!.Stage(targetRow, checked((ushort)hp), checked((ushort)status));
+            }
+            records[targetRow] = target with { HitPoints = new((ushort)hp, (ushort)hp), Status = (ushort)status };
+            return true;
+        }
+    }
+
+    public static bool CanRecoverWithMagic(int magicId, BattleNativePlayerStatRules sourceRules, RecoveryTarget target)
+    {
+        ImmutableArray<byte> spell = sourceRules.MagicRecords[magicId];
+        return IsFieldResurrectionMagic(spell[7]) ? target.CanRevive : target.MissingHp || (FieldRecoveryVitals.From(target).Status & spell[20] & 0x7E) != 0;
+    }
+
+    public NativeCharacterVitals CastRecovery(int sourceRow, int magicId, BattleNativePlayerStatRules sourceRules, FieldRecovery transfer)
+    {
+        FieldRecoveryVitals state = FieldRecoveryVitals.From(transfer.Target);
+        return CastRecovery(sourceRow, magicId, sourceRules, state, (_, hp, status) => state.Stage(transfer, hp, status), out _);
+    }
+
+    public NativeCharacterVitals ReceiveRecovery(int row, FieldRecovery transfer)
+    {
+        RequireFieldMagicRow(row);
+        NativeCharacterVital character = Records[row];
+        if (transfer.Result is not { } result || character.HitPoints.Minimum != character.HitPoints.Maximum || transfer.Target.Hp != character.HitPoints.Minimum)
+        {
+            throw new InvalidOperationException("Field recovery requires the exact current target HP value.");
+        }
+        ushort hp = checked((ushort)result.Hp);
+        int status = hp != character.HitPoints.Minimum ? FieldMagicStatus(hp, result.MaxHp, character.Status) : character.Status;
+        status &= ~(int)(Ff8BattleProfile.Conditions.Write(transfer.Cleared) & 0x7E);
+        NativeCharacterVital[] records = Records.ToArray();
+        records[row] = character with { HitPoints = new(hp, hp), Status = checked((ushort)status) };
+        return this with { Records = records };
+    }
+
+    private NativeCharacterVitals CastRecovery(int sourceRow, int magicId, BattleNativePlayerStatRules sourceRules, FieldRecoveryVitals target, Func<NativeCharacterVital[], int, int, bool> stage, out bool used)
+    {
         Validate();
         RequireFieldMagicRow(sourceRow);
-        RequireFieldMagicRow(targetRow);
         sourceRules.Validate();
         ArgumentOutOfRangeException.ThrowIfLessThan(magicId, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(magicId, Math.Min(Definitions.MagicHitPoints.Length, NativeMagicStock.MaximumSpellId + 1));
         NativeCharacterVital source = Records[sourceRow];
-        NativeCharacterVital target = Records[targetRow];
         if (sourceRules.CharacterId != source.CharacterId || sourceRules.Level != CharacterLevel(source) || sourceRules.Abilities != source.Junction.Abilities || !sourceRules.MagicJunctions.AsSpan().SequenceEqual(source.Junction.MagicJunctions))
         {
             throw new InvalidDataException("Field magic requires the current caster's native statistic rules.");
@@ -43,19 +94,14 @@ public sealed partial record NativeCharacterVitals
         {
             return this;
         }
-        FieldRecoveryVitals? alternate = otherTargets?.Read(targetRow);
-        if (alternate is null && target.HitPoints.Minimum != target.HitPoints.Maximum)
-        {
-            throw new NotSupportedException("Field magic requires an exact saved target HP WORD.");
-        }
         ImmutableArray<byte> spell = sourceRules.MagicRecords[magicId];
         int type = spell[7];
         int power = spell[8];
         int cure = spell[20];
-        int before = alternate?.Hp ?? target.HitPoints.Minimum;
-        int maximum = alternate?.Maximum ?? GetMagicMaximumHitPoints(targetRow);
+        int before = target.Hp;
+        int maximum = target.Maximum;
         int hp = before;
-        int status = alternate?.Status ?? target.Status;
+        int status = target.Status;
         switch (type)
         {
             case 3:
@@ -84,21 +130,14 @@ public sealed partial record NativeCharacterVitals
             default:
                 throw new NotSupportedException($"Native attack type {type} is not usable by the field Magic menu.");
         }
-        if (hp == before && status == (alternate?.Status ?? target.Status))
+        if (hp == before && status == target.Status)
         {
             return this;
         }
         NativeCharacterVital[] records = Records.ToArray();
-        if (alternate.HasValue)
+        if (!stage(records, hp, status))
         {
-            if (!otherTargets!.Stage(targetRow, checked((ushort)hp), checked((ushort)status)))
-            {
-                return this;
-            }
-        }
-        else
-        {
-            records[targetRow] = target with { HitPoints = new((ushort)hp, (ushort)hp), Status = (ushort)status };
+            return this;
         }
         string actionId = Guid.NewGuid().ToString("N");
         NativeCharacterVitals reserved = MagicCastingService.Reserve(this, sourceRow, magicId, MagicCastContext.Field, actionId);

@@ -58,10 +58,12 @@ public sealed partial class Ff9Session : IEventHost
         return BattleRewards.Award(member, Catalog, Machine.Globals, experience, abilityPoints);
     }
 
-    public IEnumerable<BattleChoice> LearnedSpells(PartyMember member)
+    public IEnumerable<BattleChoice> LearnedSpells(PartyMember member, bool trance = false)
     {
-        return Ff9Battle.LearnedSpells(Catalog, member, false, HighSpellCost, null);
+        return Ff9Battle.LearnedSpells(Catalog, member, trance, HighSpellCost, null);
     }
+
+    public bool CanSteal(PartyMember member, bool trance) => Ff9Battle.ActiveCommands(Catalog, member, trance).Contains(2);
 
     public FieldResources Field { get; private set; }
     public string MapName => State.MapNameMessage is int message

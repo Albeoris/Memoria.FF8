@@ -20,7 +20,7 @@ internal sealed record CrossoverNativeRenzokukenPlan(ushort Variant, byte? Finis
 
     internal static Ff7BattleGuestPhysicalHit ProjectPhysicalStrike(CrossoverFf8BattleKit kit, byte nativePower, int multiplier, bool critical)
     {
-        byte power = CrossoverGunbladeHostAttack.ProjectPhysicalPower(nativePower, multiplier);
+        byte power = Ff8CombatActions.PhysicalPower(nativePower, multiplier);
         Ff7BattleDamageAction attack = new(0x11, power, 255, ForceCritical: critical, UsePhysicalStats: true) { SuppressCritical = true, AlwaysHits = true };
         return new(CrossoverGunbladeHostAttack.ProjectPhysicalSource(kit), attack, 0);
     }

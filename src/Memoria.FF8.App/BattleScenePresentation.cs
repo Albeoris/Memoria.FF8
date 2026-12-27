@@ -201,7 +201,7 @@ internal sealed partial class BattleScenePresentation
             if (actorModels.TryGet(new BattlePartyActorModel(new(actor.Id)), out NativeBattleGraphicsModel? model) && model.GeometryWorldMatrix is { } world && model.GeometryBounds52 is { } bounds && bounds.Maximum.Y > bounds.Minimum.Y)
             {
                 bool fallen = session.Combatants.Any(combatant => combatant.Id == actor.Id && !combatant.IsAlive);
-                CrossoverMotion motion = motions.Motion(model.Sequence, fallen);
+                CrossoverMotion motion = !fallen && session.Outcome == BattleOutcome.Victory && NativeBattleVictoryResources.IsVictoryPose(model) ? CrossoverMotion.Victory : motions.Motion(model.Sequence, fallen);
                 CrossoverActorMesh mesh = provider.Sample(actor.ModelId, motion, motion == CrossoverMotion.Battle ? prepared.Frame : model.SequenceFrame);
                 mapped.Add(actor.Id, CrossoverBattleBody.Capture(mesh, world, bounds));
             }

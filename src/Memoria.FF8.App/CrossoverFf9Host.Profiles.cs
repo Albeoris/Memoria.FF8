@@ -41,12 +41,8 @@ internal sealed partial class CrossoverFf9Host
         PartyMember stats = SevenStats(member);
         stats.Status = (int)CrossoverFf9Affinity.NineStatuses(equipment.InitialStatuses);
         List<BattleGuestCommand> commands = [];
-        commands.AddRange(member.Spells.Select(spell => SevenSpell(member, Ff7BattleCommand.Magic, spell)));
-        commands.AddRange(member.EnemySkills.Select(spell => SevenSpell(member, Ff7BattleCommand.EnemySkill, spell)));
-        foreach (Ff7BattleSummon summon in member.Summons)
-        {
-            commands.Add(SevenSpell(member, Ff7BattleCommand.Summon, new Ff7BattleSpell(summon.AttackId, summon.Attack, summon.MpTurboLevel), summon.InitialUses));
-        }
+        commands.AddRange(member.Limits().Select(limit => SevenLimit(member, limit)));
+        commands.AddRange(member.ReadSpells().Select(spell => SevenSpell(member, spell)));
         Ff7BattlePlayerStats player = member.BattleStats;
         foreach (byte grant in sheet.GrantedCommands.Distinct())
         {
@@ -61,6 +57,8 @@ internal sealed partial class CrossoverFf9Host
         return new BattleGuest(member.Name, stats, commands)
         {
             WeaponCommand = primary == Ff7BattleCommand.Attack && link.Effects == 0 ? null : SevenCommand(member, player, primary),
+            EnemyDamage = member.TakeEnemyHit,
+            KnockedOut = member.KnockOut,
             Elements = new BattleElementDefense(CrossoverFf9Affinity.NineElements(equipment.NullElements), CrossoverFf9Affinity.NineElements(equipment.AbsorbElements), CrossoverFf9Affinity.NineElements(equipment.HalfElements), CrossoverFf9Affinity.NineElements(equipment.WeakElements)),
             WeaponElements = CrossoverFf9Affinity.NineElements(sheet.WeaponAttackElements),
             WeaponStatuses = (BattleCondition)CrossoverFf9Affinity.NineStatuses(equipment.AttackStatuses),

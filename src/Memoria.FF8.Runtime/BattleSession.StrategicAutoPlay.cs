@@ -780,7 +780,7 @@ public sealed partial class BattleSession
 
     private int StrategicDrawCapacity(BattleCombatant actor, int spell)
     {
-        if (magicVitals is not null && actor.MagicRecordId is int row)
+        if (magicVitals is not null && actor.LoadoutRow is int row)
         {
             return magicVitals.SupportsStockedSpell(spell) && magicVitals.GetMagicCapacity(row, spell) == 0 ? 100 - magicVitals.GetMagicCount(row, spell) : 0;
         }
@@ -983,7 +983,7 @@ public sealed partial class BattleSession
         foreach (BattleActionDefinition choice in choices)
         {
             if (preserveHealthJunctions && choice is { Ability: BattleAbility.Magic, NativeAction: { AttackType: 2, Power: 0 } } &&
-                actor.MagicRecordId is int row && magicVitals is { } vitals &&
+                actor.LoadoutRow is int row && magicVitals is { } vitals &&
                 vitals.Records[row].Junction.MagicJunctions is [var hp, _, var vitality, ..] && (choice.Id == hp || choice.Id == vitality))
             {
                 continue;

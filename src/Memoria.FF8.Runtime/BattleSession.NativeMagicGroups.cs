@@ -42,7 +42,7 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        if (bindingTargetFlags == null && action.Ability == BattleAbility.Magic && actor.MagicPoints is { } pool && pool.Targeting.TryGetValue(action.Id, out var targets))
+        if (bindingTargetFlags == null && action.Ability == BattleAbility.Magic && actor.MagicPoints?.Spells.GetValueOrDefault(action.Id)?.Targets is { } targets)
         {
             return targets.CanSelect(target.Id == actor.Id, actor.IsPlayer == target.IsPlayer);
         }
@@ -68,18 +68,28 @@ public sealed partial class BattleSession
         return !target.IsAlive || action.NativeAction?.AttackType is 5 or 6 && (NativeSavedStatusBits(target) & 0x40) != 0;
     }
 
+    private uint MagicRepetitionStatuses(BattleCombatant actor, int spellId, bool encounter = false)
+    {
+        uint statuses = encounter ? EncounterMulticastStatusBits(actor) : ProjectDoubleStatus(NativeBattleStatusBits(actor));
+        if (actor.MagicPoints?.Spells.GetValueOrDefault(spellId) is { } spell && (spell.DoubleCast || actor.Gauge?.Active == true && spell.DoubleCastWhileActive))
+        {
+            statuses |= 0x20000;
+        }
+        return statuses;
+    }
+
     public IReadOnlyList<int> GetNativeMagicCastCounts(string actorId, int spellId)
     {
         BattleCombatant actor = GetActor(actorId);
         int stock = GetAvailableMagicCasts(actorId, spellId);
-        return NativeBattleMagicRepetition.NativeCounts(ProjectDoubleStatus(NativeBattleStatusBits(actor)), stock);
+        return NativeBattleMagicRepetition.NativeCounts(MagicRepetitionStatuses(actor, spellId), stock);
     }
 
     public IReadOnlyList<int> GetPlayerMagicCastCounts(string actorId, int spellId)
     {
         BattleCombatant actor = GetActor(actorId);
         int available = GetAvailableMagicCasts(actorId, spellId);
-        return NativeBattleMagicRepetition.PlayerCounts(ProjectDoubleStatus(NativeBattleStatusBits(actor)), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
+        return NativeBattleMagicRepetition.PlayerCounts(MagicRepetitionStatuses(actor, spellId), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
     }
 
     private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets, bool groupMagic)
@@ -130,7 +140,7 @@ public sealed partial class BattleSession
             return;
         }
 
-        uint statuses = EncounterMulticastStatusBits(actor);
+        uint statuses = MagicRepetitionStatuses(actor, command.ActionId, encounter: true);
         int mode = command.NativeMagicCastMode == 0 ? command.MagicCasts.Length : command.NativeMagicCastMode;
         int count = mode >= 3 && (statuses & 0x40000) != 0 ? command.MagicCasts.Length : command.MagicCasts.Length >= 2 && (statuses & 0x20000) != 0 ? 2 : 1;
         if (!actor.IsPlayer && HasEncounterPolicy(actor))
@@ -154,7 +164,7 @@ public sealed partial class BattleSession
                 {
                     break;
                 }
-                statuses = EncounterMulticastStatusBits(actor);
+                statuses = MagicRepetitionStatuses(actor, command.ActionId, encounter: true);
                 if (index > 0 && ((NativeSavedStatusBits(actor) & 0x35) != 0 || (statuses & 0x4009) != 0 || !NativeBattleMagicRepetition.AdmitsRepeat(statuses, index + 1)))
                 {
                     break;
