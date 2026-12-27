@@ -36,7 +36,10 @@ public sealed partial class Ff7Session
             }
             int divisor = Ff7NativeBattleLimits.ReadGaugeDivisor(Character, kernel);
             byte status = Character.NativeRecord[31];
-            return new CombatGaugeRules(Measure(LimitGauge), ReceiveHit, (gauge, _) => gauge, gauge => gauge.Value, _ => default);
+            return new CombatGaugeRules(Measure(LimitGauge), ReceiveHit, (gauge, _) => gauge, gauge => gauge.Value, _ => default)
+            {
+                Consume = gauge => Measure(Ff7NativeBattleLimits.Consume(gauge.Value))
+            };
 
             static CombatGauge Measure(byte amount) => new(amount, Ff7NativeBattleLimits.IsReady(amount));
 

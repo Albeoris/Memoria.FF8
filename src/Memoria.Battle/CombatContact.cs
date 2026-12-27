@@ -4,6 +4,8 @@ namespace Memoria.Battle;
 public sealed record CombatContact(SpellEffect Effect, CombatTargeting Targets, int Power, int Chance)
 {
     public int? DamageLimit { get; init; }
+    public int Accuracy { get; init; } = 100;
+    public bool ForceCritical { get; init; }
     public bool Physical { get; init; }
     public bool AlwaysHits { get; init; }
     public bool Reflectable { get; init; }

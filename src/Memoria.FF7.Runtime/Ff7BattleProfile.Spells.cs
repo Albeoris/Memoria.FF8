@@ -92,6 +92,8 @@ public static partial class Ff7BattleProfile
         }
         return new CombatContact(new(operation, Elements(elements), conditions), Targets(flags, revival), power, rate)
         {
+            Accuracy = action.Accuracy,
+            ForceCritical = action.ForceCritical,
             Physical = action.UsePhysicalStats,
             AlwaysHits = action.AlwaysHits,
             Reflectable = action.Reflectable,

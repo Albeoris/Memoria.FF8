@@ -651,10 +651,7 @@ public static class Ff7NativeBattleDamage
 
     private static int ApplyDamageModifiers(int damage, uint statuses, uint barrier, Ff7BattleDamageAction action)
     {
-        if ((statuses & Sadness) != 0)
-        {
-            damage -= damage * 3 / 10;
-        }
+        damage = ApplySadness(damage, statuses);
         return LinkedDamage(damage, action.QuadraMagic, action.Split, (statuses & barrier) != 0, action.MpTurboLevel);
     }
 
@@ -676,6 +673,15 @@ public static class Ff7NativeBattleDamage
     }
 
     private static int ApplyModifier(int value, int modifier) => value + value * modifier / 100;
+
+    public static CombatModifiers PersistentModifiers(byte saved)
+    {
+        uint statuses = Ff7NativeBattleStatusClock.ReadPersistentStatuses(saved);
+        return new((statuses & Fury) != 0 ? rate => ApplyFury(rate, statuses) : null,
+            (statuses & Sadness) != 0 ? amount => ApplySadness(amount, statuses) : null);
+    }
+
+    private static int ApplySadness(int amount, uint statuses) => (statuses & Sadness) != 0 ? amount - amount * 3 / 10 : amount;
 
     private static int ApplyFury(int value, uint statuses) => value < 255 && (statuses & Fury) != 0 ? value - value * 3 / 10 : value;
 

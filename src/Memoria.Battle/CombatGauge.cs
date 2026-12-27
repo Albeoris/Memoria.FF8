@@ -11,5 +11,7 @@ public sealed record CombatGaugeRules(
     Func<CombatGauge, byte> Exit,
     Func<CombatGauge, CombatGauge> KnockOut)
 {
+    public CombatCondition ActiveCondition { get; init; }
+    public Func<CombatGauge, CombatGauge>? Consume { get; init; }
     public Func<CombatGauge, CombatCondition, int, int>? WeaponPower { get; init; }
 }
