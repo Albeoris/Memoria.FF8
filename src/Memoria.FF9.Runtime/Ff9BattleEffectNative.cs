@@ -1,7 +1,10 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
+
+[assembly: InternalsVisibleTo("Memoria.FF8.App.Tests")]
 
 namespace Memoria.FF9.Runtime;
 
@@ -121,9 +124,23 @@ internal sealed partial class Ff9BattleEffectNative
         }
 
         byte[]? data = resources.ReadBattleEffect(cue.Id);
+        if (data != null)
+        {
+            // The PC module copies whole sectors into a fixed staging area before reading the directory.
+            if (data.Length > 0x20F000)
+            {
+                throw new InvalidDataException("The selected effect exceeds the native overlay buffer.");
+            }
+            // Validate sector boundaries and the control stream before passing the archive to the module.
+            _ = BattleEffectArchive.Read(data);
+        }
         Overlay = data != null;
         return RunModule<IReadOnlyList<Ff9BattleEffectFrame>>(module =>
         {
+            if (data == null && !memory.IsResident(cue.Id))
+            {
+                throw new FileNotFoundException($"Battle effect {cue.Id} needs an overlay that is absent from the selected installation.");
+            }
             Update advance = Bind<Update>(module, "SFX_Update");
             Send send = Bind<Send>(module, "SFX_SendIntData");
             Camera camera = Bind<Camera>(module, "SFX_UpdateCamera");
@@ -151,10 +168,7 @@ internal sealed partial class Ff9BattleEffectNative
                     }
                 }
                 int running = advance(ref counter);
-                if (callbackFailure != null)
-                {
-                    throw new InvalidDataException($"Effect {cue.Id} callback failed.", callbackFailure);
-                }
+                CheckCallback();
                 if (running == 0)
                 {
                     return frames;
@@ -177,9 +191,9 @@ internal sealed partial class Ff9BattleEffectNative
                     }
                 }
 
-                float[] matrix = new float[13];
-                Marshal.Copy(camera(0), matrix, 0, matrix.Length);
+                float[] matrix = ReadCamera(camera);
                 finish();
+                CheckCallback();
                 bool writesArea = false;
                 bool samplesScreen = false;
                 depths.Clear();
@@ -194,7 +208,7 @@ internal sealed partial class Ff9BattleEffectNative
                 shared = battle.RetainEffectGraphics;
             }
 
-            throw new InvalidDataException($"Battle effect {cue.Id} did not terminate.");
+            throw new InvalidDataException($"Battle effect {cue.Id} did not terminate.", new TimeoutException($"Exceeded {frames.Count} native frames."));
         });
     }
 
@@ -212,13 +226,24 @@ internal sealed partial class Ff9BattleEffectNative
             try
             {
                 Bind<Initialize>(module, "SFX_InitSystem")(callback);
-                return run(module);
+                CheckCallback();
+                T result = run(module);
+                CheckCallback();
+                return result;
             }
             finally
             {
                 NativeLibrary.Free(module);
                 GC.KeepAlive(callback);
             }
+        }
+    }
+
+    private void CheckCallback()
+    {
+        if (callbackFailure != null)
+        {
+            throw new InvalidDataException($"Effect {cue.Id} callback failed.", callbackFailure);
         }
     }
 
@@ -231,10 +256,13 @@ internal sealed partial class Ff9BattleEffectNative
         int currentPage = 0;
         int bytes = 0;
         int retained = 0;
+        Ff9BattleEffectBuffer source = default;
         nint address;
         while ((address = next(ref depth)) != 0)
         {
+            source.Read(address, 4);
             int length = BattleDrawPacket.ByteCount(Marshal.ReadByte(address, 3));
+            source.Read(address, length);
             bytes += length;
             if (bytes > limit)
             {
@@ -249,6 +277,10 @@ internal sealed partial class Ff9BattleEffectNative
             }
             Marshal.Copy(address, buffer, retained, length);
             BattleDrawPacket packet = new(buffer.AsSpan(retained, length));
+            if (!style.AcceptsPacket(packet.Code))
+            {
+                continue;
+            }
             if (packet.Code == 0xE7)
             {
                 CopyRectangle(packet.ImageMove);
@@ -409,6 +441,7 @@ internal sealed partial class Ff9BattleEffectNative
                     return 0;
                 case 120:
                     int[] capture = new int[7];
+                    Ff9BattleEffectBuffer.Require(address, capture.Length * sizeof(int));
                     Marshal.Copy(address, capture, 0, capture.Length);
                     ground = new Ff9BattleGroundCapture(frames.Count, capture[0], capture[1], capture[2], capture[3], capture[4], capture[5], capture[6]);
                     return 0;

@@ -20,11 +20,44 @@ public sealed class EventProgram
 
     internal EventScript this[int id] => (uint)id < _scripts.Length ? _scripts[id] : throw new InvalidDataException($"Unknown event script {id}.");
 
+    /// <summary>Bind an installed map-variable update to the first operand of a standalone expression.</summary>
+    public EventProgram WithMapUpdate(int scriptId, int operandOffset, int variable, Func<int, int> update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        EventScript script = this[scriptId];
+        int address = variable >> 8;
+        int format = (variable >> 2) & 7;
+        if (operandOffset <= 0 || !script.IsCodeOffset(operandOffset - 1) || operandOffset >= script.Bytes.Length - 1 ||
+            script.Bytes[operandOffset - 1] != 5 || script.Functions.Values.Contains(operandOffset) || operandOffset == script.SuppressedStore ||
+            (variable & 255) is not (0xd5 or 0xd9) || (uint)address >= EventMachine.MapVariableCount - (format == 6 ? 1 : 0))
+        {
+            throw new InvalidDataException("Invalid field expression map update.");
+        }
+
+        // Validate the operand relationship as well as the address. The stored value is either read
+        // here, or has just been set by the immediately preceding literal store.
+        bool reads = BinaryPrimitives.ReadUInt16LittleEndian(script.Bytes.AsSpan(operandOffset)) == variable;
+        bool assigned = script.IsCodeOffset(operandOffset - 9) && script.Bytes.AsSpan(operandOffset - 9, 8) is [5, var type, var offset, 125, _, _, 44, 127] && (type | offset << 8) == variable;
+        if (!reads && !assigned)
+        {
+            throw new InvalidDataException("The selected expression does not match the installed variable update.");
+        }
+
+        Dictionary<int, MapVariableUpdate> updates = script.MapUpdates == null ? [] : new(script.MapUpdates);
+        if (!updates.TryAdd(operandOffset, new MapVariableUpdate(address, format, update)))
+        {
+            throw new InvalidDataException("Duplicate field expression map update.");
+        }
+        EventScript[] scripts = (EventScript[])_scripts.Clone();
+        scripts[scriptId] = script with { MapUpdates = updates };
+        return new EventProgram(scripts, Fingerprint);
+    }
+
     /// <summary>Bind the installed player's zero-result expression rule to a standalone literal store.</summary>
     public EventProgram SuppressMapByteAssignment(int scriptId, int operandOffset, int length)
     {
         EventScript script = this[scriptId];
-        if (length != 7 || operandOffset <= 0 || !script.IsCodeOffset(operandOffset - 1) || operandOffset >= script.Bytes.Length - length)
+        if (length != 7 || operandOffset <= 0 || !script.IsCodeOffset(operandOffset - 1) || operandOffset >= script.Bytes.Length - length || script.MapUpdates?.ContainsKey(operandOffset) == true)
         {
             throw new InvalidDataException("Invalid field expression guard range.");
         }
@@ -115,9 +148,12 @@ public sealed class EventProgram
     }
 }
 
+internal sealed record MapVariableUpdate(int Address, int Format, Func<int, int> Apply);
+
 internal sealed record EventScript(int Id, int LocalSize, byte[] Bytes, Dictionary<int, int> Functions)
 {
     internal int SuppressedStore { get; init; } = -1;
+    internal IReadOnlyDictionary<int, MapVariableUpdate>? MapUpdates { get; init; }
 
     internal bool IsCodeOffset(int address)
     {

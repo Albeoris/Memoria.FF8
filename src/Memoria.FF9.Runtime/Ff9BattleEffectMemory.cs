@@ -34,6 +34,19 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
         return new Ff9BattleEffectMemory((short[][])tiles.Clone());
     }
 
+    public bool IsResident(int effect)
+    {
+        // The module reads this same 64 by 16 word directory before dispatch.
+        // The high bit selects an embedded script instead of an external overlay.
+        if ((uint)effect >= 64 * 16)
+        {
+            throw new ArgumentOutOfRangeException(nameof(effect));
+        }
+        int x = 768 + effect % 64;
+        int y = 320 + effect / 64;
+        return tiles[Index(x, y)][Offset(x, y)] < 0;
+    }
+
     private short[] Writable(int tile)
     {
         if (!owned[tile])
@@ -51,10 +64,11 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
     public void Transfer(int x, int y, int width, int height, nint address, bool store)
     {
         Validate(x, y, width, height);
-        if (address == 0)
+        if (width == 0 || height == 0)
         {
-            throw new InvalidDataException("Null effect image buffer.");
+            return;
         }
+        Ff9BattleEffectBuffer.Require(address, checked(width * height * sizeof(short)), write: store);
 
         for (int row = y; row < y + height; row++)
         {
@@ -80,6 +94,7 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
 
     public void Move(int x, int y, nint rectangle)
     {
+        Ff9BattleEffectBuffer.Require(rectangle, 4 * sizeof(short));
         int sourceX = Marshal.ReadInt16(rectangle);
         int sourceY = Marshal.ReadInt16(rectangle, 2);
         int width = Marshal.ReadInt16(rectangle, 4);
@@ -163,6 +178,7 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
 
     public void CopyRow(int x, int y, Span<ushort> destination)
     {
+        Validate(x, y, destination.Length, 1);
         while (!destination.IsEmpty)
         {
             int count = Chunk(x, destination.Length);

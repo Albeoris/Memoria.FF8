@@ -418,7 +418,7 @@ public sealed class Ff9BattleStatusRenderingTests
                 Assert.Equal(0, BodyArea);
                 ShadowArea += Area(a, b, c);
             }
-            else if (material.DepthComparison == TriangleDepthComparison.Always)
+            else if (material.Sampler is TriangleSampler.PointClamp or TriangleSampler.LinearClamp && a.ReciprocalW == 1 && a.Depth == b.Depth && b.Depth == c.Depth && !material.SignedAdd)
             {
                 EffectTriangles++;
             }

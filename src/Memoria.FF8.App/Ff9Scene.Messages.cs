@@ -42,11 +42,21 @@ internal sealed partial class Ff9Scene
         return icon is 173 or 174 ? size : size * 0.72f;
     }
 
-    private Ff9MessageLayout MeasureMessage(IReadOnlyList<MessagePart> parts, DialogState? dialog, int maximumWidth, float size)
+    private Ff9MessageLayout MeasureMessage(IReadOnlyList<MessagePart> parts, DialogState? dialog, int maximumWidth, float size, DialogPage? page = null)
     {
         using SystemTextMeasurer measure = SystemTextLayout.CreateMeasurer(size, text.FontFamily);
         float scale = size / 8;
-        return Ff9MessageLayout.Create(parts, dialog, maximumWidth, scale, measure.LineHeight, value => measure.Measure(value), Width);
+        float lineHeight = page?.Window == null ? measure.LineHeight : Math.Max(measure.LineHeight, 68 * interfaceScale);
+        Ff9MessageLayout layout = Ff9MessageLayout.Create(parts, dialog, maximumWidth, scale, lineHeight, value => measure.Measure(value), Width, id => InlineSize(id, scale).Y);
+        if (page?.Window is not { } window)
+        {
+            return layout;
+        }
+
+        // The script supplies body width in field units and height in lines. Keep room for longer translations.
+        float body = Math.Max(29, window.Width + 3) * interfaceScale * 1080 / 224;
+        float content = Math.Min(maximumWidth, body - 32 * interfaceScale);
+        return layout with { Width = Math.Max(layout.Width, content), Height = Math.Max(layout.Height, window.Lines * lineHeight) };
 
         float Width(int id)
         {

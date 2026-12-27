@@ -14,7 +14,7 @@ public sealed partial class Ff9BattleEffectRenderer
     private PixelImage Texture(Ff9BattleEffectMemory memory, int page, int palette)
     {
         page &= 0x19F;
-        PsxTextureLayout key = new(page, page >> 7 == 2 ? 0 : palette & 0x7FFF);
+        PsxTextureLayout key = new(page, page >> 7 >= 2 ? 0 : palette & 0x7FFF);
         if (pages.TryGetValue(key, out var previous) && memory.SharesTexture(previous.Source, key))
         {
             if (previous.Source != memory)

@@ -185,7 +185,7 @@ internal sealed partial class Ff9Scene
             return;
         }
 
-        windows.Draw(batch, hud.MessageBody.Sprite, Area(hud.MessageBody.Bounds));
+        windows.DrawTiled(batch, hud.MessageBody.Sprite, Area(hud.MessageBody.Bounds), viewport.Scale);
         windows.DrawSliced(batch, hud.MessageFrame.Sprite, Area(hud.MessageFrame.Bounds), viewport.Scale);
         int width = Math.Min(content.Width, (int)MathF.Ceiling(layout.Width));
         int height = Math.Min(content.Height, (int)MathF.Ceiling(layout.Height));

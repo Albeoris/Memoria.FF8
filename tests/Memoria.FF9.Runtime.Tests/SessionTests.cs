@@ -36,7 +36,6 @@ internal static class SessionTests
         TestMeshVisibility(resources);
         TestBattleGroup(resources);
         TestClearAbility(resources);
-        TestFrogCount(resources);
         TestScriptMenus(resources);
         TestNamePrompts(resources);
         TestPartySelection(resources);
@@ -221,7 +220,7 @@ internal static class SessionTests
         Require(clip == new Vector4(50, 15, 320, 224), "scroll window is clipped to the rendered viewport");
     }
 
-    private static void TestFrogCount(Ff9Resources resources)
+    internal static void TestFrogCount(Ff9Resources resources)
     {
         Ff9Session game = Ff9Session.NewGame(resources);
         MovementTests.Commands(game, [0xe0, 0x26, 1, 0x7a, 16, 0x7f, 4]).Tick();

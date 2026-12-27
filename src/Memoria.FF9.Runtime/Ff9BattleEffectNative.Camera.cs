@@ -16,6 +16,23 @@ internal sealed partial class Ff9BattleEffectNative
     private bool cameraTransition;
     private int? victoryTransitionFrame;
 
+    private float[] ReadCamera(Camera camera, float[]? matrix = null)
+    {
+        nint address = camera(0);
+        CheckCallback();
+        matrix ??= new float[13];
+        Ff9BattleEffectBuffer.Require(address, matrix.Length * sizeof(float));
+        Marshal.Copy(address, matrix, 0, matrix.Length);
+        foreach (float component in matrix)
+        {
+            if (!float.IsFinite(component))
+            {
+                throw new InvalidDataException("A battle camera returned a non-finite transform.");
+            }
+        }
+        return matrix;
+    }
+
     public static (IReadOnlyList<BattleCameraSample> Samples, int FadeStart) CaptureVictoryCamera(Ff9Battle battle)
     {
         Ff9BattleEffectNative context = new(battle.Resources.Assets, battle, battle.Rig);
@@ -75,11 +92,7 @@ internal sealed partial class Ff9BattleEffectNative
                 }
             }
 
-            Marshal.Copy(camera(0), matrix, 0, matrix.Length);
-            if (callbackFailure != null)
-            {
-                throw new InvalidDataException("Action camera callback failed.", callbackFailure);
-            }
+            ReadCamera(camera, matrix);
             if (samples.Count == 0 || !matrix.AsSpan().SequenceEqual(samples[^1].Matrix))
             {
                 samples.Add(new BattleCameraSample(victory ? tick : battle.Frame + tick, matrix));
@@ -125,20 +138,12 @@ internal sealed partial class Ff9BattleEffectNative
             List<float[]> track = [];
             while (track.Count < 4096)
             {
-                float[] matrix = new float[13];
-                Marshal.Copy(camera(0), matrix, 0, matrix.Length);
-                if (callbackFailure != null)
-                {
-                    throw new InvalidDataException("Battle camera callback failed.", callbackFailure);
-                }
-                track.Add(matrix);
+                track.Add(ReadCamera(camera));
                 if (send(10) == 1)
                 {
                     Bind<Configure>(module, "SFX_InitBattle")(MakeScene(battle));
                     send(11, 0);
-                    float[] rest = new float[13];
-                    Marshal.Copy(camera(0), rest, 0, rest.Length);
-                    track.Add(rest);
+                    track.Add(ReadCamera(camera));
                     return track;
                 }
             }

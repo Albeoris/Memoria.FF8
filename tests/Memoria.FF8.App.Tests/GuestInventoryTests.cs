@@ -8,6 +8,7 @@ using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using MenuInput = Memoria.FF8.GameUi.MenuInput;
 
 namespace Memoria.FF8.App.Tests;
 

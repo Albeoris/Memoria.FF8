@@ -9,7 +9,10 @@ public sealed partial class GameProgress
     public long BattleTicks { get; set; }
 
     [JsonIgnore]
-    internal int PlaySeconds => (int)Math.Min(8388607, (Ticks + BattleTicks * (Ff9Session.FieldTicksPerBattleTick - 1)) / Ff9Session.FieldTicksPerSecond);
+    public long PlayTicks => Ticks + BattleTicks * (Ff9Session.FieldTicksPerBattleTick - 1);
+
+    [JsonIgnore]
+    internal int PlaySeconds => (int)Math.Min(8388607, PlayTicks / Ff9Session.FieldTicksPerSecond);
 
     public bool TimerVisible { get; set; }
     public bool TimerRunning { get; set; }
@@ -17,8 +20,13 @@ public sealed partial class GameProgress
 
     // The countdown starts one hundredth below the requested whole second.
     // Event code reads rounded seconds, independently of the visible digits.
+    private double RemainingTime => Math.Max(0, (double)TimerTicks / Ff9Session.FieldTicksPerSecond - 0.01);
+
     [JsonIgnore]
-    public int TimerSeconds => Convert.ToInt32(Math.Max(0, (double)TimerTicks / Ff9Session.FieldTicksPerSecond - 0.01));
+    public int TimerSeconds => Convert.ToInt32(RemainingTime);
+
+    [JsonIgnore]
+    public int DisplayedTimerSeconds => (int)RemainingTime;
 
     public void TickTimer(int ticks = 1)
     {

@@ -285,6 +285,7 @@ internal sealed partial class Ff9BattleEffectNative
                     Store(address, position - Vector3.UnitY * attachmentOffset, a >= 2);
                     break;
                 case 2:
+                    Ff9BattleEffectBuffer.Require(address, 3 * sizeof(short));
                     positionOverride = true;
                     Position = new Vector3(Marshal.ReadInt16(address), Marshal.ReadInt16(address, 2) + attachmentOffset, Marshal.ReadInt16(address, 4));
                     break;
@@ -301,6 +302,10 @@ internal sealed partial class Ff9BattleEffectNative
                     Store(address, result / DegreesPerUnit, a == 3);
                     break;
                 case 4:
+                    if (a == 2)
+                    {
+                        Ff9BattleEffectBuffer.Require(address, 3 * sizeof(short));
+                    }
                     rotation = a switch
                     {
                         0 => Vector3.UnitY * Unit.Heading,
@@ -310,6 +315,7 @@ internal sealed partial class Ff9BattleEffectNative
                     };
                     break;
                 case 5:
+                    Ff9BattleEffectBuffer.Require(address, 3 * sizeof(int), write: true);
                     Vector3 scale = axisScale ?? new Vector3(SequencePose?.Scale ?? Unit.Scale);
                     Marshal.WriteInt32(address, (int)scale.X);
                     Marshal.WriteInt32(address, 4, (int)scale.Y);
@@ -416,11 +422,12 @@ internal sealed partial class Ff9BattleEffectNative
 
         private void StoreJoint(nint address, Matrix4x4 world)
         {
+            Ff9BattleEffectBuffer.Require(address, 32, write: true);
             // The plugin reads a column-vector fixed-point rotation, padded to a
             // word boundary, followed by three full-width coordinates (Y down).
-            Store(address, new Vector3(-world.M11, -world.M21, world.M31) * 4096);
-            Store(address + 6, new Vector3(-world.M12, world.M22, -world.M32) * 4096);
-            Store(address + 12, new Vector3(world.M13, world.M23, world.M33) * 4096);
+            WriteVector(address, new Vector3(-world.M11, -world.M21, world.M31) * 4096);
+            WriteVector(address + 6, new Vector3(-world.M12, world.M22, -world.M32) * 4096);
+            WriteVector(address + 12, new Vector3(world.M13, world.M23, world.M33) * 4096);
             Marshal.WriteInt16(address, 18, 0);
             Marshal.WriteInt32(address, 20, (int)world.M41);
             Marshal.WriteInt32(address, 24, (int)(-world.M42 - attachmentOffset));
@@ -428,6 +435,12 @@ internal sealed partial class Ff9BattleEffectNative
         }
 
         private static void Store(nint address, Vector3 position, bool horizontalOnly = false)
+        {
+            Ff9BattleEffectBuffer.Require(address, 3 * sizeof(short), write: true);
+            WriteVector(address, position, horizontalOnly);
+        }
+
+        private static void WriteVector(nint address, Vector3 position, bool horizontalOnly = false)
         {
             Marshal.WriteInt16(address, (short)position.X);
             if (!horizontalOnly)

@@ -8,7 +8,7 @@ internal readonly record struct Ff9MessageLine(DialogueVisualLine Line, Vector2 
 
 internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, float Width, float Height, float LineHeight)
 {
-    public static Ff9MessageLayout Create(IReadOnlyList<MessagePart> parts, DialogState? dialog, float maximumWidth, float scale, float lineHeight, Func<string, float> measure, Func<int, float> iconWidth)
+    public static Ff9MessageLayout Create(IReadOnlyList<MessagePart> parts, DialogState? dialog, float maximumWidth, float scale, float lineHeight, Func<string, float> measure, Func<int, float> iconWidth, Func<int, float>? iconHeight = null)
     {
         List<Ff9MessageLine> lines = [];
         List<DialogueRun> pending = [];
@@ -19,6 +19,7 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
         float height = 0;
         float x = 0;
         float y = 0;
+        float offset = 0;
         bool lineStarted = false;
         foreach (MessagePart part in parts)
         {
@@ -64,7 +65,7 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
                     float distance = part.Value * scale;
                     if (part.Kind == MessagePartKind.Vertical)
                     {
-                        y += distance;
+                        offset += distance;
                     }
                     else
                     {
@@ -92,6 +93,7 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
             centered = false;
             lineStarted = false;
             x = 0;
+            offset = 0;
         }
 
         void Flush()
@@ -111,11 +113,22 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
                     {
                         x = 0;
                         y += lineHeight;
+                        offset = 0;
                     }
-                    lines.Add(new Ff9MessageLine(line, new Vector2(x, y), centered));
+                    lines.Add(new Ff9MessageLine(line, new Vector2(x, y + offset), centered));
                     x += line.Width;
                     width = Math.Max(width, x);
-                    height = Math.Max(height, y + lineHeight);
+                    height = Math.Max(height, y + offset + lineHeight);
+                    if (iconHeight != null)
+                    {
+                        foreach (DialoguePlacedRun placed in line.Runs)
+                        {
+                            if (placed.Run is { Icon: int icon, Text.Length: 0 })
+                            {
+                                height = Math.Max(height, y + offset + iconHeight(icon));
+                            }
+                        }
+                    }
                     lineStarted = true;
                     continuation = true;
                 }

@@ -1,4 +1,5 @@
-using System.Text.RegularExpressions;
+using System.Collections.ObjectModel;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
@@ -11,6 +12,7 @@ internal sealed partial class Ff9Scene
     private UnitySpriteSheet? cardArt;
     private UnitySpriteSheet? cardFrames;
     private UnitySpriteSheet? cardLabels;
+    private readonly Dictionary<string, DialogPage> cardDialogs = new(StringComparer.Ordinal);
 
     private UnitySpriteSheet CardSheet(CardAtlas sheet)
     {
@@ -61,8 +63,34 @@ internal sealed partial class Ff9Scene
 
         private string Message(string key)
         {
-            string value = scene.resources.InterfaceText["QuadMist" + key].Replace("\\n", "\n", StringComparison.Ordinal);
-            return Regex.Replace(value, @"\[(?!CARD\])[^\]]+\]", "");
+            return scene.resources.InterfaceText["QuadMist" + key].Replace("\\n", "\n", StringComparison.Ordinal);
+        }
+
+        private void Dialog(string key, KeyboardInput keyboard, Rectangle area)
+        {
+            if (!scene.cardDialogs.TryGetValue(key, out DialogPage? page))
+            {
+                page = DialogPage.Parse(Message(key)).Single();
+                scene.cardDialogs.Add(key, page);
+            }
+            IReadOnlyList<MessagePart> parts = progress.MessageParts(scene.resources, null, page.Source, ReadOnlyDictionary<int, int>.Empty, code => ButtonLabel(keyboard, code));
+            int margin = Math.Max(1, (int)MathF.Round(28 * scale));
+            float size = Math.Max(1, 40 * scale);
+            int width = Math.Max(1, area.Width - margin * 2);
+            int height = Math.Max(1, area.Height - margin * 2);
+            Ff9MessageLayout layout = scene.MeasureMessage(parts, null, width, size, page);
+            if (layout.Height > height)
+            {
+                size *= height / layout.Height;
+                layout = scene.MeasureMessage(parts, null, width, size, page);
+            }
+            width = Math.Min(width, (int)MathF.Ceiling(layout.Width));
+            height = Math.Min(height, (int)MathF.Ceiling(layout.Height));
+            Rectangle content = new(area.Center.X - width / 2, area.Center.Y - height / 2, width, height);
+            Rectangle frame = content;
+            frame.Inflate(margin, margin);
+            scene.DrawDialogFrame(frame, true);
+            scene.PaintMessage(layout, content, size, match.Yes ? 0 : 1);
         }
 
         private void Text(string line, float x, float y, float w, float size, Color color)
@@ -123,8 +151,7 @@ internal sealed partial class Ff9Scene
 
             if (match.Tutorial != 0)
             {
-                string tutorial = Message("Tutorial" + match.Tutorial).Trim();
-                scene.DrawPanel(tutorial, Box(75, 120, 1393, 840), Box(0, 0, 1, 770).Bottom, Math.Max(1, (int)(28 * scale)), 40 * scale, Color.White, dialog: true);
+                Dialog("Tutorial" + match.Tutorial, keyboard, bounds);
                 return;
             }
 
@@ -139,23 +166,16 @@ internal sealed partial class Ff9Scene
             };
             if (dialog != null)
             {
-                string[] lines = Message(dialog).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                if (lines.Length >= 3 && dialog is not "TournamentDraw" and not "YouDontHave5Cards")
-                {
-                    int selected = lines.Length - (match.Yes ? 2 : 1);
-                    lines[selected] = "▶  " + lines[selected];
-                }
-                scene.DrawPanel(string.Join('\n', lines), Box(260, 100, 1023, 810), Box(0, 0, 1, 675).Bottom, Math.Max(1, (int)(28 * scale)), 43 * scale, Color.White, dialog: true);
+                Dialog(dialog, keyboard, Box(260, 135, 1023, 810));
             }
         }
 
         private void DrawStock(KeyboardInput keyboard, string confirm, string cancel)
         {
             QuadMistCollection stock = progress.CardCollection;
-            int margin = Math.Max(1, (int)(26 * scale));
             Label(match.Discarding ? "card_discard" : "card_selection", 771, 22, 86);
-            scene.Panel(Box(62, 132, 774, 898), margin);
-            scene.Panel(Box(846, 132, 631, 898), margin);
+            frames.Draw(scene.batch, "card_tray_box", Box(62, 132, 774, 898));
+            frames.Draw(scene.batch, "card_tray_box", Box(846, 132, 631, 898));
 
             Span<int> counts = stackalloc int[100];
             counts.Clear();
@@ -199,7 +219,7 @@ internal sealed partial class Ff9Scene
             Text($"{Message("SelectDraw")}  {stock.Draws}", 1192, 454, 257, 36, Color.White);
             if (match.Discarding)
             {
-                scene.DrawPanel(Message("DiscardNotice"), Box(872, 640, 577, 300), Box(0, 0, 1, 902).Bottom, margin, scale * 36, Color.White);
+                Dialog("DiscardNotice", keyboard, Box(872, 640, 577, 300));
             }
             else
             {
@@ -309,8 +329,7 @@ internal sealed partial class Ff9Scene
             bool choose = match.Phase == QuadMistPhase.Prize;
             int[] slots = choose ? match.Prizes() : match.Transferred;
             int x = 772 - 113 * slots.Length;
-            int margin = Math.Max(1, (int)(28 * scale));
-            scene.Panel(Box(133, 264, 1277, 551), margin);
+            frames.Draw(scene.batch, "card_tray_box", Box(133, 264, 1277, 551));
             foreach (int slot in slots)
             {
                 Card(match.Pieces[slot], match.Red[slot], x, 414);
@@ -329,7 +348,7 @@ internal sealed partial class Ff9Scene
             {
                 string names = string.Join(", ", slots.Select(i => scene.resources.CardNames[match.Pieces[i].Id]));
                 string line = Message(match.Result == QuadMistResult.Win ? "Received" : "Lost").Replace("[CARD]", names, StringComparison.Ordinal);
-                scene.DrawPanel(line, Box(158, 259, 1227, 540), Box(0, 0, 1, 395).Bottom, margin / 2, 39 * scale, Accent);
+                scene.DrawPanel(line, Box(158, 259, 1227, 540), Box(0, 0, 1, 395).Bottom, Math.Max(1, (int)(14 * scale)), 39 * scale, Accent);
             }
         }
     }

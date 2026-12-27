@@ -12,7 +12,7 @@ public readonly record struct PsxTextureLayout(int Page, int Palette)
     public int Depth => Page >> 7 & 3;
     public int X => (Page & 15) * 64;
     public int Y => (Page & 16) * 16;
-    public int RowWords => PsxTexturePage.Size >> (2 - Depth);
+    public int RowWords => PsxTexturePage.Size >> Math.Max(0, 2 - Depth);
     public int PaletteX => (Palette & 63) * 16;
     public int PaletteY => Palette >> 6 & (PsxTexturePage.Height - 1);
     public int PaletteWords => Depth == 0 ? 16 : Depth == 1 ? 256 : 0;
@@ -32,11 +32,6 @@ public static class PsxTexturePage
         }
         PsxTextureLayout layout = new(page, palette);
         int depth = layout.Depth;
-        if (depth == 3)
-        {
-            throw new InvalidDataException("Reserved PSX texture page format.");
-        }
-
         // Palettes are addressed linearly and may straddle a VRAM row.
         Span<ushort> colors = stackalloc ushort[256];
         if (depth < 2)
@@ -67,13 +62,23 @@ public static class PsxTexturePage
             }
             for (int x = 0; x < Size; x++)
             {
-                int word = row[x >> (2 - depth)];
+                int word = row[x >> Math.Max(0, 2 - depth)];
+                int offset = (y * Size + x) * 4;
+                if (depth == 3)
+                {
+                    // The PC texture converter exposes both bytes of the word as opaque R and G.
+                    image[offset] = (byte)word;
+                    image[offset + 1] = (byte)(word >> 8);
+                    image[offset + 2] = 0;
+                    image[offset + 3] = byte.MaxValue;
+                    continue;
+                }
                 if (depth < 2)
                 {
                     int index = (word >> (x * bits & 15)) & ((1 << bits) - 1);
                     word = colors[index];
                 }
-                WriteColor(image, (y * Size + x) * 4, word);
+                WriteColor(image, offset, word);
             }
         }
     }

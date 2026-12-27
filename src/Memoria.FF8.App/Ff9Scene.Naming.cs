@@ -25,7 +25,21 @@ internal sealed partial class Ff9Scene
             return uiPixel;
         }
     }
-    private readonly MenuTheme namingTheme = new();
+    private NameWindowTheme? namingTheme;
+
+    private sealed class NameWindowTheme(Ff9Scene scene) : UiTheme
+    {
+        public override void Panel(IUiCanvas canvas, UiRect bounds, string? caption = null, float captionFontSize = 0)
+        {
+            scene.Panel(MonoGameUiCanvas.FillRectangleFor(canvas.OutputBounds(bounds)));
+            Caption(canvas, bounds, caption, captionFontSize);
+        }
+
+        public override void Selection(IUiCanvas canvas, UiRect bounds, bool underline = false)
+        {
+            scene.Highlight(MonoGameUiCanvas.FillRectangleFor(canvas.OutputBounds(bounds)));
+        }
+    }
 
     public bool IsTypingName => namingMenu?.IsTypingName == true;
 
@@ -106,9 +120,12 @@ internal sealed partial class Ff9Scene
 
     private void DrawNaming(Rectangle bounds)
     {
+        var image = resources.NameBackground;
+        batch.Draw(UiTexture(image.Texture), new HudViewport(bounds).Area(image.Bounds), Color.White);
+        namingTheme ??= new NameWindowTheme(this) { FontFamily = preferences.GetUiFontFamily(preferences.MenuPresentation) };
         UiView view = namingMenu!.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(namingCanvas!, namingTheme.Resolve(preferences));
+        view.Draw(namingCanvas!, namingTheme);
     }
 
     private void DisposeNaming()

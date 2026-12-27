@@ -368,6 +368,13 @@ public sealed partial class Ff9Session : IEventHost
     {
         EventProgram program = EventProgram.Parse(field.Script);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
+        foreach (FieldExpressionUpdate update in guard.Updates)
+        {
+            if (update.Field == field.Id)
+            {
+                program = program.WithMapUpdate(update.Script, update.OperandOffset, update.Variable, update.Apply);
+            }
+        }
         return field.Id == guard.Field ? program.SuppressMapByteAssignment(guard.Script, guard.OperandOffset, guard.Length) : program;
     }
 

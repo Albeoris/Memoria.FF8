@@ -23,7 +23,7 @@ internal sealed partial class Ff9Scene
         bool transparent = (dialog.Flags & 16) != 0;
         bool hideTail = (dialog.Flags & 4) != 0;
         int maximumWidth = Math.Max(1, bounds.Width - margin * 4);
-        Ff9MessageLayout layout = MeasureMessage(message, dialog, maximumWidth, size);
+        Ff9MessageLayout layout = MeasureMessage(message, dialog, maximumWidth, size, page);
         int width = Math.Min(bounds.Width - margin * 2, (int)MathF.Ceiling(layout.Width) + 2 * margin);
         int height = Math.Min(bounds.Height - margin * 2, (int)MathF.Ceiling(layout.Height) + 2 * margin);
         if (width <= 2 * margin || height <= 2 * margin)
@@ -71,7 +71,7 @@ internal sealed partial class Ff9Scene
         }
         if (!transparent)
         {
-            DrawDialogFrame(panel, margin, chat || hideTail);
+            DrawDialogFrame(panel, chat || hideTail);
             if (speaker is { } actor && !hideTail && bounds.Contains(actor) && !panel.Contains(actor) && placement.Side is { } side)
             {
                 DrawPointer(panel, actor, side, margin);
@@ -199,11 +199,12 @@ internal sealed partial class Ff9Scene
         return new DialogPlacement(new Rectangle(Math.Clamp(x, left, right), Math.Clamp(y, top, bottom), width, height), side);
     }
 
-    private void DrawDialogFrame(Rectangle panel, int margin, bool chat)
+    private void DrawDialogFrame(Rectangle panel, bool chat)
     {
         Rectangle background = panel;
-        background.Inflate(-margin / 3, -margin / 3);
-        windows.Draw(batch, "dialog_bg", background);
-        windows.DrawSliced(batch, chat ? "dialog_frame_chat" : "dialog_frame_info", panel, margin / 32f);
+        var inset = resources.Windows.DialogInset * interfaceScale;
+        background.Inflate(-(int)MathF.Round(inset.X), -(int)MathF.Round(inset.Y));
+        windows.DrawTiled(batch, resources.Windows.Body, background, interfaceScale);
+        windows.DrawSliced(batch, chat ? "dialog_frame_chat" : "dialog_frame_info", panel, interfaceScale);
     }
 }

@@ -120,7 +120,7 @@ internal sealed partial class Ff9Scene
 
     private void DrawMenuFrame(HudViewport viewport, BattleMenuFrame frame)
     {
-        windows.Draw(batch, frame.Body.Sprite, viewport.Area(frame.Body.Bounds));
+        windows.DrawTiled(batch, frame.Body.Sprite, viewport.Area(frame.Body.Bounds), viewport.Scale);
         windows.DrawSliced(batch, frame.Border.Sprite, viewport.Area(frame.Border.Bounds), viewport.Scale);
         foreach (HudLabel caption in frame.Captions)
         {
@@ -216,8 +216,7 @@ internal sealed partial class Ff9Scene
             windows.DrawSliced(batch, list.Border.Sprite, viewport.Area(list.Border.Bounds, origin), viewport.Scale);
             if (list.Icon is HudSprite icon)
             {
-                ItemData data = resources.Party.Items[choice.Ability];
-                IconSheet().Draw(batch, $"item{data.Shape:D2}_{data.Color:D2}", viewport.Area(icon.Bounds, origin));
+                DrawItemIcon(choice.Ability, viewport.Area(icon.Bounds, origin));
             }
 
             Color? color = selected == i ? Color.White : null;

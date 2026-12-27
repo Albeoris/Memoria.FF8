@@ -45,6 +45,7 @@ internal sealed partial class Ff9Scene : IDisposable
         this.device = device;
         this.audio = audio;
         this.resources = resources;
+        Blackjack = new Ff9Blackjack(resources);
         this.preferences = preferences;
         this.mediaToolsDirectory = mediaToolsDirectory;
         field = new Ff9FieldRenderer(resources);
@@ -53,7 +54,7 @@ internal sealed partial class Ff9Scene : IDisposable
         triangles = new GpuTriangleRenderer(device);
         batch = new SpriteBatch(device);
         text = new SystemTextRenderer(device) { FontFamily = preferences.DialogueFontFamily };
-        windows = new UnitySpriteSheet(device, resources.ReadUiAtlas("Blue Atlas"));
+        windows = new UnitySpriteSheet(device, resources.ReadUiAtlas("Gray Atlas"));
         general = new UnitySpriteSheet(device, resources.ReadUiAtlas("General Atlas"));
     }
 
@@ -339,6 +340,7 @@ internal sealed partial class Ff9Scene : IDisposable
         ReleaseGuestPortraits();
         DisposeNaming();
         endingText?.Dispose();
+        blackjackCards?.Dispose();
         battleEntry?.Dispose();
         combat.Dispose();
         windows.Dispose();

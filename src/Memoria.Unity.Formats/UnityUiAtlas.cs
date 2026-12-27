@@ -1,7 +1,10 @@
 namespace Memoria.Unity.Formats;
 
 public readonly record struct UnityInsets(int Left, int Right, int Top, int Bottom);
-public sealed record UnityUiSprite(int X, int Y, int Width, int Height, UnityInsets Border, UnityInsets Padding);
+public sealed record UnityUiSprite(int X, int Y, int Width, int Height, UnityInsets Border, UnityInsets Padding)
+{
+    public UnityTexture2D? Texture { get; init; }
+}
 
 /// <summary>NGUI sprite table and its linked material. Sprite rectangles use top-left texture coordinates.</summary>
 public sealed record UnityUiAtlas(UnityTexture2D Texture, float PixelSize, IReadOnlyDictionary<string, UnityUiSprite> Sprites)

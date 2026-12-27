@@ -6,7 +6,8 @@ namespace Memoria.FF8;
 
 internal sealed class UnitySpriteSheet : IDisposable
 {
-    private readonly Texture2D texture;
+    private readonly Dictionary<UnityTexture2D, Texture2D> textures = new(ReferenceEqualityComparer.Instance);
+    private readonly UnityTexture2D primary;
     private readonly IReadOnlyDictionary<string, UnityUiSprite> sprites;
     private readonly float pixelSize;
 
@@ -14,7 +15,23 @@ internal sealed class UnitySpriteSheet : IDisposable
     {
         sprites = atlas.Sprites;
         pixelSize = atlas.PixelSize;
-        texture = CreateTexture(device, atlas.Texture);
+        primary = atlas.Texture;
+        try
+        {
+            foreach (UnityUiSprite sprite in sprites.Values)
+            {
+                UnityTexture2D source = sprite.Texture ?? primary;
+                if (!textures.ContainsKey(source))
+                {
+                    textures.Add(source, CreateTexture(device, source));
+                }
+            }
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     internal static Texture2D CreateTexture(GraphicsDevice device, UnityTexture2D source)
@@ -40,6 +57,7 @@ internal sealed class UnitySpriteSheet : IDisposable
         UnityUiSprite sprite = sprites[name];
         Rectangle area = new(sprite.X, sprite.Y, sprite.Width, sprite.Height);
         Color[] pixels = new Color[area.Width * area.Height];
+        Texture2D texture = textures[sprite.Texture ?? primary];
         texture.GetData(0, area, pixels, 0, pixels.Length);
         Texture2D result = new(texture.GraphicsDevice, area.Width, area.Height);
         result.SetData(pixels);
@@ -64,7 +82,7 @@ internal sealed class UnitySpriteSheet : IDisposable
         return names.Length != 0 ? names : throw new InvalidDataException($"No sprite frames with prefix '{prefix}'.");
     }
 
-    public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1, float opacity = 1)
+    public void Draw(SpriteBatch batch, string name, Rectangle bounds, float fill = 1, float opacity = 1, Color? tint = null)
     {
         UnityUiSprite sprite = sprites[name];
         fill = Math.Clamp(fill, 0, 1);
@@ -75,7 +93,7 @@ internal sealed class UnitySpriteSheet : IDisposable
         }
         bounds.Width = width;
         Rectangle source = new(sprite.X, sprite.Y, Math.Max(1, (int)MathF.Round(sprite.Width * fill)), sprite.Height);
-        batch.Draw(texture, bounds, source, Color.White * opacity);
+        batch.Draw(textures[sprite.Texture ?? primary], bounds, source, (tint ?? Color.White) * opacity);
     }
 
     public void DrawPadded(SpriteBatch batch, string name, Rectangle bounds, float opacity = 1)
@@ -97,27 +115,67 @@ internal sealed class UnitySpriteSheet : IDisposable
         Rectangle source = new(sprite.X, sprite.Y, sprite.Width, sprite.Height);
         Vector2 origin = new(pivotLeft ? 0 : sprite.Width * 0.5f, sprite.Height * 0.5f);
         Vector2 scale = new(size.X / sprite.Width, size.Y / sprite.Height);
-        batch.Draw(texture, position, source, (tint ?? Color.White) * opacity, angle, origin, scale, SpriteEffects.None, 0);
+        batch.Draw(textures[sprite.Texture ?? primary], position, source, (tint ?? Color.White) * opacity, angle, origin, scale, SpriteEffects.None, 0);
+    }
+
+    public void DrawTiled(SpriteBatch batch, string name, Rectangle bounds, float scale, Color? color = null)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return;
+        }
+        UnityUiSprite sprite = sprites[name];
+        UnityInsets border = sprite.Border;
+        Rectangle tile = new(sprite.X + border.Left, sprite.Y + border.Top, sprite.Width - border.Left - border.Right, sprite.Height - border.Top - border.Bottom);
+        if (tile.Width < 1 || tile.Height < 1 || scale <= 0 || !float.IsFinite(scale))
+        {
+            throw new InvalidDataException($"Invalid tiled sprite '{name}'.");
+        }
+
+        // NGUI repeats the inner UV rectangle from the lower left. Only the last row and column are clipped.
+        float width = Math.Max(1, tile.Width * pixelSize * scale);
+        float height = Math.Max(1, tile.Height * pixelSize * scale);
+        int bottom = bounds.Bottom;
+        for (int row = 1; bottom > bounds.Top; row++)
+        {
+            int top = bounds.Bottom - (int)MathF.Round(row * height);
+            int cropTop = Math.Max(top, bounds.Top);
+            int sourceHeight = Math.Max(1, (int)MathF.Round(tile.Height * (bottom - cropTop) / (float)(bottom - top)));
+            int left = bounds.Left;
+            for (int column = 1; left < bounds.Right; column++)
+            {
+                int right = bounds.Left + (int)MathF.Round(column * width);
+                int cropRight = Math.Min(right, bounds.Right);
+                int sourceWidth = Math.Max(1, (int)MathF.Round(tile.Width * (cropRight - left) / (float)(right - left)));
+                Rectangle source = new(tile.X, tile.Bottom - sourceHeight, sourceWidth, sourceHeight);
+                batch.Draw(textures[sprite.Texture ?? primary], new Rectangle(left, cropTop, cropRight - left, bottom - cropTop), source, color ?? Color.White);
+                left = right;
+            }
+            bottom = top;
+        }
     }
 
     public void DrawSliced(SpriteBatch batch, string name, Rectangle bounds, float scale)
     {
         UnityUiSprite sprite = sprites[name];
         UnityInsets border = sprite.Border;
+        UnityInsets padding = sprite.Padding;
         scale *= pixelSize;
-        if (border.Left + border.Right > 0)
+        int fixedWidth = padding.Left + border.Left + border.Right + padding.Right;
+        int fixedHeight = padding.Top + border.Top + border.Bottom + padding.Bottom;
+        if (fixedWidth > 0)
         {
-            scale = Math.Min(scale, bounds.Width / (float)(border.Left + border.Right));
+            scale = Math.Min(scale, bounds.Width / (float)fixedWidth);
         }
-        if (border.Top + border.Bottom > 0)
+        if (fixedHeight > 0)
         {
-            scale = Math.Min(scale, bounds.Height / (float)(border.Top + border.Bottom));
+            scale = Math.Min(scale, bounds.Height / (float)fixedHeight);
         }
         int Pixels(int value) => (int)MathF.Round(value * scale);
         ReadOnlySpan<int> sourceX = [sprite.X, sprite.X + border.Left, sprite.X + sprite.Width - border.Right, sprite.X + sprite.Width];
         ReadOnlySpan<int> sourceY = [sprite.Y, sprite.Y + border.Top, sprite.Y + sprite.Height - border.Bottom, sprite.Y + sprite.Height];
-        ReadOnlySpan<int> targetX = [bounds.Left, bounds.Left + Pixels(border.Left), bounds.Right - Pixels(border.Right), bounds.Right];
-        ReadOnlySpan<int> targetY = [bounds.Top, bounds.Top + Pixels(border.Top), bounds.Bottom - Pixels(border.Bottom), bounds.Bottom];
+        ReadOnlySpan<int> targetX = [bounds.Left + Pixels(padding.Left), bounds.Left + Pixels(padding.Left + border.Left), bounds.Right - Pixels(border.Right + padding.Right), bounds.Right - Pixels(padding.Right)];
+        ReadOnlySpan<int> targetY = [bounds.Top + Pixels(padding.Top), bounds.Top + Pixels(padding.Top + border.Top), bounds.Bottom - Pixels(border.Bottom + padding.Bottom), bounds.Bottom - Pixels(padding.Bottom)];
         for (int y = 0; y < 3; y++)
         {
             for (int x = 0; x < 3; x++)
@@ -126,7 +184,7 @@ internal sealed class UnitySpriteSheet : IDisposable
                 Rectangle source = new(sourceX[x], sourceY[y], sourceX[x + 1] - sourceX[x], sourceY[y + 1] - sourceY[y]);
                 if (target.Width > 0 && target.Height > 0 && source.Width > 0 && source.Height > 0)
                 {
-                    batch.Draw(texture, target, source, Color.White);
+                    batch.Draw(textures[sprite.Texture ?? primary], target, source, Color.White);
                 }
             }
         }
@@ -134,6 +192,10 @@ internal sealed class UnitySpriteSheet : IDisposable
 
     public void Dispose()
     {
-        texture.Dispose();
+        foreach (Texture2D texture in textures.Values)
+        {
+            texture.Dispose();
+        }
+        textures.Clear();
     }
 }

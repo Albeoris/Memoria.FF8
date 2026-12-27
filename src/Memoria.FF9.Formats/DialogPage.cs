@@ -43,6 +43,7 @@ public sealed class DialogPage
     public DialogTail Tail { get; private set; }
     public bool ForceTail { get; private set; }
     public bool TakesFocus { get; private set; } = true;
+    public (int Width, int Lines)? Window { get; private set; }
     public (int X, int Y)? Position { get; private set; }
     public Vector3 Offset { get; private set; }
     public int Timer { get; private set; }
@@ -98,6 +99,9 @@ public sealed class DialogPage
             string[] tag = source[(start + 1)..end].Split('=', ',');
             switch (tag[0])
             {
+                case "STRT" when tag.Length >= 3:
+                    page.Window = (Number(tag[1]), Number(tag[2]));
+                    break;
                 case "NFOC":
                     page.TakesFocus = false;
                     break;

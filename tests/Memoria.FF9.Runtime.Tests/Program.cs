@@ -15,6 +15,23 @@ if (args is ["--battle-guests"])
     return;
 }
 
+if (args is ["--battle-effects"])
+{
+    string directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR") ?? throw new InvalidOperationException("Select FFIX resources for battle effects.");
+    BattleTests.Run(directory);
+    BattleRuntimeTests.Run(directory);
+    Console.WriteLine("FFIX battle effect and action timeline checks passed.");
+    return;
+}
+
+if (args is ["--minigames"])
+{
+    string directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR") ?? throw new InvalidOperationException("Select FFIX resources for mini-games.");
+    MinigameTests.Run(directory);
+    Console.WriteLine("FFIX event adjustments, sword fight, Hippaul, jump rope, treasure hunt, frog counter and Tetra Master passed.");
+    return;
+}
+
 if (args is ["--party"])
 {
     PartyTests.Run(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"));
@@ -26,7 +43,7 @@ string? root = args switch
 {
     [] => Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"),
     ["--synthetic"] => null,
-    _ => throw new ArgumentException("Expected no arguments, --synthetic, --party, --battle-gifts or --battle-guests.")
+    _ => throw new ArgumentException("Expected no arguments, --synthetic, --party, --minigames, --battle-gifts, --battle-effects or --battle-guests.")
 };
 if (string.IsNullOrWhiteSpace(root))
 {
@@ -39,7 +56,7 @@ FieldTests.Run(root);
 WorldTests.Run(root);
 ModelTests.Run(root);
 PartyTests.Run(root);
-QuadMistTests.Run(root);
+MinigameTests.Run(root);
 ShopTests.Run(root);
 BattleTests.Run(root);
 BattleGuestTests.Run(root);

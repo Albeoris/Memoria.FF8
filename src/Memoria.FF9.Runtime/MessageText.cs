@@ -86,6 +86,11 @@ public sealed partial class GameProgress
                 parts.Add(tag is "CHOO" ? new MessagePart(MessagePartKind.Choice, "") : new MessagePart(MessagePartKind.Text, "\n"));
                 continue;
             }
+            if (tag is "CENT")
+            {
+                parts.Add(new MessagePart(MessagePartKind.Center, ""));
+                continue;
+            }
             if (tag.Length < 6 || tag[4] != '=')
             {
                 continue;

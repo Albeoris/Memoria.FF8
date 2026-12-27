@@ -36,12 +36,11 @@ internal static class BattleScriptTests
         Require(battle.VisibleCharacters == 1 && battle.Message == "[SPED=3]ABC[SIGL=7]", "the initial text ends at its first wait");
         battle.Tick(new FieldInput(Ff9Session.ConfirmButton));
         Require(script.ReadSystem(8) == 0 && battle.VisibleCharacters == 1, "input cannot skip a pending signal");
-        for (int i = 0; i < 14; i++)
+        for (int i = 0; i < 7; i++)
         {
             battle.Tick();
         }
-        Require(script.ReadSystem(8) == 7 && battle.Dialog?.WaitTicks == 2, "text speed controls the signal time");
-        battle.Tick();
+        Require(script.ReadSystem(8) == 7 && battle.Dialog?.WaitTicks == 1, "the second UI update of the signal tick consumes one wait step");
         battle.Tick();
         Require(battle.Message?.EndsWith('D') == true && battle.Dialog?.WaitTicks == 0, "the delayed text becomes visible");
         Press(Ff9Session.ConfirmButton);

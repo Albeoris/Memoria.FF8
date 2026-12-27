@@ -15,11 +15,33 @@ public enum EffectImageTransfer
 
 public readonly record struct EffectOrderKey(int Frame, int Order);
 
+[Flags]
+internal enum EffectPacketMask
+{
+    None = 0,
+    TexturedTriangle = 1,
+    ShadedTexturedQuad = 2,
+    ImageMove = 4
+}
+
 public readonly record struct BattleEffectStyle(float Intensity, float Threshold, bool AddFirst, int SubtractOrder)
 {
     public EffectScreenPage? Screen { get; init; }
     public EffectImageTransfer Transfer { get; init; }
     public ReadOnlyMemory<EffectOrderKey> SubtractKeys { get; init; }
+    internal EffectPacketMask Suppressed { get; init; }
+
+    public bool AcceptsPacket(byte code)
+    {
+        EffectPacketMask kind = code switch
+        {
+            >= 0x24 and <= 0x27 => EffectPacketMask.TexturedTriangle,
+            >= 0x3C and <= 0x3F => EffectPacketMask.ShadedTexturedQuad,
+            0xE7 => EffectPacketMask.ImageMove,
+            _ => EffectPacketMask.None
+        };
+        return (Suppressed & kind) == 0;
+    }
 
     public int SubtractOrderAt(int frame)
     {
@@ -102,6 +124,7 @@ internal sealed partial class PartyTableReader
         }
         ReadScreenPage(styles);
         ReadImageTransfers(styles);
+        ReadPacketFilters(styles);
         ReadOrderTrack(styles);
         return new EffectPresentation(styles, alpha, ReadEffectBindings());
 
@@ -114,6 +137,54 @@ internal sealed partial class PartyTableReader
             int value = Number();
             Field(Stsfld, fallback);
             return value;
+        }
+    }
+
+    private void ReadPacketFilters(BattleEffectStyle[] styles)
+    {
+        Open("SFXRender", "Add");
+        Read("PolyFT3", EffectPacketMask.TexturedTriangle);
+        Read("PolyGT4", EffectPacketMask.ShadedTexturedQuad);
+        Read("DR_MOVE", EffectPacketMask.ImageMove);
+
+        void Read(string method, EffectPacketMask mask)
+        {
+            LocateField(Ldsfld, "currentEffectID", "SFX");
+            int end = -1;
+            while (true)
+            {
+                int effect = Number();
+                Expect(Beq);
+                int delta = Word();
+                if ((uint)effect >= styles.Length || end != -1 && end != index + delta)
+                {
+                    throw Invalid();
+                }
+                end = index + delta;
+                styles[effect] = styles[effect] with { Suppressed = styles[effect].Suppressed | mask };
+                if (!Next(Ldsfld))
+                {
+                    break;
+                }
+                Field(Ldsfld, "currentEffectID");
+            }
+            Expect(Ldarg_0);
+            Method(Call, method, "SFXRender");
+            if (index != end)
+            {
+                throw Invalid();
+            }
+            if (Next(Br))
+            {
+                Expect(Br);
+                int delta = Word();
+                if ((uint)(index + delta) >= code.Length)
+                {
+                    throw Invalid();
+                }
+                index += delta;
+            }
+            Expect(Ret);
         }
     }
 

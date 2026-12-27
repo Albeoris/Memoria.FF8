@@ -43,6 +43,37 @@ public static class EventTests
         ExpectInvalid(() => Machine(host, Script((0, [5, 0xD6, 8, 127, 4]))).Tick());
     }
 
+    internal static void TestMapUpdates()
+    {
+        EventProgram source = EventProgram.Parse(Build(Script((0,
+        [
+            5, 0xD5, 9, 125, 30, 0, 44, 127,
+            5, 0xD5, 8, 0xD5, 9, 44, 127,
+            0,
+            5, 0xD9, 10, 125, 0, 0, 24, 127,
+            2, 1, 0, 0x60, 0x61, 4
+        ]))));
+        EventProgram bound = source.WithMapUpdate(0, 15, 0x09d5, value => value + 3).WithMapUpdate(0, 23, 0x0ad9, value => value / 2);
+        EventMachine machine = new(bound, new Probe(), new byte[2048]);
+        machine.Tick();
+        Require(machine.MapVariables[9] == 33 && machine.MapVariables[8] == 33, "the preceding store runs before the adjustment and its first consumer");
+        machine.MapVariables[10] = 0xfe;
+        machine.MapVariables[11] = 0xff;
+        Probe host = new();
+        EventMachine restored = new(bound, host, new byte[2048]);
+        restored.Restore(machine.Capture());
+        restored.Tick();
+        Require(restored.MapVariables[10] == 0xff && restored.MapVariables[11] == 0xff && host.Commands.SequenceEqual([0x60, 0x61]), "signed words keep both bytes and update before the comparison");
+        EventMachine ordinary = new(source, new Probe(), new byte[2048]);
+        ordinary.Tick();
+        Require(ordinary.MapVariables[8] == 30, "the source program and unrelated scripts remain unchanged");
+        ExpectInvalid(() => bound.WithMapUpdate(0, 15, 0x09d5, value => value));
+        ExpectInvalid(() => source.WithMapUpdate(0, 15, 0x09d4, value => value));
+        ExpectInvalid(() => source.WithMapUpdate(0, 15, 0x07d5, value => value));
+        ExpectInvalid(() => source.WithMapUpdate(0, 17, 0x09d5, value => value));
+        ExpectInvalid(() => source.WithMapUpdate(0, 23, 0x4fd9, value => value));
+    }
+
     private static void TestMapStoreGuard()
     {
         byte[] source = Build(Script((0,

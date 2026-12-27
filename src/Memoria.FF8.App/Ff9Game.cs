@@ -285,6 +285,8 @@ internal sealed class Ff9Game : GamePresentationHost
             base.Update(gameTime);
             return;
         }
+        bool focusLost = !captureRun && !IsActive && preferences.PauseOnFocusLoss;
+        bool endingInput = session.GameCompleted && !paused && !focusLost && scene.Blackjack.Update(input, keyboard.HeldControlButtons, keyboard.PauseRequested, gameTime.ElapsedGameTime);
         bool movie = !scene.ShowingResult && session.CanSkipMovie;
         if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
         {
@@ -293,7 +295,7 @@ internal sealed class Ff9Game : GamePresentationHost
             keyboard.SuppressHeldUiInput();
             controls.Clear();
         }
-        else if (keyboard.PauseRequested)
+        else if (!endingInput && keyboard.PauseRequested)
         {
             paused = !paused;
             controls.Clear();
@@ -309,7 +311,7 @@ internal sealed class Ff9Game : GamePresentationHost
             QuickSave();
         }
 
-        bool suspended = paused || !captureRun && !IsActive && preferences.PauseOnFocusLoss;
+        bool suspended = paused || focusLost;
         bool gameOver = session.GameOver && !scene.ShowingResult;
         scene.UpdateAudio(session, fieldAudio, gameTime.ElapsedGameTime, suspended || gameOver);
         if (!scene.ShowingResult && !gameOver)
@@ -325,7 +327,7 @@ internal sealed class Ff9Game : GamePresentationHost
         }
         else if (session.GameCompleted)
         {
-            if (!suspended && input.Confirm)
+            if (!suspended && !endingInput && input.Confirm)
             {
                 Exit();
             }

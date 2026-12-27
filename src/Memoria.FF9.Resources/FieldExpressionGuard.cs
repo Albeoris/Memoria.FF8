@@ -4,7 +4,12 @@ using static System.Reflection.Metadata.ILOpCode;
 namespace Memoria.FF9.Resources;
 
 /// <summary>The player's expression dispatcher can suppress a single literal store at a specific script address.</summary>
-public sealed record FieldExpressionGuard(int Field, int Script, int OperandOffset, int Length);
+public sealed record FieldExpressionGuard(int Field, int Script, int OperandOffset, int Length)
+{
+    public IReadOnlyList<FieldExpressionUpdate> Updates { get; init; } = [];
+}
+
+public sealed record FieldExpressionUpdate(int Field, int Script, int OperandOffset, int Variable, Func<int, int> Apply);
 
 internal sealed partial class PartyTableReader
 {
@@ -51,7 +56,10 @@ internal sealed partial class PartyTableReader
         ExpectField(Ldsfld, "EBin", "s1");
         Expect(Ldarg_0);
         Method(Call, "ChanbaraBonusPoints", "EMinigame");
-        return new FieldExpressionGuard(field, script, operandOffset, length);
+        ExpectField(Ldsfld, "EBin", "s1");
+        Expect(Ldarg_0);
+        Method(Call, "SetViviSpeed", "EMinigame");
+        return new FieldExpressionGuard(field, script, operandOffset, length) { Updates = ReadMinigameUpdates() };
     }
 
     private int ExpressionGuardEntry()

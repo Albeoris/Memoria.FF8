@@ -119,9 +119,9 @@ public sealed class Ff9BattleEffectRenderingTests
             Assert.Equal(1, actor.Pose().MotionFrame);
             actor.Handle(6, 0, 0, 0, 0, buffer);
             Assert.Equal(32, actor.Handle(7, 0, 0, 0, 0, buffer));
-            actor.Handle(25, 0, 0, 0, 0, buffer);
+            actor.SetMeshes(ushort.MaxValue);
             Assert.Equal(0, actor.Handle(7, 0, 0, 0, 0, buffer));
-            actor.Handle(25, 2, 0, 0, 0, buffer);
+            actor.SetMeshes(0);
             actor.Handle(4, 0, 0, 0, 0, buffer);
             actor.Handle(19, 1, 0, 0, 0, buffer);
             Assert.False(actor.Pose().WeaponHidden);
@@ -132,6 +132,67 @@ public sealed class Ff9BattleEffectRenderingTests
         finally
         {
             Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [Fact]
+    public void InstalledPrimitiveFiltersMatchThePlayerDispatch()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
+        using Ff9Resources resources = new(path!);
+        ReadOnlySpan<BattleEffectStyle> styles = resources.BattleEffectStyles;
+        Assert.False(styles[149].AcceptsPacket(0x24));
+        Assert.False(styles[149].AcceptsPacket(0x27));
+        Assert.True(styles[149].AcceptsPacket(0xE7));
+        foreach (int id in new[] { 126, 395 })
+        {
+            Assert.False(styles[id].AcceptsPacket(0xE7));
+            Assert.False(styles[id].AcceptsPacket(0x3F));
+            Assert.True(styles[id].AcceptsPacket(0x24));
+        }
+        Assert.True(styles[251].AcceptsPacket(0x3C));
+    }
+
+    [Fact]
+    public void DirectBytePairsPreserveBothChannelsAcrossPageAndTileBoundaries()
+    {
+        Ff9BattleEffectMemory original = new();
+        Ff9BattleEffectMemory changed = original.Copy();
+        PsxTextureLayout page = new(0x18F, 0x7FFF);
+        Assert.Equal(256, page.RowWords);
+        Assert.Equal(0, page.PaletteWords);
+        nint buffer = Marshal.AllocHGlobal(sizeof(short));
+        try
+        {
+            Marshal.WriteInt16(buffer, unchecked((short)0x89AB));
+            changed.Transfer(0, 0, 1, 1, buffer, store: false);
+            Assert.False(changed.SharesTexture(original, page));
+            byte[] pixels = new byte[256 * 256 * 4];
+            PsxTexturePage.DecodeRgba32(changed, page.Page, page.Palette, pixels);
+            Assert.Equal(new byte[] { 0, 0, 0, 255, 0xAB, 0x89, 0, 255 }, pixels[(63 * 4)..(65 * 4)]);
+            PsxTexturePage.DecodeRgba32(original, page.Page, 0, pixels);
+            Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixels[(64 * 4)..(65 * 4)]);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [Fact]
+    public void TransferAndPrimitiveChecksRejectUnmappedRangesBeforeCopying()
+    {
+        Ff9BattleEffectMemory memory = new();
+        Assert.Throws<InvalidDataException>(() => memory.Transfer(0, 0, 1, 1, 0, store: false));
+        Assert.Throws<InvalidDataException>(() => memory.Move(0, 0, 0));
+        Assert.Throws<InvalidDataException>(() => Ff9BattleEffectBuffer.Require(-1, 4));
+        Assert.Throws<InvalidDataException>(() => memory.CopyRow(1023, 0, new ushort[2]));
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Throws<InvalidDataException>(() => memory.Transfer(0, 0, 4, 1, 1, store: true));
+            Ff9BattleEffectBuffer cache = default;
+            Assert.Throws<InvalidDataException>(() => cache.Read(1, 4));
         }
     }
 
@@ -316,7 +377,8 @@ public sealed class Ff9BattleEffectRenderingTests
                 {
                     Assert.True(effects.ActorPose(0)?.Hidden);
                     Assert.Equal(0, effects.ActorPose(5)?.HiddenMeshes);
-                    Assert.Equal(ushort.MaxValue, battle.Units.Single(unit => unit.Slot == 5).HiddenMeshes);
+                    Assert.Equal(0, battle.Units.Single(unit => unit.Slot == 5).HiddenMeshes);
+                    Assert.Equal(0, headless.Units.Single(unit => unit.Slot == 5).HiddenMeshes);
                 }
                 Assert.Equal(tick >= start + 224, (script & 16) != 0);
             }

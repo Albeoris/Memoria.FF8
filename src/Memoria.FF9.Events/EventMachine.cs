@@ -282,6 +282,11 @@ public sealed partial class EventMachine
                 Return(thread);
                 return EventResult.Yield;
             case 5:
+                if (thread.Script.MapUpdates is { } updates && updates.TryGetValue(thread.ProgramCounter, out MapVariableUpdate? update))
+                {
+                    Operand variable = new(update.Address, MapVariables, update.Format);
+                    Write(variable, update.Apply(Read(variable)));
+                }
                 thread.Current.Value = Evaluate(thread, thread.ProgramCounter == thread.Script.SuppressedStore);
                 break;
             case 6:

@@ -11,7 +11,8 @@ internal sealed partial class Ff9Scene
     private int resultTicks;
     private int resultPage;
     private int resultPageTicks;
-    private string[] drops = [];
+    private readonly record struct ResultDrop(string Label, int Item = byte.MaxValue);
+    private ResultDrop[] drops = [];
     private bool canContinue;
     private double gameOverAlpha;
     private bool leavingGameOver;
@@ -55,14 +56,14 @@ internal sealed partial class Ff9Scene
         {
             return;
         }
-        List<string> loot = [];
+        List<ResultDrop> loot = [];
         foreach (var group in battle.Rewards.Items.GroupBy(id => id))
         {
-            loot.Add($"{progress.ItemName(resources, group.Key)}   ×{group.Count()}");
+            loot.Add(new ResultDrop($"{progress.ItemName(resources, group.Key)}   ×{group.Count()}", group.Key));
         }
         if (battle.Rewards.Card is int id)
         {
-            loot.Add(progress.ItemName(resources, 512 + id));
+            loot.Add(new ResultDrop(progress.ItemName(resources, 512 + id)));
         }
         foreach (BattleUnit unit in battle.Units)
         {
@@ -73,7 +74,7 @@ internal sealed partial class Ff9Scene
             foreach (int ability in gain.Mastered)
             {
                 string name = ability < resources.AbilityNames.Count ? resources.AbilityNames[ability] : resources.SupportNames[ability - resources.AbilityNames.Count];
-                loot.Add($"{battle.CharacterName(member)}   ★ {FieldMessages.PlainText(name)}");
+                loot.Add(new ResultDrop($"{battle.CharacterName(member)}   ★ {FieldMessages.PlainText(name)}"));
             }
         }
         drops = loot.ToArray();
@@ -121,19 +122,27 @@ internal sealed partial class Ff9Scene
             return;
         }
         int row = (int)Math.Ceiling(size * 1.28f);
-        int height = row * 7 + margin * 2;
-        if (bounds.Width < margin * 8 || bounds.Height < height)
+        int height = row * (DropsPerPage + 1) + margin * 2;
+        int memberHeight = (bounds.Height - height - row - margin * 7) / 2;
+        if (bounds.Width < margin * 8 || memberHeight < row * 2 + margin * 2)
         {
             return;
         }
         int width = (bounds.Width - 3 * margin) / 2;
-        Rectangle party = new(bounds.Left + margin, bounds.Bottom - margin - height, width, height);
-        Rectangle items = new(party.Right + margin, party.Top, width, height);
-        Panel(party, margin);
-        Panel(items, margin);
+        Rectangle experience = new(bounds.Left + margin, bounds.Top + margin, width, row + margin * 2);
+        Rectangle points = new(experience.Right + margin, experience.Top, width, experience.Height);
+        Rectangle items = new(experience.Left, bounds.Bottom - margin - height, width, height);
+        Rectangle gil = new(points.Left, items.Top, width, height);
+        DrawBackdrop(bounds, "Battle Result Container");
+        Panel(experience);
+        Panel(points);
+        Panel(items);
+        Panel(gil);
         float font = size * 0.9f;
-        Line(party, 0, $"EXP   {battle.Rewards.Experience:N0}        AP   {battle.Rewards.AbilityPoints}", Accent);
-        int memberRow = 1;
+        IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
+        Line(experience, 0, $"{labels["EXP"]}   {battle.Rewards.Experience:N0}", Accent);
+        Line(points, 0, $"{labels["AP"]}   {battle.Rewards.AbilityPoints}", Accent);
+        int index = 0;
         foreach (BattleUnit unit in battle.Units)
         {
             if (unit.Member is not { } member || unit.Expelled)
@@ -141,26 +150,46 @@ internal sealed partial class Ff9Scene
                 continue;
             }
             bool receives = battle.Rewards.Members.TryGetValue(member.Slot, out BattleMemberReward? gain);
-            string level = gain is { Levels: > 0 } ? $"Lv {member.Level} ↑" : $"Lv {member.Level}";
+            Rectangle card = new(index % 2 == 0 ? experience.Left : points.Left, experience.Bottom + margin + index / 2 * (memberHeight + margin), width, memberHeight);
+            Panel(card);
+            Rectangle portrait = DrawPortrait(member, card.Left + margin, card.Top + margin, memberHeight - margin * 2);
+            string level = gain is { Levels: > 0 } ? $"{member.Level} ↑" : member.Level.ToString();
             string exp = receives ? $"+{gain!.Experience:N0}" : "—";
-            Line(party, memberRow, battle.CharacterName(member), receives ? Color.White : Color.Gray);
-            Line(party, memberRow, level, gain is { Levels: > 0 } ? Accent : Color.White, 0.43f);
-            Line(party, memberRow, exp, Color.White, 0.72f);
-            memberRow++;
+            int x = portrait.Right + margin;
+            int y = card.Center.Y - row;
+            int split = card.Right - card.Width / 3;
+            DrawPartyLine(battle.CharacterName(member), font, x, y, split - margin / 2, receives ? Color.White : Color.Gray, card);
+            DrawStat(labels["LvIcon"], level, font, split, y, card.Right - margin, gain is { Levels: > 0 } ? Accent : Color.White, card);
+            DrawPartyLine($"{labels["EXP"]}   {exp}", font, x, card.Center.Y, card.Right - margin, Color.White, card);
+            index++;
         }
 
-        Line(items, 0, $"+{battle.Rewards.Gil:N0} Gil", Accent);
+        Line(gil, 0, labels["ReceivedGil"], Accent);
+        DrawStat("icon_gil", $"+{battle.Rewards.Gil:N0}", font, gil.Left + margin, gil.Top + margin + row, gil.Right - margin, Color.White, gil);
+        Line(items, 0, labels["ItemCaption"], Accent);
+        if (drops.Length == 0)
+        {
+            Line(items, 1, labels["NoItemGet"], Color.White);
+        }
         int start = resultPage * DropsPerPage;
         for (int i = start; i < Math.Min(drops.Length, start + DropsPerPage); i++)
         {
-            Line(items, 1 + i - start, drops[i], Color.White);
+            ResultDrop drop = drops[i];
+            int y = items.Top + margin + row * (1 + i - start);
+            int x = items.Left + margin;
+            if (drop.Item is >= 0 and < byte.MaxValue)
+            {
+                DrawItemIcon(drop.Item, new Rectangle(x, y, row, row));
+                x += row;
+            }
+            DrawPartyLine(drop.Label, font, x, y, items.Right - margin, Color.White, items);
         }
-        string action = start + DropsPerPage < drops.Length ? "Next" : "Continue";
-        Line(items, 6, $"{keyboard.BindingHint(ControlAction.Confirm)}   {action}", Color.LightBlue);
+        string page = drops.Length > DropsPerPage ? $"   {resultPage + 1}/{(drops.Length + DropsPerPage - 1) / DropsPerPage}" : "";
+        Line(gil, DropsPerPage, $"{keyboard.BindingHint(ControlAction.Confirm)}   {labels["Confirm"]}{page}", Color.LightBlue);
 
-        void Line(Rectangle panel, int index, string value, Color color, float column = 0)
+        void Line(Rectangle panel, int line, string value, Color color)
         {
-            text.DrawLineClipped(batch, value, font, new Vector2(panel.Left + margin + width * column, panel.Top + margin + row * index), color, panel);
+            DrawPartyLine(value, font, panel.Left + margin, panel.Top + margin + row * line, panel.Right - margin, color, panel);
         }
     }
 }

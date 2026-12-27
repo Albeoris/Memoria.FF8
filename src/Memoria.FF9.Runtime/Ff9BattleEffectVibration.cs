@@ -17,11 +17,8 @@ internal sealed partial class Ff9BattleEffectNative
                 vibrationPlayback = null;
                 break;
             case 1:
-                if (address == 0)
-                {
-                    throw new InvalidDataException("Missing effect vibration bank.");
-                }
                 byte[] bank = new byte[1800];
+                Ff9BattleEffectBuffer.Require(address, bank.Length);
                 Marshal.Copy(address, bank, 0, bank.Length);
                 vibrationClip = VibrationClip.Read(bank);
                 vibrationPlayback = VibrationPlayback.Create(vibrationClip);

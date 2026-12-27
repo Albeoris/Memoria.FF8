@@ -12,6 +12,7 @@ internal sealed partial class Ff9Scene
 
     private void DrawInterface(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic)
     {
+        interfaceScale = new HudViewport(bounds).Scale;
         float scale = Math.Min(bounds.Width / 320f, bounds.Height / 224f);
         float size = Math.Max(9, scale * 8);
         int margin = Math.Max(4, (int)(6 * scale));
@@ -19,19 +20,23 @@ internal sealed partial class Ff9Scene
         string cancel = keyboard.BindingHint(ControlAction.Cancel);
         if (battleEntry != null)
         {
-            DrawStatus(session, keyboard, bounds, paused, false, margin, size);
+            DrawStatus(session, bounds, paused, false, margin, size);
             return;
         }
         if (session.GameOver && !ShowingResult)
         {
             DrawGameOver(bounds);
-            DrawStatus(session, keyboard, bounds, paused, false, margin, size);
+            DrawStatus(session, bounds, paused, false, margin, size);
             return;
         }
         int bottom = bounds.Bottom - margin;
         if (result != null)
         {
             DrawResult(result, keyboard, bounds, margin, size);
+        }
+        else if (session.GameCompleted && Blackjack.Table is { } table)
+        {
+            DrawBlackjack(table, bounds);
         }
         else if (session.State.Ending is { } ending)
         {
@@ -47,11 +52,12 @@ internal sealed partial class Ff9Scene
         }
         else if (session.State.Selection is { } selection)
         {
+            DrawBackdrop(bounds, "Party Setting Container");
             DrawSelection(selection, session.Progress, bounds, size, margin, confirm, cancel);
         }
         else if (session.State.SavePrompt)
         {
-            DrawPanel($"Save progress?\n{confirm}  Save    {cancel}  Back", bounds, bounds.Center.Y + margin * 2, margin, size, Color.White);
+            DrawPanel($"{confirm}  {resources.InterfaceText["Save"]}    {cancel}  {resources.InterfaceText["Cancel"]}", bounds, bounds.Center.Y + margin * 2, margin, size, Color.White, dialog: true);
         }
         else if (session.State.Naming.HasValue && namingMenu?.IsOpen == true)
         {
@@ -59,10 +65,19 @@ internal sealed partial class Ff9Scene
         }
         else if (session.State.Shop is { } shop)
         {
+            DrawBackdrop(bounds, "Shop Container");
             DrawShop(shop, session.Progress, bounds, size, margin, confirm, cancel);
         }
         else if (session.State.Menu is { } menu)
         {
+            DrawBackdrop(bounds, menu.Page switch
+            {
+                PartyPage.Gear or PartyPage.Equipment => "Equip Container",
+                PartyPage.Inventory or PartyPage.Target => "Item Container",
+                PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget => "Ability Container",
+                PartyPage.Status => "Status Container",
+                _ => "Main Menu Container"
+            });
             DrawParty(menu, session, bounds, size, margin, confirm, cancel, keyboard.BindingHint(ControlAction.Card));
         }
         else
@@ -89,16 +104,25 @@ internal sealed partial class Ff9Scene
             }
         }
 
+        if (session.Progress.TimerVisible && result == null && session.State.Ending == null)
+        {
+            DrawTimer(session.Progress, bounds);
+        }
         if (movieError != null)
         {
             DrawPanel($"Movie unavailable. {movieError}\n{confirm}  Skip movie", bounds, bottom, margin, size, Accent);
         }
-        DrawStatus(session, keyboard, bounds, paused, automatic, margin, size);
+        DrawStatus(session, bounds, paused, automatic, margin, size);
     }
 
-    private void DrawStatus(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic, int margin, float size)
+    private void DrawStatus(Ff9Session session, Rectangle bounds, bool paused, bool automatic, int margin, float size)
     {
-        string? status = paused ? $"Paused    {keyboard.BindingHint(ControlAction.Pause)}  Resume" : notice;
+        if (paused)
+        {
+            DrawPause(bounds);
+            return;
+        }
+        string? status = notice;
         if (automatic && session.Battle != null && !combat.Opening && status == null)
         {
             DrawAutoIndicator(bounds, session.Battle);
@@ -124,21 +148,16 @@ internal sealed partial class Ff9Scene
         Rectangle panel = new(bounds.Center.X - width / 2, atTop ? edge : edge - height, width, height);
         if (dialog)
         {
-            DrawDialogFrame(panel, margin, true);
+            DrawDialogFrame(panel, true);
         }
         else
         {
-            Panel(panel, margin);
+            Panel(panel);
         }
         Rectangle content = panel;
         content.Inflate(-margin, -margin);
         text.DrawWrappedClipped(batch, message, size, new Vector2(content.X, content.Y), maximumWidth, foreground, content);
         return atTop ? panel.Bottom + margin : panel.Top - margin;
-    }
-
-    private void Panel(Rectangle panel, int margin)
-    {
-        windows.DrawSliced(batch, "panel_face", panel, margin / 20f);
     }
 
     private void DrawBattle(Ff9Session session, Ff9Battle battle, KeyboardInput keyboard, Rectangle bounds, float size, int margin, string confirm, string cancel)

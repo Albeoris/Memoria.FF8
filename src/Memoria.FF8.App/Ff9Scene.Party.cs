@@ -42,12 +42,14 @@ internal sealed partial class Ff9Scene
         if (GuestPortrait(member) is { } guest)
         {
             Rectangle bounds = new(x, y, (int)MathF.Round(height * (float)guest.Width / guest.Height), height);
+            windows.DrawSliced(batch, resources.Windows.Portrait, bounds, interfaceScale);
             batch.Draw(guest, bounds, Color.White);
             return bounds;
         }
         faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
         string sprite = resources.Catalog.Portraits[member.SerialId];
         Rectangle portrait = new(x, y, faces.WidthForHeight(sprite, height), height);
+        windows.DrawSliced(batch, resources.Windows.Portrait, portrait, interfaceScale);
         faces.Draw(batch, sprite, portrait);
         return portrait;
     }
@@ -65,7 +67,11 @@ internal sealed partial class Ff9Scene
         {
             int column = i / PartySelection.PartySize;
             Rectangle box = new(bounds.Left + column * width, bounds.Top + i % PartySelection.PartySize * row, width, row);
-            Panel(box, margin);
+            Panel(box);
+            if (selection.Cursor == i || selection.Picked == i)
+            {
+                Highlight(box);
+            }
             int slot = selection.Slots[i];
             if (slot >= 0)
             {
@@ -74,8 +80,8 @@ internal sealed partial class Ff9Scene
                 Rectangle portrait = DrawPortrait(hero, box.Left + margin, box.Top + margin, height);
                 string name = GuestName?.Invoke(hero) ?? progress.CharacterName(resources, hero);
                 Color color = selection.Fixed(slot) ? Color.Gray : i == selection.Cursor || i == selection.Picked ? Accent : Color.White;
-                text.DrawLineClipped(batch, name, size, new Vector2(portrait.Right + margin, portrait.Top), color, box);
-                text.DrawLineClipped(batch, $"HP {hero.Hp}/{hero.MaxHp}", size * 0.8f, new Vector2(portrait.Right + margin, box.Center.Y), color, box);
+                DrawPartyLine(name, size, portrait.Right + margin, portrait.Top, box.Right - margin, color, box);
+                DrawStat(resources.InterfaceText["HpIcon"], $"{hero.Hp}/{hero.MaxHp}", size * 0.8f, portrait.Right + margin, box.Center.Y, box.Right - margin, color, box);
             }
             if (selection.Cursor == i || selection.Picked == i)
             {
@@ -84,11 +90,37 @@ internal sealed partial class Ff9Scene
         }
 
         Rectangle footer = new(bounds.Left, bounds.Top + row * 4, width * 3, row);
-        Panel(footer, margin);
-        string finish = selection.Picked.HasValue ? "Cancel" : selection.CanAccept(progress.Party) ? "Finish" : "Choose a party able to fight";
-        text.DrawLineClipped(batch, $"Party  ·  {selection.Required} required", size, new Vector2(footer.Left + margin, footer.Top + margin), Accent, footer);
-        text.DrawLineClipped(batch, "Reserves", size, new Vector2(footer.Left + width + margin, footer.Top + margin), Accent, footer);
-        text.DrawLineClipped(batch, $"{confirm}  Select or swap     {cancel}  {finish}", size * 0.9f, new Vector2(footer.Left + margin, footer.Center.Y), Color.White, footer);
+        Panel(footer);
+        IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
+        string instruction = labels[selection.Picked.HasValue ? "PartyMoveCharHelp" : "PartySelectCharHelp"];
+        string finish = selection.Picked.HasValue ? labels["Cancel"] : selection.CanAccept(progress.Party) ? labels["Confirm"] : labels[$"PartyHelp{selection.Required}Desp"];
+        DrawPartyLine(labels["PartyCaption"], size, footer.Left + margin, footer.Top + margin, footer.Left + width, Accent, footer);
+        DrawPartyLine(labels[$"PartyHelp{selection.Required}Desp"], size, footer.Left + width + margin, footer.Top + margin, footer.Right - margin, Accent, footer);
+        DrawPartyLine($"{confirm}  {instruction}     {cancel}  {finish}", size * 0.9f, footer.Left + margin, footer.Center.Y, footer.Right - margin, Color.White, footer);
+    }
+
+    internal static (string Text, Color Color) PartyClock(long ticks)
+    {
+        const int cycle = 100 * 60 * 60;
+        long seconds = Math.Min(ticks / Ff9Session.FieldTicksPerSecond, cycle * 6 - 1);
+        Color color = (seconds / cycle) switch
+        {
+            0 => new Color(200, 200, 200),
+            1 => new Color(208, 96, 80),
+            2 => new Color(200, 176, 64),
+            3 => new Color(104, 192, 216),
+            4 => new Color(184, 128, 224),
+            _ => new Color(120, 200, 64)
+        };
+        seconds %= cycle;
+        return ($"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}", color);
+    }
+
+    private void DrawStat(string icon, string value, float size, int x, int y, int end, Color color, Rectangle box)
+    {
+        int side = (int)MathF.Ceiling(size * 1.4f);
+        IconSheet().DrawPadded(batch, icon, new Rectangle(x, y - (int)(0.1f * size), side, side));
+        DrawPartyLine(value, size, x + side + side / 5, y, end, color, box);
     }
 
     internal static string PartyRowLabel(string language, int row)
@@ -123,12 +155,13 @@ internal sealed partial class Ff9Scene
         int split = panel.Left + panel.Width * 2 / 3;
         Rectangle left = new(panel.Left, panel.Top, split - panel.Left, height);
         Rectangle right = new(split, panel.Top, panel.Right - split, height);
-        Panel(footer, margin);
-        Panel(right, margin);
+        Panel(footer);
+        Panel(right);
         IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
         string hint = $"{confirm}  {labels["Select"]}     {cancel}  {labels["Cancel"]}";
-        string funds = $"{progress.Gil:N0} Gil";
-        text.DrawLineClipped(batch, funds, size, new Vector2(right.Left + margin * 2, footer.Top + margin), Accent, footer);
+        (string time, Color timeColor) = PartyClock(progress.PlayTicks);
+        DrawStat("icon_time", time, size, right.Left + margin * 2, footer.Top + margin, footer.Right - margin, timeColor, footer);
+        DrawStat("icon_gil", $"{progress.Gil:N0}", size, right.Left + margin * 2, footer.Top + margin + row, footer.Right - margin, Accent, footer);
 
         bool magic = menu.Page is PartyPage.Magic or PartyPage.MagicTarget;
         bool targeting = magic || menu.Page is PartyPage.Inventory or PartyPage.Target;
@@ -153,7 +186,7 @@ internal sealed partial class Ff9Scene
         if (menu.Page == PartyPage.Support)
         {
             hint = FieldMessages.PlainText(resources.SupportHelp.ElementAtOrDefault(selected) ?? resources.SupportNames[selected]);
-            Panel(left, margin);
+            Panel(left);
             Portrait(left, member, false);
             int top = left.Top + row * 4;
             int count = Math.Max(1, (left.Bottom - top - margin) / row);
@@ -168,6 +201,7 @@ internal sealed partial class Ff9Scene
                 Color color = !enabled && cost > member.Capacity ? Color.Gray : active ? Accent : Color.White;
                 if (active)
                 {
+                    Highlight(new Rectangle(left.Left, y, left.Width, row));
                     general.Draw(batch, "cursor_hand_choice", new Rectangle(left.Left - margin, y, 3 * margin, 2 * margin));
                 }
                 IconSheet().Draw(batch, enabled ? "skill_stone_on" : "skill_stone_off", new Rectangle(left.Left + 2 * margin, y, row, row));
@@ -201,7 +235,7 @@ internal sealed partial class Ff9Scene
                 {
                     string description = item == 255 ? labels["OffEquipment"] : ItemName(item);
                     string? countText = item == 255 ? null : $"×{progress.ItemCount(item)}";
-                    Row(right, i - first, description, menu.Cursor == i, 0.81f, canUse, countText);
+                    Row(right, i - first, description, menu.Cursor == i, 0.81f, canUse, countText, item);
                 }
             }
             if (magic)
@@ -240,7 +274,7 @@ internal sealed partial class Ff9Scene
         }
         if (menu.Page is PartyPage.Gear or PartyPage.Equipment or PartyPage.Status)
         {
-            Panel(left, margin);
+            Panel(left);
             Portrait(left, member, false);
             int top = left.Top + row * 4;
             Rectangle list = new(left.Left, top, left.Width, left.Bottom - top);
@@ -251,7 +285,10 @@ internal sealed partial class Ff9Scene
                 Row(list, i, labels[equipment[i]], active, 0.78f);
                 int item = member.Equipment[i];
                 string name = item == 255 ? "—" : ItemName(item);
-                text.DrawLineClipped(batch, name, size * 0.87f, new Vector2(list.Left + list.Width * 0.42f, list.Top + margin + row * i), active ? Accent : Color.White, list);
+                int x = list.Left + (int)(list.Width * 0.42f);
+                int y = list.Top + margin + row * i;
+                DrawItemIcon(item, new Rectangle(x, y, row, row));
+                DrawPartyLine(name, size * 0.87f, x + row, y, list.Right - margin, active ? Accent : Color.White, list);
             }
             Row(list, 6, $"{labels["AttackStats"]}  {member.Attack}     {labels["DefenseStats"]}  {member.Defense}     {labels["Evade"]}  {member.Evasion}", false, 0.86f);
             Row(list, 7, $"{labels["Magic"]}  {member.Magic}     {labels["MagicDef"]}  {member.MagicDefense}     {labels["MagicEva"]}  {member.MagicEvasion}", false, 0.86f);
@@ -263,7 +300,7 @@ internal sealed partial class Ff9Scene
             for (int i = 0; i < members.Length; i++)
             {
                 Rectangle box = new(left.Left, left.Top + card * i, left.Width, card);
-                Panel(box, margin);
+                Panel(box);
                 bool active = menu.Page == PartyPage.MagicTarget ? menu.AllTargets || menu.Target == i : menu.Character == i && menu.Page is PartyPage.Character or PartyPage.Target or PartyPage.Magic;
                 Portrait(box, members[i], active);
             }
@@ -271,6 +308,10 @@ internal sealed partial class Ff9Scene
 
         void Portrait(Rectangle box, PartyMember hero, bool active)
         {
+            if (active)
+            {
+                Highlight(box);
+            }
             int faceHeight = Math.Min(4 * row, box.Height) - margin * 2;
             Rectangle portrait = DrawPortrait(hero, box.Left + 2 * margin, box.Top + margin, faceHeight);
             int x = portrait.Right + margin;
@@ -300,9 +341,15 @@ internal sealed partial class Ff9Scene
             }
 
             string formation = targeting ? "" : PartyRowLabel(resources.Language, hero.Row);
-            DrawPartyLine($"{name}     {labels["Level"]} {hero.Level}     {formation}", size, x, y, targeting ? box.Right - margin : edge, color, box);
-            string mp = hero.IsGuest && hero.MaxMp == 0 ? "" : $"      {labels["MPCaption"]}   {hero.Mp}/{hero.MaxMp}";
-            DrawPartyLine($"{labels["HPCaption"]}   {hero.Hp}/{hero.MaxHp}{mp}", size * 0.94f, x, y + row, box.Right - margin, color, box);
+            int level = x + (box.Right - margin - x) / 3;
+            DrawPartyLine(name, size, x, y, level - margin / 2, color, box);
+            DrawStat(labels["LvIcon"], $"{hero.Level}    {formation}", size, level, y, targeting ? box.Right - margin : edge, color, box);
+            int mp = x + (box.Right - margin - x) / 2;
+            DrawStat(labels["HpIcon"], $"{hero.Hp}/{hero.MaxHp}", size * 0.94f, x, y + row, mp - margin / 2, color, box);
+            if (!hero.IsGuest || hero.MaxMp > 0)
+            {
+                DrawStat(labels["MpIcon"], $"{hero.Mp}/{hero.MaxMp}", size * 0.94f, mp, y + row, box.Right - margin, color, box);
+            }
             if (targeting)
             {
                 string answer = labels[eligible ? "Yes" : "No"];
@@ -339,13 +386,19 @@ internal sealed partial class Ff9Scene
             return FieldMagic.CanCast(member, spell, session.HighSpellCost) && FieldMagic.CanTarget(resources.Party, spell, hero);
         }
 
-        void Row(Rectangle box, int index, string label, bool active, float scale = 1, bool enabled = true, string? value = null)
+        void Row(Rectangle box, int index, string label, bool active, float scale = 1, bool enabled = true, string? value = null, int item = 255)
         {
             int y = box.Top + margin + row * index;
             int x = box.Left + (box == right ? margin : 0);
             if (active)
             {
+                Highlight(new Rectangle(box.Left, y, box.Width, row));
                 general.Draw(batch, "cursor_hand_choice", new Rectangle(x - margin, y, 3 * margin, 2 * margin));
+            }
+            if (item != 255)
+            {
+                DrawItemIcon(item, new Rectangle(x + margin * 2, y, row, row));
+                x += row;
             }
             Color color = !enabled ? Color.Gray : active ? Accent : Color.White;
             if (value != null)
@@ -426,6 +479,8 @@ internal sealed partial class Ff9Scene
             font *= (end - x) / width;
         }
         box.Width = end - box.Left;
-        text.DrawLineClipped(batch, value, font, new Vector2(x, y), color, box);
+        Vector2 origin = new(x, y);
+        text.DrawLineClipped(batch, value, font, origin + new Vector2(Math.Max(1, font / 20)), Color.Black, box);
+        text.DrawLineClipped(batch, value, font, origin, color, box);
     }
 }
