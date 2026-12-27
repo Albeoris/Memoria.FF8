@@ -17,7 +17,7 @@ public sealed class CrossoverGuardianPresentationTests
         using BattleAssets assets = new(TestResources.GameDirectory);
         GuardianDefinition configured = new() { Id = "tests/blade", Name = "Blade", Effects = [new(kind, variant)], AutoSummon = automatic, DamagePower = 80 };
         NativeCharacterVitals vitals = GuardianForceAbilityEditorTests.Source().WithGuardianRoster([configured]).AcquireGuardianForce(16);
-        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { HitPoints = 9 };
+        vitals.GuardianForces[16] = vitals.GuardianForces[16] with { HitPoints = 9, CustomName = "Dawn" };
         vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = 1u << 16 } };
 
         CrossoverGuestAbility support = Assert.IsType<CrossoverGuestAbility>(CrossoverGuestHostActions.ProjectSupportAbility(assets, vitals, CrossoverGuestGuardianProgress.Empty, (ushort)(0xF500 | variant)));
@@ -28,6 +28,7 @@ public sealed class CrossoverGuardianPresentationTests
 
         CrossoverFf8BattleKit kit = new(0, 1, 100, 1, 0, null!, new(0, 0, []), null!, new(0, 5, 0, 10, []), 0, [3], []);
         CrossoverGuestAbility choice = Assert.Single(CrossoverGuestAbilityCatalog.Read(assets, vitals, kit, null, 0));
+        Assert.Equal("Dawn", choice.Name);
         Assert.Null(choice.RuleUnsupportedReason);
         BattleNativeAction charged = Assert.IsType<BattleNativeAction>(choice.NativeAction);
         Assert.Equal(80, charged.Power);
