@@ -214,6 +214,11 @@ internal sealed partial class GameWorld
     {
         GameSession sourceSession = new(session.PrepareSnapshot() with { Battle = null });
         using GameWorld source = new(sourceSession, assets.GameDirectory, resources: resources, sharedAssets: assets, readSceneMods: readSceneMods, modelOverrides: modelOverrides, readGameplayPolicy: readGameplayPolicy, applyEncounterMods: applyEncounterMods, legacyGameplayProjection: true);
+        Action? publishVisitors = null;
+        if (visitingWorlds is { } worlds)
+        {
+            source.visitingWorlds = worlds with { Commit = next => publishVisitors = () => worlds.Commit(next) };
+        }
         source.EnsureField();
         source.ApplyBattleResult(occurrence, result, guardianForceLearning, admittedDefinition: active.ReadDefinition());
         if (occurrence.ScriptedOwner is null && source.Events.PendingMenuBattle is null)
@@ -227,6 +232,7 @@ internal sealed partial class GameWorld
         PreparedBattleProfileHandoff prepared = PrepareBattleProfileHandoff(source, callbacks, active.NativeResult.Value);
         BattleRewardSummary? rewards = source.LastBattleRewards;
         PublishBattleProfileHandoff(prepared);
+        publishVisitors?.Invoke();
         LastBattleRewards = rewards;
         Events.PublishGameplayBattleFieldReturnAudio(music);
         Events.Step();

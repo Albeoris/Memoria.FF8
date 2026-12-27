@@ -25,6 +25,10 @@ public sealed partial class Ff9Battle
 
     internal Snapshot Capture(bool randomEncounter)
     {
+        if (HasGuests)
+        {
+            throw new InvalidOperationException("A mixed battle must finish before saving.");
+        }
         if (Finished || Rewards.Paid)
         {
             throw new InvalidOperationException("The finished battle is no longer an active encounter.");

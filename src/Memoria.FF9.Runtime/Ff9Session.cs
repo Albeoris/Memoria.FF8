@@ -35,7 +35,34 @@ public sealed partial class Ff9Session : IEventHost
     }
 
     public GameProgress Progress { get; }
-    internal PartyCatalog Catalog => resources.Party;
+    public PartyCatalog Catalog => resources.Party;
+    public IBattleGuestProvider? BattleGuests
+    {
+        get => Progress.Party.Guests;
+        set
+        {
+            Progress.Party.Guests = value;
+            State.Menu?.RefreshMember(Progress);
+        }
+    }
+    public string CharacterName(PartyMember member) => BattleGuests?.Name(member.Slot) ?? Progress.CharacterName(resources, member);
+    public string SpellName(int ability) => FieldMessages.PlainText(resources.AbilityNames[ability]);
+    public BattleUnit CreateVisitor(PartyMember member) => new(member.Slot, 0, member, Catalog, false, false);
+
+    public BattleMemberReward Award(PartyMember member, int experience, int abilityPoints)
+    {
+        if ((uint)member.Slot >= Progress.Party.Members.Length || Progress.Party.Members[member.Slot] != member || Battle != null)
+        {
+            throw new InvalidOperationException("External rewards require a member of the suspended field party.");
+        }
+        return BattleRewards.Award(member, Catalog, Machine.Globals, experience, abilityPoints);
+    }
+
+    public IEnumerable<BattleChoice> LearnedSpells(PartyMember member)
+    {
+        return Ff9Battle.LearnedSpells(Catalog, member, false, HighSpellCost, null);
+    }
+
     public FieldResources Field { get; private set; }
     public string MapName => State.MapNameMessage is int message
         ? Field.Messages.TryGetValue(message, out string? text) ? FieldMessages.PlainText(text) : string.Empty
@@ -387,11 +414,13 @@ public sealed partial class Ff9Session : IEventHost
         {
             throw new InvalidDataException("Unsupported FFIX save version or event language.");
         }
-        if (snapshot.Progress == null || snapshot.Field == null || snapshot.Machine?.Globals?.Length != 2048 || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame ||
+        if (snapshot.Progress?.Party == null || snapshot.Progress.Random == null || snapshot.Progress.Names == null ||
+            snapshot.Field == null || snapshot.Machine?.Globals?.Length != 2048 || snapshot.Field.Actors == null || snapshot.Field.Frame < 0 || snapshot.Progress.Ticks < snapshot.Field.Frame ||
             snapshot.Progress.BattleTicks < 0 || snapshot.Progress.BattleTicks > snapshot.Progress.Ticks || snapshot.Progress.TimerTicks < 0)
         {
             throw new InvalidDataException("Invalid FFIX session state.");
         }
+        snapshot.Progress.ValidateInventory();
         snapshot.Progress.Party.ValidateAndRestore(resources.Party);
         snapshot.Progress.ValidateCards(snapshot.Field, resources);
         snapshot.Field.Selection?.Validate(snapshot.Progress.Party);

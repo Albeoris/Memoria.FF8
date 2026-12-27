@@ -20,7 +20,7 @@ internal sealed partial class Ff7Scene
     internal CrossoverMappingMenu CreateMappingMenu(string ff8Directory, KeyboardState keys, MouseState mouse)
     {
         GameplaySaveCharacters? characters = suspendedGuests.HasPayload ? suspendedGuests.Read().Characters : null;
-        return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Mappings, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false,
+        return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Ff8GuestsInFf7, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false,
             () => PresentationPreferences.TextScale / 100f * PresentationPreferences.UiFontSize / 24f, DebugText);
     }
 
@@ -56,10 +56,10 @@ internal sealed partial class Ff7Scene
         if (WorldSwitchRequested is not null)
         {
             menu.ConnectWorldSwitch(
-                () => CanSwitchToFf8 ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
+                () => CanSwitchWorld ? null : DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
                 RequestWorldSwitch,
-                () => DebugText("debug.ff7.switch.ff8", "Switch world: FFVIII"),
-                () => DebugText("ff7.menu.world.help", "Review associations and switch to the FFVIII world."));
+                () => DebugText("crossworld.menu", "Cross-world"),
+                () => DebugText("crossworld.help", "Choose a world and assign visiting characters."));
         }
         if (PerformanceTraceRequested is not null)
         {

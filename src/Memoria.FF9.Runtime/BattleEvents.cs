@@ -21,6 +21,11 @@ public sealed partial class Ff9Battle
 
     private void ShowCommandTitle(Command command)
     {
+        if (GuestCommand(command) is { } guest)
+        {
+            SetBattleText(guest.Name, 1, true);
+            return;
+        }
         if (command.ReturnMagic)
         {
             ShowBattleMessage(Resources.Scene.Monsters.Count + command.Ability, 1, true);
@@ -73,7 +78,7 @@ public sealed partial class Ff9Battle
         _machine.RequestBattleAction(slot, BattleEvent.Reaction);
     }
 
-    private static ushort PackCommand(Command command)
+    private ushort PackCommand(Command command)
     {
         int id = command.Reaction ? command.CommandId : command.Kind switch
         {
@@ -86,7 +91,11 @@ public sealed partial class Ff9Battle
             BattleActionKind.Trance => 59,
             _ => command.CommandId
         };
-        return (ushort)(id << 8 | command.Ability & 255);
+        // A transient menu index must never masquerade as an unrelated native subcommand.
+        int ability = GuestCommand(command) is { } guest
+            ? guest.Presentation is { } equivalent ? Array.IndexOf(_catalog.Abilities, equivalent) : -1
+            : command.Ability;
+        return (ushort)(id << 8 | ability & 255);
     }
 
     int IEventHost.ReadSystem(int index)
@@ -377,7 +386,7 @@ public sealed partial class Ff9Battle
                     throw new InvalidDataException("Unexpected termination outside the battle result event.");
                 }
 
-                Finished = true;
+                FinishBattle();
                 return EventResult.Stop;
             case 0xEB:
                 CloseDialog();

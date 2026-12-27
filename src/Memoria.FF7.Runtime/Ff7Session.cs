@@ -138,7 +138,12 @@ public sealed partial class Ff7Session : IDisposable
 
     public static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save)
     {
-        return Restore(installation, save, null);
+        return Restore(installation, save, resourceSource: null);
+    }
+
+    public static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save, IReadOnlyList<Ff7BattleVisitor> battleVisitors)
+    {
+        return Restore(installation, save, resourceSource: null, battleVisitors: battleVisitors);
     }
 
     internal Ff7Session ReadOnlyNavigationSnapshot(Ff7SessionSave save) => RestoreNavigationSnapshot(save);
@@ -149,7 +154,7 @@ public sealed partial class Ff7Session : IDisposable
         return Restore(installation, save, OperatingSystem.IsWindows() ? this : null);
     }
 
-    private static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save, Ff7Session? resourceSource)
+    private static Ff7Session Restore(Ff7Installation installation, Ff7SessionSave save, Ff7Session? resourceSource, IReadOnlyList<Ff7BattleVisitor>? battleVisitors = null)
     {
         ArgumentNullException.ThrowIfNull(save);
         save.Validate();
@@ -215,7 +220,7 @@ public sealed partial class Ff7Session : IDisposable
             }
             if (save.Battle is { } battle)
             {
-                session.RestoreBattle(battle);
+                session.RestoreBattle(battle, battleVisitors);
             }
             session.RestoreChocobo(save);
             session.RestoreCondor(save);

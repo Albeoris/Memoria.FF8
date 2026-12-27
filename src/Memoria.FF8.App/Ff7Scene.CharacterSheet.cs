@@ -304,6 +304,16 @@ internal sealed partial class Ff7Scene
 
     private Ff7CharacterSheet? ReadGuestCharacterSheet(MenuCharacter character, int story, Ff7GuestArmorPreview? preview)
     {
+        if (Session?.GuestFieldVitals is CrossoverFieldVisitors visitors && visitors.Profile(story) is { } profile)
+        {
+            List<Ff7CharacterSheetSection> details =
+            [
+                SheetSection("attributes", "Attributes", [SheetStat("str", "Strength", profile.Strength), SheetStat("mag", "Magic", profile.Magic), SheetStat("spr", "Spirit", profile.Luck), SheetStat("speed", "Speed", profile.Speed)]),
+                SheetSection("combat", "Combat", [SheetStat("attack", "Attack", profile.Attack), SheetStat("defense", "Defense", profile.Defense), SheetStat("defense-percent", "Defense %", profile.Evade), SheetStat("magic-defense", "Magic defense", profile.MagicDefense), SheetStat("magic-defense-percent", "Magic defense %", profile.MagicEvade)]),
+                SheetSection("status", "Status", [SheetStat("current-hp", "Current HP", profile.Hp), SheetStat("max-hp", "Max HP", profile.MaxHp), SheetStat("current-mp", "Current MP", profile.Mp), SheetStat("max-mp", "Max MP", profile.MaxMp)])
+            ];
+            return new(character, details) { MaximumHp = profile.MaxHp };
+        }
         LiveMenuCatalog catalog = EnsureGuestMenuCatalog();
         if (mixedFieldVitals?.ReadStatus(story, guestMenuAssets!, catalog, playerMenu!.SystemText, systemTextLanguage?.Invoke(), preview?.Progress) is not { } guest)
         {

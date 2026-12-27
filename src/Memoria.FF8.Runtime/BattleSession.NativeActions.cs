@@ -343,7 +343,7 @@ public sealed partial class BattleSession
                 bool doubled = false;
                 if (native.AttackType == 5 && native.Command is 4 or 13 && actor.IsPlayer)
                 {
-                    uint passiveFlags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item revival requires the equipped character-ability flags.");
+                    uint passiveFlags = actor.StatusPassiveFlags ?? throw new NotSupportedException("Native item revival requires the equipped character-ability flags.");
                     if ((passiveFlags & 2) != 0)
                     {
                         doubled = true;
@@ -490,7 +490,7 @@ public sealed partial class BattleSession
                     damage = native.AttackType == 32 ? (int)(-(long)NativePercentageHealingPower(actor, preparedPower) * recipient.MaximumHp / 16) : native.AttackType == 25 ? -MissingHpHealing(actor, recipient, preparedPower) : -50 * preparedPower;
                     if ((native.AttackFlags & 3) == 2 && (actor.IsPlayer))
                     {
-                        uint passiveFlags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
+                        uint passiveFlags = actor.StatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
                         if ((passiveFlags & 2) != 0)
                         {
                             damage *= 2;

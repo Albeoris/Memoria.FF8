@@ -1,12 +1,43 @@
 using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Rendering;
+using Memoria.FF9.Formats;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class UnityTextureCacheTests
 {
+    [Fact]
+    public void PartialMipChainsKeepAuthoredLevelsAndFilterTheRemainingTail()
+    {
+        byte[] source = new byte[40];
+        byte[] authored = [250, 4, 5, 0, 10, 20, 30, 255];
+        authored.CopyTo(source, 32);
+        PixelImage image = UnityTextureCache.Decode(new("partial", 4, 2, 4, 2, source));
+        IReadOnlyList<PixelImage> levels = TextureMipmaps.Get(image);
+        Assert.Equal(2, levels.Count);
+        Assert.Equal(authored, MemoryMarshal.AsBytes(levels[0].Pixels.AsSpan()).ToArray());
+        Assert.Equal(new byte[] { 10, 20, 30, 128 }, MemoryMarshal.AsBytes(levels[1].Pixels.AsSpan()).ToArray());
+        Assert.Equal(44, TextureMipmaps.RgbaBytes(image));
+    }
+
+    [Fact]
+    public void AnimatedModelTexturesReplaceTheSameRegionAtEveryMip()
+    {
+        byte[] source = new byte[20];
+        source.AsSpan(0, 16).Fill(255);
+        new byte[] { 1, 2, 3, 255 }.CopyTo(source, 16);
+        PixelImage original = UnityTextureCache.Decode(new("target", 2, 2, 4, 2, new byte[20]));
+        PixelImage frame = UnityTextureCache.Decode(new("source", 2, 2, 4, 2, source));
+        FieldTextureTrack track = new(0, 1, 1, 0, 0, default, new(128, 128), [default]);
+        PixelImage animated = Ff9ModelTextures.CopyFrame(original, frame, track, 0);
+        Assert.Equal(frame.Pixels, animated.Pixels);
+        PixelImage mip = Assert.Single(TextureMipmaps.Get(animated));
+        Assert.Equal(new byte[] { 1, 2, 3, 255 }, MemoryMarshal.AsBytes(mip.Pixels.AsSpan()).ToArray());
+        Assert.Equal(default(Rgba32), Assert.Single(TextureMipmaps.Get(original))[0, 0]);
+    }
+
     [Fact]
     public void AuthoredMipPixelsKeepTheirOrientationAndFollowTheCachedImage()
     {

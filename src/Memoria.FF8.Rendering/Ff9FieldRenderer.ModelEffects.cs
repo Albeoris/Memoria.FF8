@@ -19,7 +19,8 @@ public sealed partial class Ff9FieldRenderer
     {
         public bool InFront { get; } = true;
 
-        public TriangleVertex Vertex(Vector4 color) => new(Position, Depth, 1, Uv, color);
+        public Vector4 Tint { get; init; } = Vector4.One;
+        public TriangleVertex Vertex(Vector4 color) => new(Position, Depth, 1, Uv, color * Tint);
     }
 
     internal static int ClipSlice(ReadOnlySpan<FieldVertex> vertices, Span<FieldVertex> output, float height)
@@ -36,7 +37,7 @@ public sealed partial class Ff9FieldRenderer
                 float t = (height - previous.Y) / (current.Y - previous.Y);
                 Vector2 screen = Vector2.Lerp(previous.Position, current.Position, t);
                 float depth = previous.Depth + (current.Depth - previous.Depth) * t;
-                output[count++] = new FieldVertex(screen, depth, Vector2.Lerp(previous.Uv, current.Uv, t), height);
+                output[count++] = new FieldVertex(screen, depth, Vector2.Lerp(previous.Uv, current.Uv, t), height) { Tint = Vector4.Lerp(previous.Tint, current.Tint, t) };
             }
             if (inside)
             {

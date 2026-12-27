@@ -14,6 +14,8 @@ public sealed record Ff7BattleActorVisual(string ModelPrefix, Vector3 Position, 
 {
     public Ff7BattlePoseBlend? PoseBlend { get; init; }
     public int? Slot { get; init; }
+    internal int? PartyCharacter { get; init; }
+    internal bool KnockedOut { get; init; }
     public Ff7BattleActorModelModifiers? ModelModifiers { get; init; }
     public bool ShadowSuppressed { get; init; }
     public Matrix4x4? PresentationTransform { get; init; }
@@ -46,6 +48,8 @@ public sealed record Ff7BattleRenderFrame(SceneCameraPlacement Camera, IReadOnly
 /// <summary>Submits original FFVII stage and rigid actor geometry without advancing the battle.</summary>
 public sealed partial class Ff7BattleRenderer
 {
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
+    private readonly Dictionary<string, float> partyHeights = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, Vector4> actorBounds = [];
     private readonly List<CameraPart> actorParts = [];
     private Vector3[] actorCameraPositions = [];
@@ -434,6 +438,43 @@ public sealed partial class Ff7BattleRenderer
         ModelColorBlend? tint = actor.ModelModifiers is { Alpha: < 255 } modifiers ? new(modifiers.Red, modifiers.Green, modifiers.Blue, alpha) : null;
         Ff7ModelMaterialState material = new() { Cull = true };
         Ff7BattleScreenBounds bounds = default;
+        if (actor.PartyCharacter is int character && AppearanceProvider?.HasCharacter(character) == true)
+        {
+            CrossoverActorMesh mesh = AppearanceProvider.Sample(character, actor.KnockedOut ? CrossoverMotion.Knockout : CrossoverMotion.Battle, actor.ClipFrame);
+            if (!partyHeights.TryGetValue(actor.ModelPrefix, out float height))
+            {
+                Ff7BattleActorVisual neutral = new(actor.ModelPrefix, Vector3.Zero, 0, 0, 0);
+                height = CrossoverActorMesh.Measure(CaptureActorGeometry(neutral).Vertices);
+                partyHeights.Add(actor.ModelPrefix, height);
+            }
+            Matrix4x4 transform = mesh.Fit(height) * BattleRigidPose.WorldTransform(actor.Position, actor.FacingRadians, actor.ModelModifiers?.PoseTransform) * (actor.PresentationTransform ?? Matrix4x4.Identity);
+            foreach (CrossoverActorPart part in mesh.Parts)
+            {
+                var positions = new CameraSpaceVertex[part.Positions.Length];
+                for (int i = 0; i < positions.Length; i++)
+                {
+                    Vector3 point = view.Transform(Vector3.Transform(part.Positions[i], transform));
+                    Vector4 color = part.Color(i);
+                    if (tint is { } blend)
+                    {
+                        color = Vector4.Lerp(new Vector4(blend.Red, blend.Green, blend.Blue, alpha) / 255, color, alpha / 255f);
+                        color.W = alpha / 255f;
+                    }
+                    positions[i] = new(point, part.Uvs[i], actor.NativeColor?.ApplyHost(color, 0) ?? color);
+                    if (captureBounds && alpha != 0)
+                    {
+                        bounds.Add(point, view.Width, view.Height, view.Focal);
+                    }
+                }
+                TriangleMaterial surface = part.Material with { DepthComparison = TriangleDepthComparison.GreaterEqual, Blend = alpha == 255 ? part.Material.Blend : TriangleBlend.Alpha, TextureSelectsAlpha = false };
+                CameraSpaceMesh.Draw(renderer, positions, part.Indices, view.Width, view.Height, view.Focal, surface, cull: false, affine: false);
+            }
+            if (actor.Slot is int mappedSlot && bounds.Value is { } mappedBounds)
+            {
+                actorBounds[mappedSlot] = mappedBounds;
+            }
+            return;
+        }
         actorParts.Clear();
         int nextPosition = 0;
         VisitActorGeometry(actor, (model, textures, transform) =>

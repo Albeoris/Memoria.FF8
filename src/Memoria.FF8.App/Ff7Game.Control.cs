@@ -18,11 +18,11 @@ internal sealed partial class Ff7Game
         saved = CrossoverSaveAdapter.NormalizeMappings(saved);
         GameInstallationCheck.CheckFf7Save(launchOptions, saved);
         saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved);
-        if (saved.Mappings.Length > 0)
+        if (saved.Ff8GuestsInFf7.Length > 0)
         {
             controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(launchOptions.GameDirectory);
         }
-        Memoria.FF8.Rendering.IFf7ActorAppearance? selected = Ff7AppearanceSelection.Create(saved.Mappings, installation, controlAppearanceAssets);
+        Memoria.FF8.Rendering.IFf7ActorAppearance? selected = Ff7AppearanceSelection.Create(saved.Ff8GuestsInFf7, installation, controlAppearanceAssets);
         scene.Continue(saved);
         scene.SetAppearance(saved.Mappings, selected);
     }

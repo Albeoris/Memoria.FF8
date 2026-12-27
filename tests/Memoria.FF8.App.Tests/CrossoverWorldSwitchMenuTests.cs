@@ -15,6 +15,46 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverWorldSwitchMenuTests
 {
     [Fact]
+    public void OneEditorAcceptsMixedOriginsAndPreservesThemWhileInspectingAnotherWorld()
+    {
+        LaunchOptions options = new();
+        Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        Rectangle bounds = device.Device.Viewport.Bounds;
+        CombinedSessionSave? accepted = null;
+        using CrossWorldMenu menu = new(device.Device, options, new() { ActiveGame = SessionGame.Ff9 }, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: true);
+        menu.Draw(batch, bounds, "Arial");
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Right);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Left);
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Confirm);
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            menu.Update(default, default, bounds, false);
+            return accepted != null;
+        }, TimeSpan.FromSeconds(30)));
+        Assert.NotNull(accepted);
+        Assert.Equal(SessionGame.Ff9, accepted.ActiveGame);
+        Assert.Equal(0, Assert.Single(accepted.MappingsFor(SessionGame.Ff9, SessionGame.Ff7)).StoryCharacter);
+        Assert.Equal(1, Assert.Single(accepted.MappingsFor(SessionGame.Ff9, SessionGame.Ff8)).StoryCharacter);
+
+        bool cancelled = false;
+        using CrossWorldMenu switching = new(device.Device, options, accepted, default, _ => Assert.Fail("Unconfirmed switch"), () => cancelled = true);
+        switching.Apply(MenuInput.Tab);
+        switching.Draw(batch, bounds, "Arial");
+        switching.Apply(MenuInput.Cancel);
+        Assert.False(cancelled);
+        switching.Apply(MenuInput.Cancel);
+        Assert.True(cancelled);
+        Assert.Equal(2, accepted.Mappings.Length);
+    }
+
+    [Fact]
     public void MissingFf8RejectsAMixedSlotAndAllowsLoadingANormalSlotFromTheSameMenu()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "Select the installed-game graphics host diagnostic.");

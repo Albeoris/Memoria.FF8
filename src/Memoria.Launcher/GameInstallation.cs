@@ -113,7 +113,7 @@ internal static class GameInstallationSelection
         return File.Exists(Path.Combine(path, "main.zzz")) || File.Exists(Path.Combine(path, "other.zzz")) || File.Exists(Path.Combine(path, "FFVIII_EN.exe.dat")) ? GameDataEdition.Remastered : GameDataEdition.Classic;
     }
 
-    public static ProcessStartInfo CreateStartInfo(string packageDirectory, string? gameDirectory, bool achievementsLocalOnly = false, string? mediaToolsDirectory = null, Memoria.FF8.Platform.GraphicsBackend? graphicsBackend = null, Memoria.FF8.Platform.HostPlatform? hostPlatform = null, string? configurationDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, bool redirectOutput = true, string? ff7GameDirectory = null, bool ff7Debug = false, bool openModManager = false, string? ff7ResourceLanguage = null)
+    public static ProcessStartInfo CreateStartInfo(string packageDirectory, string? gameDirectory, bool achievementsLocalOnly = false, string? mediaToolsDirectory = null, Memoria.FF8.Platform.GraphicsBackend? graphicsBackend = null, Memoria.FF8.Platform.HostPlatform? hostPlatform = null, string? configurationDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, bool redirectOutput = true, string? ff7GameDirectory = null, bool ff7Debug = false, bool openModManager = false, string? ff7ResourceLanguage = null, string? ff9GameDirectory = null, string? ff9ResourceLanguage = null)
     {
         if (!ff7Debug)
         {
@@ -134,6 +134,7 @@ internal static class GameInstallationSelection
             result.Environment.Remove("MEMORIA_FF8_GAME_DIR");
             result.Environment.Remove("FF8_GAME_DIRECTORY");
         }
+        AddWorld(result, "ff9", ff9GameDirectory, ff9ResourceLanguage);
         result.Environment.Remove("MEMORIA_FF7_GAME_DIR");
         if (!string.IsNullOrWhiteSpace(ff7GameDirectory))
         {
@@ -178,7 +179,7 @@ internal static class GameInstallationSelection
         return result;
     }
 
-    internal static ProcessStartInfo CreateFf9StartInfo(string packageDirectory, Ff9Launch launch, string? mediaToolsDirectory, GraphicsBackend? graphicsBackend, bool redirectOutput = true)
+    internal static ProcessStartInfo CreateFf9StartInfo(string packageDirectory, Ff9Launch launch, string? mediaToolsDirectory, GraphicsBackend? graphicsBackend, bool redirectOutput = true, string? ff7GameDirectory = null, string? ff7ResourceLanguage = null, string? ff8GameDirectory = null, string? resourceLanguage = null)
     {
         ProcessStartInfo result = CreateHostStartInfo(packageDirectory, null, redirectOutput);
         result.ArgumentList.Add("--ff9");
@@ -186,6 +187,8 @@ internal static class GameInstallationSelection
         result.ArgumentList.Add(Path.GetFullPath(launch.Directory));
         result.ArgumentList.Add("--language");
         result.ArgumentList.Add(launch.Language);
+        AddWorld(result, "ff7", ff7GameDirectory, ff7ResourceLanguage);
+        AddWorld(result, "ff8", ff8GameDirectory, resourceLanguage);
         if (launch.ResumePath is not null)
         {
             result.ArgumentList.Add("--resume");
@@ -193,6 +196,26 @@ internal static class GameInstallationSelection
         }
         AddPresentationArguments(result, mediaToolsDirectory, graphicsBackend);
         return result;
+    }
+
+    private static void AddWorld(ProcessStartInfo result, string game, string? directory, string? language)
+    {
+        result.Environment.Remove($"MEMORIA_{game.ToUpperInvariant()}_GAME_DIR");
+        if (game == "ff8")
+        {
+            result.Environment.Remove("FF8_GAME_DIRECTORY");
+        }
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            return;
+        }
+        result.ArgumentList.Add($"--{game}-game-dir");
+        result.ArgumentList.Add(Path.GetFullPath(directory));
+        if (!string.IsNullOrWhiteSpace(language))
+        {
+            result.ArgumentList.Add(game == "ff8" ? "--resource-language" : $"--{game}-resource-language");
+            result.ArgumentList.Add(language);
+        }
     }
 
     private static ProcessStartInfo CreateHostStartInfo(string packageDirectory, HostPlatform? hostPlatform, bool redirectOutput)

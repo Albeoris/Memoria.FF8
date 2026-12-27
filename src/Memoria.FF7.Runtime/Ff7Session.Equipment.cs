@@ -20,6 +20,7 @@ public sealed record Ff7EquipmentChoice(int? ItemId, int Quantity, string? Unava
 public interface IFf7GuestArmorEquipment : IFf7GuestFieldVitals
 {
     bool SupportsBracelets { get; }
+    bool CanEquipBracelet(int characterId) => SupportsBracelets && StoryCharacters.Contains(characterId);
     void ApplyArmorChange(Ff7Progress candidate);
 }
 
@@ -234,7 +235,7 @@ public sealed partial class Ff7Session
         IFf7GuestFieldVitals? guests = GuestFieldVitals;
         if (guests?.StoryCharacters.Contains(characterId) == true)
         {
-            if (slot != Ff7EquipmentSlot.Armor || guests is not IFf7GuestArmorEquipment { SupportsBracelets: true } equipment)
+            if (slot != Ff7EquipmentSlot.Armor || guests is not IFf7GuestArmorEquipment equipment || !equipment.CanEquipBracelet(characterId))
             {
                 return null;
             }

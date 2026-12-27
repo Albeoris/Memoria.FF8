@@ -9,6 +9,7 @@ public sealed class GeometryCatalog
     private readonly IReadOnlyDictionary<string, string> aliases;
     private readonly IReadOnlyDictionary<string, string> files;
     private readonly Dictionary<int, GeometryDimensions> dimensions = [];
+    private readonly Dictionary<int, int> fieldCharacters = [];
 
     internal GeometryCatalog(IReadOnlyDictionary<int, string> names, IReadOnlyDictionary<string, string> aliases, IReadOnlyDictionary<string, string> files, PartyTableReader reader)
     {
@@ -19,6 +20,20 @@ public sealed class GeometryCatalog
         {
             // Different script IDs can name the same geometry. The database order chooses the file.
             ids.TryAdd(name, id);
+            if (name.StartsWith("GEO_MAIN_F", StringComparison.OrdinalIgnoreCase) || name.StartsWith("GEO_SUB_F", StringComparison.OrdinalIgnoreCase))
+            {
+                // Costume variants change the number after F.
+                int variant = name.LastIndexOf('_') - 1;
+                if (char.IsAsciiDigit(name[variant]))
+                {
+                    string stem = name[4..variant] + "0" + name[(variant + 1)..];
+                    int character = Array.FindIndex(PartyFields, field => field.Equals(stem, StringComparison.OrdinalIgnoreCase));
+                    if (character >= 0)
+                    {
+                        fieldCharacters.Add(id, character);
+                    }
+                }
+            }
         }
 
         reader.Open("FF9BattleDB", afterField: "add_status");
@@ -42,6 +57,42 @@ public sealed class GeometryCatalog
     public int LogicalId(string name)
     {
         return ids.TryGetValue(name, out int id) ? id : throw new InvalidDataException($"Missing geometry {name}.");
+    }
+
+    // Field geometry and animation names use these stems in FF9PlayerCharacter order.
+    // Battle serials instead select numeric banks, sometimes sharing the field model file.
+    private static readonly string[] PartyFields =
+    [
+        "MAIN_F0_ZDN", "MAIN_F0_VIV", "MAIN_F0_GRN", "MAIN_F0_STN", "MAIN_F0_FRJ", "MAIN_F0_KUI",
+        "MAIN_F0_EIK", "MAIN_F0_SLM", "SUB_F0_CNA", "SUB_F0_MRC", "SUB_F0_BLN", "SUB_F0_BTX"
+    ];
+
+    public bool TryPartyField(int character, out int geometry, out string stem)
+    {
+        if ((uint)character >= PartyFields.Length)
+        {
+            geometry = -1;
+            stem = string.Empty;
+            return false;
+        }
+        stem = PartyFields[character];
+        return ids.TryGetValue("GEO_" + stem, out geometry);
+    }
+
+    public int FieldPartySlot(int geometry, PartyCatalog party)
+    {
+        if (fieldCharacters.TryGetValue(geometry, out int character))
+        {
+            // Some slots have different playable identities before and after the roster change.
+            for (int slot = 0; slot < party.SlotCharacters.Length; slot++)
+            {
+                if (party.SlotCharacters[slot].Contains(character))
+                {
+                    return slot;
+                }
+            }
+        }
+        return -1;
     }
 
     public int Resolve(string name)

@@ -44,12 +44,16 @@ public sealed partial class EventMachine
 
     public void BindParty(ReadOnlySpan<int> slots)
     {
+        ReadOnlySpan<int> priority = [0, 6, 3, 1, 4, 5, 7, 2, 8];
+        if (slots.Length > PartyIds.Length || slots.ContainsAnyExceptInRange(-1, priority.Length - 1))
+        {
+            throw new ArgumentException("Invalid party size or roster slot.", nameof(slots));
+        }
         Array.Fill(PartyIds, -1);
-        if (_program.Count < 9)
+        if (_program.Count < priority.Length)
         {
             return;
         }
-        ReadOnlySpan<int> priority = [0, 6, 3, 1, 4, 5, 7, 2, 8];
         int position = 0;
         foreach (int slot in priority)
         {

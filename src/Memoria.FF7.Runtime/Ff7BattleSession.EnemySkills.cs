@@ -13,7 +13,7 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleActorState LearnEnemySkill(Ff7BattleQueuedCommand command, Ff7BattleActorState target)
     {
         int slot = target.Actor.Slot;
-        if (command.ActorSlot < 4 || command.CommandId != (byte)Ff7BattleCommand.EnemySkill || (state.RequestFlags & 0x40) != 0 || ResidentPlayerStats(slot) is null)
+        if (command.ActorSlot < 4 || command.CommandId != (byte)Ff7BattleCommand.EnemySkill || (state.RequestFlags & 0x40) != 0 || IsVisitor(slot) || ResidentPlayerStats(slot) is null)
         {
             return target;
         }

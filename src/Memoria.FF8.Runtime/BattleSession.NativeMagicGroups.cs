@@ -196,6 +196,11 @@ public sealed partial class BattleSession
 
     private bool SpendMagicGroupStock(BattleCombatant actor, int spell, string? reservationId, int completed)
     {
+        if (actor.MagicPoints is not null)
+        {
+            actor.SpendMagicPoints(spell);
+            return actor.MagicPoints.Quote(spell).Allowed;
+        }
         if (reservationId is not null)
         {
             CommitMagicReservation(reservationId, completed);

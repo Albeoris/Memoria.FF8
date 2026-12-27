@@ -14,7 +14,8 @@ public sealed record LaunchOptions
             return string.IsNullOrWhiteSpace(directory) ? null : Path.GetFullPath(directory);
         }
     }
-    /// <summary>Optional independent FF7 resource root. This does not select FF7 gameplay or the FF8 resource source.</summary>
+    public string? Ff9GameDirectory { get; init; } = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+    public string? Ff9Language { get; init; }
     public string? Ff7GameDirectory { get; init; } = ConfiguredFf7GameDirectory;
     public string? Ff7ResourceLanguage { get; init; }
     public bool Ff7Debug { get; init; }
@@ -129,6 +130,8 @@ public sealed record LaunchOptions
             {
                 "--game-dir" => options with { GameDirectory = Path.GetFullPath(Value()) },
                 _ when argument.StartsWith(gameDirectoryPrefix, StringComparison.Ordinal) => options with { GameDirectory = Path.GetFullPath(argument[gameDirectoryPrefix.Length..]) },
+                "--ff9-game-dir" => options with { Ff9GameDirectory = Path.GetFullPath(Value()) },
+                "--ff9-resource-language" => options with { Ff9Language = Value() },
                 "--ff7-game-dir" => options with { Ff7GameDirectory = Path.GetFullPath(Value()) },
                 "--ff7-resource-language" => options with { Ff7ResourceLanguage = Ff7LanguageValue(Value()) },
                 _ when argument.StartsWith(ff7ResourceLanguagePrefix, StringComparison.Ordinal) => options with { Ff7ResourceLanguage = Ff7LanguageValue(argument[ff7ResourceLanguagePrefix.Length..]) },
@@ -216,6 +219,11 @@ public sealed record LaunchOptions
             applicationPaths = applicationPaths with { Configuration = settingsDirectory };
         }
         LauncherSettings launcherSettings = LauncherSettings.Load(applicationPaths.LauncherSettings);
+        if (options.Ff9GameDirectory is null && launcherSettings.Ff9GameDirectory is { } ff9 && Path.IsPathFullyQualified(ff9))
+        {
+            options = options with { Ff9GameDirectory = ff9 };
+        }
+        options = options with { Ff9Language = options.Ff9Language ?? launcherSettings.Ff9ResourceLanguage };
         if (options.Ff7GameDirectory is null && launcherSettings.Ff7GameDirectory is { } directory && Path.IsPathFullyQualified(directory))
         {
             options = options with { Ff7GameDirectory = directory };

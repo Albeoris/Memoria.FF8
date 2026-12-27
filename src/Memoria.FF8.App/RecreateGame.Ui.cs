@@ -186,7 +186,7 @@ internal sealed partial class RecreateGame
             gameMenus.TexturesRequested += OpenTextureBrowser;
             gameMenus.ConnectSceneInspector(() => SceneInspectorAvailable, OpenSceneInspector);
         }
-        gameMenus.ConnectWorldSwitch(Ff8WorldSwitchUnavailable, OpenCrossoverSetup);
+        gameMenus.ConnectWorldSwitch(Ff8WorldSwitchUnavailable, OpenCrossoverSetup, () => LocalizeAuthored("crossworld.menu", "Cross-world"), () => LocalizeAuthored("crossworld.help", "Choose a world and assign visiting characters."));
     }
 
     private MenuData ReadLiveMenuData()
@@ -376,7 +376,7 @@ internal sealed partial class RecreateGame
         data.SupportedActions.UnionWith(["config:V-Sync", "config:Field FPS", "config:World FPS", "config:Battle FPS", "config:Menu FPS"]);
         if (session.State.Scene == SceneKind.Title)
         {
-            data.SupportedActions.Add("new-game-start");
+            data.SupportedActions.UnionWith(["new-game-start", "new-game-crossworld"]);
         }
         data.SaveAvailable = session.State.Scene != SceneKind.Title && !fieldFaulted && !data.CommandSeals.HasFlag(NativeCommandSeal.Save);
         if (data.SaveAvailable)
@@ -572,6 +572,11 @@ internal sealed partial class RecreateGame
                 throw new InvalidDataException("Invalid Angelo training ability.");
             }
             session.SelectAngeloLearning(index);
+            return;
+        }
+        if (action.Kind == "new-game-crossworld")
+        {
+            OpenCrossoverSetup();
             return;
         }
         if (action.Kind == "new-game-start")

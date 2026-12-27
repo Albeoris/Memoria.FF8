@@ -14,7 +14,8 @@ namespace Memoria.FF7.Runtime;
 public enum SessionGame
 {
     Ff8,
-    Ff7
+    Ff7,
+    Ff9
 }
 
 public sealed record CharacterAppearanceMapping(SessionGame StoryGame, int StoryCharacter, SessionGame AppearanceGame, int AppearanceCharacter, string RigProfile);
@@ -255,8 +256,34 @@ public sealed record CombinedSessionSave
     public string? Ff8PayloadFormat { get; init; }
     public Ff7SessionSave? Ff7 { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? Ff9Payload { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ImportedSource { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? TurnBasedBattle { get; init; }
     public CharacterAppearanceMapping[] Mappings { get; init; } = [];
+
+    public CharacterAppearanceMapping[] MappingsFor(SessionGame host, SessionGame? origin = null)
+    {
+        if (Mappings.Length == 0 || Array.TrueForAll(Mappings, Matches))
+        {
+            return Mappings;
+        }
+        return Array.FindAll(Mappings, Matches);
+
+        bool Matches(CharacterAppearanceMapping mapping) => mapping.StoryGame == host && (origin is null || mapping.AppearanceGame == origin);
+    }
+
+    [JsonIgnore]
+    public CharacterAppearanceMapping[] Ff8GuestsInFf7 => MappingsFor(SessionGame.Ff7, SessionGame.Ff8);
+
+    public bool HasWorld(SessionGame game) => game switch
+    {
+        SessionGame.Ff7 => Ff7 is not null,
+        SessionGame.Ff8 => Ff8Payload is { Length: > 0 },
+        SessionGame.Ff9 => Ff9Payload is { Length: > 0 },
+        _ => false
+    };
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<int, string>? CharacterNameOverrides { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -290,18 +317,15 @@ public sealed record CombinedSessionSave
         {
             throw new InvalidDataException("Invalid FFVII enemy integration preference.");
         }
-        if (Format != FormatIdentifier || Version != 1 || !Enum.IsDefined(ActiveGame) || Mappings is null)
+        if (Format != FormatIdentifier || Version is not (1 or 2) || !Enum.IsDefined(ActiveGame) || Mappings is null)
         {
             throw new InvalidDataException("Unsupported crossover save envelope.");
         }
-        if (ActiveGame == SessionGame.Ff7 && Ff7 is null || ActiveGame == SessionGame.Ff8 && Ff8Payload is not { Length: > 0 } || Ff8Payload is not null && string.IsNullOrWhiteSpace(Ff8PayloadFormat))
+        if (!HasWorld(ActiveGame) || Ff9Payload is { Length: 0 } || Ff8Payload is { Length: 0 } || Ff8Payload is not null && string.IsNullOrWhiteSpace(Ff8PayloadFormat))
         {
             throw new InvalidDataException("The active game or stored FFVIII codec is missing from the crossover save.");
         }
-        if (Mappings.Select(mapping => (mapping.StoryGame, mapping.StoryCharacter)).Distinct().Count() != Mappings.Length || Mappings.Any(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.StoryCharacter is < 0 or > 8 || mapping.AppearanceGame != SessionGame.Ff8 || mapping.AppearanceCharacter is < 0 or > 10 || string.IsNullOrWhiteSpace(mapping.RigProfile)))
-        {
-            throw new NotSupportedException("The appearance mapping requires a supported character identity and explicit rig profile.");
-        }
+        WorldRoster.Validate(Mappings, allowLegacyDuplicates: true);
         ValidateCharacterNameOverrides();
         if (GuestExperienceRemainders?.Any(pair => pair.Key is < 0 or > 10 || pair.Value is <= 0 or >= 1) == true)
         {
@@ -485,6 +509,11 @@ public static class CombinedSessionCodec
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(save);
         save.Validate();
+        if (save.Ff9Payload != null || save.ImportedSource || save.Mappings.Any(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.AppearanceGame != SessionGame.Ff8))
+        {
+            // Older readers must not silently discard a world when they resave the active game.
+            save = save with { Version = 2 };
+        }
         Ff7PackedAutoplayHistory? history = Ff7PackedAutoplayHistory.Capture(save.Ff7?.AutoPlay);
         byte[] payload = history is null ? JsonSerializer.SerializeToUtf8Bytes(save, Options) : JsonSerializer.SerializeToUtf8Bytes(new PackedSave(save, history), PackedOptions);
         if (payload.Length > MaximumPayloadBytes)

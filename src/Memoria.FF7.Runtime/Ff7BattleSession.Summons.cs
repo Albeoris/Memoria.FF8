@@ -15,6 +15,10 @@ public sealed partial class Ff7BattleSession
 
     private IReadOnlyList<Ff7BattleSummon> NativeBattleSummons(int slot)
     {
+        if (IsVisitor(slot))
+        {
+            return [];
+        }
         NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
         return loadout.Summons ??= Ff7NativeBattleSummons.Read(characters[slot]!, kernel);
     }

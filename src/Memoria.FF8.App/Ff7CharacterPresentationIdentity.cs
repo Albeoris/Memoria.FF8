@@ -32,7 +32,7 @@ internal sealed class Ff7CharacterPresentationIdentity
 
     internal static Ff7CharacterPresentationIdentity FromSave(CombinedSessionSave save, GameplaySaveComponentDocument? document, Func<int, string>? ff7DefaultName = null)
     {
-        return new(CrossoverGuestRecord.PresentationMappings(save.Mappings, document?.Characters), save.CharacterNameOverrides, ReadFf8Names(document?.Progression), ff7DefaultName);
+        return new(CrossoverGuestRecord.PresentationMappings(save.Ff8GuestsInFf7, document?.Characters), save.CharacterNameOverrides, ReadFf8Names(document?.Progression), ff7DefaultName);
     }
 
     internal static IReadOnlyDictionary<int, string> ReadFf8Names(GameplaySaveProgression? progression)

@@ -20,7 +20,7 @@ public sealed partial class Ff9Battle
         {
             return MagicHits(actor, target, ability) ? target.Hp : null;
         }
-        uint remove = target.Status & _catalog.AddedStatuses[ability.AddedStatus] & ~target.PermanentStatuses;
+        uint remove = target.Status & AbilityStatuses(ability) & ~target.PermanentStatuses;
         if (!target.IsPlayer || remove == 0)
         {
             return null;

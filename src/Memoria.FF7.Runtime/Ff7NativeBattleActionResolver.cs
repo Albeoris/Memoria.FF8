@@ -80,7 +80,7 @@ public static class Ff7NativeBattleActionResolver
         return record with { Accuracy = byte.MaxValue, CastingCost = 0 };
     }
 
-    internal static bool IsRevival(Ff7BattleAttack record) => Ff7NativeBattleStatuses.ReadRecordMode(record) == 1 && (ReadStatusMask(record) & Death) != 0 && (record.SpecialFlags & 0x900) != 0x900;
+    public static bool IsRevival(Ff7BattleAttack record) => Ff7NativeBattleStatuses.ReadRecordMode(record) == 1 && (ReadStatusMask(record) & Death) != 0 && (record.SpecialFlags & 0x900) != 0x900;
 
     public static bool CanTarget(Ff7BattleActionVitals target, Ff7BattleAttack? record)
     {
@@ -504,7 +504,7 @@ public static class Ff7NativeBattleActionResolver
         return action;
     }
 
-    internal static bool SupportsResidentAttack(Ff7BattleAttack record)
+    public static bool SupportsResidentAttack(Ff7BattleAttack record)
     {
         return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && SupportsRecordEffects(record.AdditionalEffect is 0 or 5 ? record with { AdditionalEffect = byte.MaxValue } : record, SupportedRecordStatuses);
     }

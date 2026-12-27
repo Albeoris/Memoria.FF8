@@ -47,6 +47,8 @@ public sealed record BattleEncounterTerminalResult(string Encounter, string Gene
 public sealed record BattlePartyResult([property: JsonRequired] byte Row, [property: JsonRequired] byte CharacterId, [property: JsonRequired] ushort HitPointsBefore, [property: JsonRequired] ushort HitPointsAfter, [property: JsonRequired] ushort StatusBefore, [property: JsonRequired] ushort StatusAfter, [property: JsonRequired] BattleMagicChange[] MagicChanges)
 {
     public NativeMagicStock[]? MagicInventoryAfter { get; init; }
+    [JsonIgnore]
+    public int? MagicPointsAfter { get; init; }
 }
 
 /// <summary>Observed persistent effects of a completed live encounter. Reward amounts are recomputed from current installed rules.</summary>

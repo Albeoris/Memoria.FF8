@@ -72,6 +72,10 @@ internal sealed partial class Ff7Scene : IDisposable
     private readonly Ff7ProjectionDepth projection;
     private readonly Func<int, Ff7MovieSource>? resolveMovie;
     private IFf7ActorAppearance? appearance;
+    private readonly LaunchOptions? appearanceOptions;
+    private CrossoverAppearance? crossoverAppearance;
+
+    private IFf7ActorAppearance? FieldAppearance => crossoverAppearance?.ForFf7Field(appearance) ?? appearance;
     private readonly Ff7FontRenderer font;
     private readonly Texture2D pixel;
     private TitleSceneRenderer? titleBackground;
@@ -90,7 +94,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private string? error;
     private bool focusPaused;
 
-    public Ff7Scene(GraphicsDevice device, Ff7Installation installation, string mediaToolsDirectory, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null, bool audioEnabled = true, PcmAudioOutput? audioOutput = null, string? isolatedSettingsDirectory = null)
+    public Ff7Scene(GraphicsDevice device, Ff7Installation installation, string mediaToolsDirectory, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null, bool audioEnabled = true, PcmAudioOutput? audioOutput = null, string? isolatedSettingsDirectory = null, LaunchOptions? appearanceOptions = null)
     {
         guestEffectCacheDirectory = Path.Combine(isolatedSettingsDirectory ?? Memoria.FF8.Platform.ApplicationPaths.Current.Cache, "ff8-battle-effects");
         guestEffectResources = new(guestEffectCacheDirectory);
@@ -103,6 +107,7 @@ internal sealed partial class Ff7Scene : IDisposable
         this.projection = projection;
         this.resolveMovie = resolveMovie;
         this.appearance = appearance;
+        this.appearanceOptions = appearanceOptions;
         this.envelope = envelope ?? new CombinedSessionSave { ActiveGame = SessionGame.Ff7 };
         suspendedGuests = new(this.envelope);
         var fontResources = Ff7FontResources.Load(installation);
@@ -174,7 +179,7 @@ internal sealed partial class Ff7Scene : IDisposable
             }
             else
             {
-                bool discardMappedAppearance = envelope.Mappings.Length != 0;
+                bool discardMappedAppearance = envelope.Ff8GuestsInFf7.Length != 0;
                 CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
                 Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
                 if (discardMappedAppearance)
@@ -193,7 +198,7 @@ internal sealed partial class Ff7Scene : IDisposable
         Ff7SessionSave ff7 = saved.Ff7 ?? throw new InvalidDataException("This save contains no FFVII continuation.");
         GameplaySaveComponentDocument? origin = guestState.TryRead();
         BattleAtbMode? retainedMode = origin?.Progression?.Rules.Preferences.AtbMode;
-        Ff7Session? restored = CrossoverSaveAdapter.HasSettledFf7GameOver(saved) ? null : Ff7Session.Restore(installation, ff7);
+        Ff7Session? restored = CrossoverSaveAdapter.HasSettledFf7GameOver(saved) ? null : RestoreWithVisitors(saved, ff7);
         OriginGameplayProfile? profile = null;
         try
         {
@@ -613,8 +618,20 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
+    private void ReplaceCrossoverAppearance(CombinedSessionSave saved)
+    {
+        CrossoverAppearance? nextAppearance = appearanceOptions is null ? null : CrossoverAppearance.Create(saved, appearanceOptions);
+        crossoverAppearance?.Dispose();
+        crossoverAppearance = nextAppearance;
+        if (battleRenderer is not null)
+        {
+            battleRenderer.AppearanceProvider = nextAppearance;
+        }
+    }
+
     private void Attach(Ff7Session? session, CombinedSessionSave saved, CrossoverSuspendedGuestState guestState, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
     {
+        ReplaceCrossoverAppearance(saved);
         highwayOwner = null;
         ReleaseHighwayVisuals();
         chocoboOwner = null;
@@ -641,6 +658,10 @@ internal sealed partial class Ff7Scene : IDisposable
         preparedMovieSource = null;
         preparedMovieIdentity = null;
         Session = session;
+        if (session is not null)
+        {
+            session.ReadBattleVisitors = ReadBattleVisitors;
+        }
         guestStatProjection = session is null ? null : new(session, () => guestBalance ?? throw new InvalidDataException("FFVIII guests require FFVII bracelet rules."), () => envelope.GuestBattleSettlements);
         ResetBattleEntry();
         battleEntryObserved = session?.Battle is not null;
@@ -736,7 +757,7 @@ internal sealed partial class Ff7Scene : IDisposable
         if (renderer is null || renderedGeneration != session.FieldGeneration || !ReferenceEquals(renderedModels, currentModels))
         {
             customLightingEffects.Clear();
-            renderer = new Ff7FieldRenderer(session.Field, currentModels.Select((model, index) => (model, index)).ToDictionary(pair => pair.index, pair => pair.model), new(session.FieldNearPlane, projection.FarPlane), appearance);
+            renderer = new Ff7FieldRenderer(session.Field, currentModels.Select((model, index) => (model, index)).ToDictionary(pair => pair.index, pair => pair.model), new(session.FieldNearPlane, projection.FarPlane), FieldAppearance);
             renderedModels = currentModels;
             renderedGeneration = session.FieldGeneration;
         }
@@ -820,7 +841,7 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private void UpdateTitle()
     {
-        int count = CanResumeMixedOrigin ? 4 : 3;
+        int count = (CanResumeMixedOrigin ? 4 : 3) + (WorldSwitchRequested == null ? 0 : 1);
         titleSelection = Math.Min(titleSelection, count - 1);
         if (semanticInput.MenuVertical != 0)
         {
@@ -840,6 +861,10 @@ internal sealed partial class Ff7Scene : IDisposable
             {
                 OpenTitleConfig();
             }
+            else if (titleSelection == 3 && WorldSwitchRequested != null)
+            {
+                WorldSwitchRequested.Invoke(new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
+            }
             else
             {
                 ResumeMixedOrigin();
@@ -853,8 +878,12 @@ internal sealed partial class Ff7Scene : IDisposable
         string[] choices = CanResumeMixedOrigin
             ? [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config"), DebugText("ff7.title.return-ff8", "Return to FFVIII")]
             : [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config")];
+        if (WorldSwitchRequested != null)
+        {
+            choices = [.. choices.Take(3), DebugText("crossworld.menu", "Cross-world"), .. choices.Skip(3)];
+        }
         float size = Math.Min(windowBounds.Height * 0.044f, windowBounds.Width * 0.06f);
-        float rowHeight = windowBounds.Height * (CanResumeMixedOrigin ? 0.058f : 0.074f);
+        float rowHeight = windowBounds.Height * (choices.Length >= 4 ? 0.058f : 0.074f);
         // The FFVII wordmark underline ends at y = 568 in the artwork's 900-unit design height.
         float blackAreaTop = windowBounds.Y + windowBounds.Height * (568f / 900f);
         float groupHeight = rowHeight * (choices.Length - 1) + text.MeasureWrapped(choices[^1], size, float.PositiveInfinity, "Times New Roman").Y;
@@ -1008,6 +1037,7 @@ internal sealed partial class Ff7Scene : IDisposable
         guestEffectResources.Dispose();
         guestCardArtwork?.Dispose();
         mappedAppearanceAssets?.Dispose();
+        crossoverAppearance?.Dispose();
         ff7ModLibrary?.Dispose();
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();

@@ -29,6 +29,28 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
     }
 
     [Fact]
+    public void CombinedSaveKeepsItsLanguageAndCarriesOnlyConfiguredWorlds()
+    {
+        string path = Path.Combine(root, "journey.ffsave");
+        Memoria.FF7.Runtime.CombinedSessionCodec.Save(path, new()
+        {
+            ActiveGame = Memoria.FF7.Runtime.SessionGame.Ff8,
+            Ff8Payload = [1],
+            Ff8PayloadFormat = "test",
+            Ff9Payload = """{"Version":1,"Language":"UK"}"""u8.ToArray()
+        });
+        Ff9Launch launch = Ff9Launch.Prepare(root, "FR", path);
+        Assert.Equal("UK", launch.Language);
+        ProcessStartInfo start = GameInstallationSelection.CreateFf9StartInfo(root, launch, root, GraphicsBackend.Auto, ff7GameDirectory: root, ff7ResourceLanguage: "en");
+        Assert.Contains("--ff7-game-dir", start.ArgumentList);
+        Assert.Contains("--ff7-resource-language", start.ArgumentList);
+        Assert.DoesNotContain("--ff8-game-dir", start.ArgumentList);
+        ProcessStartInfo eighth = GameInstallationSelection.CreateStartInfo(root, root, mediaToolsDirectory: root, ff9GameDirectory: root, ff9ResourceLanguage: "UK");
+        Assert.Contains("--ff9-game-dir", eighth.ArgumentList);
+        Assert.Contains("--ff9-resource-language", eighth.ArgumentList);
+    }
+
+    [Fact]
     public void StandaloneGameAndQuickSaveUseOnlyFf9AndPresentationArguments()
     {
         string game = Path.Combine(root, "FINAL FANTASY IX");

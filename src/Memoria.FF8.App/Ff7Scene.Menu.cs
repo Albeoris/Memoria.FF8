@@ -33,12 +33,12 @@ internal sealed partial class Ff7Scene
     internal MenuController? ActivePlayerMenu => titleConfigMenu?.IsOpen == true ? titleConfigMenu : guestPlayerMenu?.IsOpen == true ? guestPlayerMenu : playerMenu?.IsOpen == true ? playerMenu : null;
     internal bool IsPlayerMenuOpen => ActivePlayerMenu is not null;
     private bool CanUsePlayerMenuPhs => Session?.CanUseMenuPhs == true;
-    private bool CanSwitchToFf8 => CanSave && WorldSwitchRequested is not null;
+    private bool CanSwitchWorld => CanSaveMemoria && WorldSwitchRequested is not null;
     internal Action? CheckWorldSwitchInstallation { get; set; }
 
     internal void RequestWorldSwitch()
     {
-        if (!CanSwitchToFf8)
+        if (!CanSwitchWorld)
         {
             ShowNotice("Available only where saving is allowed.");
             return;
@@ -67,10 +67,10 @@ internal sealed partial class Ff7Scene
         WorldSwitchRequested?.Invoke(outgoing);
     }
 
-    private string Ff8WorldMenuHelp(MenuController menu)
+    private string WorldMenuHelp(MenuController menu)
     {
-        return CanSave
-            ? menu.SystemText("ff7.menu.world.help", "Review associations and switch to the FFVIII world.")
+        return CanSaveMemoria
+            ? menu.SystemText("crossworld.help", "Choose a world and assign visiting characters.")
             : menu.SystemText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed.");
     }
 
@@ -107,7 +107,7 @@ internal sealed partial class Ff7Scene
                 new("save", controller.SystemText("ff7.menu.save", "Save"), controller.SystemText("ff7.menu.save.help", "Save the current continuation."), Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
                 new("load", controller.SystemText("ff7.menu.load", "Load"), controller.SystemText("ff7.menu.load.help", "Load a saved continuation."), Action: new("ff7-load"), Enabled: ContinueRequested is not null),
                 .. PartyMenuSwitchEntry(controller, toGuests: true),
-                new("world", controller.SystemText("ff7.menu.world", "FFVIII world"), Ff8WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchToFf8),
+                new("world", controller.SystemText("crossworld.menu", "Cross-world"), WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchWorld),
                 new("close", controller.SystemText("ff7.menu.return", "Return"), controller.SystemText("ff7.menu.return.help", "Return to the game."), Action: new("ff7-close"))
             ]
         });
@@ -209,6 +209,17 @@ internal sealed partial class Ff7Scene
         Ff7Session session = Session ?? throw new InvalidOperationException("FFVII party menus require an active continuation.");
         menuText ??= Ff7KernelTextResources.Load(installation);
         MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, session.GuestFieldVitals?.ReadAll(), session.Field.Scripts.JapaneseText, installation);
+        if (session.GuestFieldVitals is CrossoverFieldVisitors visitors)
+        {
+            foreach (MenuCharacter character in data.Characters)
+            {
+                if (visitors.Profile(NativeMenuCharacterId(character.Id)) is { } member)
+                {
+                    character.Stats["MP"] = member.Mp;
+                    character.Stats["Max MP"] = member.MaxMp;
+                }
+            }
+        }
         if (HasActiveGuestMenu)
         {
             data.SupportedActions.Add(SwitchPartyMenuAction);

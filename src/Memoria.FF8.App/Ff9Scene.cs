@@ -57,6 +57,15 @@ internal sealed partial class Ff9Scene : IDisposable
         general = new UnitySpriteSheet(device, resources.ReadUiAtlas("General Atlas"));
     }
 
+    internal SpriteBatch Batch => batch;
+    internal Func<PartyMember, string>? GuestName { get; set; }
+
+    internal void SetCrossoverAppearance(ICrossoverAppearance? appearance)
+    {
+        field.AppearanceProvider = appearance;
+        combat.AppearanceProvider = appearance;
+    }
+
     public int MovieTicks => movie is { HasFrame: true } && playing != null ? MovieTicksAt(playing.Timing, movie.MediaFrame, movie.PositionSeconds) : 0;
 
     internal static int MovieTicksAt(MovieTiming timing, int frame, double seconds)

@@ -70,6 +70,10 @@ public sealed partial class BattleSession
 
     private void BindBattleMagicOwner(BattleCombatant actor)
     {
+        if (actor.MagicPoints is not null)
+        {
+            return;
+        }
         actor.MagicOwner = () => magicVitals!;
         actor.SetMagicOwner = next =>
         {
@@ -88,6 +92,10 @@ public sealed partial class BattleSession
 
     private MagicCastQuote QuoteMagic(BattleCombatant actor, int spellId, string? actionId)
     {
+        if (actor.MagicPoints is { } pool)
+        {
+            return pool.Quote(spellId);
+        }
         bool freeStock = HasStockPreservingAbility(actor);
         MagicCastQuote quote;
         if (magicVitals is not null && actor.MagicRecordId is int row && magicVitals.SupportsStockedSpell(spellId))
@@ -133,7 +141,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidOperationException("Inventory magic requires a supported stock identity.");
         }
-        if (command.Ability == BattleAbility.Magic && UsesBloodMagic(actor.Id))
+        if (actor.MagicPoints is not null || command.Ability == BattleAbility.Magic && UsesBloodMagic(actor.Id))
         {
             return command;
         }
@@ -246,7 +254,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("A saved free spell requires its original reflected or Angel Wing source.");
             }
             bool bloodMagic = ability == BattleAbility.Magic && formAction is null && UsesBloodMagic(actor);
-            bool required = !free && !bloodMagic && ability != BattleAbility.Draw && GetActor(actor).MagicRecordId is not null && (ability == BattleAbility.Magic || native?.Command == 2);
+            bool required = !free && !bloodMagic && ability != BattleAbility.Draw && GetActor(actor) is { MagicRecordId: not null, MagicPoints: null } && (ability == BattleAbility.Magic || native?.Command == 2);
             if (identity is not null)
             {
                 (references ??= []).Add((identity, actor, native?.ActionId ?? actionId));
@@ -287,7 +295,7 @@ public sealed partial class BattleSession
 
     private bool CanExecuteMagicReservation(BattleCombatant actor, BattleAttackCommand command, bool admitSilencedInvocation = false)
     {
-        if (command.Ability == BattleAbility.Magic && !command.FreeNativeMagic && UsesBloodMagic(actor.Id))
+        if (command.Ability == BattleAbility.Magic && !command.FreeNativeMagic && (actor.MagicPoints is not null || UsesBloodMagic(actor.Id)))
         {
             return actor.Abilities.Contains(BattleAbility.Magic) && (admitSilencedInvocation && command.MagicCasts.IsDefaultOrEmpty || (NativeSavedStatusBits(actor) & 0x10) == 0) && QuoteMagic(actor, command.ActionId, null).Allowed;
         }

@@ -500,16 +500,16 @@ public sealed partial class Ff9Session
                         member.Row = value;
                         break;
                     case 0xd9:
-                        member.Status &= ~value;
+                        Progress.Party.SetFieldVitals(member.Slot, clearStatus: value);
                         break;
                     case 0xdb:
                         member.VictoryPose = (byte)value;
                         break;
                     case 0xf1:
-                        member.Hp = Math.Clamp(value, 0, member.MaxHp);
+                        Progress.Party.SetFieldVitals(member.Slot, hp: value);
                         break;
                     case 0xf2:
-                        member.Mp = Math.Clamp(value, 0, member.MaxMp);
+                        Progress.Party.SetFieldVitals(member.Slot, mp: value);
                         break;
                 }
                 break;

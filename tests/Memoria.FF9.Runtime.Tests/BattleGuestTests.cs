@@ -1,0 +1,297 @@
+using System.Text.Json;
+using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime.Tests;
+
+internal static class BattleGuestTests
+{
+    public static void Run(string? root)
+    {
+        PartyMember story = new() { Slot = 3, CharacterId = 8, SerialId = 4, Equipment = [1, 2, 3, 4, 5], Row = 1, Level = 9, Hp = 20 };
+        PartyMember visitor = new Provider().Enter(story)!.Enter(story);
+        Require(visitor is { Slot: 3, CharacterId: 8, SerialId: 4, Row: 1, Level: 15, Hp: 300 }, "script identity and guest stats");
+        visitor.Hp = 10;
+        visitor.Equipment[0] = 10;
+        Require(story.Hp == 20 && story.Equipment[0] == 1, "dormant role ownership");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            Console.WriteLine("FFIX guest profile passed. Installed-resource checks skipped.");
+            return;
+        }
+        using Ff9Resources resources = new(root);
+        CheckReturningMember(resources);
+        CheckFieldRecovery(resources);
+        CheckBattle(resources, menu: true);
+        CheckBattle(resources, menu: false);
+        CheckBattle(resources, menu: true, cancel: true);
+        CheckSupport(resources);
+        Console.WriteLine("FFIX guest profiles, field recovery, menu, shortcut, cancellation and settlement passed.");
+    }
+
+    private static void CheckFieldRecovery(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        GameProgress progress = session.Progress;
+        PartyState party = progress.Party;
+        party.Slots = [0, -1, 1, -1];
+        session.Machine.BindParty(party.Slots);
+        Provider visitors = new();
+        byte[] before = JsonSerializer.SerializeToUtf8Bytes(party.Members[0]);
+        session.State.Menu = new PartyMenu { Action = PartyAction.Equipment, Page = PartyPage.Gear };
+        session.BattleGuests = visitors;
+        Confirm();
+        Require(session.State.Menu.Page == PartyPage.Character && session.State.Menu.Choices(resources.Party, progress).Length == 0, "a newly bound guest cannot edit dormant equipment");
+        PartyMember hero = PartyMenu.Members(progress)[0];
+        Require(hero == visitors.Field && hero.SerialId == party.Members[0].SerialId, "menu and formation use the projected member");
+
+        MovementTests.Commands(session, [0xf1, 0, 0, 5, 0, 0xf2, 0, 0, 255, 0, 0xd9, 0, 0, (byte)BattleCondition.Blind, 4]).Tick();
+        IEventHost script = session;
+        EventObject actor = session.Machine.Find(0)!;
+        Require(script.Evaluate(actor, 82, [0]) == 5 && script.Evaluate(actor, 83, [0]) == 340, "field script reads the updated guest HP and its maximum");
+        Require(script.Evaluate(actor, 110, [0]) == 24 && script.Evaluate(actor, 111, [0]) == 24, "field script clamps MP to the guest maximum");
+        Require(visitors.LastFieldChange == (0, 5, 24, 0), "the status command updates the source world");
+
+        progress.Inventory.Clear();
+        progress.AddItem(236, 2);
+        session.State.Menu = new PartyMenu { Action = PartyAction.Item, Page = PartyPage.Target };
+        Confirm();
+        Require(visitors.LastFieldChange == (0, 105, 24, 0) && progress.ItemCount(236) == 1, "an item updates only the guest and consumes one host potion");
+        party.SetFieldVitals(0, hp: hero.MaxHp);
+        Confirm();
+        Require(visitors.LastFieldChange == (0, 340, 24, 0) && progress.ItemCount(236) == 1, "full guest HP keeps the host item");
+        party.SetFieldVitals(0, hp: 0);
+        PartySelection selection = PartySelection.Open(party, 1, 0);
+        selection.Slots[2] = -1;
+        Require(!selection.CanAccept(party), "a dormant member cannot satisfy the fighting party requirement");
+        Confirm();
+        Require(progress.ItemCount(236) == 1, "a potion cannot revive a guest");
+        PartyMember caster = party.Members[1];
+        caster.Abilities = [5, 1];
+        caster.Mp = caster.MaxMp = 99;
+        caster.Hp = 1;
+        session.State.Menu = new PartyMenu { Action = PartyAction.Magic, Page = PartyPage.MagicTarget, Character = 1 };
+        Confirm();
+        Require(caster.Mp == 91 && hero.Hp > 0 && selection.CanAccept(party), "field Life revives a guest with one native MP payment");
+        int revived = hero.Hp;
+        session.State.Menu.Cursor = 1;
+        session.State.Menu.AllTargets = true;
+        Confirm();
+        Require(caster.Mp == 85 && caster.Hp > 1 && hero.Hp > revived && visitors.LastFieldChange.Hp == hero.Hp, "split healing reaches both worlds and charges the caster once");
+        Require(before.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(party.Members[0])), "field recovery leaves the story member intact");
+        session.State.Menu = new PartyMenu { Action = PartyAction.Item, Page = PartyPage.Target };
+        Ff9Session restored = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        Require(restored.Progress.ItemCount(236) == 1 && restored.Progress.Party.FieldMember(0).Hp == party.Members[0].Hp, "the native save owns only the host inventory and story record");
+        restored.BattleGuests = visitors;
+        Require(PartyMenu.Members(restored.Progress)[0].Hp == hero.Hp && restored.State.Menu?.Page == PartyPage.Target, "the resumed recipient is the guest");
+
+        void Confirm()
+        {
+            session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+            session.Tick();
+        }
+    }
+
+    private static void CheckReturningMember(Ff9Resources resources)
+    {
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        PartyMember member = session.Progress.Party.Members[0];
+        member.Hp /= 2;
+        member.Mp /= 2;
+        BattleMemberReward earned = session.Award(member, 23, 1);
+        Require(earned is { Levels: 1, Experience: 23 } && member.AbilityPoints.Sum() > 0, "visitor awards use the native equipment and level tables");
+        Ff9Session restored = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        PartyMember saved = restored.Progress.Party.Members[0];
+        Require(saved.Hp == member.Hp && saved.Mp == member.Mp && saved.AbilityPoints.SequenceEqual(member.AbilityPoints), "returned vitals and learning survive a field save");
+        BattleUnit next = restored.CreateVisitor(saved);
+        Require(next.Hp == member.Hp && next.Level == member.Level && next.Mp == member.Mp, "next encounter uses the returned profile");
+        restored.Tick();
+        Require(restored.Progress.Party.Members[0].Experience == 23, "first field tick preserves the acquired experience");
+    }
+
+    private sealed class Provider : IBattleGuestProvider
+    {
+        internal int Stock = 1;
+        internal int Calls;
+        internal BattleGuestResult? Result;
+        internal BattleGuestCommand? Support;
+        internal PartyMember Field { get; } = new() { Hp = 300, MaxHp = 340, Level = 15, Spirit = 20, Mp = 21, MaxMp = 24, Status = (int)BattleCondition.Blind };
+        internal (int Slot, int Hp, int Mp, int Status) LastFieldChange;
+
+        public PartyMember? FieldMember(int storySlot) => storySlot == 0 ? Field : null;
+
+        public void SetFieldVitals(int storySlot, int hp, int mp, int status)
+        {
+            LastFieldChange = (storySlot, hp, mp, status);
+        }
+
+        public string? Name(int storySlot) => storySlot != 1 ? "Visitor" : null;
+
+        public BattleGuest? Enter(PartyMember story)
+        {
+            if (Name(story.Slot) is not { } name)
+            {
+                return null;
+            }
+            PartyMember stats = new() { Hp = 300, MaxHp = 340, Level = 15, Attack = 35, Strength = 23, Magic = 50, Spirit = 20, Dexterity = 32, Mp = 21, MaxMp = 24 };
+            BattleAttack damage = new(8, 9, 90, 1, 0, 2, 0, 7, 0, 0, 0);
+            BattleGuestCommand spell = new("Burst", damage, 7)
+            {
+                Stock = () => Stock,
+                Spend = () =>
+                {
+                    Stock--;
+                    return true;
+                }
+            };
+            return new BattleGuest(name, stats, Support == null ? [spell, spell with { Name = "Unavailable", UnavailableReason = "Unsupported targeting." }] : [Support])
+            {
+                Elements = new BattleElementDefense(4, 0, 0, 0),
+                ReadMaximumHp = () => Stock == 0 ? 290 : 340,
+                WeaponElements = 16,
+                Immune = BattleCondition.Blind
+            };
+        }
+
+        public IReadOnlyDictionary<int, BattleMemberReward> Settle(IReadOnlyList<BattleGuestResult> results, bool victory)
+        {
+            Require(victory && results.Count == 1, "single guest result");
+            Calls++;
+            Result = results.Single();
+            return new Dictionary<int, BattleMemberReward> { [Result.StorySlot] = new(Result.Experience, 1, []) };
+        }
+    }
+
+    private static void CheckSupport(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        int uses = 1;
+        BattleGuestCommand chant = new("Support", new BattleAttack(20, 103, 0, 0, 100, 2, 0, 4, 0, 0, 0), 4, BattleCondition.Haste)
+        {
+            GroupUses = () => uses,
+            SpendGroupUse = () =>
+            {
+                uses--;
+            }
+        };
+        Provider provider = new() { Support = chant };
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26, retainEffectGraphics: false, guests: provider);
+        IBattleEventHost host = battle;
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, unit.Slot == 0 ? ushort.MaxValue : 0);
+        }
+        for (int i = 0; i < 80 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        Press(0x40);
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.SpecialButton);
+        Require(uses == 1 && battle.SelectedMask == 3 && battle.CanGroup, "previewing split support preserves the group charge");
+        Press(Ff9Session.ConfirmButton);
+        for (int i = 0; i < 100 && battle.Actions.Count == 0; i++)
+        {
+            battle.Tick();
+        }
+        Require(uses == 0 && battle.Units[0].Mp == 17 && battle.Units.Take(2).All(unit => unit.Has(BattleCondition.Haste)), "one charge and two host status applications");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
+    }
+
+    private static void CheckBattle(Ff9Resources resources, bool menu, bool cancel = false)
+    {
+        Provider provider = new();
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [-1, 0, -1, 1];
+        byte[] before = JsonSerializer.SerializeToUtf8Bytes(progress.Party.Members[0]);
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26, retainEffectGraphics: false, guests: provider);
+        BattleUnit actor = battle.Units[0];
+        IBattleEventHost host = battle;
+        Require(battle.HasGuests && battle.CharacterName(actor.Member!) == "Visitor" && actor is { Position: 1, Hp: 300, MaxHp: 340, Weapon.Element: 16, Elements.Immune: 4 }, "sparse formation and guest stats");
+        Require(host.ReadMember(0, 70) == 0 && host.ReadMember(0, 65) == 1 && host.ReadMember(0, 43) == (int)BattleCondition.Blind, "event API sees guest in original role");
+        bool rejected = false;
+        try
+        {
+            battle.Capture(false);
+        }
+        catch (InvalidOperationException)
+        {
+            rejected = true;
+        }
+        Require(rejected, "no live guest persistence");
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, unit == actor ? ushort.MaxValue : 0);
+        }
+        for (int i = 0; i < 80 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        Require(battle.ReadySlot == 0, "guest ready");
+        if (menu)
+        {
+            Press(Ff9Session.MenuButton);
+            Press(0x40);
+            Press(0x40);
+            Require(battle.SelectedGuestCommand?.Name == "Burst" && battle.Choices[battle.ChoiceIndex].Count == 1, "source spells replace story commands");
+            Press(0x40);
+            Press(Ff9Session.ConfirmButton);
+            Require(!battle.ChoosingTarget && battle.BattleMessage == "Unsupported targeting.", "unavailable action explains itself without a debit");
+            Press(0x10);
+            Press(Ff9Session.ConfirmButton);
+            Require(battle.ChoosingTarget && battle.SelectedMask == 48, "group target selection");
+            Press(Ff9Session.ConfirmButton);
+        }
+        else
+        {
+            battle.Tick(new FieldInput(Ff9Session.ConfirmButton, 0, 1));
+        }
+        Require(actor.Queued && actor.Mp == 21 && provider.Stock == 1, "queue and preview do not spend");
+        if (cancel)
+        {
+            foreach (BattleUnit enemy in battle.Units.Where(unit => !unit.IsPlayer))
+            {
+                host.WriteMember(enemy.Slot, 52, 0);
+            }
+        }
+        for (int i = 0; i < 300 && !battle.Finished && (actor.Queued || !cancel); i++)
+        {
+            battle.Tick();
+        }
+        if (cancel)
+        {
+            Require(!actor.Queued && actor.Mp == 21 && provider.Stock == 1 && battle.Actions.Count == 0, "no valid target, no cost");
+            return;
+        }
+        Require(battle.Finished && battle.Result == 1 && battle.Actions is [{ Kind: BattleActionKind.Spell, TargetMask: 48, Damage: > 0 }], "guest command won the formation");
+        Require(actor.Mp == 14 && actor.MaxHp == 290 && provider.Stock == 0 && provider.Result is { StorySlot: 0, Hp: 290, Mp: 14, Experience: 23, AbilityPoints: 1 }, "cost, HP junction and guest reward");
+        Require(battle.Rewards.Members[0].Levels == 1 && actor.Member!.Level == 16 && progress.Party.Members[1].Experience == 23, "host and guest progression are independent");
+        battle.Tick();
+        Require(provider.Calls == 1 && before.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(progress.Party.Members[0])), "settle once and preserve the original character");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
+    }
+
+    private static void Require(bool condition, string description)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException($"Guest battle check failed for {description}.");
+        }
+    }
+}

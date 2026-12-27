@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.Unity.Formats;
@@ -27,10 +28,15 @@ internal sealed class UnityTextureCache
         PixelImage image = DecodeLevel(texture, 0);
         if (texture.MipCount > 1)
         {
-            PixelImage[] levels = new PixelImage[texture.MipCount - 1];
+            // Unity can store only a prefix. A GPU mipmapped texture requires the complete chain down to 1x1.
+            PixelImage[] levels = new PixelImage[BitOperations.Log2((uint)Math.Max(texture.Width, texture.Height))];
             for (int level = 1; level < texture.MipCount; level++)
             {
                 levels[level - 1] = DecodeLevel(texture, level);
+            }
+            for (int index = texture.MipCount - 1; index < levels.Length; index++)
+            {
+                levels[index] = TextureMipmaps.Downsample(levels[index - 1]);
             }
             TextureMipmaps.Attach(image, levels);
         }

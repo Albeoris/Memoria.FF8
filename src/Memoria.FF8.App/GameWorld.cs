@@ -701,9 +701,20 @@ internal sealed partial class GameWorld : IDisposable
 
     private NativeFieldPaletteSlots fieldPaletteSlots = new();
 
+    private ICrossoverAppearance? crossoverAppearance;
+
+    internal void SetCrossoverAppearance(ICrossoverAppearance? appearance)
+    {
+        crossoverAppearance = appearance;
+        if (renderer != null)
+        {
+            renderer.AppearanceProvider = appearance;
+        }
+    }
+
     private FieldRenderer CreateFieldRenderer(FieldAssets field, int width, int height)
     {
-        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases, NativePaletteSlots = fieldPaletteSlots };
+        return new(field, width, height, AllocateSoftwareFieldFramebuffer) { SharedBackgroundAtlas = backgroundAtlases, NativePaletteSlots = fieldPaletteSlots, AppearanceProvider = crossoverAppearance };
     }
 
     public bool SetRenderSize(int width, int height)

@@ -17,13 +17,14 @@ internal sealed partial class RecreateGame
     private Ff7Scene? ff7Scene;
     internal Ff7Scene? ActiveFf7Scene => ff7Scene;
     internal GameResourceHost ActiveResourceHost => resourceHost ?? throw new InvalidOperationException("The selected game resources are unavailable.");
-    private CrossoverMappingMenu? crossoverSetup;
+    private CrossWorldMenu? crossoverSetup;
+    private CrossoverAppearance? crossWorldAppearance;
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
 
     internal static ModCatalogGame InGameModCatalog(SceneKind scene, CombinedSessionSave? worlds)
     {
-        return scene != SceneKind.Title && worlds is { Ff7: not null } && (worlds.Mappings.Length != 0 || worlds.GetMixedCombatBindings().Count != 0)
+        return scene != SceneKind.Title && worlds is not null && (worlds.Mappings.Length != 0 || worlds.GetMixedCombatBindings().Count != 0)
             ? ModCatalogGame.CrossWorld : ModCatalogGame.Ff8;
     }
 
@@ -36,12 +37,16 @@ internal sealed partial class RecreateGame
             return initialCrossover;
         }
         string? path = options.CrossoverStatePath ?? options.StatePath;
-        return path is null ? null : CrossoverSaveAdapter.ReadEnvelope(path);
+        if (path == null || CrossoverSaveAdapter.ReadEnvelope(path) is not { } selected)
+        {
+            return null;
+        }
+        return CrossoverSaveAdapter.SelectWorld(selected, SessionGame.Ff8);
     }
 
     internal string? Ff8WorldSwitchUnavailable()
     {
-        if (ff7InstallationIssue.Value is string issue)
+        if (!CrossWorldSession.Installed(options, SessionGame.Ff9) && ff7InstallationIssue.Value is string issue)
         {
             return issue;
         }
@@ -49,10 +54,6 @@ internal sealed partial class RecreateGame
         if (boundary.Assess() != SaveBoundaryStatus.Ready)
         {
             return "World switching requires a playable save boundary without an active interaction.";
-        }
-        if (session.State.Scene == SceneKind.Field && (session.State.WorldControls?.Menu209 & 1) != 1)
-        {
-            return "World switching is available only where saving is allowed.";
         }
         return null;
     }
@@ -95,57 +96,48 @@ internal sealed partial class RecreateGame
 
     private void OpenCrossoverSetup(CombinedSessionSave? outgoing, CharacterAppearanceMapping[]? setupMappings)
     {
-        SessionGame destination = InFf7 ? SessionGame.Ff8 : SessionGame.Ff7;
-        string? reason;
-        if (InFf7)
+        bool starting = InFf7 ? ff7Scene?.IsTitle == true : session.State.Scene == SceneKind.Title;
+        if (!starting)
         {
-            reason = ff7Scene?.CanSave != true ? "World switching is available only where saving is allowed." : null;
+            string? reason = InFf7 ? ff7Scene?.CanSaveMemoria == true ? null : "Saving is unavailable here." : Ff8WorldSwitchUnavailable();
+            if (reason != null)
+            {
+                throw new InvalidOperationException(reason);
+            }
+        }
+        CombinedSessionSave current;
+        if (outgoing != null)
+        {
+            current = outgoing;
+        }
+        else if (starting)
+        {
+            current = crossover is { Ff8Payload: null } retained ? retained : new();
         }
         else
         {
-            reason = Ff8WorldSwitchUnavailable();
             SynchronizeExtendedRosterCrossover();
+            current = (crossover ?? new()) with { ActiveGame = SessionGame.Ff8, Ff8Payload = CaptureFf8Payload(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, TurnBasedBattle = null };
         }
-        if (reason is not null)
+        if (setupMappings != null)
         {
-            throw new InvalidOperationException(reason);
+            current = CrossoverSaveAdapter.WithMappings(current, setupMappings);
         }
-        GameplaySaveCharacters? suspended = outgoing?.Ff8Payload is { Length: > 0 } ? CrossoverSaveAdapter.ReadFf8(outgoing).Characters : null;
-        NativeCharacterVitals? live = destination == SessionGame.Ff7 ? session.State.CharacterVitals as NativeCharacterVitals : null;
-        bool? configuredRoster = resourceHost?.GameplayPolicy.ExtendedRosterEnabled;
-        bool extendedRosterEnabled = destination == SessionGame.Ff8 ? configuredRoster ?? suspended?.ExtendedRosterEnabled ?? false : live?.ExtendedRosterEnabled == true && configuredRoster != false;
-        CharacterAppearanceMapping[] currentMappings = setupMappings ?? outgoing?.Mappings ?? crossover?.Mappings ?? [];
-        if (!extendedRosterEnabled)
-        {
-            currentMappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(currentMappings);
-        }
-        CrossoverMappingMenu menu = new(GraphicsDevice, ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled,
-            () => uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f, LocalizeAuthored);
-        menu.Cancelled += CloseCrossoverSetup;
-        menu.Confirmed += mappings =>
-        {
-            try
-            {
-                if (destination == SessionGame.Ff8)
-                {
-                    CombinedSessionSave current = outgoing ?? throw new InvalidOperationException("The outgoing FFVII continuation is absent.");
-                    CombinedSessionSave target = PrepareTransferToFf8(CrossoverSaveAdapter.WithMappings(current, mappings));
-                    BeginWorldTransfer(target, openFf8Title: target.ActiveGame == SessionGame.Ff7);
-                }
-                else
-                {
-                    BeginWorldTransfer(PrepareTransferToFf7(mappings));
-                }
-                CloseCrossoverSetup();
-            }
-            catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or InvalidOperationException)
-            {
-                menu.SetNotice(exception.Message);
-            }
-        };
         crossoverSetup?.Dispose();
-        crossoverSetup = menu;
+        crossoverSetup = new CrossWorldMenu(GraphicsDevice, options, current, physicalInput.ReadMouse(), target =>
+        {
+            if (starting && !InFf7 && target.ActiveGame == SessionGame.Ff8 && CrossoverSaveAdapter.ReadFf8(target).Resume.Kind == GameplaySaveResumeKind.NewGame)
+            {
+                StartNewGameSession(target);
+            }
+            else
+            {
+                BeginWorldTransfer(target);
+            }
+            CloseCrossoverSetup();
+        }, CloseCrossoverSetup, starting, session.State.FullBattlePlaythrough != false, LocalizeAuthored);
         ff7Scene?.SetFocusPaused(true);
+        keyboard.SuppressHeldUiInput();
     }
 
     private void CloseCrossoverSetup()
@@ -186,7 +178,8 @@ internal sealed partial class RecreateGame
         Ff7Installation installation = ff7Mount.Open(options, selected.Mods.Catalog);
         Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
         string tools = movieClock.ToolsDirectory;
-        Ff7Scene scene = new(GraphicsDevice, installation, tools, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, state, audioEnabled: options.AudioEnabled, audioOutput: audioOutput, isolatedSettingsDirectory: options.SettingsDirectory);
+        Ff7Scene scene = new(GraphicsDevice, installation, tools, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, state, audioEnabled: options.AudioEnabled, audioOutput: audioOutput, isolatedSettingsDirectory: options.SettingsDirectory, appearanceOptions: options);
+        scene.Ff9GameDirectory = options.Ff9GameDirectory;
         try
         {
             scene.ConfigureEnemyIntegrationMods(options.ModsDirectory, options.ModLocations);
@@ -238,24 +231,12 @@ internal sealed partial class RecreateGame
         }
         byte[] payload = CaptureFf8Payload();
         SynchronizeExtendedRosterCrossover();
-        CombinedSessionSave current = crossover ?? new CombinedSessionSave { ActiveGame = SessionGame.Ff8, Ff8Payload = payload, Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
+        CombinedSessionSave current = (crossover ?? new()) with { ActiveGame = SessionGame.Ff8, Ff8Payload = payload, Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, TurnBasedBattle = null };
         if (session.State.CharacterVitals is { ExtendedRosterEnabled: false })
         {
             mappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(mappings);
         }
-        current = CrossoverSaveAdapter.WithMappings(current, mappings) with { TurnBasedBattle = null };
-        WorldSwitch transaction = new(current);
-        transaction.ToFf7(new(true), payload, CrossoverSaveAdapter.Ff8Codec, () =>
-        {
-            using Ff7Session firstVisit = Ff7Session.NewGame(ff7Mount.Open(options, ActiveResourceHost.Mods.Catalog));
-            firstVisit.SetFullCombatEnabled(session.State.FullBattlePlaythrough != false);
-            return firstVisit.Capture();
-        }, _ =>
-        {
-            // The destination process prepares resources before acknowledging readiness.
-        });
-        CrossoverFf8BattleKit.ValidateWorldSwitchMappings(transaction.State, options.GameDirectory);
-        return transaction.State;
+        return CrossWorldSession.Prepare(current, SessionGame.Ff7, mappings, options, session.State.FullBattlePlaythrough != false);
     }
 
     private GameState RestoreFf8Payload(CombinedSessionSave saved, Func<BattleDifficulty, GameResourceHost> selectProfile)
@@ -281,10 +262,15 @@ internal sealed partial class RecreateGame
             saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved, extendedRosterEnabled);
         }
         Ff7Scene? prepared = saved?.ActiveGame == SessionGame.Ff7 ? PrepareFf7Scene(saved) : null;
-        CommitCrossover(saved, prepared);
+        CommitCrossover(saved, prepared, PrepareCrossoverAppearance(saved));
     }
 
-    private void CommitCrossover(CombinedSessionSave? saved, Ff7Scene? prepared)
+    private CrossoverAppearance? PrepareCrossoverAppearance(CombinedSessionSave? saved)
+    {
+        return saved is { ActiveGame: SessionGame.Ff8 } ? CrossoverAppearance.Create(saved, options) : null;
+    }
+
+    private void CommitCrossover(CombinedSessionSave? saved, Ff7Scene? prepared, CrossoverAppearance? incoming)
     {
         if (prepared is null)
         {
@@ -294,6 +280,9 @@ internal sealed partial class RecreateGame
         {
             prepared.ConfigureSharedControls(keyboard, gameplayClock, profile => profile.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).ControlsPreferencesPath));
         }
+        crossWorldAppearance?.Dispose();
+        crossWorldAppearance = incoming;
+        world?.SetCrossoverAppearance(incoming);
         ff7Scene?.Dispose();
         ff7Scene = prepared;
         uiCanvas?.InvalidateCrossoverCardImages();

@@ -15,7 +15,7 @@ internal sealed partial class Ff9Scene
         BattleCommandHud hud = resources.BattleCommands;
         int command = battle.SelectedCommand;
         bool shortcut = battle.Choices.Count == 0;
-        bool list = !shortcut && !battle.ChoosingTarget && (command is 14 or 15 || resources.Party.Commands[command].Abilities.Length > 0);
+        bool list = !shortcut && !battle.ChoosingTarget && (command is 14 or 15 || battle.SelectedGuestCommand is not null || resources.Party.Commands[command].Abilities.Length > 0);
         if (battle.ChoosingTarget)
         {
             DrawTargetTable(viewport, battle, hud);
@@ -53,7 +53,7 @@ internal sealed partial class Ff9Scene
             general.Draw(batch, "cursor_hand_choice", new Rectangle(bounds.Left + (int)anchor.X - 4 * gap, bounds.Top + (int)anchor.Y - gap, 4 * gap, 2 * gap));
         }
 
-        string action = ActionName(progress, battle.SelectedAction, battle.SelectedAbility);
+        string action = battle.SelectedGuestCommand?.Name ?? ActionName(progress, battle.SelectedAction, battle.SelectedAbility);
         string back = shortcut ? FieldMessages.PlainText(resources.CommandNames[4]) : "↩";
         string hint = $"{confirm}  {action}     {cancel}  {back}";
         if (battle.MenuSwitchTarget?.Member is { } next)
@@ -66,6 +66,10 @@ internal sealed partial class Ff9Scene
             string group = shortcut ? $"{card}+{confirm}" : card;
             string target = resources.InterfaceText[!shortcut && battle.GroupSelected ? "BattleTargetHelpIndividual" : "BattleTargetHelpAll"];
             hint += $"     {group}  {target}";
+        }
+        if (battle.SelectedGuestCommand?.UnavailableReason is string reason)
+        {
+            hint = reason;
         }
         HudLabel caption = hud.Commands.Captions[0];
         DrawHudLabel(viewport, caption, new Point2(0, caption.Bounds.Size.Y * (list ? 2 : 1)), hint, Color.LightBlue);
@@ -174,8 +178,8 @@ internal sealed partial class Ff9Scene
             }
 
             Color? color = selected == i ? Color.White : null;
-            DrawHudLabel(viewport, list.Name, origin, ActionName(progress, choice.Kind, choice.Ability), color);
-            int cost = items ? battle.AvailableItemCount(choice.Ability) : choice.Cost;
+            DrawHudLabel(viewport, list.Name, origin, choice.Guest?.Name ?? ActionName(progress, choice.Kind, choice.Ability), color);
+            int cost = items ? battle.AvailableItemCount(choice.Ability) : choice.Guest?.Stock != null ? choice.Count : choice.Cost;
             DrawHudLabel(viewport, list.Cost, origin, cost.ToString(CultureInfo.InvariantCulture), color);
             if (selected == i)
             {

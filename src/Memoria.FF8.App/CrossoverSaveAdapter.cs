@@ -25,11 +25,21 @@ internal static class CrossoverSaveAdapter
         {
             return (restoreStandalone(), null);
         }
-        if (saved.ActiveGame == SessionGame.Ff7 && !HasCompletedFf8(saved))
+        if (!saved.HasWorld(SessionGame.Ff8))
         {
-            throw new InvalidOperationException("Switch to the FFVII world before loading FFVII saves.");
+            throw new InvalidOperationException("This save has no FFVIII continuation.");
         }
+        saved = SelectWorld(saved, SessionGame.Ff8);
         return (restoreCrossover(saved), saved);
+    }
+
+    internal static CombinedSessionSave SelectWorld(CombinedSessionSave save, SessionGame game)
+    {
+        if (!save.HasWorld(game))
+        {
+            throw new InvalidDataException($"No {CrossWorldSession.Name(game)} continuation in this save.");
+        }
+        return save.ActiveGame == game ? save : save with { ActiveGame = game };
     }
 
     internal static GameplaySaveComponentDocument ReadFf8(CombinedSessionSave save)
@@ -96,8 +106,8 @@ internal static class CrossoverSaveAdapter
         Dictionary<int, string>? names = save.CharacterNameOverrides;
         bool KeepName(int story)
         {
-            CharacterAppearanceMapping? previous = save.Mappings.SingleOrDefault(mapping => mapping.StoryCharacter == story);
-            return previous is not null && mappings.Any(mapping => mapping.StoryCharacter == story && mapping.AppearanceCharacter == previous.AppearanceCharacter);
+            CharacterAppearanceMapping? previous = save.Ff8GuestsInFf7.SingleOrDefault(mapping => mapping.StoryCharacter == story);
+            return previous is not null && mappings.Any(mapping => mapping.StoryGame == SessionGame.Ff7 && mapping.AppearanceGame == SessionGame.Ff8 && mapping.StoryCharacter == story && mapping.AppearanceCharacter == previous.AppearanceCharacter);
         }
         if (names?.Keys.Any(story => !KeepName(story)) == true)
         {
@@ -113,7 +123,7 @@ internal static class CrossoverSaveAdapter
     internal static CombinedSessionSave NormalizeMappings(CombinedSessionSave save)
     {
         CharacterAppearanceMapping[] mappings = save.Mappings;
-        if (mappings.Select(mapping => mapping.AppearanceCharacter).Distinct().Count() != mappings.Length)
+        if (mappings.Select(mapping => (mapping.StoryGame, mapping.AppearanceGame, mapping.AppearanceCharacter)).Distinct().Count() != mappings.Length)
         {
             mappings = CharacterMappingAssociations.Normalize(mappings);
         }
@@ -138,7 +148,7 @@ internal static class CrossoverSaveAdapter
 
     internal static CombinedSessionSave RemoveDisabledExtendedRosterBindings(CombinedSessionSave save, bool? extendedRosterEnabled = null)
     {
-        bool hasExtendedMappings = save.Mappings.Any(mapping => NativeCharacterVitals.IsExtendedRosterCharacter(mapping.AppearanceCharacter));
+        bool hasExtendedMappings = save.Mappings.Any(mapping => mapping.AppearanceGame == SessionGame.Ff8 && NativeCharacterVitals.IsExtendedRosterCharacter(mapping.AppearanceCharacter));
         IReadOnlyList<Ff7MixedCombatBinding> bindings = save.GetMixedCombatBindings();
         bool hasExtendedCombatBindings = bindings.Any(binding => NativeCharacterVitals.IsExtendedRosterCharacter(binding.OriginCharacter));
         if (extendedRosterEnabled == true || !hasExtendedMappings && !hasExtendedCombatBindings)
@@ -170,7 +180,7 @@ internal static class CrossoverSaveAdapter
 
     internal static CharacterAppearanceMapping[] WithoutExtendedRosterMappings(CharacterAppearanceMapping[] mappings)
     {
-        return mappings.Where(mapping => !NativeCharacterVitals.IsExtendedRosterCharacter(mapping.AppearanceCharacter)).ToArray();
+        return mappings.Where(mapping => mapping.AppearanceGame != SessionGame.Ff8 || !NativeCharacterVitals.IsExtendedRosterCharacter(mapping.AppearanceCharacter)).ToArray();
     }
 
     internal static void EnsureOriginalExportAllowed(string path)
@@ -210,7 +220,7 @@ internal static class CrossoverSaveAdapter
         {
             return GameSession.ReadSummary(path);
         }
-        GameplaySaveComponentDocument document = save.ActiveGame == SessionGame.Ff8 ? ReadFf8(save) : ReadCompletedFf8(save) ?? throw new NotSupportedException("An active FFVII save requires its own game summary.");
+        GameplaySaveComponentDocument document = ReadFf8(save);
         return GameplaySaveCodec.CreateSummary(document);
     }
 }

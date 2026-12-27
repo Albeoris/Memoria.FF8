@@ -1,0 +1,179 @@
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
+using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
+using Memoria.FF9.Events;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class CrossoverFf9HostTests
+{
+    [Fact]
+    public void SharedMasksRoundTripWithoutGivingUnknownBitsNewMeanings()
+    {
+        const uint seven = Ff7NativeBattleStatuses.Haste | Ff7NativeBattleStatuses.MagicBarrier | Ff7NativeBattleStatuses.Reflect | Ff7NativeBattleStatuses.Small | Ff7NativeBattleStatuses.SlowNumb;
+        const BattleCondition nine = BattleCondition.Haste | BattleCondition.Shell | BattleCondition.Reflect | BattleCondition.Mini | BattleCondition.GradualPetrify;
+        Assert.Equal((uint)nine, CrossoverFf9Affinity.NineStatuses(seven | Ff7NativeBattleStatuses.Frog));
+        Assert.Equal(seven, CrossoverFf9Affinity.SevenStatuses((uint)(nine | BattleCondition.Trance)));
+        Assert.Equal((ushort)0xCF, CrossoverFf9Affinity.ToEight(CrossoverFf9Affinity.FromEight(0xCF, 0), 0x80));
+        Assert.Equal(BattleCondition.Float, CrossoverFf9Affinity.FromEight(0, Ff7GuestBattleStatuses.OriginFloat));
+        Assert.Equal(0x1CF, CrossoverFf9Affinity.SevenElements(0xFF));
+        Assert.Equal(0x7F, CrossoverFf9Affinity.NineElements(0x1FF));
+        Assert.Equal(new Memoria.FF9.Formats.BattleElementDefense(1, 2, 4, 8), CrossoverFf9Host.Defense([900, 920, 820, 700, 800, 800, 800, 800]));
+    }
+
+    [Fact]
+    public void SpellOperationsUseTheContactDescriptionAndSourceTargetFlags()
+    {
+        Ff7BattleDamageAction action = new(0x22, 38, 100) { Reflectable = true };
+        BattleGuestCommand spell = CrossoverFf9Host.Spell("A", action, null, 0x80, 0x1E, 12);
+        Assert.Null(spell.UnavailableReason);
+        Assert.Equal(12, spell.Cost);
+        Assert.Equal(5, spell.Attack.Cursor);
+        Assert.Equal(32, spell.Attack.Element);
+        Assert.Equal(9, spell.Attack.Program);
+        Assert.True((spell.Attack.Category & 1) != 0);
+        Ff7BattleAttack record = new(100, 0, 0, 1, 0, 0, 0, 0x10, 0, 0, 0, 0, 63, 255, 0, Ff7NativeBattleStatuses.Haste, 0, ushort.MaxValue);
+        BattleGuestCommand haste = CrossoverFf9Host.Spell("B", Ff7BattleDamageAction.FromAttack(record), record, 0, record.TargetFlags, 1);
+        Assert.Null(haste.UnavailableReason);
+        Assert.Equal(BattleCondition.Haste, haste.Statuses);
+        Assert.Equal(103, haste.Attack.Program);
+        Assert.NotNull(CrossoverFf9Host.Spell("C", action, null, 0x10, 2, 0).UnavailableReason);
+        Assert.NotNull(CrossoverFf9Host.Spell("D", action, record with { StatusMask = Ff7NativeBattleStatuses.Frog }, 0, 2, 0).UnavailableReason);
+    }
+
+    [Fact]
+    public void InstalledGuestsUseOneFormationAndSettleTheirOwnWorldOnce()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? viii = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(viii) && Directory.Exists(ix), "Select installed FFVII, FFVIII and FFIX resources.");
+        using GameAssets game = new(viii!);
+        using Ff9Resources resources = new(ix!);
+        using Ff7Session source = Ff7Session.NewGame(Ff7Installation.Discover(vii!));
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        NativeCharacterVitals initial = game.ReadNewGameCharacterVitals().DeepCopy();
+        int row = initial.FindPhysicalRow(0);
+        NativeCharacterVital original = initial.Records[row];
+        int magic = initial.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
+        initial.Records[row] = original with { Junction = original.Junction with { Commands = (uint)magic } };
+        initial = initial.ChangeMagicStock(row, 1, 4, MagicOperationReason.ScriptReward, out _);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(initial) };
+        CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff9,
+            Ff7 = source.Capture(),
+            Ff9Payload = session.Capture(),
+            Mappings = [new(SessionGame.Ff9, 0, SessionGame.Ff8, 0, "source"), new(SessionGame.Ff9, 1, SessionGame.Ff7, 0, "source")]
+        }, document);
+        LaunchOptions options = new() { GameDirectory = viii!, Ff7GameDirectory = vii, Ff9GameDirectory = ix };
+        using CrossoverAppearance? appearance = CrossoverAppearance.Create(envelope, options);
+        CrossoverFf9Host visitors = CrossoverFf9Host.Attach(session, envelope, options, appearance);
+        GameProgress progress = session.Progress;
+        progress.Party.Slots = [0, -1, 1, 2];
+        int dormant = progress.Party.Members[0].Hp;
+        int previous = progress.Party.FieldMember(0).Hp;
+        Assert.True(previous > 24);
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26, retainEffectGraphics: false, guests: session.BattleGuests);
+        Assert.Equal(2, battle.Units.Count(unit => unit.Guest != null));
+        IBattleEventHost host = battle;
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, unit.Slot == 0 ? ushort.MaxValue : 0);
+        }
+        for (int i = 0; i < 80 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(0, battle.ReadySlot);
+        Assert.Contains(battle.Units[0].Guest!.Spells, spell => spell.UnavailableReason == null && spell.Stock?.Invoke() == 4);
+        host.WriteMember(0, 36, 24);
+        host.WriteMember(1, 36, 35);
+        battle.Tick(new FieldInput(Ff9Session.ConfirmButton, 0, 1));
+        for (int i = 0; i < 600 && battle.Actions.Count == 0; i++)
+        {
+            battle.Tick();
+        }
+        Assert.Contains(battle.Actions, action => action.Kind == BattleActionKind.Spell && action.Slot == 0);
+        Assert.Same(envelope, visitors.Current);
+        foreach (BattleUnit enemy in battle.Units.Where(unit => !unit.IsPlayer))
+        {
+            host.WriteMember(enemy.Slot, 36, 0);
+        }
+        for (int i = 0; i < 300 && !battle.Finished; i++)
+        {
+            battle.Tick();
+        }
+        Assert.True(battle.Rewards.Paid);
+        CombinedSessionSave settled = visitors.Current;
+        battle.Tick();
+        Assert.Same(settled, visitors.Current);
+        Assert.Equal(dormant, progress.Party.Members[0].Hp);
+        Assert.Equal(24, progress.Party.FieldMember(0).Hp);
+        Assert.Equal(35, settled.Ff7!.Progress.Characters.Single(character => character.Id == 0).HitPoints);
+        NativeCharacterVitals result = CrossoverSaveAdapter.ReadFf8(settled).RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
+        Assert.Equal(24, result.Records[row].HitPoints.Minimum);
+        Assert.Equal(3, result.GetMagicCount(row, 1));
+        Assert.Empty(result.MagicSystem.Reservations);
+        Assert.True(settled.Ff7.Progress.Characters[0].Experience > envelope.Ff7!.Progress.Characters[0].Experience);
+        Assert.True(result.Records[row].Experience > original.Experience);
+        using MemoryStream payload = new();
+        CombinedSessionCodec.Write(payload, settled with { Ff9Payload = session.Capture() });
+        payload.Position = 0;
+        CombinedSessionSave saved = CombinedSessionCodec.Read(payload);
+        Ff9Session restored = Ff9Session.Restore(resources, saved.Ff9Payload!, retainEffectGraphics: false);
+        CrossoverFf9Host resumed = CrossoverFf9Host.Attach(restored, saved, options, appearance);
+        PartyState party = restored.Progress.Party;
+        Assert.Equal(24, party.FieldMember(0).Hp);
+        Assert.Equal(35, party.FieldMember(1).Hp);
+        int sleeping = party.Members[1].Hp;
+        party.SetFieldVitals(0, hp: 0);
+        Assert.Equal(1, CrossoverSaveAdapter.ReadFf8(resumed.Current).Characters.Records[row].Status & 1);
+        UseItem(72, 0);
+        Assert.Equal(0, CrossoverSaveAdapter.ReadFf8(resumed.Current).Characters.Records[row].Status & 1);
+        int potion = UseItem(69, 0);
+        int remaining = restored.Progress.ItemCount(potion);
+        int healed = party.FieldMember(0).Hp;
+        Assert.True(healed > 24);
+        party.SetFieldVitals(1, hp: 12, mp: 0);
+        UseItem(70, 1);
+        int recovered = party.FieldMember(1).Mp;
+        Assert.True(recovered > 0);
+        Assert.Equal(12, resumed.Current.Ff7!.Progress.Characters.Single(character => character.Id == 0).HitPoints);
+        Assert.Equal(saved.Ff7!.Progress.Inventory, resumed.Current.Ff7.Progress.Inventory);
+        Assert.Equal(dormant, party.Members[0].Hp);
+        Assert.Equal(sleeping, party.Members[1].Hp);
+        restored.State.Menu = null;
+        using MemoryStream field = new();
+        CombinedSessionCodec.Write(field, resumed.Current with { Ff9Payload = restored.Capture() });
+        field.Position = 0;
+        CombinedSessionSave recoveredSave = CombinedSessionCodec.Read(field);
+        Ff9Session after = Ff9Session.Restore(resources, recoveredSave.Ff9Payload!, retainEffectGraphics: false);
+        CrossoverFf9Host provider = CrossoverFf9Host.Attach(after, recoveredSave, options, appearance);
+        Assert.Equal(remaining, after.Progress.ItemCount(potion));
+        Ff9Battle next = new(resources.LoadBattle(305), after.Progress, resources.Party, after.Machine.Globals, seed: 26, retainEffectGraphics: false, guests: provider);
+        Assert.Equal(healed, next.Units[0].Hp);
+        Assert.Equal(12, next.Units[1].Hp);
+        Assert.Equal(recovered, next.Units[1].Mp);
+        Assert.Contains(next.Units[0].Guest!.Spells, spell => spell.Stock?.Invoke() == 3);
+
+        int UseItem(int program, int recipient)
+        {
+            int offset = resources.Party.Items.Length - resources.Party.ItemEffects.Length;
+            int item = Enumerable.Range(offset, resources.Party.ItemEffects.Length).First(id => id < 255 && (resources.Party.Items[id].Type & 1) != 0 && resources.Party.ItemEffects[id - offset].Program == program);
+            restored.Progress.AddItem(item, 1);
+            int count = restored.Progress.ItemCount(item);
+            PartyMenu menu = new() { Action = PartyAction.Item, Page = PartyPage.Target, Character = recipient };
+            menu.Cursor = Array.IndexOf(menu.Choices(resources.Party, restored.Progress), item);
+            restored.State.Menu = menu;
+            restored.Tick(new FieldInput(Ff9Session.ConfirmButton));
+            restored.Tick();
+            Assert.Equal(count - 1, restored.Progress.ItemCount(item));
+            return item;
+        }
+    }
+}

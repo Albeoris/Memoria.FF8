@@ -8,6 +8,20 @@ public sealed record Ff7BattleSpell(byte AttackId, Ff7BattleAttack Attack, byte 
 /// <summary>Projects the spell IDs enabled by the character's equipped native magic materia.</summary>
 public static class Ff7NativeBattleSpells
 {
+    public static IEnumerable<Ff7BattleSpell> Catalog(IReadOnlyList<KernelSection> kernel)
+    {
+        ReadOnlyMemory<byte> attacks = kernel.Single(section => section.Type == 1).Data;
+        // The magic table ends where the summon records begin.
+        for (byte index = 0; index < 0x38; index++)
+        {
+            Ff7BattleAttack attack = Ff7BattleAttack.Read(attacks.Span.Slice(index * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+            if (Ff7NativeBattleActionResolver.SupportsResidentAttack(attack))
+            {
+                yield return new(index, attack);
+            }
+        }
+    }
+
     public static IReadOnlyList<Ff7BattleSpell> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
         ArgumentNullException.ThrowIfNull(character);

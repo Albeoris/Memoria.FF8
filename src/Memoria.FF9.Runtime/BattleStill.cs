@@ -32,7 +32,7 @@ internal sealed record BattleStill(int Tick, BattleStill.Actor[] Actors)
         {
             BattleUnit source = battle.Units[i];
             BattleUnit model = source.Member is { } member
-                ? new BattleUnit(source.Slot, source.Position, member, catalog, false, source.GaugeEnabled)
+                ? new BattleUnit(source.Slot, source.Position, member, catalog, false, source.GaugeEnabled, source.Guest)
                 : new BattleUnit(source.Slot, battle.Resources.Scene.Patterns[battle.PatternIndex].Spawns[source.Slot - 4], source.Monster!, catalog, false);
             slots[model.Slot] = model;
             units[i] = model;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF7.Runtime;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -53,6 +54,12 @@ internal sealed record Ff9Launch(string Directory, string Language, string? Resu
         if (resumePath is not null)
         {
             using FileStream save = File.OpenRead(resumePath);
+            if (CombinedSessionCodec.HasSignature(save))
+            {
+                byte[] payload = CombinedSessionCodec.Read(save).Ff9Payload ?? throw new InvalidDataException("This save has no FFIX continuation.");
+                using MemoryStream data = new(payload, writable: false);
+                return new Ff9Launch(directory, Ff9Session.ReadSaveLanguage(data), resumePath);
+            }
             return new Ff9Launch(directory, Ff9Session.ReadSaveLanguage(save), resumePath);
         }
         if (!Ff9Resources.SupportsLanguage(newGameLanguage))

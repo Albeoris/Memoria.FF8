@@ -14,6 +14,21 @@ internal static class GameplaySaveSessionLoader
         return Restore(GameplaySaveCodec.Read(source), gameDirectory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions, reportWarning: reportWarning, readSceneMods: readSceneMods);
     }
 
+    internal static GameState RestoreInitialRoster(GameplaySaveComponentDocument document, GameState initialized)
+    {
+        if (document.Resume.Kind != GameplaySaveResumeKind.NewGame || document.Resume.FieldId != initialized.FieldId || document.Progression is not { FieldContinuation: null, SceneFacts: null })
+        {
+            throw new InvalidDataException("A fresh roster cannot carry a field continuation.");
+        }
+        return initialized with
+        {
+            CharacterVitals = document.RestoreCharacterVitals(initialized.CharacterVitals!),
+            Economy = document.Economy.Restore(initialized.Economy!),
+            LimitProgress = document.Limits.Restore(initialized.LimitProgress!),
+            BattleLoadouts = document.BattleLoadouts?.DeepCopy()
+        };
+    }
+
     internal static GameState Restore(GameplaySaveComponentDocument document, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, NativeBattleEffectMemory? executionEnvironment = null, NativeMusicPlaybackState? musicProcessHistory = null, Action<string>? reportWarning = null, Func<FieldSceneMods>? readSceneMods = null)
     {
         ArgumentNullException.ThrowIfNull(document);
@@ -57,7 +72,8 @@ internal static class GameplaySaveSessionLoader
         {
             document = document with { Progression = document.Progression.NormalizeFieldContinuation() };
         }
-        GameplaySaveSceneFacts facts = RequireSupportedReconstruction(document);
+        bool newGame = document.Resume.Kind == GameplaySaveResumeKind.NewGame;
+        GameplaySaveSceneFacts? facts = newGame ? null : RequireSupportedReconstruction(document);
         using GameAssets? ownedAssets = sharedAssets is null ? new GameAssets(gameDirectory, resources: resources, modelOverrides: modelOverrides) : null;
         GameAssets assets = sharedAssets ?? ownedAssets!;
         ResourceService selectedResources = resources ?? assets.Resources;
@@ -102,6 +118,10 @@ internal static class GameplaySaveSessionLoader
             NativeCharacterVitals selected = GameplaySaveGuardianForceDefinitions.BindAbilityBehavior(vitals, assets, policy ?? GameplayTuningPolicy.Empty, initialized.ConfiguredGameplayTuning ?? initialized.GameplayPreferences.Tuning);
             initialized = initialized with { CharacterVitals = selected };
         }
+        if (newGame)
+        {
+            return RestoreInitialRoster(document, initialized);
+        }
         GameState restored = GameplaySaveStateRestoration.Restore(document, initialized);
         if (restored.SavedWorld?.DormantScriptedReturn is { } scriptedEndpoint)
         {
@@ -133,7 +153,7 @@ internal static class GameplaySaveSessionLoader
                     // Resource allocation performs normal field-entry resets; a continuation resumes its saved controls.
                     candidateSession.SetWorldControls(controls);
                 }
-                candidate.Events.RestoreGameplaySaveFieldContinuation(continuation, facts);
+                candidate.Events.RestoreGameplaySaveFieldContinuation(continuation, facts!);
             }
             else
             {

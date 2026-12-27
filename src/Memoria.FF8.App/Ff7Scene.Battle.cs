@@ -995,6 +995,7 @@ internal sealed partial class Ff7Scene
             battleCureTexture ??= Ff7BattleCureResources.Load(installation);
             battleGrenadeTexture ??= Ff7BattleGrenadeResources.Load(installation);
             battleRenderer = Ff7BattleRenderer.ForArena(battleArenaResources, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId), effectInstallation: installation);
+            battleRenderer.AppearanceProvider = crossoverAppearance;
             arenaSurfaceCapture?.Dispose();
             arenaSurfaceCapture = new(() => new GpuTriangleRenderer(device));
             battleActorMotion.Reset();
@@ -1010,7 +1011,13 @@ internal sealed partial class Ff7Scene
         string model = battle.ActorModelPrefix(slot);
         int? weapon = model == "rs" || actor.VincentForm is { PendingModel: false } ? null : slot < 3 ? battle.WeaponModel(slot) : actor.Identity == 16 ? 0 : null;
         (int clip, int frame) = battle.RenderActorPose(slot);
-        return new(model, placement.Position, placement.Yaw * MathF.Tau / 4096, clip, frame, weapon, battle.RenderActorLimit(slot)) { Slot = slot, ModelModifiers = battle.ActorModelOutput(slot) };
+        return new(model, placement.Position, placement.Yaw * MathF.Tau / 4096, clip, frame, weapon, battle.RenderActorLimit(slot))
+        {
+            Slot = slot,
+            PartyCharacter = slot < 3 ? actor.Identity : null,
+            KnockedOut = actor.Actor.HitPoints == 0,
+            ModelModifiers = battle.ActorModelOutput(slot)
+        };
     }
 
     private readonly Ff7BattleActorMotionTimeline battleActorMotion = new();

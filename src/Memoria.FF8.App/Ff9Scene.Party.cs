@@ -26,12 +26,12 @@ internal sealed partial class Ff9Scene
             int slot = selection.Slots[i];
             if (slot >= 0)
             {
-                PartyMember hero = progress.Party.Members[slot];
+                PartyMember hero = progress.Party.FieldMember(slot);
                 string sprite = resources.Catalog.Portraits[hero.SerialId];
                 int height = Math.Min(row - 2 * margin, width / 3);
                 Rectangle portrait = new(box.Left + margin, box.Top + margin, faces.WidthForHeight(sprite, height), height);
                 faces.Draw(batch, sprite, portrait);
-                string name = progress.CharacterName(resources, hero);
+                string name = GuestName?.Invoke(hero) ?? progress.CharacterName(resources, hero);
                 Color color = selection.Fixed(slot) ? Color.Gray : i == selection.Cursor || i == selection.Picked ? Accent : Color.White;
                 text.DrawLineClipped(batch, name, size, new Vector2(portrait.Right + margin, portrait.Top), color, box);
                 text.DrawLineClipped(batch, $"HP {hero.Hp}/{hero.MaxHp}", size * 0.8f, new Vector2(portrait.Right + margin, box.Center.Y), color, box);
@@ -238,12 +238,12 @@ internal sealed partial class Ff9Scene
             faces.Draw(batch, face, portrait);
             int x = portrait.Right + margin;
             int y = box.Top + margin;
-            string name = progress.CharacterName(resources, hero);
+            string name = GuestName?.Invoke(hero) ?? progress.CharacterName(resources, hero);
             if (active)
             {
                 general.Draw(batch, "cursor_hand_choice", new Rectangle(box.Left - margin, box.Top + row, 4 * margin, 2 * margin));
             }
-            bool eligible = !targeting || CanTarget(selected, hero);
+            bool eligible = targeting ? CanTarget(selected, hero) : menu.Page != PartyPage.Character || menu.CanSelect(hero);
             Color color = !eligible || !targeting && hero.Hp == 0 ? Color.Gray : active ? Accent : Color.White;
             int edge = box.Right - margin;
             int statusY = targeting ? y + 2 * row : y;
@@ -264,7 +264,8 @@ internal sealed partial class Ff9Scene
 
             string formation = targeting ? "" : PartyRowLabel(resources.Language, hero.Row);
             DrawPartyLine($"{name}     {labels["Level"]} {hero.Level}     {formation}", size, x, y, targeting ? box.Right - margin : edge, color, box);
-            DrawPartyLine($"{labels["HPCaption"]}   {hero.Hp}/{hero.MaxHp}      {labels["MPCaption"]}   {hero.Mp}/{hero.MaxMp}", size * 0.94f, x, y + row, box.Right - margin, color, box);
+            string mp = hero.IsGuest && hero.MaxMp == 0 ? "" : $"      {labels["MPCaption"]}   {hero.Mp}/{hero.MaxMp}";
+            DrawPartyLine($"{labels["HPCaption"]}   {hero.Hp}/{hero.MaxHp}{mp}", size * 0.94f, x, y + row, box.Right - margin, color, box);
             if (targeting)
             {
                 string answer = labels[eligible ? "Yes" : "No"];
@@ -275,8 +276,11 @@ internal sealed partial class Ff9Scene
                 int position = x + (box.Right - margin - x) / 2;
                 int iconSize = row * 2 / 3;
                 DrawPartyLine($"{labels["EXP"]}   {hero.Experience}", size * 0.8f, x, y + 2 * row, position - margin, Accent, box);
-                IconSheet().Draw(batch, "ability_stone", new Rectangle(position, y + 2 * row, iconSize, iconSize));
-                DrawPartyLine($"{hero.Capacity}/{hero.MaxCapacity}", size * 0.8f, position + iconSize + margin / 2, y + 2 * row, box.Right - margin, Accent, box);
+                if (!hero.IsGuest)
+                {
+                    IconSheet().Draw(batch, "ability_stone", new Rectangle(position, y + 2 * row, iconSize, iconSize));
+                    DrawPartyLine($"{hero.Capacity}/{hero.MaxCapacity}", size * 0.8f, position + iconSize + margin / 2, y + 2 * row, box.Right - margin, Accent, box);
+                }
             }
 
             void AddStatus(UnitySpriteSheet sheet, string sprite)

@@ -9,11 +9,11 @@ public static class Ff7NativeBattleStatuses
     public const uint Confusion = 0x40;
     public const uint Silence = 0x80;
     public const uint Haste = 0x100;
-    internal const uint Stop = 0x400;
+    public const uint Stop = 0x400;
     public const uint Frog = 0x800;
     public const uint Small = 0x1000;
     public const uint SlowNumb = 0x2000;
-    internal const uint Petrify = 0x4000;
+    public const uint Petrify = 0x4000;
     public const uint Regen = 0x8000;
     public const uint Barrier = 0x10000;
     public const uint MagicBarrier = 0x20000;

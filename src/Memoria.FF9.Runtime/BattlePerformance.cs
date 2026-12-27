@@ -143,6 +143,21 @@ internal sealed class BattlePerformance
         BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
         Ff9Resources resources = battle.Resources.Assets;
         BattleUnit actor = battle.Units.First(unit => unit.Slot == action.Slot);
+        BattleGuestCommand? guest = battle.GuestCommand(command);
+        if (guest is { Presentation: null })
+        {
+            Titles.Add(action.Frame);
+            int frames = battle.Rig.Clip(actor, 9).FrameCount;
+            int impact = action.Frame + frames;
+            impacts.Add(impact, first.TargetMask);
+            if (reflection is { Direct: not 0 })
+            {
+                impacts.Add(impact + frames, reflection.Destinations);
+            }
+            HasCalculation = true;
+            Timing = new BattleCommandTiming(action.Kind, action.Slot, action.Ability, action.TargetMask, action.Frame, impact, impacts.Keys.Max() + 1);
+            return;
+        }
         if (command.CommandId == 7)
         {
             Titles.Add(action.Frame);
@@ -202,7 +217,7 @@ internal sealed class BattlePerformance
             case BattleActionKind.Jump:
             case BattleActionKind.Spear:
             case BattleActionKind.Spell:
-                BattleAttack spell = command.ReturnMagic ? battle.Resources.Scene.Attacks[action.Ability] : resources.Party.Abilities[action.Ability];
+                BattleAttack spell = command.ReturnMagic ? battle.Resources.Scene.Attacks[action.Ability] : guest?.Presentation ?? resources.Party.Abilities[action.Ability];
                 bool alternate = command.ShortSummon || command.MeteorMiss || command.CommandId is 32 or 33 || spell.Cursor == 3 && BitOperations.IsPow2(action.TargetMask);
                 byte flags = command.CommandId is 57 or 58 ? (byte)1 : spell.Program == 63 ? (byte)4 : (byte)0;
                 cues = [new BattleEffectCue(alternate ? spell.SecondaryVisualId : spell.VisualId, Flags: flags)];

@@ -57,7 +57,7 @@ public sealed class PartySelection
             if (Slots[i] >= 0)
             {
                 selected++;
-                active |= CanFight(party.Members[Slots[i]]);
+                active |= CanFight(party.FieldMember(Slots[i]));
             }
         }
         return selected >= Required && active;
@@ -118,10 +118,10 @@ public sealed class PartySelection
         }
         int source = Enumerable.Range(PartySize, ReserveSize)
             .Where(i => Slots[i] >= 0)
-            .OrderByDescending(i => CanFight(party.Members[Slots[i]]))
-            .ThenByDescending(i => party.Members[Slots[i]].Level)
+            .OrderByDescending(i => CanFight(party.FieldMember(Slots[i])))
+            .ThenByDescending(i => party.FieldMember(Slots[i]).Level)
             .FirstOrDefault(-1);
-        if (source < 0 || target < 0 || !CanFight(party.Members[Slots[source]]) && !Slots.Take(PartySize).Any(slot => slot >= 0 && CanFight(party.Members[slot])))
+        if (source < 0 || target < 0 || !CanFight(party.FieldMember(Slots[source])) && !Slots.Take(PartySize).Any(slot => slot >= 0 && CanFight(party.FieldMember(slot))))
         {
             throw new InvalidOperationException("No valid party can be selected from the current roster.");
         }

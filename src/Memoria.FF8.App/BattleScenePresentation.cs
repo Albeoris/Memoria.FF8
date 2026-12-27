@@ -40,6 +40,7 @@ internal sealed partial class BattleScenePresentation
     private SceneColorGrade renderedColorGrade;
     public SceneColorGrade ColorGrade { get; set; }
     public bool TextureFiltering { get; set; }
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
     public SceneDirectionalLighting SceneSun { get; set; }
     public float FighterSunShare { get; set; }
     private SceneDirectionalLighting renderedSun;
@@ -154,12 +155,12 @@ internal sealed partial class BattleScenePresentation
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer = null)
     {
-        return RenderCore(CaptureFrame(session, session, default), width, height, triangleRenderer, null);
+        return RenderCore(CaptureLiveFrame(session, session, default), width, height, triangleRenderer, null);
     }
 
     public byte[] Render(BattleSession session, int width, int height, ITriangleRenderer? triangleRenderer, float presentationPhase, BattleRenderTraceTiming? trace = null)
     {
-        return RenderCore(CaptureFrame(session, session, default), width, height, triangleRenderer, presentationPhase, trace);
+        return RenderCore(CaptureLiveFrame(session, session, default), width, height, triangleRenderer, presentationPhase, trace);
     }
 
     internal readonly record struct FrameStyle(SceneColorGrade ColorGrade, SceneDirectionalLighting SceneSun, float FighterSunShare);
@@ -168,6 +169,7 @@ internal sealed partial class BattleScenePresentation
     {
         internal IReadOnlyList<NativeBattleTextureReplacement>? Replacements { get; init; }
         internal BattleRenderer.NativeModelTexturePublication? ModelTextures { get; init; }
+        internal IReadOnlyDictionary<string, CrossoverBattleBody>? AppearanceBodies { get; init; }
     }
 
     internal static FrameSource CaptureFrame(BattleSession session, object generation, FrameStyle style)
@@ -176,9 +178,34 @@ internal sealed partial class BattleScenePresentation
         return new(generation, process.Graphics.Callback, session.PreparedPresentation, process.Camera.Projection, style);
     }
 
-    internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)
+    private FrameSource CaptureLiveFrame(BattleSession session, object generation, FrameStyle style)
     {
         FrameSource source = CaptureFrame(session, generation, style);
+        if (AppearanceProvider is not { } provider || source.Prepared is not { } prepared)
+        {
+            return source;
+        }
+        Dictionary<string, CrossoverBattleBody> mapped = [];
+        BattleActorModels actorModels = session.Presentation!.Graphics.ActorModels;
+        foreach (NativeBattlePreparedActor actor in prepared.Actors)
+        {
+            if (!actor.IsPlayer || actor.GuardianFormVisual.HasValue || !provider.HasCharacter(actor.ModelId))
+            {
+                continue;
+            }
+            if (actorModels.TryGet(new BattlePartyActorModel(new(actor.Id)), out NativeBattleGraphicsModel? model) && model.GeometryWorldMatrix is { } world && model.GeometryBounds52 is { } bounds && bounds.Maximum.Y > bounds.Minimum.Y)
+            {
+                bool fallen = session.Combatants.Any(combatant => combatant.Id == actor.Id && !combatant.IsAlive);
+                CrossoverActorMesh mesh = provider.Sample(actor.ModelId, fallen ? CrossoverMotion.Knockout : CrossoverMotion.Battle, prepared.Frame);
+                mapped.Add(actor.Id, CrossoverBattleBody.Capture(mesh, world, bounds));
+            }
+        }
+        return source with { AppearanceBodies = mapped };
+    }
+
+    internal FrameSource CaptureRecordingFrame(BattleSession session, object generation, FrameStyle style)
+    {
+        FrameSource source = CaptureLiveFrame(session, generation, style);
         if (source.Prepared is not { } prepared)
         {
             return source;
@@ -392,6 +419,9 @@ internal sealed partial class BattleScenePresentation
             RecordPath(pilotNext is null ? BattleRenderTracePath.Replay : BattleRenderTracePath.Interpolated);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
             NativeBattlePcUiIconResources? icons = uiFrame is null ? null : recordingIcons?.Invoke() ?? LiveAssets.ReadNativePcUiIcons();
+            FrameSource selected = previousSource is { } previous && ReferenceEquals(previous.Prepared, prepared) ? previous : source;
+            renderer.AppearanceBodies = selected.AppearanceBodies;
+            renderer.AppearanceProjection = prepared.PilotProjection ?? selected.Projection;
             return pilotNext is null
                 ? renderer.RenderNativePrimitiveFrame(frame, textures, selectedCamera, primitiveCapabilities, windows, replacements.Count == 0 ? null : replacements, uiFrame, icons is null ? null : icons.Resolve, effectTextures, concurrentEffects: prepared.ConcurrentEffects)
                 : renderer.RenderNativePilotPrimitiveFrame(prepared, pilotNext, pilotAlpha, selectedCamera, primitiveCapabilities, replacements.Count == 0 ? null : replacements, icons is null ? null : icons.Resolve, effectTextures);

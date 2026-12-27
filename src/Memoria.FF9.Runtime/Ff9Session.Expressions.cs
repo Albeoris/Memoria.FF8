@@ -75,8 +75,8 @@ public sealed partial class Ff9Session
         return operation switch
         {
             79 => (input.Buttons & ~State.LastButtons & value) != 0 ? 1 : 0,
-            82 => Progress.Party.Find(value)?.Hp ?? 0,
-            83 => Progress.Party.Find(value)?.MaxHp ?? 0,
+            82 => Progress.Party.FindFieldMember(value)?.Hp ?? 0,
+            83 => Progress.Party.FindFieldMember(value)?.MaxHp ?? 0,
             88 => (State.LastButtons & ~input.Buttons & value) != 0 ? 1 : 0,
             89 => (input.Buttons & value) != 0 ? 1 : 0,
             93 => (sbyte)(Angle(value - position.X, operands[1] - position.Z) >> 4),
@@ -88,8 +88,8 @@ public sealed partial class Ff9Session
             106 => AnimationLength(value),
             107 => Progress.Party.Contains(value) ? 1 : 0,
             109 => AddPartyMember(value),
-            110 => Progress.Party.Find(value)?.Mp ?? 0,
-            111 => Progress.Party.Find(value)?.MaxMp ?? 0,
+            110 => Progress.Party.FindFieldMember(value)?.Mp ?? 0,
+            111 => Progress.Party.FindFieldMember(value)?.MaxMp ?? 0,
             112 => Actor(value).Triangle,
             113 => Actor(value).Floor,
             _ => throw new NotSupportedException($"Unsupported event expression {operation}.")

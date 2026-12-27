@@ -31,6 +31,22 @@ public sealed class Ff9TitleTests
         }
     }
 
+    [Fact]
+    public void CrossWorldIsAnIndependentTitleActionAndContinueStillOpensTheSave()
+    {
+        using Ff9GameStart start = new(".", "US", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        int requested = 0;
+        start.OpenCrossWorld += () => requested++;
+        Assert.Null(start.UpdateTitle(new InputFrame { MenuVertical = -1 }));
+        Assert.True(start.CrossWorldSelected);
+        Assert.Null(start.UpdateTitle(new InputFrame { Confirm = true }));
+        Assert.Equal(1, requested);
+        Assert.Null(start.UpdateTitle(new InputFrame { MenuVertical = -1 }));
+        Assert.True(start.ContinueSelected);
+        Assert.Null(start.UpdateTitle(new InputFrame { Confirm = true }));
+        Assert.NotNull(start.Notice);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

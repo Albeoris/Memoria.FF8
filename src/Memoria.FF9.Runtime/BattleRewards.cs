@@ -68,26 +68,20 @@ public sealed partial class BattleRewards
             throw new InvalidOperationException("The battle rewards have already been applied.");
         }
 
-        PartyMember[] eligible = units.Where(unit => !unit.Expelled).Select(unit => unit.Member).OfType<PartyMember>().Where(member => member.Hp > 0 && (member.Status & 0x45) == 0).ToArray();
-        int recipients = eligible.Count(member => member.Experience < 9999999);
+        BattleUnit[] eligible = units.Where(unit => !unit.Expelled && unit.Member is { Hp: > 0 } member && (member.Status & 0x45) == 0).ToArray();
+        int recipients = eligible.Count(unit => unit.Guest?.CanGainExperience ?? unit.Member!.Experience < 9999999);
         int share = recipients > 0 ? Experience / recipients : 0;
         if (units.Any(unit => unit.Member?.HasSupport(SupportAbility.Millionaire) == true))
         {
             Gil += Gil / 2;
         }
-        foreach (PartyMember member in eligible)
+        foreach (BattleUnit unit in eligible)
         {
-            int previousExperience = member.Experience;
-            int previousLevel = member.Level;
-            int amount = member.HasSupport(SupportAbility.LevelUp) ? share + share / 2 : share;
-            member.Experience = Math.Min(9999999, member.Experience + amount);
-            while (member.Level < catalog.Levels.Length && member.Experience >= catalog.Experience[member.Level])
-            {
-                member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
-            }
-
-            int[] mastered = member.UsesAbilityPoints ? AwardAbilities(member, catalog) : [];
-            _members.Add(member.Slot, new BattleMemberReward(member.Experience - previousExperience, member.Level - previousLevel, mastered));
+            PartyMember member = unit.Member!;
+            BattleMemberReward reward = unit.Guest is { } guest
+                ? new BattleMemberReward(guest.CanGainExperience ? share : 0, 0, [])
+                : Award(member, catalog, globals, share, AbilityPoints);
+            _members.Add(member.Slot, reward);
         }
 
         progress.ChangeGil(Gil);
@@ -104,10 +98,35 @@ public sealed partial class BattleRewards
         Paid = true;
     }
 
-    private int[] AwardAbilities(PartyMember member, PartyCatalog catalog)
+    internal static BattleMemberReward Award(PartyMember member, PartyCatalog catalog, byte[] globals, int experience, int abilityPoints)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(experience);
+        ArgumentOutOfRangeException.ThrowIfNegative(abilityPoints);
+        int previousExperience = member.Experience;
+        int previousLevel = member.Level;
+        long amount = member.HasSupport(SupportAbility.LevelUp) ? (long)experience + experience / 2 : experience;
+        member.Experience = (int)Math.Min(9999999, member.Experience + amount);
+        while (member.Level < catalog.Levels.Length && member.Experience >= catalog.Experience[member.Level])
+        {
+            member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
+        }
+
+        int[] mastered = member.UsesAbilityPoints ? AwardAbilities(member, catalog, abilityPoints) : [];
+        return new BattleMemberReward(member.Experience - previousExperience, member.Level - previousLevel, mastered);
+    }
+
+    internal void UpdateGuest(int slot, BattleMemberReward reward)
+    {
+        if (_members.ContainsKey(slot))
+        {
+            _members[slot] = reward;
+        }
+    }
+
+    private static int[] AwardAbilities(PartyMember member, PartyCatalog catalog, int abilityPoints)
     {
         List<int> mastered = [];
-        int points = member.HasSupport(SupportAbility.AbilityUp) ? 2 * AbilityPoints : AbilityPoints;
+        long points = member.HasSupport(SupportAbility.AbilityUp) ? 2L * abilityPoints : abilityPoints;
         PartyAbility[] skills = catalog.Learnable[member.MenuType];
         foreach (int item in member.Equipment)
         {
@@ -121,7 +140,7 @@ public sealed partial class BattleRewards
                 int index = member.AbilityIndex(catalog, ability);
                 if (index >= 0 && skills[index].MaxAp > member.AbilityPoints[index])
                 {
-                    member.AbilityPoints[index] = Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + points);
+                    member.AbilityPoints[index] = (int)Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + points);
                     if (member.AbilityPoints[index] == skills[index].MaxAp)
                     {
                         mastered.Add(ability);

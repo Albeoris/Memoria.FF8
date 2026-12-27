@@ -51,6 +51,23 @@ public sealed class PartyMember
 
     public bool UsesAbilityPoints => (Category & 16) == 0 && MenuType < 8;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsGuest { get; private set; }
+
+    // Event identities, model mounts and formation positions stay with the host.
+    internal void UseRole(PartyMember story)
+    {
+        IsGuest = true;
+        Slot = story.Slot;
+        CharacterId = story.CharacterId;
+        SerialId = story.SerialId;
+        MenuType = story.MenuType;
+        Category = story.Category;
+        VictoryPose = story.VictoryPose;
+        Row = story.Row;
+        Available = story.Available;
+    }
+
     public PartyLearning? Learning(PartyCatalog catalog, int ability)
     {
         int index = AbilityIndex(catalog, ability);

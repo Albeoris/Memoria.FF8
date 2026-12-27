@@ -78,7 +78,7 @@ public sealed partial class BattleSession
                 damage = native.AttackType == 32 ? -NativePercentageHealingPower(actor, power) * target.MaximumHp / 16 : native.AttackType == 25 ? -MissingHpHealing(actor, target, power) : -50 * power;
                 if ((native.AttackFlags & 3) == 2 && (actor.IsPlayer))
                 {
-                    uint passives = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
+                    uint passives = actor.StatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
                     if ((passives & 2) != 0)
                     {
                         damage *= 2;

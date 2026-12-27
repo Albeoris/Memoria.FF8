@@ -80,11 +80,7 @@ internal sealed partial class PlayerSaveStore
             return new CombinedSessionSave { ActiveGame = SessionGame.Ff7, Ff7 = Ff7NativeSaveCodec.Import(native, Ff7Installation) };
         }
         CombinedSessionSave saved = CrossoverSaveAdapter.ReadEnvelope(path) ?? throw new InvalidDataException("This is not an FFVII save.");
-        if (saved.ActiveGame != SessionGame.Ff7)
-        {
-            throw new InvalidDataException("Switch to the FFVIII world before loading FFVIII saves.");
-        }
-        return saved;
+        return CrossoverSaveAdapter.SelectWorld(saved, SessionGame.Ff7);
     }
 
     internal void SaveFf7(int slot, CombinedSessionSave saved)
@@ -112,7 +108,7 @@ internal sealed partial class PlayerSaveStore
             entries.TryRemove(path, out _);
             return;
         }
-        List<QuickSaveFile> files = FindQuickSaves();
+        List<QuickSaveFile> files = FindQuickSaves(ownedOnly: true);
         int sequence = files.Where(file => file.Slot != int.MinValue).Select(file => -file.Slot).DefaultIfEmpty(0).Max();
         if (sequence == int.MaxValue)
         {
@@ -306,12 +302,21 @@ internal sealed partial class PlayerSaveStore
         throw new InvalidOperationException("The quick save sequence is exhausted.");
     }
 
-    private bool IsCurrentWorldSave(string path)
+    private bool MatchesWorld(CombinedSessionSave? saved)
+    {
+        if (Game == SessionGame.Ff7)
+        {
+            return saved?.Ff7 != null;
+        }
+        return saved == null || saved.HasWorld(Game) && saved.Ff8PayloadFormat == CrossoverSaveAdapter.Ff8Codec;
+    }
+
+    private bool IsCurrentWorldSave(string path, bool ownedOnly = false)
     {
         try
         {
             CombinedSessionSave? saved = CrossoverSaveAdapter.ReadEnvelope(path);
-            return Game == SessionGame.Ff7 ? saved?.ActiveGame == SessionGame.Ff7 : saved?.ActiveGame != SessionGame.Ff7 || CrossoverSaveAdapter.HasCompletedFf8(saved);
+            return MatchesWorld(saved) && (!ownedOnly || IsInDirectory(path, directory) || saved?.ActiveGame == Game);
         }
         catch (Exception error) when (IsUnavailable(error))
         {

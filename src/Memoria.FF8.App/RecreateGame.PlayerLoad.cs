@@ -109,7 +109,7 @@ internal sealed partial class RecreateGame
         MovieClock? preparedClock = new(replacement, options.GameDirectory, options.MediaToolsDirectory, selected.ResolveGameFile);
         GameWorld? preparedWorld = null;
         Ff7Scene? preparedFf7 = null;
-        savedCrossover ??= crossover is { ActiveGame: SessionGame.Ff8, Ff8Payload: null } ? crossover : null;
+        CrossoverAppearance? preparedAppearance = null;
         try
         {
             if (state.Scene != SceneKind.Movie || state.EventState is not null)
@@ -127,6 +127,7 @@ internal sealed partial class RecreateGame
                     preparedFf7 = PrepareFf7Scene(savedCrossover, selected);
                 }
             }
+            preparedAppearance = PrepareCrossoverAppearance(savedCrossover);
             await playerLoadTransition.PresentProgressAsync(0.8f);
 
             bool replacingResources = !ReferenceEquals(live, selected);
@@ -142,7 +143,8 @@ internal sealed partial class RecreateGame
             ReplacePlayerSession(replacement, preparedClock, preparedWorld, menusPrepared: replacingResources);
             preparedClock = null;
             preparedWorld = null;
-            CommitCrossover(savedCrossover, preparedFf7);
+            CommitCrossover(savedCrossover, preparedFf7, preparedAppearance);
+            preparedAppearance = null;
             preparedFf7 = null;
             if (replacingResources)
             {
@@ -152,6 +154,7 @@ internal sealed partial class RecreateGame
         }
         finally
         {
+            preparedAppearance?.Dispose();
             preparedFf7?.Dispose();
             preparedWorld?.Dispose();
             preparedClock?.Dispose();
@@ -160,7 +163,7 @@ internal sealed partial class RecreateGame
 
     private void LoadFf7PlayerSlot(int slot)
     {
-        CombinedSessionSave saved = ff7Scene!.RetainDormantWorld(playerSaves.LoadFf7(slot));
+        CombinedSessionSave saved = playerSaves.LoadFf7(slot);
         saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved);
         Ff7Scene prepared = PrepareFf7Scene(saved);
         StopAutoPlayForPlayerSession();

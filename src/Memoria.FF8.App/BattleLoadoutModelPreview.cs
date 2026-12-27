@@ -56,6 +56,11 @@ internal sealed class BattleLoadoutModelPreview
 
     internal static BattleLoadoutModelPreview Prepare(BattleAssets resources, int character, int costume, int weaponId)
     {
+        return new(PrepareIdle(resources, character, costume, weaponId));
+    }
+
+    internal static CrossoverFf8BattleActorVisual[] PrepareIdle(BattleAssets resources, int character, int costume, int weaponId)
+    {
         BattleModel body = resources.LoadPlayerForWeapon(character, costume, weaponId);
         BattleModel? weapon = resources.ResolvePlayerRenderWeapon(character, weaponId, body);
         bool independentWeapon = weapon?.NativeWeaponUsesBodySkeleton == false;
@@ -93,7 +98,7 @@ internal sealed class BattleLoadoutModelPreview
                 model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
             }
         }
-        return new(idle.ToArray());
+        return idle.ToArray();
     }
 
     private static ImmutableArray<byte> FrameCounts(BattleModel model)

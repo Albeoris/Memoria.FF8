@@ -71,15 +71,8 @@ public static class Ff7DebugVictory
             {
                 continue;
             }
-            byte[] record = (byte[])character.NativeRecord.Clone();
-            if (active)
-            {
-                ApplyMateria(character, record, reward.AbilityPoints, kernel, materia, materiaGrowth);
-            }
             int experienceUnits = activePassives.GetValueOrDefault(id).ExperienceUnits;
-            uint experience = active ? ScaleReward(reward.Experience, experienceUnits == 0 ? 16 : experienceUnits) : reward.Experience / 2;
-            record = growth.Apply(record, experience, random, character.Level, maximumCharacterLevel, out int level);
-            Ff7CharacterState updated = character with { NativeRecord = record, Level = level, Experience = BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(60)), HitPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(44)), MagicPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(48)) };
+            Ff7CharacterState updated = AwardCharacter(character, active ? reward.Experience : reward.Experience / 2, active ? reward.AbilityPoints : null, experienceUnits, kernel, materia, materiaGrowth, growth, random, maximumCharacterLevel);
             changed.Add(id, updated);
             if (updated.Experience != character.Experience || updated.Level != character.Level)
             {
@@ -120,6 +113,17 @@ public static class Ff7DebugVictory
     }
 
     internal static Ff7BattleReward ApplyGilBonus(Ff7BattleReward reward, int bonusUnits) => reward with { Gil = ScaleReward(reward.Gil, Math.Min(32, 16 + bonusUnits)) };
+
+    internal static Ff7CharacterState AwardCharacter(Ff7CharacterState character, uint experience, uint? ap, int experienceUnits, IReadOnlyList<KernelSection> kernel, List<Ff7MateriaState> materia, List<Ff7VictoryMateriaGrowth> materiaGrowth, Ff7NativeGrowth growth, Ff7BattleRng random, int? maximumCharacterLevel)
+    {
+        byte[] record = character.NativeRecord.ToArray();
+        if (ap is uint points)
+        {
+            ApplyMateria(character, record, points, kernel, materia, materiaGrowth);
+        }
+        record = growth.Apply(record, ScaleReward(experience, experienceUnits == 0 ? 16 : experienceUnits), random, character.Level, maximumCharacterLevel, out int level);
+        return character with { NativeRecord = record, Level = level, Experience = BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(60)), HitPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(44)), MagicPoints = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(48)) };
+    }
 
     private static uint ScaleReward(uint reward, int units) => (uint)Math.Min(uint.MaxValue, (ulong)reward * (uint)units / 16);
 

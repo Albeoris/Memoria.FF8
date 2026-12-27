@@ -5,6 +5,7 @@ public sealed record BattleGuardianForceRewardPresentation(int Id, byte Previous
 public sealed record BattleRewardSummary(IReadOnlyDictionary<byte, ushort> CharacterExperience, IReadOnlyDictionary<byte, ushort> GuardianForceExperience, IReadOnlyDictionary<int, ushort> GuardianForceAbilityPoints, BattleStock[] Items, byte[] Cards)
 {
     public ushort? AbilityPointsNotice { get; init; }
+    public ushort VisitorAbilityPoints { get; init; }
     public BattleRewardOffer[] LootOffers { get; init; } = [];
     public IReadOnlyList<byte> ReserveExperienceRows { get; init; } = [];
     public BattleCharacterRewardPresentation[] CharacterGrowth { get; init; } = [];
@@ -68,6 +69,23 @@ public static partial class BattleResultProjection
         }
         byte[] entryRows = party;
         (byte[] participatingRows, byte[] finalRows, int[] finalSlots) = ReadPartyOccupancy(result, sourceVitals, admittedBattle, entryRows);
+        Dictionary<byte, int> visitingLevels = [];
+        foreach (BattlePartyResult member in result.Party)
+        {
+            BattleCombatantDefinition? actor = admittedBattle?.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.MagicRecordId == member.Row) ?? admittedBattle?.PartyReplacementCandidates.GetValueOrDefault(member.Row);
+            if (actor?.MagicPoints is { } pool)
+            {
+                if (member.MagicPointsAfter is not int remaining || (uint)remaining > pool.Maximum || member.HitPointsAfter > actor.MaximumHp)
+                {
+                    throw new InvalidDataException("A visiting party result exceeds the admitted HP or MP range.");
+                }
+                visitingLevels.Add(member.Row, actor.Level);
+            }
+            else if (member.MagicPointsAfter.HasValue)
+            {
+                throw new InvalidDataException("An MP result requires an admitted visiting caster.");
+            }
+        }
         if (!participatingRows.SequenceEqual(result.Party.Select(member => member.Row)))
         {
             throw new InvalidDataException($"Battle result party does not match its admitted character rows: recorded [{string.Join(",", result.Party.Select(member => $"{member.Row}:{member.CharacterId}"))}], current [{string.Join(",", participatingRows.Select(row => $"{row}:{sourceVitals.Records[row].CharacterId}"))}].");
@@ -215,8 +233,9 @@ public static partial class BattleResultProjection
         BattleLootOwners loot = new(economy with { Items = items }, ApplyNativeCardChange(result, sourceCards), [], []);
         if (result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && result.RewardPolicy == BattleRewardPolicy.NativeCombat)
         {
-            experience = NativeBattleRewardDistribution.ExperienceForParticipatingParty(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, participatingRows, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience, finalSlots);
-            vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, [.. party, .. experience.ReserveRows], result.Tuning.PermanentStatIncrement);
+            experience = NativeBattleRewardDistribution.ExperienceForParticipatingParty(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, participatingRows, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience, finalSlots, visitingLevels);
+            var residentExperience = experience.Characters.Where(pair => !visitingLevels.ContainsKey(pair.Key)).ToDictionary();
+            vitals = vitals.AwardBattleExperience(residentExperience, experience.GuardianForces, experienceDefinition, [.. party, .. experience.ReserveRows], result.Tuning.PermanentStatIncrement);
             loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases, admittedBattle);
             List<byte> grantedCards = [.. loot.CardsGranted];
             foreach (byte id in result.NativeScriptEffects.Cards)
@@ -231,14 +250,15 @@ public static partial class BattleResultProjection
             }
             loot = loot with { CardsGranted = grantedCards.ToArray() };
         }
-        int[] eligible = result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && !result.DebugVictory ? EligibleGuardianForces(vitals, party, result.RewardPolicy == BattleRewardPolicy.NativeCombat && result.Tuning.GuardianExperienceBelowOwnerLevel) : [];
+        int[] eligible = result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && !result.DebugVictory ? EligibleGuardianForces(vitals, party.Where(row => !visitingLevels.ContainsKey(row)).ToArray(), result.RewardPolicy == BattleRewardPolicy.NativeCombat && result.Tuning.GuardianExperienceBelowOwnerLevel) : [];
         if (!eligible.Order().SequenceEqual(result.RewardEligibleGuardianForceIds.Order()))
         {
             throw new InvalidDataException("Observed GF reward eligibility disagrees with the current canonical junction/HP owners.");
         }
         Dictionary<int, ushort> abilityPoints = [];
         ushort abilityPointsNotice = 0;
-        if (eligible.Length > 0)
+        ushort visitingPoints = 0;
+        if (eligible.Length > 0 || visitingLevels.Count != 0 && !result.DebugVictory && result.Outcome is (BattleOutcome.Victory or BattleOutcome.Escaped))
         {
             int subtotal = 0;
             foreach (int slot in result.RewardPolicy == BattleRewardPolicy.NativeCombat ? result.EnemyDefeats.Select(defeat => defeat.Slot) : result.DefeatedEnemySlots)
@@ -250,6 +270,11 @@ public static partial class BattleResultProjection
                 subtotal = newGamePlusRewards is null ? unchecked((ushort)(subtotal + amount)) : checked(subtotal + amount);
             }
             ushort points = newGamePlusRewards?.ScaleAbilityPoints(subtotal) ?? checked((ushort)Math.Min(ushort.MaxValue, (long)subtotal * result.Tuning.ApMultiplier));
+            if (visitingLevels.Count != 0)
+            {
+                visitingPoints = points;
+                abilityPointsNotice = points;
+            }
             bool nativePoints = newGamePlusRewards is null && result.Tuning.ApMultiplier == 1;
             foreach (int id in eligible)
             {
@@ -272,6 +297,15 @@ public static partial class BattleResultProjection
         {
             vitals = MagicCastingService.RecoverVictory(vitals, result.Encounter.OccurrenceId);
         }
+        if (visitingLevels.Count != 0)
+        {
+            NativeCharacterVital[] settled = vitals.Records.ToArray();
+            foreach (byte row in visitingLevels.Keys)
+            {
+                settled[row] = sourceVitals.Records[row];
+            }
+            vitals = vitals with { Records = settled };
+        }
         BattleGuardianForceRewardPresentation[] guardianGrowth = NativeBattleResultPresentation.BuildGuardianForces(rewardSourceVitals, vitals);
         NativeRefinementUnlockRule? unlockRule = admittedBattle?.RefinementUnlockNotification;
         BattleRefinementUnlock[] refinementUnlocks = unlockRule is not null && guardianGrowth.Any(growth => growth.FinalLevel > growth.PreviousLevel)
@@ -280,9 +314,10 @@ public static partial class BattleResultProjection
         BattleRewardSummary rewards = new(experience.Characters, experience.GuardianForces, abilityPoints, loot.ItemsGranted, loot.CardsGranted)
         {
             AbilityPointsNotice = abilityPointsNotice,
+            VisitorAbilityPoints = visitingPoints,
             LootOffers = NativeBattleResultPresentation.GroupLootOffers(loot.Offers),
             ReserveExperienceRows = experience.ReserveRows,
-            CharacterGrowth = NativeBattleResultPresentation.BuildCharacters(rewardSourceVitals, vitals, [.. party, .. experience.ReserveRows]),
+            CharacterGrowth = NativeBattleResultPresentation.BuildCharacters(rewardSourceVitals, vitals, [.. party.Where(row => !visitingLevels.ContainsKey(row)), .. experience.ReserveRows]),
             GuardianForceGrowth = guardianGrowth,
             RefinementUnlocks = refinementUnlocks,
             RefinementUnlockTemplate = refinementUnlocks.Length == 0 ? null : unlockRule!.Template

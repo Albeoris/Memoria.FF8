@@ -8,6 +8,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9BattleRenderer
 {
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
     private readonly UnitySkinCache skins = new();
     private readonly ActorPasses passes = new(resources);
 
@@ -104,12 +105,17 @@ public sealed partial class Ff9BattleRenderer
         Vector3 actorLight = ActorLight(unit, Math.Max(0, scene.Frame - 1) + resultFrame.GetValueOrDefault());
         BattleModelCatalog models = resources.Catalog.BattleModels;
         BattleWeaponMount? mount = unit.Monster is { } monster ? models.EnemyWeapon(monster.ModelId) : null;
+        bool mapped = unit.Member is { } member && AppearanceProvider?.HasCharacter(member.Slot) == true;
         if (body.Queue == queue)
         {
             ProjectCountdown(view, unit, pose, effect);
             int hidden = (effect?.HiddenMeshes ?? unit.HiddenMeshes) | (mount?.HiddenMeshes ?? 0);
             int vanished = mount.HasValue && unit.Has(BattleCondition.Vanish) ? ushort.MaxValue : unit.VanishedMeshes;
-            DrawBody(renderer, view, unit, pose, hidden, vanished, Light(effect?.ColorOffset), body);
+            DrawBody(renderer, view, unit, pose, hidden, vanished, Light(effect?.ColorOffset), body, mapped ? AppearanceProvider : null);
+        }
+        if (mapped)
+        {
+            return;
         }
         ItemWeapon? equipment = mount is { } enemy ? resources.Party.Weapons[enemy.Weapon] : unit.Weapon;
         bool weaponHidden = effect?.WeaponHidden == true || mount.HasValue && (effect?.HiddenMeshes ?? unit.HiddenMeshes) == ushort.MaxValue;
@@ -131,18 +137,22 @@ public sealed partial class Ff9BattleRenderer
         Vector3 Light(Vector3? offset) => Vector3.Clamp(actorLight + offset.GetValueOrDefault(), Vector3.Zero, new Vector3(255)) * (pose.Intensity / 255);
     }
 
-    private void DrawBody(ITriangleRenderer renderer, View view, BattleUnit unit, Pose pose, int hiddenMeshes, int vanishedMeshes, Vector3 light, UnityRenderState state)
+    private void DrawBody(ITriangleRenderer renderer, View view, BattleUnit unit, Pose pose, int hiddenMeshes, int vanishedMeshes, Vector3 light, UnityRenderState state, ICrossoverAppearance? provider)
     {
         UnityModel model = pose.Model;
         int geometry = unit.Member is { } player ? resources.Catalog.BattleModels.PlayerGeometry(player.SerialId, unit.TranceModel) : unit.Monster!.ModelId;
         bool? shortHair = resources.Party.Appearance.BattleHair(resources.Catalog.Geometry, geometry, unit.Member?.SerialId);
-        textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + resultFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
+        if (provider is null)
+        {
+            textures.Animate(unit.Slot, geometry, model, unit.TextureFrame + resultFrame.GetValueOrDefault(), unit.TextureAnimations, blink: false);
+        }
         Matrix4x4 camera = pose.World * view.Camera;
         Vector3 min = new(float.MaxValue);
         Vector3 max = new(float.MinValue);
+        bool visible = false;
         foreach (UnityModelPart part in skins.Update(model, pose.Transforms))
         {
-            if (hiddenMeshes == ushort.MaxValue || !Ff9ModelVisibility.BattleVisible(model.Nodes[part.NodeIndex].Path, shortHair, unit.Member?.SerialId != 1) || !Visible(model, part.NodeIndex, hiddenMeshes))
+            if (hiddenMeshes == ushort.MaxValue || !Ff9ModelVisibility.ActorVisible(model, part.NodeIndex, false, shortHair, unit.Member?.SerialId != 1, hiddenMeshes))
             {
                 continue;
             }
@@ -151,9 +161,26 @@ public sealed partial class Ff9BattleRenderer
                 min = Vector3.Min(min, part.Vertices[i]);
                 max = Vector3.Max(max, part.Vertices[i]);
             }
-            if (!pose.Hidden && (vanishedMeshes == 0 || Visible(model, part.NodeIndex, vanishedMeshes)))
+            if (!pose.Hidden && (vanishedMeshes == 0 || Ff9ModelVisibility.GroupVisible(model, part.NodeIndex, vanishedMeshes)))
             {
-                DrawMesh(renderer, view, part, camera, new Vector4(light, 1), Vector2.Zero, state, affine: true);
+                visible = true;
+                if (provider is null)
+                {
+                    DrawMesh(renderer, view, part, camera, new Vector4(light, 1), Vector2.Zero, state, affine: true);
+                }
+            }
+        }
+
+        if (visible && provider is not null)
+        {
+            CrossoverMotion motion = unit.Alive ? CrossoverMotion.Battle : CrossoverMotion.Knockout;
+            CrossoverActorMesh mesh = provider.Sample(unit.Member!.Slot, motion, Ff9BattlePose.AnimationTick(unit, openingFrame, resultFrame.GetValueOrDefault()));
+            Matrix4x4 transform = mesh.Fit(CrossoverUnityActor.HostHeight(model)) * camera;
+            foreach (CrossoverActorPart part in mesh.Parts)
+            {
+                TriangleMaterial material = state.Material with { Texture = part.Material.Texture, Sampler = part.Material.Sampler };
+                ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(part.Positions, part.Uvs, transform, new Vector4(light, 1), Vector2.One, Vector2.Zero, colors: part.Colors);
+                CameraSpaceMesh.Draw(renderer, vertices, part.Indices, view.Width, view.Height, view.Focal, material, cull: false, affine: true);
             }
         }
 
@@ -247,24 +274,5 @@ public sealed partial class Ff9BattleRenderer
             }
         }
         return result;
-    }
-
-    private static bool Visible(UnityModel model, int index, int hiddenMeshes)
-    {
-        while (index >= 0)
-        {
-            UnityModelNode node = model.Nodes[index];
-            if (!node.Active)
-            {
-                return false;
-            }
-            int mesh = Ff9ModelVisibility.MeshIndex(node.Name);
-            if (mesh is >= 0 and < 32 && (hiddenMeshes & (1 << mesh)) != 0)
-            {
-                return false;
-            }
-            index = node.ParentIndex;
-        }
-        return true;
     }
 }

@@ -13,7 +13,7 @@ internal sealed partial class GameWorld
             int gauge = 0;
             if (((actor.NativeStatus0 | actor.NativeRetainedStatusBits) & 5) == 0)
             {
-                uint passive = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native initial party ATB requires the actual equipped passive flags.");
+                uint passive = actor.StatusPassiveFlags ?? throw new NotSupportedException("Native initial party ATB requires the actual equipped passive flags.");
                 if ((passive & 0x10000) != 0)
                 {
                     gauge = BattleSession.AtbMaximum;

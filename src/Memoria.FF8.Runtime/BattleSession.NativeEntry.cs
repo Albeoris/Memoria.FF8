@@ -25,7 +25,7 @@ public sealed partial class BattleSession
             {
                 if (actor.IsPlayer)
                 {
-                    uint passive = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native enemy advantage requires the party's actual saved passive flags.");
+                    uint passive = actor.StatusPassiveFlags ?? throw new NotSupportedException("Native enemy advantage requires the party's actual saved passive flags.");
                     if ((passive & 0x10000) == 0)
                     {
                         actor.Atb = InitialDisadvantagedPartyGauge(actor);

@@ -53,12 +53,23 @@ internal static partial class Program
             {
                 using WorldProcessHandoff transfer = WorldProcessHandoff.Connect(args[1]);
                 LaunchOptions destination = transfer.Specification.Options;
-                Directory.SetCurrentDirectory(destination.GameDirectory);
+                if (Directory.Exists(destination.GameDirectory))
+                {
+                    Directory.SetCurrentDirectory(destination.GameDirectory);
+                }
                 SystemFontCatalog.PrepareAsync().GetAwaiter().GetResult();
                 Memoria.FF7.Runtime.CombinedSessionSave envelope;
                 using (FileStream save = File.OpenRead(destination.CrossoverStatePath!))
                 {
                     envelope = Memoria.FF7.Runtime.CombinedSessionCodec.Read(save);
+                }
+                if (envelope.ActiveGame == Memoria.FF7.Runtime.SessionGame.Ff9)
+                {
+                    return Ff9Command.PlayTransferred(destination, envelope);
+                }
+                if (!transfer.Specification.OpenFf8Title && envelope.ActiveGame == Memoria.FF7.Runtime.SessionGame.Ff7 && !envelope.HasWorld(Memoria.FF7.Runtime.SessionGame.Ff8))
+                {
+                    return RunFf7(destination with { Ff7Debug = true });
                 }
                 return RunCombined(destination, envelope, destination.MediaToolsDirectory ?? MediaToolsInstallation.ResolveDirectory(null), transfer.Specification.OpenFf8Title);
             }

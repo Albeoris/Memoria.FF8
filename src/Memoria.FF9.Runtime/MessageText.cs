@@ -78,7 +78,7 @@ public sealed partial class GameProgress
             if (FieldMessages.TryCharacter(tag, out int index, out bool partySlot))
             {
                 int character = partySlot ? Math.Max(0, Party.Slots[index]) : index;
-                AddText(CharacterName(resources, Party.Members[character]));
+                AddText(Party.Guests?.Name(character) ?? CharacterName(resources, Party.Members[character]));
                 continue;
             }
             if (tag is "PAGE" or "CHOO")

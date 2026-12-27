@@ -137,7 +137,25 @@ internal sealed class Ff9ModelTextures(Ff9Resources resources)
         }
     }
 
-    private static PixelImage CopyFrame(PixelImage target, PixelImage source, FieldTextureTrack track, int sample)
+    internal static PixelImage CopyFrame(PixelImage target, PixelImage source, FieldTextureTrack track, int sample)
+    {
+        PixelImage copy = CopyLevel(target, source, track, sample);
+        IReadOnlyList<PixelImage> targets = TextureMipmaps.Get(target);
+        if (targets.Count > 0)
+        {
+            IReadOnlyList<PixelImage> sources = TextureMipmaps.Get(source);
+            PixelImage[] levels = new PixelImage[targets.Count];
+            for (int i = 0; i < targets.Count; i++)
+            {
+                PixelImage frameSource = sources.Count == 0 ? source : sources[Math.Min(i, sources.Count - 1)];
+                levels[i] = CopyLevel(targets[i], frameSource, track, sample);
+            }
+            TextureMipmaps.Attach(copy, levels);
+        }
+        return copy;
+    }
+
+    private static PixelImage CopyLevel(PixelImage target, PixelImage source, FieldTextureTrack track, int sample)
     {
         Vector2 scale = new(target.Width / 128f, target.Height / 128f);
         Vector2 from = track.Target * scale;

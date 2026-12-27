@@ -84,6 +84,10 @@ public enum BattleStatusKind
 
 public sealed record BattleCombatantDefinition
 {
+    [JsonIgnore]
+    public BattleMagicPoints? MagicPoints { get; init; }
+    [JsonIgnore]
+    public uint? StatusPassiveFlags => MagicPoints is null ? NativePlayerStatRules?.NativeStatusPassiveFlags : 0u;
     public int? MagicRecordId { get; init; }
     public byte? Information246 { get; init; }
     public byte? Information247 { get; init; }
@@ -462,6 +466,8 @@ public enum BattleAutoReviveState
 
 public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {
+    [JsonIgnore]
+    public int? MagicPoints { get; init; }
     public byte[] DrawnMagicIds { get; init; } = [];
     public byte? LimitTurnCrisis { get; init; }
     public bool ReceivedInvincibility { get; init; }
@@ -626,6 +632,7 @@ public sealed partial class BattleCombatant
         NativeStatusTimers = Enumerable.Repeat((short)-1111, 14 + savedStatusTimers).ToArray();
         MutableGuardianForceCompatibility = definition.GuardianForceCompatibility?.ToArray();
         this.definition = definition;
+        RestoreMagicPoints(null);
         this.useExpandedEnemyTypes = useExpandedEnemyTypes && !definition.IsPlayer;
         nativeLimitFamilies = definition.NativeLimitFamilies is { } families ? Array.AsReadOnly(families) : null;
         ExpandedEnemyLevels = enemyLevels;
@@ -940,7 +947,9 @@ public sealed partial class BattleCombatant
     internal Action<NativeCharacterVitals>? SetMagicOwner { get; set; }
     public int? MagicRecordId => definition.MagicRecordId;
     internal NativeMagicStock[] NativeMagicInventory => MagicOwner is not null && MagicRecordId is int row ? MagicOwner().Records[MagicOwner().MagicSystem.SharedMagicStock ? 0 : row].MagicInventory : nativeMagicInventory;
-    public IReadOnlyList<BattleStock> MagicStocks => (MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
+    public IReadOnlyList<BattleStock> MagicStocks => MagicPoints is { } pool
+        ? pool.Costs.Keys.Order().Select(id => new BattleStock(id, Math.Min(100, pool.Quote(id).Available))).ToArray()
+        : (MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicInventory.AsEnumerable()).Where(stock => stock.SpellId != 0 && stock.Count > 0).Select(stock => new BattleStock(stock.SpellId, stock.Count)).ToArray();
     public IReadOnlyList<NativeMagicStock> NativeMagicSlots => Array.AsReadOnly(NativeMagicInventory);
     public IReadOnlyList<BattleDrawSpell> DrawSpells => nativeDrawSlots.Where(slot => slot.Id is > 0 and < 64).Select(slot => new BattleDrawSpell(slot.Id, slot.Resistance)).ToArray();
     public NativeBattleMugDefinition? NativeMug => definition.NativeTemplate?.NativeMug ?? definition.NativeMug;

@@ -644,6 +644,11 @@ public sealed partial class BattleHudController
         }
         if (!SelectingTarget && !SelectingNativeSlots)
         {
+            if (SelectedCommand == BattleAbility.Magic && actor.MagicPoints is { } pool && SelectedAction is { } spell && !pool.Quote(spell.Id).Allowed)
+            {
+                ShowCommandError(spell.Available ? pool.Quote(spell.Id).Reason! : $"{spell.Name} has no compatible FFVIII battle operation.");
+                return;
+            }
             if (SelectedAction is { Available: false } || SelectedCommand == BattleAbility.Magic && SelectedAction is { } magicAction && !session.QuoteMagic(actor.Id, magicAction.Id).Allowed)
             {
                 ShowCommandError(SystemText("battle.ui.attack.the.selected.action.is.unavailable", "The selected action is unavailable."));
@@ -775,6 +780,10 @@ public sealed partial class BattleHudController
 
     private string ChoiceLabel(BattleActionDefinition action)
     {
+        if (SelectedCommand == BattleAbility.Magic && SelectedActor?.MagicPoints is { } pool)
+        {
+            return pool.Names.GetValueOrDefault(action.Id) ?? action.Name;
+        }
         string label = multiItemCommand is not null && multiItemPickCount == 0 ? action.Name : localizedActionName?.Invoke(action) ?? action.DisplayName ?? action.Name;
         string formatted = FormatBattleText(label);
         return SelectedCommand == BattleAbility.Draw && action.DisplayName == "????" ? "????" : formatted;

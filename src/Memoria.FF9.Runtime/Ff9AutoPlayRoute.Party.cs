@@ -625,7 +625,7 @@ internal static partial class Ff9AutoPlayRoute
             for (int i = 0; i < members.Length; i++)
             {
                 PartyMember member = members[i];
-                if (EquipmentUpgrade(session, member, i, scenario) is not { } target)
+                if (member.IsGuest || EquipmentUpgrade(session, member, i, scenario) is not { } target)
                 {
                     continue;
                 }

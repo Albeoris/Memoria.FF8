@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using Memoria.FF9.Runtime;
@@ -55,6 +56,18 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
                 case "--game-dir":
                     root = value;
                     break;
+                case "--ff8-game-dir":
+                    options = options with { GameDirectory = Path.GetFullPath(value) };
+                    break;
+                case "--ff7-game-dir":
+                    options = options with { Ff7GameDirectory = Path.GetFullPath(value) };
+                    break;
+                case "--ff7-resource-language":
+                    options = options with { Ff7ResourceLanguage = value };
+                    break;
+                case "--resource-language":
+                    options = options with { ResourceLanguage = value };
+                    break;
                 case "--language":
                     language = value;
                     break;
@@ -88,7 +101,17 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         }
         bool interactive = !autoPlay && options.CaptureFramePath == null && options.ExitAfterFrames == null && options.ExitAfterSeconds == null;
         bool showTitle = title || interactive && !newGame && resume == null;
+        options = options with { Ff9GameDirectory = Path.GetFullPath(root), Ff9Language = language };
         return new Ff9Command(root, language, resume, output, autoPlay, showTitle, steps, options);
+    }
+
+    internal static int PlayTransferred(LaunchOptions options, CombinedSessionSave envelope)
+    {
+        using Ff9GameStart start = new(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), options.Ff9Language, ApplicationPaths.Current.Ff9QuickSave);
+        Ff9Session session = start.RestoreCombined(envelope, false);
+        using Ff9Game game = new(start, session, MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory), false, options);
+        game.Run();
+        return 0;
     }
 
     internal static int Play(string[] args, bool headless)
@@ -98,7 +121,10 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         using Ff9GameStart start = new(command.Root, command.Language, command.Output ?? ApplicationPaths.Current.Ff9QuickSave);
         if (headless)
         {
-            return PlayHeadless(start.Open(command.Resume, headless: true), command.Output, command.Steps);
+            Ff9Session session = start.Open(command.Resume, headless: true);
+            using CrossoverAppearance? appearance = start.Envelope == null ? null : CrossoverAppearance.Create(start.Envelope, command.Options);
+            CrossoverFf9Host? guests = start.Envelope == null ? null : CrossoverFf9Host.Attach(session, start.Envelope, command.Options, appearance);
+            return PlayHeadless(session, command.Output, command.Steps, guests);
         }
 
         Ff9Session? initial = command.ShowTitle ? null : start.Open(command.Resume, headless: false);
@@ -107,7 +133,7 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         return 0;
     }
 
-    private static int PlayHeadless(Ff9Session session, string? output, long steps)
+    private static int PlayHeadless(Ff9Session session, string? output, long steps, CrossoverFf9Host? guests)
     {
         Ff9AutoPlayController controller = new(session);
         long start = session.Progress.Ticks;
@@ -125,7 +151,7 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
                     Report(session);
                     if (output != null && !inBattle)
                     {
-                        session.Save(output);
+                        CrossWorldSession.WriteFf9(output, session, guests);
                     }
                 }
                 previous = session.Field.Id;
@@ -147,9 +173,9 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
             Console.Error.WriteLine("Game over.");
             return 3;
         }
-        if (output != null)
+        if (output != null && session.Battle?.HasGuests != true)
         {
-            session.Save(output);
+            CrossWorldSession.WriteFf9(output, session, guests);
         }
         Report(session);
         return 0;

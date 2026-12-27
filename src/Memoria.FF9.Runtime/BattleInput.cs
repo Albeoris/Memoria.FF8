@@ -3,7 +3,11 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-public readonly record struct BattleChoice(BattleActionKind Kind, int CommandId, int Ability, int Cost, int Count);
+public readonly record struct BattleChoice(BattleActionKind Kind, int CommandId, int Ability, int Cost, int Count)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public BattleGuestCommand? Guest { get; init; }
+}
 
 public sealed partial class Ff9Battle
 {
@@ -19,7 +23,7 @@ public sealed partial class Ff9Battle
     public bool SecondCast => _firstCast.HasValue;
     public BattleUnit? MenuSwitchTarget => _choices.Count != 0 && !_aiming && !_firstCast.HasValue && _readyOrder.Count > 1 ? Unit(_readyOrder[1]) : null;
     public bool GroupSelected => _group && CanGroup;
-    public bool CanGroup => SelectedAction == BattleActionKind.Spell && SelectedAbility >= 0 && _catalog.Abilities[SelectedAbility].Cursor is >= 3 and <= 5;
+    public bool CanGroup => SelectedAction == BattleActionKind.Spell && SelectedAbility >= 0 && _abilities[SelectedAbility].Cursor is >= 3 and <= 5 && SelectedGuestCommand?.GroupUses?.Invoke() is not <= 0;
     public int SelectedMask => SelectedTarget < 0 || _choices.Count != 0 && !_aiming ? 0 : TargetMask(SelectedAbility, _group);
 
     public int SelectedAbility
@@ -119,6 +123,10 @@ public sealed partial class Ff9Battle
 
     private ReadOnlySpan<int> ActiveCommands(BattleUnit actor)
     {
+        if (actor.Guest != null)
+        {
+            return [GuestMagic, 0];
+        }
         int menu = actor.Member!.MenuType;
         int[] commands = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[menu] : _catalog.Menus[menu];
         return commands.AsSpan(0, _catalog.Menus[menu].Length);
@@ -133,8 +141,8 @@ public sealed partial class Ff9Battle
             _choices.Add(new BattleChoice(BattleActionKind.Defend, 4, _catalog.Commands[4].Ability, 0, 0));
         }
 
-        int reserved = _firstCast is { } first ? SpellCost(actor, _catalog.Abilities[first.Ability]) : 0;
-        foreach (BattleChoice choice in LearnedSpells(actor))
+        int reserved = _firstCast is { } first ? SpellCost(actor, _abilities[first.Ability]) : 0;
+        foreach (BattleChoice choice in LearnedSpells(actor, showUnavailable: true))
         {
             if (_firstCast is { } cast && (cast.CommandId != choice.CommandId || choice.Cost + reserved > actor.Mp))
             {
@@ -236,18 +244,22 @@ public sealed partial class Ff9Battle
             }
             if (!Available(actor, choice))
             {
+                if (choice.Guest != null)
+                {
+                    SetBattleText(choice.Guest.UnavailableReason ?? "Cannot cast this spell now.", 3);
+                }
                 return;
             }
             bool allies = choice.Kind switch
             {
                 BattleActionKind.Item => BattleItem(choice.Ability) is { } item && (item.Command & 16) != 0,
-                BattleActionKind.Spell => _catalog.Abilities[choice.Ability].DefaultCursor,
+                BattleActionKind.Spell => _abilities[choice.Ability].DefaultCursor,
                 _ => false
             };
             bool preferDead = choice.Kind switch
             {
                 BattleActionKind.Item => BattleItem(choice.Ability) is { } item && (item.Command & (1u << 31)) != 0,
-                BattleActionKind.Spell => _catalog.Abilities[choice.Ability].DefaultDead,
+                BattleActionKind.Spell => _abilities[choice.Ability].DefaultDead,
                 _ => false
             };
             SelectedTarget = Units.FirstOrDefault(unit => unit.IsPlayer == allies && unit.Alive != preferDead && IsSelectable(unit))?.Slot ?? -1;
@@ -327,6 +339,10 @@ public sealed partial class Ff9Battle
 
     private bool Available(BattleUnit actor, BattleChoice choice)
     {
+        if (choice.Guest != null)
+        {
+            return CanCastGuest(actor, choice.Guest);
+        }
         if (choice.Kind is BattleActionKind.Item or BattleActionKind.Throw)
         {
             return AvailableItemCount(choice.Ability) > 0;
@@ -335,7 +351,7 @@ public sealed partial class Ff9Battle
         {
             return true;
         }
-        int other = _firstCast is { } first ? SpellCost(actor, _catalog.Abilities[first.Ability]) : 0;
+        int other = _firstCast is { } first ? SpellCost(actor, _abilities[first.Ability]) : 0;
         return choice.Cost + other <= actor.Mp && LearnedSpells(actor).Contains(choice);
     }
 
@@ -365,8 +381,8 @@ public sealed partial class Ff9Battle
         {
             return mask;
         }
-        int cursor = _catalog.Abilities[ability].Cursor;
-        if (cursor is 6 or 7 or 8 or 11 or 12 || group && cursor is >= 3 and <= 5)
+        int cursor = _abilities[ability].Cursor;
+        if (cursor is 6 or 7 or 8 or 11 or 12 || group && cursor is >= 3 and <= 5 && SelectedGuestCommand?.GroupUses?.Invoke() is not <= 0)
         {
             bool ally = Unit(SelectedTarget).IsPlayer;
             foreach (BattleUnit target in Units)
@@ -395,7 +411,7 @@ public sealed partial class Ff9Battle
                 }
                 _firstCast = null;
             }
-            else if (actor.Mp >= SpellCost(actor, _catalog.Abilities[ability]) * 2)
+            else if (actor.Mp >= SpellCost(actor, _abilities[ability]) * 2)
             {
                 _firstCast = action;
             }
@@ -434,7 +450,7 @@ public sealed partial class Ff9Battle
             {
                 return false;
             }
-            BattleAttack attack = _catalog.Abilities[spell];
+            BattleAttack attack = _abilities[spell];
             if (!candidate.Alive && !(candidate.IsPlayer && attack.TargetsDead))
             {
                 return false;
@@ -454,39 +470,61 @@ public sealed partial class Ff9Battle
         return IsEnemyTarget(candidate);
     }
 
-    private IEnumerable<BattleChoice> LearnedSpells(BattleUnit actor)
+    private IEnumerable<BattleChoice> LearnedSpells(BattleUnit actor, bool showUnavailable = false)
     {
         if (actor.Member is not PartyMember member)
         {
             yield break;
         }
-        int[] commands = _catalog.Menus[member.MenuType];
-        int[] current = actor.Has(BattleCondition.Trance) ? _catalog.TranceMenus[member.MenuType] : commands;
+        if (actor.Guest is { } guest)
+        {
+            int first = _firstSpell[member.Slot];
+            for (int i = 0; i < guest.Spells.Count; i++)
+            {
+                BattleGuestCommand spell = guest.Spells[i];
+                if (showUnavailable || CanCastGuest(actor, spell))
+                {
+                    yield return new BattleChoice(BattleActionKind.Spell, GuestMagic, first + i, spell.Cost, spell.Stock?.Invoke() ?? 0) { Guest = spell };
+                }
+            }
+            yield break;
+        }
+        bool magicBlocked = actor.Has(BattleCondition.Silence) || Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic);
+        foreach (BattleChoice choice in LearnedSpells(_catalog, member, actor.Has(BattleCondition.Trance), _machine.Globals[18] != 0, j => SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true))
+        {
+            BattleAttack attack = _abilities[choice.Ability];
+            if (choice.CommandId is 8 or 9 or 13 || choice.Cost <= actor.Mp && (choice.CommandId != 31 || actor.Mp >= attack.MpCost) && (!magicBlocked || (attack.Category & 2) == 0))
+            {
+                yield return choice;
+            }
+        }
+    }
+
+    internal static IEnumerable<BattleChoice> LearnedSpells(PartyCatalog catalog, PartyMember member, bool trance, bool highCost, Func<int, bool>? swordSpell)
+    {
+        int[] commands = catalog.Menus[member.MenuType];
+        int[] current = trance ? catalog.TranceMenus[member.MenuType] : commands;
         for (int i = 0; i < commands.Length; i++)
         {
             if (current[i] is 8 or 9 or 13)
             {
-                yield return new BattleChoice(BattleActionKind.Spell, current[i], _catalog.Commands[current[i]].Ability, 0, 0);
+                yield return new BattleChoice(BattleActionKind.Spell, current[i], catalog.Commands[current[i]].Ability, 0, 0);
                 continue;
             }
 
-            int[] standard = _catalog.Commands[commands[i]].Abilities;
-            int[] abilities = _catalog.Commands[current[i]].Abilities;
+            int[] standard = catalog.Commands[commands[i]].Abilities;
+            int[] abilities = catalog.Commands[current[i]].Abilities;
             for (int j = 0; j < Math.Min(standard.Length, abilities.Length); j++)
             {
                 int ability = current[i] == 20 ? SummonVariant(member, abilities[j]) : abilities[j];
-                BattleAttack attack = _catalog.Abilities[ability];
-                if (SpellCost(actor, attack) > actor.Mp || current[i] == 31 && actor.Mp < attack.MpCost ||
-                    (attack.Category & 2) != 0 && (actor.Has(BattleCondition.Silence) || Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic)))
-                {
-                    continue;
-                }
+                BattleAttack attack = catalog.Abilities[ability];
                 bool learned = !member.UsesAbilityPoints || (current[i] == 31 && attack.Program == 63
-                    ? SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true
+                    ? swordSpell?.Invoke(j) == true
                     : member.Abilities.Contains(standard[j]));
                 if (learned && attack.Cursor is not (9 or 10 or 14 or 15) && attack.Program is >= 9 and <= 41 or 43 or 45 or 46 or >= 49 and <= 54 or 57 or 59 or 60 or 61 or 63 or >= 66 and <= 68 or >= 84 and <= 87 or 103 or 108 or 109)
                 {
-                    yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, SpellCost(actor, attack), 0);
+                    int cost = RecoveryMagic.Cost(attack, highCost);
+                    yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, member.HasSupport(SupportAbility.HalfMp) ? cost / 2 : cost, 0);
                 }
             }
         }

@@ -48,7 +48,22 @@ public sealed class PartyMenu
 
     public static PartyMember[] Members(GameProgress progress)
     {
-        return progress.Party.Slots.Where(id => id >= 0).Select(id => progress.Party.Members[id]).ToArray();
+        return progress.Party.Slots.Where(id => id >= 0).Select(progress.Party.FieldMember).ToArray();
+    }
+
+    public bool CanSelect(PartyMember member)
+    {
+        return !member.IsGuest || Action is PartyAction.Item or PartyAction.Row or PartyAction.Status;
+    }
+
+    internal void RefreshMember(GameProgress progress)
+    {
+        if (Page is PartyPage.Gear or PartyPage.Equipment or PartyPage.Magic or PartyPage.MagicTarget or PartyPage.Support && !CanSelect(Members(progress)[Character]))
+        {
+            Page = PartyPage.Character;
+            Cursor = 0;
+            AllTargets = false;
+        }
     }
 
     public int[] Choices(PartyCatalog catalog, GameProgress progress)
@@ -60,6 +75,10 @@ public sealed class PartyMenu
         }
 
         PartyMember member = Members(progress)[Character];
+        if (member.IsGuest)
+        {
+            return [];
+        }
         if (Action == PartyAction.Magic)
         {
             return member.Abilities.Where(id => (uint)id < catalog.Abilities.Length && (catalog.Abilities[id].Type & 1) != 0).ToArray();
@@ -157,11 +176,11 @@ public sealed class PartyMenu
                 break;
             case PartyPage.Character:
                 Character = input.Move(Character, members.Length);
-                if (input.Confirm)
+                if (input.Confirm && CanSelect(members[Character]))
                 {
                     if (Action == PartyAction.Row)
                     {
-                        members[Character].Row ^= 1;
+                        progress.Party.Members[members[Character].Slot].Row ^= 1;
                         break;
                     }
                     if (Action is PartyAction.Support or PartyAction.Magic)
@@ -299,7 +318,7 @@ public sealed class PartyMenu
             70 => FieldMagic.CanRecover(member) && member.Mp < member.MaxMp,
             71 => FieldMagic.CanRecover(member) && (member.Hp < member.MaxHp || member.Mp < member.MaxMp),
             72 => FieldMagic.CanRevive(member),
-            62 or 73 => (member.Status & (byte)effect.Status) != 0,
+            62 or 73 => (member.Status & (int)effect.Status) != 0,
             _ => false
         };
         return applicable ? effect : null;
@@ -314,20 +333,19 @@ public sealed class PartyMenu
         switch (effect.Program)
         {
             case 69:
-                member.Hp = Math.Min(member.MaxHp, member.Hp + 10 * effect.Power);
+                progress.Party.SetFieldVitals(member.Slot, hp: member.Hp + 10 * effect.Power);
                 return true;
             case 70:
-                member.Mp = Math.Min(member.MaxMp, member.Mp + 10 * effect.Power);
+                progress.Party.SetFieldVitals(member.Slot, mp: member.Mp + 10 * effect.Power);
                 return true;
             case 71:
-                member.Hp = member.MaxHp;
-                member.Mp = member.MaxMp;
+                progress.Party.SetFieldVitals(member.Slot, hp: member.MaxHp, mp: member.MaxMp);
                 return true;
             case 72:
-                member.Hp = Math.Min(member.MaxHp, 1 + progress.Random.Byte() % 10);
+                progress.Party.SetFieldVitals(member.Slot, hp: 1 + progress.Random.Byte() % 10);
                 return true;
             case 62 or 73:
-                member.Status &= ~(byte)effect.Status;
+                progress.Party.SetFieldVitals(member.Slot, clearStatus: (int)effect.Status);
                 return true;
             default:
                 return false;

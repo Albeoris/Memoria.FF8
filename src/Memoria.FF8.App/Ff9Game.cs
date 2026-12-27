@@ -1,3 +1,4 @@
+using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -31,6 +32,11 @@ internal sealed class Ff9Game : GamePresentationHost
     private bool captured;
     private int frames;
     private double titleSeconds;
+    private CrossoverAppearance? appearance;
+    private CrossoverFf9Host? guests;
+    private CrossWorldMenu? crossWorld;
+    private WorldTransferPresentation? transfer;
+    protected override bool CanPresentFrame => transfer?.CanDraw ?? true;
 
     public Ff9Game(Ff9GameStart start, Ff9Session? session, string mediaToolsDirectory, bool autoPlay, LaunchOptions options)
     {
@@ -46,7 +52,7 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.RecoveryNavigationEnabled = true;
         physicalInput = new HostPhysicalInput(!captureRun, () => IsActive, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
         clock.Configure(preferences.FastForwardMultiplier, preferences.BattleSpeedPercent);
-        ConfigurePresentation(preferences, options, () => preferences, "Memoria - Final Fantasy IX", maximize: false, offscreen: captureRun);
+        ConfigurePresentation(preferences, options, () => preferences, "Memoria - Final Fantasy IX", maximize: false, transfer: WorldProcessHandoff.Current?.Specification.Window, offscreen: captureRun);
     }
 
     protected override void LoadGameContent()
@@ -56,11 +62,92 @@ internal sealed class Ff9Game : GamePresentationHost
         {
             feedback = new ControllerFeedback(controller.SetVibration);
         }
+        start.OpenCrossWorld += OpenCrossWorld;
         scene = CreateScene(start.Resources);
         if (session != null)
         {
             AttachSession(session);
         }
+        if (WorldProcessHandoff.Current is { } incoming)
+        {
+            transfer = new WorldTransferPresentation(incoming, true, NoPlatform, NoPlatform, RevealTransferWindow, Exit, !windowMode!.SupportsHiddenPresentation);
+        }
+    }
+
+    private static void NoPlatform()
+    {
+        // FFIX does not own an external platform session.
+    }
+
+    private void OpenCrossWorld()
+    {
+        if (session != null && (session.GameOver || session.Battle != null || scene.ShowingResult || session.State.Naming.HasValue))
+        {
+            scene.Notice("Finish the battle, rewards or naming before switching worlds.");
+            return;
+        }
+        CombinedSessionSave current = guests?.Current ?? new() { ActiveGame = SessionGame.Ff9 };
+        if (session != null)
+        {
+            current = current with { Ff9Payload = session.Capture() };
+        }
+        crossWorld = new CrossWorldMenu(GraphicsDevice, options, current, physicalInput.ReadMouse(), target =>
+        {
+            WorldProcessHandoff next = WorldProcessHandoff.Start(options with { MediaToolsDirectory = mediaToolsDirectory }, target, windowMode!.CaptureTransfer());
+            transfer = new WorldTransferPresentation(next, false, NoPlatform, NoPlatform, RevealTransferWindow, Exit);
+            CloseCrossWorld();
+        }, CloseCrossWorld, session == null);
+        controls.Clear();
+        keyboard.SuppressHeldUiInput();
+        feedback?.Stop();
+    }
+
+    private void CloseCrossWorld()
+    {
+        crossWorld?.Dispose();
+        crossWorld = null;
+        keyboard.SuppressHeldUiInput();
+        ResetElapsedTime();
+    }
+
+    private bool UpdateCrossWorld(GameTime time, InputFrame input)
+    {
+        if (transfer == null && crossWorld == null && keyboard.DebugRoomRequested && automatic == null)
+        {
+            OpenCrossWorld();
+            return true;
+        }
+        if (transfer == null && crossWorld == null)
+        {
+            return false;
+        }
+        if (session != null)
+        {
+            scene.UpdateAudio(session, fieldAudio, time.ElapsedGameTime, true);
+            scene.UpdateMovie(session, true);
+        }
+        if (crossWorld != null)
+        {
+            crossWorld.Update(input, physicalInput.ReadMouse(), BackBufferBounds, keyboard.UiTabRequested);
+            return true;
+        }
+        try
+        {
+            transfer!.Update(time.ElapsedGameTime);
+            if (!transfer.Complete)
+            {
+                return true;
+            }
+        }
+        catch (Exception failure) when (WorldProcessHandoff.Current == null && transfer is { Committed: false } && failure is IOException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            scene.Notice("World transfer failed. " + failure.Message);
+        }
+        transfer.Dispose();
+        transfer = null;
+        keyboard.SuppressHeldUiInput();
+        ResetElapsedTime();
+        return true;
     }
 
     private Ff9Scene CreateScene(Ff9Resources resources)
@@ -71,6 +158,13 @@ internal sealed class Ff9Game : GamePresentationHost
     private void AttachSession(Ff9Session session)
     {
         this.session = session;
+        if (start.Envelope is { } envelope)
+        {
+            appearance = CrossoverAppearance.Create(envelope, options);
+            guests = CrossoverFf9Host.Attach(session, envelope, options, appearance);
+            scene.SetCrossoverAppearance(appearance);
+            scene.GuestName = session.CharacterName;
+        }
         session.SaveRequested += QuickSave;
         Window.TextInput += (_, input) =>
         {
@@ -121,6 +215,12 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.TextEntryEnabled = scene.IsTypingName;
         keyboard.NamingNavigationEnabled = session?.State.Naming.HasValue == true && automatic == null;
         InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
+        if (UpdateCrossWorld(gameTime, input))
+        {
+            ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
+            base.Update(gameTime);
+            return;
+        }
         if (session == null)
         {
             ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
@@ -303,10 +403,15 @@ internal sealed class Ff9Game : GamePresentationHost
 
         try
         {
-            session.Save(start.SavePath);
+            if (session.Battle?.HasGuests == true)
+            {
+                scene.Notice("Finish the guest battle before saving.");
+                return;
+            }
+            CrossWorldSession.WriteFf9(start.SavePath, session, guests);
             scene.Notice($"Saved  ·  {Path.GetFileName(start.SavePath)}");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or NotSupportedException)
         {
             scene.Notice($"Save failed. {ex.Message}");
         }
@@ -322,6 +427,8 @@ internal sealed class Ff9Game : GamePresentationHost
         {
             scene.Draw(session, keyboard, BackBufferBounds, paused, automatic != null, gameTime.ElapsedGameTime);
         }
+        crossWorld?.Draw(scene.Batch, BackBufferBounds, preferences.UiFontFamily);
+        transfer?.Draw(scene.Batch, BackBufferBounds);
         if (!captured && options.CaptureFramePath is string path && gameTime.TotalGameTime.TotalSeconds >= options.CaptureAfterSeconds)
         {
             WriteBackBufferPng(path);
@@ -351,7 +458,11 @@ internal sealed class Ff9Game : GamePresentationHost
         }
         feedback?.Stop();
         controller?.Dispose();
+        start.OpenCrossWorld -= OpenCrossWorld;
+        crossWorld?.Dispose();
+        transfer?.Dispose();
         scene?.Dispose();
+        appearance?.Dispose();
         base.UnloadContent();
     }
 }

@@ -84,7 +84,7 @@ public sealed partial class Ff9Battle
         bool enemyTurn = CurrentTiming is { Kind: BattleActionKind.EnemyCommand } swing && swing.Impact >= Frame ||
             _commands.Any(command => command.Kind == BattleActionKind.EnemyCommand && Unit(command.Slot).CanAct);
         if (enemyTurn && Resources.Scene.Attacks.Any(attack => (_catalog.AddedStatuses[attack.AddedStatus] & (uint)BattleCondition.Heat) != 0) &&
-            LearnedSpells(actor).Any(choice => _catalog.Abilities[choice.Ability].Program == 10))
+            LearnedSpells(actor).Any(choice => _abilities[choice.Ability].Program == 10))
         {
             return default;
         }
@@ -126,7 +126,7 @@ public sealed partial class Ff9Battle
         {
             foreach (BattleChoice skill in LearnedSpells(actor))
             {
-                BattleAttack attack = _catalog.Abilities[skill.Ability];
+                BattleAttack attack = _abilities[skill.Ability];
                 if (attack.Program != 65)
                 {
                     continue;
@@ -208,7 +208,7 @@ public sealed partial class Ff9Battle
             spell = -1;
         }
         bool exploitsWeakness = enemy != null && ExploitsWeakness(spell, enemy);
-        bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _catalog.Abilities[spell].Program is 9 or 19;
+        bool tranceSkill = actor.Has(BattleCondition.Trance) && spell >= 0 && _abilities[spell].Program is 9 or 19;
         bool canDelegate = (exploitsWeakness || tranceSkill) && Units.Any(unit => unit != actor && unit.IsPlayer && unit.CanAct && unit.Targetable);
         // Once revivals are being spent on the same fight, a finishing
         // blow can prevent the next knockout. Keep a second actor free
@@ -222,7 +222,7 @@ public sealed partial class Ff9Battle
             {
                 return Aim(enemy.Slot, 0);
             }
-            if (spell >= 0 && _catalog.Abilities[spell] is { Program: 9 or 19 or 63 or 85 } attack && ExpectedDamage(actor, enemy, attack, spell) >= enemy.Hp)
+            if (spell >= 0 && _abilities[spell] is { Program: 9 or 19 or 63 or 85 } attack && ExpectedDamage(actor, enemy, attack, spell) >= enemy.Hp)
             {
                 return Aim(enemy.Slot, 1);
             }
@@ -233,7 +233,7 @@ public sealed partial class Ff9Battle
         {
             return Aim(enemy.Slot, 1);
         }
-        bool healingSpell = spell >= 0 && _catalog.Abilities[spell].Program == 10;
+        bool healingSpell = spell >= 0 && _abilities[spell].Program == 10;
         if (healingSpell && HealingTargets(actor) is { } healing)
         {
             return Aim(healing.Patient.Slot, 1, healing.Group);
@@ -307,7 +307,7 @@ public sealed partial class Ff9Battle
         {
             return default;
         }
-        if (spell >= 0 && !healingSpell && (_catalog.Abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness || ExpectedDamage(actor, enemy, _catalog.Abilities[spell], spell) > ExpectedDamage(actor, enemy, null)))
+        if (spell >= 0 && !healingSpell && (_abilities[spell].Program is 19 or 63 || tranceSkill || exploitsWeakness || ExpectedDamage(actor, enemy, _abilities[spell], spell) > ExpectedDamage(actor, enemy, null)))
         {
             return Aim(enemy.Slot, 1);
         }
@@ -415,7 +415,7 @@ public sealed partial class Ff9Battle
 
     private bool ReserveMagic(BattleUnit actor, BattleUnit enemy, int spell)
     {
-        BattleAttack ability = _catalog.Abilities[spell];
+        BattleAttack ability = _abilities[spell];
         if (ability.Program is not (9 or 63))
         {
             return false;
@@ -440,7 +440,7 @@ public sealed partial class Ff9Battle
         foreach (BattleAction action in _actions)
         {
             if (action.Kind == BattleActionKind.Spell && action.Program is 9 or 63 && (action.TargetMask & enemy.Mask) != 0 &&
-                (_catalog.Abilities[action.Ability].Element & element) != 0)
+                (_abilities[action.Ability].Element & element) != 0)
             {
                 used = true;
             }
@@ -505,7 +505,7 @@ public sealed partial class Ff9Battle
             {
                 continue;
             }
-            BattleAttack spell = _catalog.Abilities[last.Ability];
+            BattleAttack spell = _abilities[last.Ability];
             int cost = SpellCost(mage, spell);
             if (cost <= mage.Mp || mage.Mp + BattleItem(ether)!.Power * 15 < cost)
             {
@@ -541,7 +541,7 @@ public sealed partial class Ff9Battle
             {
                 return ExpectedDamage(actor, enemy, null);
             }
-            return order.Kind == BattleActionKind.Spell && _catalog.Abilities[order.Ability] is { Program: 9 or 19 or 63 or 85 } spell
+            return order.Kind == BattleActionKind.Spell && _abilities[order.Ability] is { Program: 9 or 19 or 63 or 85 } spell
                 ? ExpectedDamage(actor, enemy, spell, order.Ability) : 0;
         }
     }
@@ -557,7 +557,7 @@ public sealed partial class Ff9Battle
         {
             return false;
         }
-        BattleAttack ability = _catalog.Abilities[spell];
+        BattleAttack ability = _abilities[spell];
         return (enemy.Elements.Weak & ability.Element) != 0 && (ability.Program != 9 || ability.Power > enemy.MagicDefense);
     }
 
@@ -593,12 +593,13 @@ public sealed partial class Ff9Battle
             IEnumerable<BattleChoice> spells = _firstCast.HasValue ? _choices : LearnedSpells(actor);
             if (revive)
             {
-                spells = spells.OrderByDescending(choice => _catalog.Abilities[choice.Ability].Power);
+                spells = spells.OrderByDescending(choice => _abilities[choice.Ability].Power);
             }
             foreach (BattleChoice choice in spells)
             {
-                BattleAttack spell = _catalog.Abilities[choice.Ability];
-                if (spell.Program == (revive ? 13 : 12) && (_catalog.AddedStatuses[spell.AddedStatus] & ailments) != 0 && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(patient, spell)))
+                BattleAttack spell = _abilities[choice.Ability];
+                uint statuses = choice.Guest is { } guest ? (uint)guest.Statuses : _catalog.AddedStatuses[spell.AddedStatus];
+                if (spell.Program == (revive ? 13 : 12) && (statuses & ailments) != 0 && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(patient, spell)))
                 {
                     return ChooseFromMenu(BattleActionKind.Spell, choice.Ability, patient);
                 }
@@ -623,7 +624,7 @@ public sealed partial class Ff9Battle
 
     private FieldInput? PlanSecondWhiteSpell(BattleUnit actor)
     {
-        if (_firstCast is not { CommandId: 21 } cast || _catalog.Abilities[cast.Ability].Program is not (12 or 13))
+        if (_firstCast is not { CommandId: 21 } cast || _abilities[cast.Ability].Program is not (12 or 13))
         {
             return null;
         }
@@ -632,7 +633,7 @@ public sealed partial class Ff9Battle
         // spell, but too little to repeat the selected status spell.
         foreach (BattleChoice choice in _choices)
         {
-            BattleAttack spell = _catalog.Abilities[choice.Ability];
+            BattleAttack spell = _abilities[choice.Ability];
             if (spell.Program != 10)
             {
                 continue;
@@ -650,7 +651,7 @@ public sealed partial class Ff9Battle
         // A support spell on the caster is preferable to repeating Life.
         foreach (BattleChoice choice in _choices.OrderBy(option => option.Cost))
         {
-            BattleAttack spell = _catalog.Abilities[choice.Ability];
+            BattleAttack spell = _abilities[choice.Ability];
             if (spell.Program == 103 && spell.DefaultCursor && (actor.Supports(SupportAbility.ReflectNull) || !Reflects(actor, spell)))
             {
                 return ChooseFromMenu(BattleActionKind.Spell, choice.Ability, actor);
@@ -753,14 +754,14 @@ public sealed partial class Ff9Battle
             if (!unit.Alive)
             {
                 return !magic && (kind == BattleActionKind.Item && BattleItem(ability)?.Program == 72 ||
-                    kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 13 or 49);
+                    kind == BattleActionKind.Spell && _abilities[ability].Program is 13 or 49);
             }
             if (kind == BattleActionKind.Item)
             {
                 int? program = BattleItem(ability)?.Program;
                 return magic ? program is 70 or 71 : program != 70;
             }
-            return !magic && (kind == BattleActionKind.Spell && _catalog.Abilities[ability].Program is 10 or 12 or 13 or 49 ||
+            return !magic && (kind == BattleActionKind.Spell && _abilities[ability].Program is 10 or 12 or 13 or 49 ||
                 kind == BattleActionKind.Attack && Unit(slot).HealsWithWeapon && unit.IsPlayer && !IsUndead(unit));
         }
     }
@@ -818,7 +819,7 @@ public sealed partial class Ff9Battle
     private BattleUnit? SwordPartner(BattleUnit actor)
     {
         const BattleCondition blocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Silence | BattleCondition.Death | BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Heat | BattleCondition.Freeze | BattleCondition.Mini;
-        return actor.Has(blocked) ? null : Units.FirstOrDefault(unit => unit.Active && unit.Member?.SerialId == 2 && !unit.Has(blocked));
+        return actor.Has(blocked) ? null : Units.FirstOrDefault(unit => unit.Active && unit.Guest == null && unit.Member?.SerialId == 2 && !unit.Has(blocked));
     }
 
     private BattleUnit? PreferredEnemy()
@@ -864,7 +865,7 @@ public sealed partial class Ff9Battle
         (BattleUnit Patient, bool Group, int Missing)? healing = null;
         foreach (BattleChoice choice in LearnedSpells(actor))
         {
-            BattleAttack ability = _catalog.Abilities[choice.Ability];
+            BattleAttack ability = _abilities[choice.Ability];
             if (ability.Program == 10)
             {
                 if (cure < 0)
@@ -873,7 +874,7 @@ public sealed partial class Ff9Battle
                 }
                 int hp = RecoveryMagic.Heal(ability.Power, actor.Magic, actor.Supports(SupportAbility.Concentrate), healing?.Group == true, actor.Has(BattleCondition.Mini));
                 int useful = Math.Min(healing?.Missing ?? 0, hp);
-                if (cure < 0 || useful > restored || useful == restored && choice.Cost < SpellCost(actor, _catalog.Abilities[cure]))
+                if (cure < 0 || useful > restored || useful == restored && choice.Cost < SpellCost(actor, _abilities[cure]))
                 {
                     cure = choice.Ability;
                     restored = useful;
@@ -903,7 +904,7 @@ public sealed partial class Ff9Battle
             {
                 continue;
             }
-            if (amount > damage || amount == damage && best >= 0 && choice.Cost < SpellCost(actor, _catalog.Abilities[best]))
+            if (amount > damage || amount == damage && best >= 0 && choice.Cost < SpellCost(actor, _abilities[best]))
             {
                 damage = amount;
                 best = choice.Ability;

@@ -1,0 +1,95 @@
+using System.Numerics;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Rendering;
+
+internal enum CrossoverMotion
+{
+    Standing,
+    Walking,
+    Running,
+    Battle,
+    Knockout
+}
+
+internal interface ICrossoverAppearance
+{
+    bool HasCharacter(int storyCharacter);
+    int FieldCharacter(string? modelName);
+    CrossoverActorMesh Sample(int storyCharacter, CrossoverMotion motion, long frame);
+}
+
+internal sealed record CrossoverActorPart(Vector3[] Positions, Vector2[] Uvs, int[] Indices, TriangleMaterial Material, Vector4[]? Colors = null)
+{
+    internal Vector4 Color(int index) => Colors?[index] ?? Vector4.One;
+}
+
+/// <summary>Posed, textured actor geometry in local Y-down coordinates. The host owns placement and camera projection.</summary>
+internal sealed record CrossoverActorMesh(CrossoverActorPart[] Parts, float Height)
+{
+    internal Matrix4x4 Fit(float hostHeight)
+    {
+        if (!(hostHeight > 0) || !float.IsFinite(hostHeight) || !(Height > 0) || !float.IsFinite(Height))
+        {
+            throw new InvalidDataException("A character appearance requires finite, positive model heights.");
+        }
+        return Matrix4x4.CreateScale(hostHeight / Height);
+    }
+
+    internal static float Measure(IEnumerable<Vector3> positions)
+    {
+        float min = float.PositiveInfinity;
+        float max = float.NegativeInfinity;
+        foreach (Vector3 position in positions)
+        {
+            min = Math.Min(min, position.Y);
+            max = Math.Max(max, position.Y);
+        }
+        return max - min;
+    }
+
+    internal static CrossoverActorMesh FromGeometry(Ff7BattleActorGeometry geometry, Matrix4x4 basis, float? height)
+    {
+        Dictionary<TriangleMaterial, PartBuilder> groups = [];
+        foreach (Ff7BattleActorFace face in geometry.Faces)
+        {
+            Add(face.A, face.B, face.C, face.Surface);
+        }
+        for (int i = 0; i < geometry.GuestFaces.Length; i++)
+        {
+            var face = geometry.GuestFaces[i];
+            Add(face.A, face.B, face.C, geometry.GuestSurfaces[i]);
+        }
+        CrossoverActorPart[] parts = groups.Select(pair => pair.Value.Build(pair.Key)).ToArray();
+        return new(parts, height ?? Measure(parts.SelectMany(part => part.Positions)));
+
+        void Add(Vector3 a, Vector3 b, Vector3 c, NativeBattleForeignSurface? surface)
+        {
+            if (surface?.Material is not NativeBattleForeignRenderMaterial binding)
+            {
+                throw new InvalidDataException("The selected character model has no bound surface.");
+            }
+            if (!groups.TryGetValue(binding.Material, out PartBuilder? group))
+            {
+                groups.Add(binding.Material, group = new PartBuilder());
+            }
+            group.Positions.Add(Vector3.Transform(a, basis));
+            group.Positions.Add(Vector3.Transform(b, basis));
+            group.Positions.Add(Vector3.Transform(c, basis));
+            group.Uvs.AddRange(surface.Uv);
+            group.Colors.AddRange(surface.Colors);
+        }
+    }
+
+    private sealed class PartBuilder
+    {
+        internal readonly List<Vector3> Positions = [];
+        internal readonly List<Vector2> Uvs = [];
+        internal readonly List<Vector4> Colors = [];
+
+        internal CrossoverActorPart Build(TriangleMaterial material)
+        {
+            return new(Positions.ToArray(), Uvs.ToArray(), Enumerable.Range(0, Positions.Count).ToArray(), material, Colors.ToArray());
+        }
+    }
+}

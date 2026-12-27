@@ -20,7 +20,7 @@ internal static partial class Program
         if (options.CrossoverStatePath is string statePath)
         {
             using FileStream stream = File.OpenRead(statePath);
-            envelope = CrossoverSaveAdapter.NormalizeMappings(CombinedSessionCodec.Read(stream));
+            envelope = CrossoverSaveAdapter.SelectWorld(CrossoverSaveAdapter.NormalizeMappings(CombinedSessionCodec.Read(stream)), SessionGame.Ff7);
             GameInstallationCheck.CheckFf7Save(options, envelope);
         }
         if (options.ValidateOnly)
@@ -39,8 +39,8 @@ internal static partial class Program
             }
             return RunCombined(options, envelope, mediaTools);
         }
-        using GameAssets? appearanceAssets = envelope?.Mappings.Length > 0 ? new GameAssets(options.GameDirectory) : null;
-        IFf7ActorAppearance? appearance = Ff7AppearanceSelection.Create(envelope?.Mappings ?? [], installation, appearanceAssets);
+        using GameAssets? appearanceAssets = envelope?.Ff8GuestsInFf7.Length > 0 ? new GameAssets(options.GameDirectory) : null;
+        IFf7ActorAppearance? appearance = Ff7AppearanceSelection.Create(envelope?.Ff8GuestsInFf7 ?? [], installation, appearanceAssets);
         using Ff7Game game = new(installation, mediaTools, options.ControlExclusive ? options.SavePath : options.CrossoverSavePath, new Ff7ProjectionDepth(native.FieldNearPlane, native.FieldFarPlane), null, options, envelope, appearance);
         game.Run();
         return 0;
@@ -80,13 +80,17 @@ internal static partial class Program
             using GameWorld candidate = new(candidateSession, options.GameDirectory, clock, selected.Resources, readSceneMods: () => selected.SceneMods, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, applyEncounterMods: selected.ApplyEncounterMods);
             candidate.EnsureField();
         }
+        if (envelope.Ff7 is null && envelope.Ff8GuestsInFf7.Length == 0)
+        {
+            return new PreparedCrossover(envelope, ff8);
+        }
         Ff7Installation installation = mount.Open(options, selected.Mods.Catalog);
         if (envelope.Ff7 is not null && !CrossoverSaveAdapter.HasSettledFf7GameOver(envelope))
         {
             using Ff7Session restored = Ff7Session.Restore(installation, envelope.Ff7);
         }
-        using GameAssets? assets = envelope.Mappings.Length > 0 ? new GameAssets(options.GameDirectory, resources: selected.Resources, modelOverrides: selected) : null;
-        _ = Ff7AppearanceSelection.Create(envelope.Mappings, installation, assets);
+        using GameAssets? assets = envelope.Ff8GuestsInFf7.Length > 0 ? new GameAssets(options.GameDirectory, resources: selected.Resources, modelOverrides: selected) : null;
+        _ = Ff7AppearanceSelection.Create(envelope.Ff8GuestsInFf7, installation, assets);
         return new PreparedCrossover(envelope, ff8);
     }
 

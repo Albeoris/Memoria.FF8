@@ -11,6 +11,7 @@ internal sealed partial class Ff9Scene
     private float titleTextSize;
     private float newGameWidth;
     private float continueWidth;
+    private float crossWorldWidth;
 
     internal void DrawTitle(Rectangle bounds, double seconds, Ff9GameStart start)
     {
@@ -26,6 +27,7 @@ internal sealed partial class Ff9Scene
         const string family = "Georgia";
         const string newGame = "New Game";
         const string resume = "Continue";
+        const string crossWorld = "Cross-world";
         const string pointer = "cursor_hand_choice";
         float size = Math.Min(bounds.Height * 0.043f, bounds.Width * 0.06f);
         if (size != titleTextSize)
@@ -33,27 +35,30 @@ internal sealed partial class Ff9Scene
             titleTextSize = size;
             newGameWidth = SystemTextLayout.MeasureAdvance(newGame, size, family);
             continueWidth = SystemTextLayout.MeasureAdvance(resume, size, family);
+            crossWorldWidth = SystemTextLayout.MeasureAdvance(crossWorld, size, family);
         }
 
         Color gold = new(255, 218, 124);
         Color ivory = new(255, 250, 239);
         float center = bounds.Center.X;
-        float newGameY = bounds.Y + bounds.Height * 0.765f;
-        float continueY = bounds.Y + bounds.Height * 0.84f;
-        float selectedY = start.ContinueSelected ? continueY : newGameY;
-        float selectedWidth = start.ContinueSelected ? continueWidth : newGameWidth;
+        float newGameY = bounds.Y + bounds.Height * 0.745f;
+        float continueY = bounds.Y + bounds.Height * 0.81f;
+        float crossY = bounds.Y + bounds.Height * 0.875f;
+        float selectedY = start.CrossWorldSelected ? crossY : start.ContinueSelected ? continueY : newGameY;
+        float selectedWidth = start.CrossWorldSelected ? crossWorldWidth : start.ContinueSelected ? continueWidth : newGameWidth;
         int height = Math.Max(1, (int)MathF.Round(size * 0.68f));
         int width = general.WidthForHeight(pointer, height);
         int left = (int)MathF.Round(center - selectedWidth / 2 - size * 0.42f) - width;
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
         try
         {
-            text.DrawCentered(batch, newGame, size, new Vector2(center, newGameY - size * 0.35f), start.ContinueSelected ? ivory : gold, family);
+            text.DrawCentered(batch, newGame, size, new Vector2(center, newGameY - size * 0.35f), start.ContinueSelected || start.CrossWorldSelected ? ivory : gold, family);
             text.DrawCentered(batch, resume, size, new Vector2(center, continueY - size * 0.35f), start.ContinueSelected ? gold : ivory, family);
+            text.DrawCentered(batch, crossWorld, size, new Vector2(center, crossY - size * 0.35f), start.CrossWorldSelected ? gold : ivory, family);
             general.Draw(batch, pointer, new Rectangle(left, (int)MathF.Round(selectedY - height / 2f), width, height));
             if (start.Notice is string message)
             {
-                text.DrawCentered(batch, message, size * 0.56f, new Vector2(center, bounds.Y + bounds.Height * 0.90f), ivory);
+                text.DrawCentered(batch, message, size * 0.56f, new Vector2(center, bounds.Y + bounds.Height * 0.93f), ivory);
             }
         }
         finally

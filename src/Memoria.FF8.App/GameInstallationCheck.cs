@@ -37,7 +37,7 @@ internal static class GameInstallationCheck
 
     internal static void CheckFf7Save(LaunchOptions options, CombinedSessionSave saved)
     {
-        if (saved.Ff8Payload is { Length: > 0 } || saved.Mappings.Length > 0)
+        if (saved.Ff8Payload is { Length: > 0 } || saved.Ff8GuestsInFf7.Length > 0)
         {
             RequireFf8(options, "This save needs Final Fantasy VIII.");
         }

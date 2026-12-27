@@ -285,7 +285,7 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleSnapshot state;
     internal object ResultVersion => state;
 
-    public Ff7BattleSession(SceneFormation formation, Ff7Progress progress, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, long requestId, ushort requestFlags = 0, Ff7BattleSnapshot? snapshot = null, Ff7BattleAnimationResources? animations = null, IReadOnlyList<Ff7BattleAttack>? limits = null, IReadOnlyList<byte>? beatRushSymbols = null, byte requestMode = 0, int? musicTrack = null, short bigShotChargeRotation = 0, short bigShotCounterRotation = 0, short searchScopeScaleCounter = 0, Ff7BattleCameraScriptResources? cameraScripts = null, byte cameraPresentationCounter = 0, short silkDirection = 1, Ff7EnemyExtensionCatalog? enemyExtensions = null, IReadOnlyList<int>? enemyExtensionPartyLevels = null, byte[]? initialSaveBank1 = null, Ff7BattleSnapshot? previousFormation = null, Ff7BattleSystemMessages? systemMessages = null, Ff7BattleCommandResources? commandResources = null, Ff7EnemyLevelRules? enemyLevelRules = null, IReadOnlySet<int>? guestEquipmentSlots = null, IReadOnlyList<Ff7BattleGuestSlotState>? openingGuests = null, bool japaneseText = false, Ff7Installation? installation = null)
+    public Ff7BattleSession(SceneFormation formation, Ff7Progress progress, IReadOnlyList<KernelSection> kernel, IReadOnlyList<short> materiaModifiers, long requestId, ushort requestFlags = 0, Ff7BattleSnapshot? snapshot = null, Ff7BattleAnimationResources? animations = null, IReadOnlyList<Ff7BattleAttack>? limits = null, IReadOnlyList<byte>? beatRushSymbols = null, byte requestMode = 0, int? musicTrack = null, short bigShotChargeRotation = 0, short bigShotCounterRotation = 0, short searchScopeScaleCounter = 0, Ff7BattleCameraScriptResources? cameraScripts = null, byte cameraPresentationCounter = 0, short silkDirection = 1, Ff7EnemyExtensionCatalog? enemyExtensions = null, IReadOnlyList<int>? enemyExtensionPartyLevels = null, byte[]? initialSaveBank1 = null, Ff7BattleSnapshot? previousFormation = null, Ff7BattleSystemMessages? systemMessages = null, Ff7BattleCommandResources? commandResources = null, Ff7EnemyLevelRules? enemyLevelRules = null, IReadOnlySet<int>? guestEquipmentSlots = null, IReadOnlyList<Ff7BattleGuestSlotState>? openingGuests = null, bool japaneseText = false, Ff7Installation? installation = null, IReadOnlyList<Ff7BattleVisitor>? battleVisitors = null)
     {
         Formation = formation;
         nativeBattleData = SceneBattleData.Read(formation);
@@ -301,9 +301,10 @@ public sealed partial class Ff7BattleSession
         };
         Ff7BattleSnapshot? retainedEncounter = snapshot ?? previousFormation;
         IReadOnlyList<Ff7BattleGuestSlotState>? referenceGuests = retainedEncounter?.GetGuestSlotStates() ?? openingGuests;
+        BindVisitors(battleVisitors, progress.Party, referenceGuests);
         int[] referenceLevels = retainedEncounter?.EnemyReferencePartyLevels?.ToArray() ?? enemyExtensionPartyLevels?.ToArray() ?? Enumerable.Range(0, progress.Party.Length)
             .Where(slot => progress.Party[slot] != 255)
-            .Select(slot => referenceGuests?.Where(guest => guest.Binding.HostSlot == slot).Select(guest => (int?)guest.Binding.Level).SingleOrDefault() ?? progress.Characters.Single(character => character.Id == Ff7NativeCharacterIdentity.RecordId(progress.Party[slot])).Level)
+            .Select(slot => visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor) ? visitor.Stats.Actor.Level : referenceGuests?.Where(guest => guest.Binding.HostSlot == slot).Select(guest => (int?)guest.Binding.Level).SingleOrDefault() ?? progress.Characters.Single(character => character.Id == Ff7NativeCharacterIdentity.RecordId(progress.Party[slot])).Level)
             .ToArray();
         Ff7ResolvedEnemyExtension[] resolvedExtensions = snapshot is null ? ResolveEnemyExtensions(nativeBattleData, enemyExtensions, referenceLevels, activeLevelRules) : snapshot.EnemyExtensions ?? [];
         Data = ApplyEnemyExtensions(nativeBattleData, resolvedExtensions, retainedLevelRules);
@@ -329,6 +330,7 @@ public sealed partial class Ff7BattleSession
         if (guestEquipmentSlots is not null)
         {
             this.guestEquipmentSlots.UnionWith(guestEquipmentSlots);
+            this.guestEquipmentSlots.ExceptWith(visitors.Keys);
         }
         if (referenceGuests is not null)
         {
@@ -344,22 +346,24 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
             Ff7CharacterState character = progress.Characters.Single(character => character.Id == Ff7NativeCharacterIdentity.RecordId(id));
+            visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor);
             bool resident = !this.guestEquipmentSlots.Contains(slot);
-            Ff7BattlePlayerStats stats = Ff7NativeBattlePlayerStats.Create(character, kernel, materiaModifiers, requireBattleEffects: resident);
+            Ff7BattlePlayerStats stats = visitor?.Stats ?? Ff7NativeBattlePlayerStats.Create(character, kernel, materiaModifiers, requireBattleEffects: resident);
             if (maximumCharacterLevel is int cap && stats.Actor.Level > cap)
             {
                 stats = stats with { Actor = stats.Actor with { Level = (ushort)cap } };
             }
             characters[slot] = character;
-            displayNames[slot] = Ff7CharacterDisplayName.Resolve(progress.Characters, id, japaneseText, installation);
+            displayNames[slot] = visitor?.Name ?? Ff7CharacterDisplayName.Resolve(progress.Characters, id, japaneseText, installation);
             party[slot] = stats;
             limitDivisors[slot] = Ff7NativeBattleLimits.ReadGaugeDivisor(character, kernel);
-            partyDexterity.Add(referenceGuests?.Where(guest => guest.Binding.HostSlot == slot).Select(guest => guest.BaseDexterity).SingleOrDefault() ?? character.NativeRecord[6]);
+            partyDexterity.Add(visitor?.Stats.Actor.Dexterity ?? referenceGuests?.Where(guest => guest.Binding.HostSlot == slot).Select(guest => guest.BaseDexterity).SingleOrDefault() ?? character.NativeRecord[6]);
             ReadOnlySpan<byte> record = character.NativeRecord;
-            uint initialEquipmentStatuses = resident && snapshot is null && previousFormation is null && character.HitPoints != 0 ? stats.Equipment.InitialStatuses : 0;
-            uint statuses = stats.Actor.Statuses | initialEquipmentStatuses | (character.HitPoints == 0 ? 1u : 0u);
+            uint hp = visitor?.Hp ?? (uint)character.HitPoints;
+            uint initialEquipmentStatuses = resident && snapshot is null && previousFormation is null && hp != 0 ? stats.Equipment.InitialStatuses : 0;
+            uint statuses = stats.Actor.Statuses | initialEquipmentStatuses | (hp == 0 ? 1u : 0u);
             uint conditions = stats.Actor.BackRow ? 0x48u : 8u;
-            initialActors.Add(new(id, new(slot, statuses, conditions, (ushort)character.MagicPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[58..]), (uint)character.HitPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[56..]), stats.Actor.Defense, stats.Actor.MagicDefense, Variant: (byte)(id + 0x10), HurtAction: 5) { ExperienceReward = 0, GilReward = 0 }, 0, [], Timers: Ff7NativeBattleStatusClock.Apply(default, 0, initialEquipmentStatuses), LimitGauge: record[15], AllUses: resident ? new(Ff7NativeBattleAll.ReadActions(character, kernel)) : null));
+            initialActors.Add(new(id, new(slot, statuses, conditions, visitor?.Mp ?? (ushort)character.MagicPoints, visitor?.MaximumMp ?? BinaryPrimitives.ReadUInt16LittleEndian(record[58..]), hp, visitor?.MaximumHp ?? BinaryPrimitives.ReadUInt16LittleEndian(record[56..]), stats.Actor.Defense, stats.Actor.MagicDefense, Variant: (byte)(id + 0x10), HurtAction: 5) { ExperienceReward = 0, GilReward = 0 }, 0, [], Timers: Ff7NativeBattleStatusClock.Apply(default, 0, initialEquipmentStatuses), LimitGauge: visitor is null ? record[15] : (byte)0, AllUses: resident && visitor is null ? new(Ff7NativeBattleAll.ReadActions(character, kernel)) : null));
         }
         partyActorCount = initialActors.Count;
         speedDenominator = Ff7NativeAtb.SpeedDenominator(partyDexterity.ToArray());
@@ -606,9 +610,11 @@ public sealed partial class Ff7BattleSession
 
     public int WeaponModel(int slot) => WeaponModelSelector(slot) & 15;
 
-    private byte WeaponModelSelector(int slot)
+    private byte WeaponModelSelector(int slot) => WeaponModelSelector(characters[slot]!, kernel);
+
+    internal static byte WeaponModelSelector(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
-        int weaponId = characters[slot]!.NativeRecord[28];
+        int weaponId = character.NativeRecord[28];
         return kernel[5].Data.Span[weaponId * 44 + 9];
     }
 

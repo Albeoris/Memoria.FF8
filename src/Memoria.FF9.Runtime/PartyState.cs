@@ -14,6 +14,45 @@ public sealed class PartyState
 {
     public PartyMember[] Members { get; set; } = [];
     public int[] Slots { get; set; } = [0, -1, -1, -1];
+    internal IBattleGuestProvider? Guests { get; set; }
+
+    /// <summary>Reads the current occupant of a roster slot. Members retains the original IX story records for serialization.</summary>
+    public PartyMember FieldMember(int slot)
+    {
+        PartyMember story = Members[slot];
+        if (Guests?.FieldMember(slot) is not { } visitor)
+        {
+            return story;
+        }
+        if (visitor == story)
+        {
+            throw new InvalidDataException("A visiting party member must own a separate field profile.");
+        }
+        visitor.UseRole(story);
+        return visitor;
+    }
+
+    internal PartyMember? FindFieldMember(int oldIndex) => Find(oldIndex) is { } member ? FieldMember(member.Slot) : null;
+
+    /// <summary>Applies a field change in the owning world before exposing the new values to menus and scripts.</summary>
+    public void SetFieldVitals(int slot, int? hp = null, int? mp = null, int clearStatus = 0)
+    {
+        PartyMember member = FieldMember(slot);
+        int nextHp = hp is int health ? Math.Clamp(health, 0, member.MaxHp) : member.Hp;
+        int nextMp = mp is int magic ? Math.Clamp(magic, 0, member.MaxMp) : member.Mp;
+        int nextStatus = member.Status & ~clearStatus;
+        if (nextHp == member.Hp && nextMp == member.Mp && nextStatus == member.Status)
+        {
+            return;
+        }
+        if (member.IsGuest)
+        {
+            Guests!.SetFieldVitals(slot, nextHp, nextMp, nextStatus);
+        }
+        member.Hp = nextHp;
+        member.Mp = nextMp;
+        member.Status = nextStatus;
+    }
 
     public static void Initialize(PartyCatalog catalog, GameProgress progress)
     {

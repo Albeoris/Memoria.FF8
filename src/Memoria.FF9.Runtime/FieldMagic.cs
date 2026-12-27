@@ -22,7 +22,7 @@ public static class FieldMagic
         return spell.Program switch
         {
             10 => CanRecover(target) && target.Hp < target.MaxHp,
-            12 => (target.Status & (byte)catalog.AddedStatuses[spell.AddedStatus]) != 0,
+            12 => (target.Status & (int)catalog.AddedStatuses[spell.AddedStatus]) != 0,
             13 => CanRevive(target),
             _ => false
         };
@@ -49,13 +49,13 @@ public static class FieldMagic
                 case 10:
                     int multiplier = RecoveryMagic.Roll(caster.Magic, caster.Level, progress.Random);
                     int heal = RecoveryMagic.Heal(spell.Power, multiplier, concentrate, all);
-                    target.Hp = Math.Min(target.MaxHp, target.Hp + heal);
+                    progress.Party.SetFieldVitals(target.Slot, hp: target.Hp + heal);
                     break;
                 case 12:
-                    target.Status &= ~(byte)catalog.AddedStatuses[spell.AddedStatus];
+                    progress.Party.SetFieldVitals(target.Slot, clearStatus: (int)catalog.AddedStatuses[spell.AddedStatus]);
                     break;
                 case 13:
-                    target.Hp = Math.Min(target.MaxHp, RecoveryMagic.Revive(target.MaxHp, target.Spirit, spell.Power, concentrate));
+                    progress.Party.SetFieldVitals(target.Slot, hp: RecoveryMagic.Revive(target.MaxHp, target.Spirit, spell.Power, concentrate));
                     break;
                 default:
                     throw new NotSupportedException($"Unsupported field spell program {spell.Program}.");
@@ -65,7 +65,7 @@ public static class FieldMagic
 
         if (applied)
         {
-            caster.Mp -= Cost(spell, highCost);
+            progress.Party.SetFieldVitals(caster.Slot, mp: caster.Mp - Cost(spell, highCost));
         }
         return applied;
     }

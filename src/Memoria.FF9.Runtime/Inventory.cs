@@ -38,7 +38,7 @@ public sealed partial class GameProgress
             int stock = ItemCount(id);
             if (stock > 0)
             {
-                Inventory[id] = Math.Min(99, stock + quantity);
+                Inventory[id] = stock + Math.Min(99 - stock, quantity);
                 return;
             }
             PlaceItem(id, Math.Min(99, quantity));
@@ -93,6 +93,16 @@ public sealed partial class GameProgress
 
     public void ChangeGil(int delta)
     {
-        Gil = Math.Clamp(Gil + delta, 0, 9999999);
+        Gil = (int)Math.Clamp((long)Gil + delta, 0, 9999999);
+    }
+
+    internal void ValidateInventory()
+    {
+        if (Gil is < 0 or > 9999999 || Inventory == null || ImportantItems == null ||
+            Inventory.Any(item => item.Key is < 0 or >= byte.MaxValue || item.Value is < 0 or > 99) ||
+            ImportantItems.Any(id => (uint)id >= CardBase - ImportantItemBase))
+        {
+            throw new InvalidDataException("Invalid FFIX item stack, key item or gil balance.");
+        }
     }
 }

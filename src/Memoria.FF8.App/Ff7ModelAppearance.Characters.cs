@@ -52,7 +52,7 @@ internal sealed partial class Ff7ModelAppearance
         }
     }
 
-    internal static Ff7ModelAppearance CreateFieldCharacter(GameAssets assets, int character, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool worldModel = false)
+    internal static (Ff8FieldAnatomy Anatomy, ModelCatalogEntry Entry, FieldModel Target) LoadFieldCharacter(GameAssets assets, int character)
     {
         Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(profile => profile.Character == (CharacterId)character);
         string[] address = anatomy.Source.Split('/');
@@ -62,6 +62,12 @@ internal sealed partial class Ff7ModelAppearance
             throw new NotSupportedException("Selected target source does not contain its named native character geometry.");
         }
         FieldModel target = assets.LoadFieldModelSource(entry);
+        return (anatomy, entry, target);
+    }
+
+    internal static Ff7ModelAppearance CreateFieldCharacter(GameAssets assets, int character, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool worldModel = false)
+    {
+        var (anatomy, entry, target) = LoadFieldCharacter(assets, character);
         if (!worldModel)
         {
             target = CrossWorldSpringPackages.Apply(anatomy, entry, target);

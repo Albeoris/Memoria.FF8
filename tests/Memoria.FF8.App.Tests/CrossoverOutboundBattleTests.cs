@@ -1,0 +1,232 @@
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
+using Memoria.FF7.Runtime;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class CrossoverOutboundBattleTests
+{
+    [Fact]
+    public void VisitorsKeepTheirOwnMagicPointsStatusesAndEquipmentInBothHosts()
+    {
+        Ff7EquipmentEffects defense = new(0x40, 1, 2, 4, 8, 0, Ff7NativeBattleStatuses.Silence, Ff7NativeBattleStatuses.Haste, 0, null);
+        CrossoverVisitor guest = new("Visitor", 12, 340, 410, 8, 28, 19, 17, 15, 23, 12, 18, 8, 6, 14, false, false, defense, [], []);
+        BattleCombatantDefinition resident = new() { Id = "story", Name = "Story", IsPlayer = true, ModelId = 2, MagicRecordId = 2, EquipmentIds = [3], AutoRegen = true, Abilities = [BattleAbility.Draw] };
+        BattleCombatantDefinition eight = GameWorld.BindVisitor(resident, guest, [], command => new(command, $"Command {command}", 0, 0));
+        Assert.Equal(2, eight.ModelId);
+        Assert.Equal(guest.Name, eight.Name);
+        Assert.Equal(guest.Hp, eight.CurrentHp);
+        Assert.Equal(guest.Mp, eight.MagicPoints!.Current);
+        Assert.Empty(eight.EquipmentIds);
+        Assert.False(eight.AutoRegen);
+        Assert.Equal(2u, eight.NativeStatus1);
+        Assert.Equal(200, eight.NativeStatusResistances[4]);
+        Assert.Equal(new[] { 700, 850, 900, 1000, 800, 800, 800, 800 }, eight.ElementDefenses);
+        Assert.Equal(new[] { BattleAbility.Attack, BattleAbility.Item }, eight.Abilities);
+        Ff7BattleVisitor seven = Ff7Scene.PrepareBattleVisitor(2, guest, []);
+        Assert.Equal(guest.Name, seven.Name);
+        Assert.Equal(guest.Hp, seven.Hp);
+        Assert.Equal(guest.Mp, seven.Mp);
+        Assert.Equal(defense, seven.Stats.Equipment);
+        Assert.Equal(guest.Magic, seven.Stats.Actor.Magic);
+        Assert.Equal("Story", resident.Name);
+        Assert.True(resident.AutoRegen);
+    }
+
+    [Fact]
+    public void MatchingRequiresTheSameOperationElementAndStatusRegardlessOfVisualOrAbilityId()
+    {
+        CrossoverSpellEffect fire = new(BattleActionEffect.Damage, 1, 0);
+        CrossoverGuestSpell[] spells = [new("First", 6, 12, fire), new("Second", 10, 27, fire)];
+        var catalog = new[]
+        {
+            (Id: 7, Effect: fire with { Elements = 2 }, Power: 12),
+            (Id: 8, Effect: fire with { Statuses = 4 }, Power: 12),
+            (Id: 5, Effect: fire, Power: 24),
+            (Id: 4, Effect: fire, Power: 8),
+            (Id: 3, Effect: fire with { Kind = BattleActionEffect.Heal }, Power: 8)
+        };
+        var pairs = CrossoverGuestSpell.Match(spells, catalog, entry => entry.Effect, entry => entry.Power);
+        Assert.Equal(new[] { (4, 6), (5, 10) }, pairs.Select(pair => (pair.Host.Id, pair.Source.Cost)));
+    }
+
+    [Theory]
+    [InlineData(SessionGame.Ff7)]
+    [InlineData(SessionGame.Ff9)]
+    public void QueuedVisitorMagicSpendsOnceOnCompletionAndContinuesFromAPrivateFork(SessionGame source)
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(root) && Directory.Exists(source == SessionGame.Ff7 ? vii : ix), "Select installed FFVIII and source resources.");
+        using GameAssets game = new(root!);
+        Ff7Installation? installation = source == SessionGame.Ff7 ? Ff7Installation.Discover(vii!) : null;
+        using Ff7Session? seven = installation is null ? null : Ff7Session.NewGame(installation);
+        using Ff9Resources? resources = source == SessionGame.Ff9 ? new(ix!) : null;
+        Ff9Session? nine = resources is null ? null : Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        GameSession session = GameWorld.CreateColdProcess(game);
+        session.StartNewGame();
+        using GameWorld world = new(session, root!, sharedAssets: game);
+        world.EnsureField();
+        NativeCharacterVitals vitals = session.State.CharacterVitals!;
+        CombinedSessionSave saved = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff7 = seven?.Capture(),
+            Ff9Payload = nine?.Capture(),
+            Mappings = [new(SessionGame.Ff8, 0, source, seven is null ? 1 : 0, "source")]
+        }, GameplaySaveSessionLoaderTests.Document(game, world: false));
+        world.ConfigureCrossover(() => saved, updated => saved = updated, () => installation ?? throw new InvalidOperationException(), ix);
+        BattleSession original = world.PrepareBattleEntry(512, 0, 0, BattleAtbMode.Normal).Battle;
+        BattleCombatant caster = original.Combatants.First(actor => actor.IsPlayer);
+        BattleMagicPoints pool = Assert.IsType<BattleMagicPoints>(caster.MagicPoints);
+        BattleActionDefinition spell = original.ActionDefinitions.First(action => action.Ability == BattleAbility.Magic && action.Effect == BattleActionEffect.Damage && pool.Costs.ContainsKey(action.Id));
+        for (int tick = 0; tick < 1200 && !original.ReadyPlayerCommandOrder.Contains(caster); tick++)
+        {
+            original.Tick();
+        }
+        BattleCombatant target = original.Combatants.First(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable);
+        original.QueueAction(caster.Id, target.Id, BattleAbility.Magic, spell.Id);
+        Assert.Equal(pool.Current, caster.MagicPoints!.Current);
+        BattleSession resumed = original.ForkForContinuation();
+        foreach (BattleSession active in new[] { original, resumed })
+        {
+            for (int tick = 0; tick < 1200 && active.Combatants[0].MagicPoints!.Current == pool.Current; tick++)
+            {
+                active.Tick();
+            }
+            int remaining = pool.Current - pool.Costs[spell.Id];
+            Assert.Equal(remaining, active.Combatants[0].MagicPoints!.Current);
+            Assert.Equal(remaining / pool.Costs[spell.Id], active.QuoteMagic(caster.Id, spell.Id).Available);
+            Assert.Equal(vitals.GetMagicCount(0, spell.Id), active.MagicVitals!.GetMagicCount(0, spell.Id));
+            Assert.Empty(active.MagicVitals!.MagicSystem.Reservations);
+        }
+    }
+
+    [Fact]
+    public void InstalledNineInSevenUsesTheVisitorsSpellAndPaysItsMpCostThroughTheCastingCommand()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(ix), "Select installed FFVII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using Ff9Resources resources = new(ix!);
+        Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        using CrossoverFf9Guest visitors = new(ix!, nine.Capture());
+        CrossoverVisitor profile = visitors.Read(1);
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7BattleVisitor visitor = Ff7Scene.PrepareBattleVisitor(0, profile, Ff7NativeBattleSpells.Catalog(kernel));
+        Assert.NotEmpty(visitor.Spells);
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[324];
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        Ff7BattleSession host = new(formation, original.Progress with { Party = [0, 255, 255] }, kernel, Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers, 1, requestFlags: 4, animations: animations, battleVisitors: [visitor], guestEquipmentSlots: new HashSet<int> { 0 });
+        Assert.Equal((uint)profile.Hp, host.Actors[0].Actor.HitPoints);
+        for (int tick = 0; tick < 1800 && host.ReadyPlayer is null; tick++)
+        {
+            host.Advance();
+        }
+        Assert.Equal(0, host.ReadyPlayer);
+        Ff7BattleCommandOption spell = host.PlayerMenuCommands(0).First(choice => choice.Command == Ff7BattleCommand.Magic && choice.Cost > 0 && choice.ValidTargets != 0);
+        Assert.Contains(profile.Spells, choice => choice.Cost == spell.Cost);
+        ushort target = (ushort)(spell.ValidTargets & -spell.ValidTargets);
+        Assert.True(host.Submit(0, spell.Command, spell.Argument, target));
+        Assert.Equal(profile.Mp, host.Actors[0].Actor.MagicPoints);
+        host = new(formation, original.Progress with { Party = [0, 255, 255] }, kernel, Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers, 1, snapshot: host.Capture(), animations: animations, battleVisitors: [visitor]);
+        Assert.Equal(profile.Name, host.Name(0));
+        for (int tick = 0; tick < 1800 && host.Actors[0].Actor.MagicPoints == profile.Mp; tick++)
+        {
+            host.Advance();
+        }
+        Assert.Equal(profile.Mp - spell.Cost, host.Actors[0].Actor.MagicPoints);
+        visitors.Apply(1, profile.Hp, host.Actors[0].Actor.MagicPoints, 1, 1, 0, 0);
+        Ff9Session returned = Ff9Session.Restore(resources, visitors.Capture(), retainEffectGraphics: false);
+        Assert.Equal(profile.Mp - spell.Cost, returned.Progress.Party.Members[1].Mp);
+        Assert.Equal(nine.Progress.Party.Members[1].Experience + 1, returned.Progress.Party.Members[1].Experience);
+        byte[] payload = visitors.Capture();
+        CrossoverFieldVisitors field = new([new(SessionGame.Ff7, 0, SessionGame.Ff9, 1, "source")], null, ix, () => payload, changed => payload = changed);
+        Assert.False(field.CanEquipBracelet(0));
+        Assert.Equal(profile.Hp, field.Read().Hp);
+        field.SetFieldHitPoints(0, 1);
+        Assert.Equal(1, field.Read().Hp);
+        Assert.Equal(profile.Mp - spell.Cost, field.Profile(0)!.Mp);
+        field.Recover(true);
+        Ff9Session rested = Ff9Session.Restore(resources, payload, retainEffectGraphics: false);
+        Assert.Equal(profile.MaxHp, rested.Progress.Party.Members[1].Hp);
+        Assert.Equal(profile.MaxMp, rested.Progress.Party.Members[1].Mp);
+    }
+
+    [Fact]
+    public void InstalledSevenAndNineVisitEightAndOnlyTheirHomeRecordsReceiveRewards()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? viii = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(viii) && Directory.Exists(ix), "Select installed FFVII, FFVIII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session seven = Ff7Session.NewGame(installation);
+        using Ff9Resources resources = new(ix!);
+        Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        using GameAssets game = new(viii!);
+        GameSession session = GameWorld.CreateColdProcess(game);
+        session.StartNewGame();
+        using GameWorld world = new(session, viii!, sharedAssets: game);
+        world.EnsureField();
+        NativeCharacterVitals source = game.ReadNewGameCharacterVitals().AcquireGuardianForce(1).ToggleGuardianForceJunction(0, 1).Rest();
+        source = source with { CombatParty = [0, 1, 255] };
+        session.SetCharacterVitals(source);
+        CombinedSessionSave saved = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff7 = seven.Capture(),
+            Ff9Payload = nine.Capture(),
+            Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff7, 0, "source"), new(SessionGame.Ff8, 1, SessionGame.Ff9, 0, "source")]
+        }, GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(source) });
+        int commits = 0;
+        world.ConfigureCrossover(() => saved, updated =>
+        {
+            saved = updated;
+            commits++;
+        }, () => installation, ix);
+        BattleSession active = world.PrepareBattleEntry(512, 0, 0, BattleAtbMode.Normal).Battle;
+        BattleCombatant[] visitors = active.Combatants.Where(actor => actor.IsPlayer).ToArray();
+        Assert.Equal(2, visitors.Length);
+        Assert.Equal(seven.Progress.Characters[0].Name, visitors[0].Name);
+        Assert.Equal(nine.CharacterName(nine.Progress.Party.Members[0]), visitors[1].Name);
+        Assert.All(visitors, actor => Assert.NotNull(actor.MagicPoints));
+        for (int frame = 0; frame < 1800 && active.Outcome == BattleOutcome.Active; frame++)
+        {
+            BattleCombatant? player = active.ReadyPlayerCommandOrder.FirstOrDefault();
+            BattleCombatant? enemy = active.Combatants.FirstOrDefault(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable);
+            if (player is not null && enemy is not null)
+            {
+                enemy.CurrentHp = 1;
+                active.QueueAttack(player.Id, enemy.Id);
+            }
+            active.Tick();
+        }
+        Assert.Equal(BattleOutcome.Victory, active.Outcome);
+        BattleEncounterOccurrence occurrence = new("visiting-party", 512, world.BattleResources.FormationSourceHash(512), SceneKind.Field, session.State.FieldId, 0, new string('A', 64), null);
+        session.SetPendingBattleEncounter(occurrence);
+        BattleResult result = world.CaptureBattleOutcome(active, occurrence);
+        Assert.Equal(0, commits);
+        world.ApplyBattleResult(occurrence, result, admittedDefinition: active.ReadDefinition());
+        Assert.Equal(1, commits);
+        Assert.Empty(world.LastBattleRewards!.GuardianForceAbilityPoints);
+        Assert.True(world.LastBattleRewards.VisitorAbilityPoints > 0);
+        Assert.Equal(source.Records[0].Experience, session.State.CharacterVitals!.Records[0].Experience);
+        Assert.Equal(source.Records[1].HitPoints, session.State.CharacterVitals!.Records[1].HitPoints);
+        Assert.Equal(seven.Progress.Characters[0].Experience + world.LastBattleRewards.CharacterExperience[0], saved.Ff7!.Progress.Characters[0].Experience);
+        Ff9Session returned = Ff9Session.Restore(resources, saved.Ff9Payload!, retainEffectGraphics: false);
+        Assert.Equal(nine.Progress.Party.Members[0].Experience + world.LastBattleRewards.CharacterExperience[1], returned.Progress.Party.Members[0].Experience);
+        Assert.Equal(visitors[1].CurrentHp, returned.Progress.Party.Members[0].Hp);
+        Assert.Throws<InvalidOperationException>(() => world.ApplyBattleResult(occurrence, result, admittedDefinition: active.ReadDefinition()));
+        Assert.Equal(1, commits);
+    }
+}

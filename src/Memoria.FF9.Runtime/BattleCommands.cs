@@ -191,9 +191,9 @@ public sealed partial class Ff9Battle
     {
         if (command.Kind == BattleActionKind.Throw)
         {
-            return _catalog.Abilities[_catalog.Commands[command.CommandId].Ability];
+            return _abilities[_catalog.Commands[command.CommandId].Ability];
         }
-        return command.PlayerOrder && !command.ReturnMagic ? _catalog.Abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
+        return command.PlayerOrder && !command.ReturnMagic ? _abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
     }
 
     private void BeginCommand(Command command)
@@ -234,7 +234,7 @@ public sealed partial class Ff9Battle
                 return;
             }
             actor.FaceOpponent();
-            if (ordinary && !command.Reaction && actor.Member?.Slot == 2 && _machine.Globals[17] != 0 && _random.Byte() < 64)
+            if (ordinary && !command.Reaction && actor.Guest == null && actor.Member?.Slot == 2 && _machine.Globals[17] != 0 && _random.Byte() < 64)
             {
                 RejectCommand(command, actor, 27);
                 return;
@@ -270,7 +270,8 @@ public sealed partial class Ff9Battle
                 return;
             }
             program = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Program : ability.Program;
-            int cost = command.ReturnMagic ? 0 : SpellCost(actor, ability);
+            BattleGuestCommand? guest = GuestCommand(command);
+            int cost = command.ReturnMagic ? 0 : guest?.Cost ?? SpellCost(actor, ability);
             command = command with { TargetMask = command.Reaction ? SelectTargets(command.TargetMask, false, false) : SelectTargets(command.TargetMask, ability) };
             if (command.TargetMask == 0)
             {
@@ -283,7 +284,13 @@ public sealed partial class Ff9Battle
                 return;
             }
 
-            if (command.Kind == BattleActionKind.Spell && !command.ReturnMagic && !PrepareSkill(actor, ability, ref command))
+            if (guest != null && !CommitGuestCommand(actor, guest, command.TargetMask))
+            {
+                RejectCommand(command, actor);
+                return;
+            }
+
+            if (guest == null && command.Kind == BattleActionKind.Spell && !command.ReturnMagic && !PrepareSkill(actor, ability, ref command))
             {
                 RejectCommand(command, actor);
                 return;
@@ -305,6 +312,10 @@ public sealed partial class Ff9Battle
                 if (!actor.Supports(SupportAbility.ReflectNull))
                 {
                     reflection = ReflectSpell(command.TargetMask, ability);
+                    if (reflection != null && guest?.Presentation is { } visual)
+                    {
+                        reflection = reflection with { Effect = visual.VisualId };
+                    }
                 }
             }
         }
@@ -602,6 +613,10 @@ public sealed partial class Ff9Battle
                         actor.UpdateHealth();
                         actor.ShowImpact(Frame, -result.Value, false, 0);
                     }
+                    else if (command.Kind == BattleActionKind.Attack && actor.Guest is { WeaponStatuses: not 0 } visitor && visitor.WeaponStatusChance > _random.Word() % 100)
+                    {
+                        weaponStatus = (uint)visitor.WeaponStatuses;
+                    }
                     else if (command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.AddStatus) && actor.Weapon!.Rate > _random.Word() % 100)
                     {
                         weaponStatus = _catalog.AddedStatuses[actor.Weapon.AddedStatus];
@@ -796,7 +811,11 @@ public sealed partial class Ff9Battle
 
     private bool Hits(BattleUnit actor, BattleUnit target)
     {
-        int hit = actor.Has(BattleCondition.Blind | BattleCondition.Confuse) ? 50 : 100;
+        int hit = actor.Guest?.Accuracy ?? 100;
+        if (actor.Has(BattleCondition.Blind | BattleCondition.Confuse))
+        {
+            hit /= 2;
+        }
         if (target.Supports(SupportAbility.Distract))
         {
             hit /= 2;

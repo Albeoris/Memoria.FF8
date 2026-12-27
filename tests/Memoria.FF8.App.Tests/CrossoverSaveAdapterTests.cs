@@ -336,14 +336,13 @@ public sealed class CrossoverSaveAdapterTests
             Assert.Equal([BattleLimitFamily.Combine, BattleLimitFamily.Duel, BattleLimitFamily.Slot], dormant.BattleLoadouts.Get(8)!.LimitFamilies!);
             Assert.Equal(document.Characters.Records[0].Weapon, dormant.Characters.Records[0].Weapon);
             PlayerSaveEntry ff7Entry = Assert.Single(store.ReadEntries(false), item => item.Slot == 1);
-            Assert.False(ff7Entry.CanLoad);
-            Assert.False(ff7Entry.CanCopy);
-            Assert.Equal(SessionGame.Ff7, ff7Entry.ActiveGame);
-            Assert.Contains("md1stin", ff7Entry.Details);
-            Assert.Contains("Cloud", ff7Entry.Details);
+            Assert.True(ff7Entry.CanLoad);
+            Assert.True(ff7Entry.CanCopy);
+            Assert.Equal(SessionGame.Ff8, ff7Entry.ActiveGame);
+            Assert.Equal(state.FieldId, store.Load(1).FieldId);
             Assert.Null(ff7Entry.DetailsSystemId);
             Assert.NotNull(ff7Entry.PlayTime);
-            Assert.Throws<InvalidDataException>(() => store.Load(1));
+            Assert.Equal(SessionGame.Ff7, CrossoverSaveAdapter.ReadEnvelope(path)!.ActiveGame);
         }
         finally
         {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -10,20 +11,30 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
     private Ff9Resources? resources;
 
     internal Ff9Resources Resources => resources ??= new Ff9Resources(root, language ?? "US");
+    internal CombinedSessionSave? Envelope { get; private set; }
     internal string SavePath => savePath;
-    internal bool ContinueSelected { get; private set; }
+    private int selection;
+    internal bool ContinueSelected => selection == 1;
+    internal bool CrossWorldSelected => selection == 2;
+    internal event Action? OpenCrossWorld;
     internal string? Notice { get; private set; }
 
     internal Ff9Session Open(string? resume, bool headless)
     {
-        return resume == null ? Ff9Session.NewGame(Resources, retainEffectGraphics: !headless) : Restore(resume, language, headless);
+        if (resume != null)
+        {
+            return Restore(resume, language, headless);
+        }
+        Envelope = null;
+        return Ff9Session.NewGame(Resources, retainEffectGraphics: !headless);
     }
 
     internal Ff9Session? UpdateTitle(InputFrame input)
     {
         if (input.MenuVertical != 0)
         {
-            ContinueSelected = !ContinueSelected;
+            int count = OpenCrossWorld == null ? 2 : 3;
+            selection = (selection + Math.Sign(input.MenuVertical) + count) % count;
             Notice = null;
         }
         if (input.Cancel)
@@ -33,6 +44,11 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         }
         if (!input.Confirm)
         {
+            return null;
+        }
+        if (CrossWorldSelected)
+        {
+            OpenCrossWorld?.Invoke();
             return null;
         }
         if (!ContinueSelected)
@@ -57,7 +73,33 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
 
     private Ff9Session Restore(string path, string? requiredLanguage, bool headless)
     {
-        byte[] saved = File.ReadAllBytes(path);
+        using FileStream file = File.OpenRead(path);
+        if (CrossoverSaveAdapter.ReadEnvelope(file) is { } envelope)
+        {
+            return RestoreCombined(envelope, headless);
+        }
+        if (file.Length > CrossWorldSession.MaximumStandaloneBytes)
+        {
+            throw new InvalidDataException("The selected save exceeds the supported size.");
+        }
+        byte[] saved = new byte[file.Length];
+        file.ReadExactly(saved);
+        Ff9Session restored = RestorePayload(saved, requiredLanguage, headless);
+        Envelope = null;
+        return restored;
+    }
+
+    internal Ff9Session RestoreCombined(CombinedSessionSave envelope, bool headless)
+    {
+        envelope.Validate();
+        byte[] payload = envelope.Ff9Payload ?? throw new InvalidDataException("This save has no FFIX continuation.");
+        Ff9Session restored = RestorePayload(payload, null, headless);
+        Envelope = envelope with { ActiveGame = SessionGame.Ff9 };
+        return restored;
+    }
+
+    private Ff9Session RestorePayload(byte[] saved, string? requiredLanguage, bool headless)
+    {
         using MemoryStream stream = new(saved, writable: false);
         string savedLanguage = requiredLanguage ?? Ff9Session.ReadSaveLanguage(stream);
         if (resources != null && resources.Language == savedLanguage)

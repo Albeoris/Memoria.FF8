@@ -90,7 +90,7 @@ internal sealed partial class PlayerSaveStore
         {
             throw new ArgumentOutOfRangeException(nameof(count));
         }
-        List<QuickSaveFile> files = FindQuickSaves();
+        List<QuickSaveFile> files = FindQuickSaves(ownedOnly: true);
         QuickSaveFile[] obsolete = count > quickSaveCount ? [] : files.Skip(count).Where(file => !IsCompletedPath(file.Path)).ToArray();
         ValidateRemoval(obsolete);
         return obsolete.Length;
@@ -102,7 +102,7 @@ internal sealed partial class PlayerSaveStore
         {
             throw new ArgumentOutOfRangeException(nameof(count));
         }
-        List<QuickSaveFile> files = FindQuickSaves();
+        List<QuickSaveFile> files = FindQuickSaves(ownedOnly: true);
         QuickSaveFile[] obsolete = count > quickSaveCount ? [] : files.Skip(count).Where(file => !IsCompletedPath(file.Path)).ToArray();
         ValidateRemoval(obsolete);
         if (obsolete.Length != confirmedRemovalCount)
@@ -246,7 +246,7 @@ internal sealed partial class PlayerSaveStore
             entries.TryRemove(target, out _);
             return;
         }
-        List<QuickSaveFile> files = FindQuickSaves();
+        List<QuickSaveFile> files = FindQuickSaves(ownedOnly: true);
         int sequence = files.Where(file => file.Slot != int.MinValue).Select(file => -file.Slot).DefaultIfEmpty(0).Max();
         if (sequence == int.MaxValue)
         {
@@ -389,15 +389,14 @@ internal sealed partial class PlayerSaveStore
             try
             {
                 CombinedSessionSave? combined = source is null ? null : CrossoverSaveAdapter.ReadEnvelope(source);
-                GameplaySaveComponentDocument? completed = null;
-                matchesWorld = Game == SessionGame.Ff7 ? combined?.ActiveGame == SessionGame.Ff7 : combined?.ActiveGame != SessionGame.Ff7 || (completed = CrossoverSaveAdapter.ReadCompletedFf8(combined)) is not null;
-                if (combined?.ActiveGame == SessionGame.Ff7 && (Game == SessionGame.Ff7 || completed is null))
+                matchesWorld = MatchesWorld(combined);
+                if (combined?.Ff7 is not null && (Game == SessionGame.Ff7 || !matchesWorld))
                 {
                     entry = ReadFf7Summary(slot, label, savedAt, savedAtUtc, combined);
                 }
                 else
                 {
-                    summary = source is null ? ReadOriginalSummary(path) : combined is null ? GameSession.ReadSummary(source) : GameplaySaveCodec.CreateSummary(completed ?? CrossoverSaveAdapter.ReadFf8(combined));
+                    summary = source is null ? ReadOriginalSummary(path) : combined is null ? GameSession.ReadSummary(source) : GameplaySaveCodec.CreateSummary(CrossoverSaveAdapter.ReadFf8(combined));
                     cacheable = summary is not null || source is null || OperatingSystem.IsWindows() || Game != SessionGame.Ff8 || loadMemoria is null;
                     GameState state = summary?.ToLocationState() ?? ReadLegacySummaryState(source, path);
                     if (state.Scene == SceneKind.Title && state.CompletedGame is null && summary?.IsCompletedGame != true)
@@ -477,7 +476,7 @@ internal sealed partial class PlayerSaveStore
         return state;
     }
 
-    private List<QuickSaveFile> FindQuickSaves(bool includeEntries = false)
+    private List<QuickSaveFile> FindQuickSaves(bool includeEntries = false, bool ownedOnly = false)
     {
         var files = new List<QuickSaveFile>();
         foreach (string folder in new[] { directory, legacyDirectory }.OfType<string>().Where(Directory.Exists))
@@ -496,7 +495,8 @@ internal sealed partial class PlayerSaveStore
                 }
             }
         }
-        IEnumerable<QuickSaveFile> selected = includeEntries ? files.Select(ReadQuickFile).OfType<QuickSaveFile>() : files.Where(file => IsCurrentWorldSave(file.Path));
+        // A combined save is loadable from another world, but retention is owned by the writing bank.
+        IEnumerable<QuickSaveFile> selected = includeEntries ? files.Select(ReadQuickFile).OfType<QuickSaveFile>() : files.Where(file => IsCurrentWorldSave(file.Path, ownedOnly));
         return selected.GroupBy(file => file.Slot).Select(group => group.First()).OrderByDescending(file => file.SavedAtUtc).ThenByDescending(file => file.Slot == int.MinValue ? 0 : -file.Slot).ToList();
     }
 

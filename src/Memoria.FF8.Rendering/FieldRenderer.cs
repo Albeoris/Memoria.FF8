@@ -39,6 +39,9 @@ public enum ModelTextureSampling
 /// <summary>Rasterizes original tiles and animated model meshes into an RGBA field framebuffer.</summary>
 public sealed partial class FieldRenderer
 {
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
+    private readonly Dictionary<int, float> characterHeights = [];
+    private static readonly PixelImage UntexturedSurface = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
     private static readonly IReadOnlyDictionary<int, Vector2> EmptyScrollOffsets = new Dictionary<int, Vector2>();
     public const int Width = 320;
     public const int Height = 240;
@@ -651,6 +654,15 @@ public sealed partial class FieldRenderer
         {
             return;
         }
+        if (AppearanceProvider is { } provider)
+        {
+            int character = provider.FieldCharacter(model.MainCharacterSourceId);
+            if (provider.HasCharacter(character))
+            {
+                DrawAppearance(actor, model, provider, character);
+                return;
+            }
+        }
         LitActorPose? preparedPose = effectiveLighting is not null ? litActorPoses.GetValueOrDefault(actor.ObjectId) : null;
         ReadOnlySpan<Vector3> pose = preparedPose is not null ? preparedPose.World : ActorPose(model, actor, ActorSpringBoneTransforms(model, actor)).Span;
         Matrix4x4 modelToField = actor.ModelToField();
@@ -702,6 +714,44 @@ public sealed partial class FieldRenderer
             if (face.Quad)
             {
                 DrawModelTriangle(projected[face.Vertices[1]], projected[face.Vertices[3]], projected[face.Vertices[2]], face.TextureCoordinates[1] * textureScale, face.TextureCoordinates[3] * textureScale, face.TextureCoordinates[2] * textureScale, texture, actor.PresentationPolygonColor ?? actor.PolygonColor!.Value, transparent, projected[face.Vertices[0]].Depth, face.VertexColors?[1], face.VertexColors?[3], face.VertexColors?[2]);
+            }
+        }
+    }
+
+    private void DrawAppearance(ActorVisual actor, FieldModel model, ICrossoverAppearance provider, int character)
+    {
+        if (!characterHeights.TryGetValue(actor.ModelId, out float height))
+        {
+            Vector3[] neutral = model.Pose(0, 0);
+            height = neutral.Max(point => point.Z) - neutral.Min(point => point.Z);
+            characterHeights.Add(actor.ModelId, height);
+        }
+        CrossoverMotion motion = actor.AnimationId switch
+        {
+            1 => CrossoverMotion.Walking,
+            2 => CrossoverMotion.Running,
+            _ => CrossoverMotion.Standing
+        };
+        CrossoverActorMesh mesh = provider.Sample(character, motion, (long)actor.AnimationFrame);
+        Matrix4x4 toField = mesh.Fit(height) * Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateRotationZ(-MathF.PI / 2) * Matrix4x4.CreateTranslation(0, 0, actor.RootTranslationZ) * actor.ModelToField();
+        foreach (CrossoverActorPart part in mesh.Parts)
+        {
+            PixelImage texture = part.Material.Texture ?? UntexturedSurface;
+            Vector2 size = new(texture.Width, texture.Height);
+            if (projected.Length < part.Positions.Length)
+            {
+                projected = new ProjectedPoint[part.Positions.Length];
+            }
+            for (int i = 0; i < part.Positions.Length; i++)
+            {
+                projected[i] = ProjectFieldWorld(Vector3.Transform(part.Positions[i], toField));
+            }
+            for (int i = 0; i < part.Indices.Length; i += 3)
+            {
+                int a = part.Indices[i];
+                int b = part.Indices[i + 1];
+                int c = part.Indices[i + 2];
+                DrawModelTriangle(projected[a], projected[b], projected[c], part.Uvs[a] * size, part.Uvs[b] * size, part.Uvs[c] * size, texture, actor.PresentationPolygonColor ?? actor.PolygonColor!.Value, actor.PrimitiveTransparencyEnabled || part.Material.Blend != TriangleBlend.Replace, projected[a].Depth, part.Color(a), part.Color(b), part.Color(c));
             }
         }
     }

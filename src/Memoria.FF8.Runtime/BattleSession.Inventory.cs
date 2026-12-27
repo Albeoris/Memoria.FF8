@@ -64,6 +64,11 @@ public sealed partial class BattleSession
         {
             int spell = command.NativeAction?.ActionId ?? command.ActionId;
             //486A10 returns FF on the last debit;485610 then skips the affinity loop.
+            if (actor.MagicPoints is not null)
+            {
+                actor.SpendMagicPoints(spell);
+                return false;
+            }
             if (command.Ability == BattleAbility.Magic && UsesBloodMagic(actor.Id))
             {
                 PayBloodMagicCost(actor);

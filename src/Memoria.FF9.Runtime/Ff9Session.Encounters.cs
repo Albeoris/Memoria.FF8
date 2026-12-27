@@ -86,6 +86,6 @@ public sealed partial class Ff9Session
         Progress.BattleOptions = options;
         Progress.BattleFlags = encounter & 0x8000;
         Progress.LastBattle = encounter & 0x7fff;
-        Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals, pattern: pattern, retainEffectGraphics: retainEffectGraphics);
+        Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals, pattern: pattern, retainEffectGraphics: retainEffectGraphics, guests: BattleGuests);
     }
 }

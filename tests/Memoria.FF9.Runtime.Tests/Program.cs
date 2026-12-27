@@ -1,10 +1,23 @@
 using Memoria.FF9.Runtime.Tests;
 
+if (args is ["--battle-guests"])
+{
+    BattleGuestTests.Run(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"));
+    return;
+}
+
+if (args is ["--party"])
+{
+    PartyTests.Run(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"));
+    Console.WriteLine("FFIX party checks passed.");
+    return;
+}
+
 string? root = args switch
 {
     [] => Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"),
     ["--synthetic"] => null,
-    _ => throw new ArgumentException("Expected no arguments or --synthetic.")
+    _ => throw new ArgumentException("Expected no arguments, --synthetic, --party or --battle-guests.")
 };
 if (string.IsNullOrWhiteSpace(root))
 {
@@ -20,6 +33,7 @@ PartyTests.Run(root);
 QuadMistTests.Run(root);
 ShopTests.Run(root);
 BattleTests.Run(root);
+BattleGuestTests.Run(root);
 BattleRuntimeTests.Run(root);
 MovementTests.Run(root);
 SessionTests.Run(root);

@@ -42,10 +42,10 @@ public sealed partial class Ff9Battle
                     return null;
                 }
 
-                return ApplyStatus(target, _catalog.AddedStatuses[ability.AddedStatus], out symbols);
+                return ApplyStatus(target, AbilityStatuses(ability), out symbols);
             }
             case 12:
-                return RemoveStatuses(target, _catalog.AddedStatuses[ability.AddedStatus]) == 0 ? null : 0;
+                return RemoveStatuses(target, AbilityStatuses(ability)) == 0 ? null : 0;
             case 13:
                 return Revive(actor, target, ability);
             case 17:
@@ -284,7 +284,7 @@ public sealed partial class Ff9Battle
                 }
                 return stolenHit;
             case 103:
-                uint status = _catalog.AddedStatuses[ability.AddedStatus];
+                uint status = AbilityStatuses(ability);
                 if (_currentCommand is { CommandId: 20, ShortSummon: false })
                 {
                     status |= (uint)BattleCondition.Protect;
@@ -508,7 +508,7 @@ public sealed partial class Ff9Battle
 
     private BattleImpactSymbol AlterStatus(BattleUnit target, BattleAttack ability)
     {
-        return AlterStatus(target, _catalog.AddedStatuses[ability.AddedStatus]);
+        return AlterStatus(target, AbilityStatuses(ability));
     }
 
     private BattleImpactSymbol AlterStatus(BattleUnit target, uint statuses)
@@ -537,8 +537,12 @@ public sealed partial class Ff9Battle
                 continue;
             }
 
-            applied = true;
             BattleCondition condition = (BattleCondition)bit;
+            if (target.Guest?.Resistances is { } resistances && resistances.TryGetValue(condition, out int chance) && _random.Byte() * 100 >> 8 < chance)
+            {
+                continue;
+            }
+            applied = true;
             if (condition is BattleCondition.Slow or BattleCondition.Haste)
             {
                 BattleCondition opposite = condition == BattleCondition.Haste ? BattleCondition.Slow : BattleCondition.Haste;

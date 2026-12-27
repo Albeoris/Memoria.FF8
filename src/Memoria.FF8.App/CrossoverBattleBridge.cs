@@ -186,7 +186,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
 
     internal static void ValidateWorldSwitchMappings(CombinedSessionSave destination, string directory)
     {
-        if (destination.Mappings.Length == 0)
+        if (destination.Ff8GuestsInFf7.Length == 0)
         {
             return;
         }
@@ -198,7 +198,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         using GameAssets origin = new(directory);
         using BattleAssets battle = new(directory);
         NativeCharacterVitals vitals = source.RestoreCharacterVitals(origin.ReadNewGameCharacterVitals());
-        foreach (int characterId in destination.Mappings.Select(mapping => mapping.AppearanceCharacter).Distinct())
+        foreach (int characterId in destination.Ff8GuestsInFf7.Select(mapping => mapping.AppearanceCharacter).Distinct())
         {
             CrossoverFf8BattleKit kit = Read(vitals, battle, characterId, source: source);
             if (kit.OpeningCombatUnavailableReason() is { } unsupported)

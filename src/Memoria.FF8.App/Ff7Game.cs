@@ -30,7 +30,6 @@ internal sealed partial class Ff7Game : GamePresentationHost
     private int updateFrames;
     private bool frameCaptured;
     private WorldTransferPresentation? worldTransfer;
-    private Texture2D? transferPixel;
 
     public Ff7Game(Ff7Installation installation, string mediaToolsDirectory, string savePath, Ff7ProjectionDepth projection, Func<int, Ff7MovieSource>? resolveMovie, LaunchOptions launchOptions, CombinedSessionSave? envelope = null, IFf7ActorAppearance? appearance = null)
     {
@@ -45,8 +44,11 @@ internal sealed partial class Ff7Game : GamePresentationHost
         this.appearance = appearance;
         initialPresentationPreferences = UiPreferences.Load(new GlobalSettingsPaths(isolatedDirectory: launchOptions.SettingsDirectory).UiPreferencesPath);
         bool maximize = !launchOptions.IsDiagnosticGraphicalHost && !launchOptions.ResolutionSpecified && !launchOptions.ControlExclusive;
-        ConfigurePresentation(initialPresentationPreferences, launchOptions, () => scene?.PresentationPreferences ?? initialPresentationPreferences, "Memoria - Final Fantasy VII", maximize, pace: !launchOptions.ControlStep);
-        InitializePlatform();
+        ConfigurePresentation(initialPresentationPreferences, launchOptions, () => scene?.PresentationPreferences ?? initialPresentationPreferences, "Memoria - Final Fantasy VII", maximize, transfer: WorldProcessHandoff.Current?.Specification.Window, pace: !launchOptions.ControlStep);
+        if (WorldProcessHandoff.Current is null)
+        {
+            InitializePlatform();
+        }
     }
 
     protected override string WindowIconResource => ApplicationWindowIcon.Meteor;
@@ -55,7 +57,8 @@ internal sealed partial class Ff7Game : GamePresentationHost
     protected override void LoadGameContent()
     {
         batch = GraphicsHostReadiness.Initialize(() => new SpriteBatch(GraphicsDevice));
-        scene = new Ff7Scene(GraphicsDevice, installation, mediaToolsDirectory, projection, resolveMovie, initialEnvelope, appearance, launchOptions.AudioEnabled, audioOutput, launchOptions.SettingsDirectory);
+        scene = new Ff7Scene(GraphicsDevice, installation, mediaToolsDirectory, projection, resolveMovie, initialEnvelope, appearance, launchOptions.AudioEnabled, audioOutput, launchOptions.SettingsDirectory, appearanceOptions: launchOptions);
+        scene.Ff9GameDirectory = launchOptions.Ff9GameDirectory;
         scene.ConfigureEnemyIntegrationMods(launchOptions.ModsDirectory, launchOptions.ModLocations);
         scene.InitializeTitleLanguages();
         scene.OpenOriginGameplayResources = difficulty => new(launchOptions.GameDirectory, modsDirectory: launchOptions.ModsDirectory, resourceLanguage: launchOptions.ResourceLanguage, modelSourceDirectory: launchOptions.ModelSourceDirectory, modLocations: launchOptions.ModLocations, startupDifficulty: difficulty, waitForStartupCapture: false);
@@ -79,7 +82,10 @@ internal sealed partial class Ff7Game : GamePresentationHost
         scene.ConfigureAutoPlayCheckpoint(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(savePath))!, "autoplay", "ff7", "current.ffsave"));
         InitializeUpdateHandoff();
         InitializePlayerSaves();
-        scene.CheckWorldSwitchInstallation = () => GameInstallationCheck.RequireFf8(launchOptions, "Switching worlds requires Final Fantasy VIII.");
+        if (!CrossWorldSession.Installed(launchOptions, SessionGame.Ff9))
+        {
+            scene.CheckWorldSwitchInstallation = () => GameInstallationCheck.RequireFf8(launchOptions, "Switching worlds requires Final Fantasy VIII.");
+        }
         scene.WorldSwitchRequested += OpenWorldSwitchMapping;
         if (launchOptions.Ff7StartNewGame)
         {
@@ -92,6 +98,12 @@ internal sealed partial class Ff7Game : GamePresentationHost
         else if (initialEnvelope is null && Ff7OpeningSequence.ShouldPlay(launchOptions))
         {
             scene.BeginOpeningCredits();
+        }
+        if (WorldProcessHandoff.Current is { } incoming)
+        {
+            scene.PrepareMappedCombatForSwitch();
+            worldTransfer = new WorldTransferPresentation(incoming, true, DisposePlatform, InitializePlatform, RevealTransferWindow, Exit, !windowMode!.SupportsHiddenPresentation);
+            scene.SetFocusPaused(true);
         }
         if (launchOptions.ControlDirectory is string controlDirectory)
         {
@@ -114,6 +126,8 @@ internal sealed partial class Ff7Game : GamePresentationHost
         }, Exit);
         scene.SetFocusPaused(true);
     }
+
+    protected override bool CanPresentFrame => worldTransfer?.CanDraw ?? true;
 
     protected override void OnDeactivated(object sender, EventArgs args)
     {
@@ -139,8 +153,16 @@ internal sealed partial class Ff7Game : GamePresentationHost
             try
             {
                 worldTransfer.Update(gameTime.ElapsedGameTime);
+                if (worldTransfer.Complete)
+                {
+                    worldTransfer.Dispose();
+                    worldTransfer = null;
+                    scene.SetFocusPaused(PauseForWindowFocus);
+                    keyboard.SuppressHeldUiInput();
+                    ResetElapsedTime();
+                }
             }
-            catch (Exception failure) when (!worldTransfer.Committed && failure is IOException or InvalidOperationException or OperationCanceledException)
+            catch (Exception failure) when (worldTransfer is { Committed: false } && WorldProcessHandoff.Current is null && failure is IOException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
                 worldTransfer.Dispose();
                 worldTransfer = null;
@@ -159,7 +181,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
             scene.ToggleWindowMode();
         }
         scene.SetFocusPaused(mappingMenu is not null || saveMenu.IsOpen || updateSave.Paused || PauseForWindowFocus);
-        if (!updateSave.Paused && !launchOptions.ControlStep)
+        if (!updateSave.Paused && (!launchOptions.ControlStep || mappingMenu != null))
         {
             GamePadState pad = physicalInput.ReadController();
             keyboard.ControllerPresentation = controller!.Presentation;
@@ -203,15 +225,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
     protected override void Draw(GameTime gameTime)
     {
         DrawGameFrame(gameTime);
-        if (worldTransfer is not null)
-        {
-            if (transferPixel is null)
-            {
-                transferPixel = new Texture2D(GraphicsDevice, 1, 1);
-                transferPixel.SetData([Color.White]);
-            }
-            worldTransfer.Draw(batch, transferPixel, GraphicsDevice.Viewport.Bounds);
-        }
+        worldTransfer?.Draw(batch, GraphicsDevice.Viewport.Bounds);
     }
 
     private void DrawGameFrame(GameTime gameTime)
@@ -240,7 +254,6 @@ internal sealed partial class Ff7Game : GamePresentationHost
     {
         DisposePlatform();
         worldTransfer?.Dispose();
-        transferPixel?.Dispose();
         controllerFeedback?.Stop();
         controller?.Dispose();
         mappingMenu?.Dispose();

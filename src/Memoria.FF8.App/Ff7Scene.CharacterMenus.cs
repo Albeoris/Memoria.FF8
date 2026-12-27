@@ -142,8 +142,9 @@ internal sealed partial class Ff7Scene
 
     private bool ConflictsWithActiveGuest(int reserve)
     {
-        CharacterAppearanceMapping? mapping = envelope.Mappings.SingleOrDefault(candidate => candidate.StoryCharacter == reserve);
-        return mapping is not null && envelope.Ff8Payload is { Length: > 0 } && envelope.Mappings.Any(candidate => candidate.StoryCharacter != selectedNativeMenuCharacter && Session!.Progress.Party.Contains(candidate.StoryCharacter) && candidate.AppearanceCharacter == mapping.AppearanceCharacter);
+        CharacterAppearanceMapping[] mappings = envelope.MappingsFor(SessionGame.Ff7);
+        CharacterAppearanceMapping? mapping = mappings.SingleOrDefault(candidate => candidate.StoryCharacter == reserve);
+        return mapping is not null && envelope.HasWorld(mapping.AppearanceGame) && mappings.Any(candidate => candidate.StoryCharacter != selectedNativeMenuCharacter && Session!.Progress.Party.Contains(candidate.StoryCharacter) && candidate.AppearanceGame == mapping.AppearanceGame && candidate.AppearanceCharacter == mapping.AppearanceCharacter);
     }
 
     private static int NativeMenuCharacterId(string id) => int.Parse(id.AsSpan(NativeMenuCharacterPrefix.Length), CultureInfo.InvariantCulture);

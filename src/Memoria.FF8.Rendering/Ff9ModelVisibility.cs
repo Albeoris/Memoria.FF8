@@ -1,5 +1,6 @@
 using System.Globalization;
 using Memoria.FF9.Runtime;
+using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Rendering;
 
@@ -41,6 +42,30 @@ internal static class Ff9ModelVisibility
     internal static bool BattleVisible(string path, bool? shortHair, bool battleEquipment = true)
     {
         return VariantVisible(Root(path), true, shortHair, battleEquipment);
+    }
+
+    internal static bool ActorVisible(UnityModel model, int index, bool field, bool? shortHair, bool battleEquipment, int hiddenMeshes = 0)
+    {
+        return VariantVisible(Root(model.Nodes[index].Path), !field, shortHair, battleEquipment) && GroupVisible(model, index, hiddenMeshes);
+    }
+
+    internal static bool GroupVisible(UnityModel model, int index, int hiddenMeshes)
+    {
+        while (index >= 0)
+        {
+            UnityModelNode node = model.Nodes[index];
+            if (!node.Active)
+            {
+                return false;
+            }
+            int mesh = MeshIndex(node.Name);
+            if (mesh is >= 0 and < 32 && (hiddenMeshes & (1 << mesh)) != 0)
+            {
+                return false;
+            }
+            index = node.ParentIndex;
+        }
+        return true;
     }
 
     private static bool VariantVisible(ReadOnlySpan<char> root, bool battle, bool? shortHair, bool battleEquipment)

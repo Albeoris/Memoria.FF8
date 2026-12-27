@@ -4,7 +4,7 @@ using Memoria.FF9.Resources;
 namespace Memoria.FF9.Runtime;
 
 [Flags]
-internal enum BattleCondition : uint
+public enum BattleCondition : uint
 {
     Petrify = 1,
     Venom = 1 << 1,
@@ -66,13 +66,16 @@ public sealed partial class BattleUnit
     private readonly uint innateImmunity;
     private bool statusesReset;
 
-    internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge)
+    internal BattleUnit(int slot, int position, PartyMember member, PartyCatalog catalog, bool backAttack, bool gauge, BattleGuest? guest = null)
     {
         Slot = slot;
         MasterSlot = slot;
         Position = position;
         Member = member;
+        Guest = guest;
         (innatePermanent, innateImmunity) = SupportStatuses();
+        innatePermanent |= (uint)(guest?.Permanent ?? 0);
+        innateImmunity |= (uint)(guest?.Immune ?? 0);
         clearOnDeath = catalog.Statuses[8].Clear;
         Row = backAttack ? member.Row ^ 1 : member.Row;
         Heading = backAttack ? 0 : 180;
@@ -89,8 +92,8 @@ public sealed partial class BattleUnit
         }
         GaugeEnabled = gauge;
         Trance = gauge ? member.Trance : 0;
-        Elements = new BattleElementDefense(0, 0, 0, 0);
-        foreach (int item in member.Equipment.Where(item => item != byte.MaxValue))
+        Elements = guest?.Elements ?? new BattleElementDefense(0, 0, 0, 0);
+        foreach (int item in member.Equipment.Where(item => guest == null && item != byte.MaxValue))
         {
             ItemBonus bonus = catalog.Bonuses[catalog.Items[item].Bonus];
             Elements = new BattleElementDefense((byte)(Elements.Immune | bonus.Elements.Immune), (byte)(Elements.Absorb | bonus.Elements.Absorb), (byte)(Elements.Half | bonus.Elements.Half), (byte)(Elements.Weak | bonus.Elements.Weak));
@@ -111,6 +114,10 @@ public sealed partial class BattleUnit
         }
 
         Weapon = catalog.Weapons[member.Equipment[0]];
+        if (guest != null)
+        {
+            Weapon = Weapon with { Category = guest.LongRange ? 0 : 1, Program = 1, Power = member.Attack, Element = guest.WeaponElements, AddedStatus = 0, Rate = 0 };
+        }
         UpdateHealth();
         StartsPaused = MotionPaused;
     }
@@ -154,6 +161,8 @@ public sealed partial class BattleUnit
     internal void FaceOpponent() => Heading = IsPlayer ? 180 : 0;
     public int Mask => 1 << Slot;
     public PartyMember? Member { get; }
+    public BattleGuest? Guest { get; }
+    internal BattleCondition? GuestExitStatus { get; private set; }
     public BattleMonster? Monster { get; }
     public ItemWeapon? Weapon { get; }
     public bool IsPlayer => Member != null;
@@ -315,6 +324,10 @@ public sealed partial class BattleUnit
 
     internal void PrepareVictory()
     {
+        if (Guest != null)
+        {
+            GuestExitStatus = (BattleCondition)Status;
+        }
         // Keep the persistent ailments, KO, critical HP, trance and any permanent effects.
         const uint temporary = 0xbfffbc00;
         Status &= ~temporary | PermanentStatuses;

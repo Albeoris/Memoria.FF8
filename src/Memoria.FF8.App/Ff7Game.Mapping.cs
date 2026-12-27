@@ -5,39 +5,19 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Game
 {
-    private CrossoverMappingMenu? mappingMenu;
+    private CrossWorldMenu? mappingMenu;
 
     private void OpenWorldSwitchMapping(CombinedSessionSave saved)
     {
-        if (mappingMenu is not null)
+        if (mappingMenu != null)
         {
             return;
         }
-        CrossoverMappingMenu menu;
-        try
+        mappingMenu = new CrossWorldMenu(GraphicsDevice, launchOptions, saved, physicalInput.ReadMouse(), target =>
         {
-            menu = scene.CreateMappingMenu(launchOptions.GameDirectory, physicalInput.ReadKeyboard(), physicalInput.ReadMouse());
-        }
-        catch (Exception exception) when (GameInstallationCheck.IsInstallationError(exception))
-        {
-            scene.ShowNotice($"Cannot open Final Fantasy VIII. {exception.Message}", 8);
-            return;
-        }
-        menu.Confirmed += mappings =>
-        {
-            try
-            {
-                CombinedSessionSave target = CrossoverSaveAdapter.PrepareFf8WorldSwitch(CrossoverSaveAdapter.WithMappings(saved, mappings), scene.CanSave);
-                RequestCrossover(target, openFf8Title: target.ActiveGame == SessionGame.Ff7);
-                CloseWorldSwitchMapping();
-            }
-            catch (Exception failure) when (failure is IOException or InvalidDataException or InvalidOperationException or NotSupportedException)
-            {
-                menu.SetNotice(failure.Message);
-            }
-        };
-        menu.Cancelled += CloseWorldSwitchMapping;
-        mappingMenu = menu;
+            RequestCrossover(target, false);
+            CloseWorldSwitchMapping();
+        }, CloseWorldSwitchMapping, scene.IsTitle);
         scene.SetFocusPaused(true);
         keyboard.SuppressHeldUiInput();
     }

@@ -54,6 +54,10 @@ public sealed partial class Ff7BattleSession
 
     public IReadOnlyList<Ff7NativeBattleCommandGrant> NativeCommandGrants(int slot)
     {
+        if (IsVisitor(slot))
+        {
+            return [];
+        }
         if ((uint)slot >= nativeCommandLoadouts.Length || characters[slot] is not { } character)
         {
             throw new ArgumentOutOfRangeException(nameof(slot));
@@ -64,6 +68,10 @@ public sealed partial class Ff7BattleSession
 
     private IReadOnlyList<Ff7BattleSpell> NativeBattleSpells(int slot)
     {
+        if (visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor))
+        {
+            return visitor.Spells;
+        }
         NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
         return loadout.Spells ??= Ff7NativeBattleSpells.Read(characters[slot]!, kernel);
     }
@@ -238,7 +246,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleActorState actor = Actor(slot);
         Ff7BattlePlayerStats stats = party[slot]!.Value;
         List<Ff7BattleCommandOption> commands = [];
-        if ((actor.Actor.Statuses & Ff7NativeBattleStatuses.Frog) == 0 && Ff7NativeBattleLimits.IsReady(actor.LimitGauge) && limits.Count != 0)
+        if (!IsVisitor(slot) && (actor.Actor.Statuses & Ff7NativeBattleStatuses.Frog) == 0 && Ff7NativeBattleLimits.IsReady(actor.LimitGauge) && limits.Count != 0)
         {
             foreach (byte limit in Ff7NativeBattleLimits.ReadLearnedIds(characters[slot]!, kernel))
             {
@@ -250,7 +258,7 @@ public sealed partial class Ff7BattleSession
         }
         if (commands.Count == 0)
         {
-            if ((actor.Actor.Statuses & Ff7NativeBattleStatuses.Frog) == 0 && ResidentPlayerStats(slot) is not null && Ff7NativeBattleCommandGrants.ReadAttackReplacement(characters[slot]!, kernel) is { } replacement)
+            if (!IsVisitor(slot) && (actor.Actor.Statuses & Ff7NativeBattleStatuses.Frog) == 0 && ResidentPlayerStats(slot) is not null && Ff7NativeBattleCommandGrants.ReadAttackReplacement(characters[slot]!, kernel) is { } replacement)
             {
                 byte flags = WeaponTargetFlags(replacement, stats);
                 commands.Add(Option(replacement, 0, flags) with { AllTargets = (flags & 0x14) == 0x14 });
@@ -434,7 +442,19 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
             Ff7BattleCommandOption entry = Ff7NativeBattleAll.SupportsMegaAllGrouping(option.Command) ? option with { GroupUses = GroupUses(actor, option.Command) } : option;
+            if (option.Command == Ff7BattleCommand.Magic && visitors.TryGetValue(slot, out Ff7BattleVisitor? caster))
+            {
+                entry = entry with { DisplayName = caster.SpellNames.GetValueOrDefault(checked((byte)option.Argument)) };
+            }
             menu.Add(id == (byte)option.Command ? entry : entry with { Category = commandResources?.Name(id) });
+        }
+        if (!autoPlay && visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor))
+        {
+            for (int index = 0; index < visitor.Unavailable.Count; index++)
+            {
+                string name = visitor.Unavailable[index];
+                menu.Add(new(Ff7BattleCommand.Magic, checked((ushort)(ushort.MaxValue - index)), 0, true, false) { DisplayName = name, UnsupportedReason = $"{name} has no compatible FFVII battle operation." });
+            }
         }
         return menu.ToArray();
 
@@ -1631,7 +1651,7 @@ public sealed partial class Ff7BattleSession
         Ff7CharacterState[] updated = (Ff7CharacterState[])progress.Characters.Clone();
         foreach (Ff7BattleActorState actor in state.Actors)
         {
-            if (actor.Actor.Slot >= 3)
+            if (actor.Actor.Slot >= 3 || IsVisitor(actor.Actor.Slot))
             {
                 continue;
             }
@@ -1678,7 +1698,7 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidOperationException("Only a completed FFVII victory has rewards.");
         }
-        int[] guestStoryCharacters = state.GetGuestSlotStates().Select(guest => guest.Binding.StoryCharacter).ToArray();
+        int[] guestStoryCharacters = [.. state.GetGuestSlotStates().Select(guest => guest.Binding.StoryCharacter), .. visitors.Values.Select(visitor => visitor.StoryCharacter)];
         Ff7BattleRng candidate = new(kernel[2].Data.Span, random.Capture());
         bool completed = progress.CompletedBattles.Any(receipt => receipt.FieldGeneration == fieldGeneration && receipt.RequestId == RequestId);
         Ff7Progress resultProgress = completed ? progress : PublishEnemySkills(PublishVitals(progress));

@@ -9,7 +9,7 @@ public sealed partial class GameProgress
 
 public sealed partial class Ff9Battle
 {
-    private BattleUnit? PhoenixCaster => Units.FirstOrDefault(unit => unit.Active && unit.Member?.SerialId is 10 or 11);
+    private BattleUnit? PhoenixCaster => Units.FirstOrDefault(unit => unit.Active && unit.Guest == null && unit.Member?.SerialId is 10 or 11);
 
     private bool LastPhoenixActive => PhoenixCaster is { } actor &&
         (_currentCommand is { CommandId: 58 } || _commands.Any(command => command.CommandId == 58 && command.Slot == actor.Slot));

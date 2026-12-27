@@ -122,7 +122,7 @@ internal sealed partial class Ff7Game
     private void LoadPlayerSlot(int slot)
     {
         CombinedSessionSave saved = playerSaves.LoadFf7(slot);
-        RestoreStandalone(scene.RetainDormantWorld(saved));
+        RestoreStandalone(saved);
     }
 
     private bool EnsureOriginalPlayerSaveBank(int bank)
@@ -206,7 +206,7 @@ internal sealed partial class Ff7Scene
 {
     internal CombinedSessionSave RetainDormantWorld(CombinedSessionSave saved)
     {
-        if (saved.Ff8Payload is { Length: > 0 } || !suspendedGuests.HasPayload)
+        if (saved.Ff8Payload is { Length: > 0 } || saved.Ff9Payload != null || !suspendedGuests.HasPayload)
         {
             return saved;
         }

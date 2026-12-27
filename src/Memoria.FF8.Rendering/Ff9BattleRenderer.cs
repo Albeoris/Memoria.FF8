@@ -195,11 +195,7 @@ public sealed partial class Ff9BattleRenderer(Ff9Resources resources, Func<ITria
         TriangleMaterial material = textures.Bind(part, state.Material, repeat);
         ReadOnlySpan<CameraSpaceVertex> vertices = cameraMesh.Transform(part.Vertices, part.Uvs, camera, tint, Vector2.One, uvOffset);
 
-        int[] indices = part.Indices;
-        for (int i = 0; i < indices.Length; i += 3)
-        {
-            CameraSpaceTriangleSubmission.Draw(renderer, vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]], view.Width, view.Height, view.Focal, material, cull: state.Cull, clockwiseFront: true, affine: affine);
-        }
+        CameraSpaceMesh.Draw(renderer, vertices, part.Indices, view.Width, view.Height, view.Focal, material, state.Cull, affine);
     }
 
     internal readonly record struct View(int Width, int Height, float Near, float Focal, Matrix4x4 Camera)

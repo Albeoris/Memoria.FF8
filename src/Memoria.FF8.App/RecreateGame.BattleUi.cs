@@ -364,6 +364,7 @@ internal sealed partial class RecreateGame
             BeginDiagnosticBattleSoundPreparation(active);
             battleHudBindingSource = null;
             battleScene = preparedScene ?? new BattleScenePresentation(world is { } currentWorld && ReferenceEquals(currentWorld.Battle, active) ? currentWorld.BattleResources : PresentationBattleResources, active.ReadDefinition());
+            battleScene.AppearanceProvider = crossWorldAppearance;
             if (preparedScene is null && recordedBattle is null)
             {
                 BeginDirectBattleTexturePreparation(active, battleScene, world is { } textureWorld && ReferenceEquals(textureWorld.Battle, active) ? textureWorld.BattleResources : PresentationBattleResources);

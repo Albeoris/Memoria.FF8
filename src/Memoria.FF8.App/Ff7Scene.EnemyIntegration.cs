@@ -20,7 +20,7 @@ internal sealed partial class Ff7Scene
     private ModDirectories? enemyIntegrationModLocations;
     private Ff7EnemyExtensionCatalog enemyExtensionCatalog = Ff7EnemyExtensionCatalog.Empty;
     private Ff7GuestBalance? guestBalance;
-    private bool RequiresGuestBalance => MixedCombatEnabled || suspendedGuests.HasPayload && envelope.Mappings.Length != 0;
+    private bool RequiresGuestBalance => MixedCombatEnabled || suspendedGuests.HasPayload && envelope.Ff8GuestsInFf7.Length != 0;
 
     internal void ConfigureEnemyIntegrationMods(string? modsDirectory, ModDirectories? modLocations)
     {
@@ -123,7 +123,7 @@ internal sealed partial class Ff7Scene
     private IReadOnlyList<int> ReadEnemyIntegrationPartyLevels()
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("Enemy levels require an active FFVII party.");
-        Dictionary<int, int> guests = mixedFieldVitals?.ReadAll().ToDictionary(guest => guest.StoryCharacter, guest => guest.Level) ?? [];
+        Dictionary<int, int> guests = Session?.GuestFieldVitals?.ReadAll().ToDictionary(guest => guest.StoryCharacter, guest => guest.Level) ?? [];
         return session.Progress.Party.Where(id => id != 255).Select(id => guests.TryGetValue(id, out int level) ? level : session.Progress.Characters.Single(character => character.Id == Ff7NativeCharacterIdentity.RecordId(id)).Level).ToArray();
     }
 

@@ -7,6 +7,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
+    internal ICrossoverAppearance? AppearanceProvider { get; set; }
     private readonly FieldActorPoses poses = new();
     private readonly List<(int Id, FieldActorPose Pose, FieldActorLight Light)> shadows = [];
     private readonly UnitySkinCache skins = new();
@@ -58,8 +59,34 @@ public sealed partial class Ff9FieldRenderer
             {
                 color *= new Vector4(0.25f, 0.25f, 0.25f, 1);
             }
-            textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
             float depthOffset = !masked && blend < 0 ? resources.FieldActors.DepthOffset(state.Map, id) : 0;
+            Vector4 mirrorTint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? ActorTint(new Vector3((byte)mirror.A, (byte)mirror.B, (byte)mirror.C)) : Vector4.One;
+            if (AppearanceProvider is { } provider)
+            {
+                int slot = resources.Catalog.Geometry.FieldPartySlot(actor.Model, resources.Party);
+                if (provider.HasCharacter(slot))
+                {
+                    if (actor.HiddenMeshes.Count == 0 || pose.Model.Nodes.Any(node => Ff9ModelVisibility.FieldVisible(node.Path, actor) && Ff9ModelVisibility.MeshIndex(node.Name) >= 0))
+                    {
+                        CrossoverMotion motion = !moving.Contains(id) ? CrossoverMotion.Standing : actor.Speed >= 60 ? CrossoverMotion.Running : CrossoverMotion.Walking;
+                        CrossoverActorMesh mesh = provider.Sample(slot, motion, state.Frame);
+                        Matrix4x4 scale = mesh.Fit(CrossoverUnityActor.HostHeight(pose.Model));
+                        foreach (CrossoverActorPart part in mesh.Parts)
+                        {
+                            if (drawActor)
+                            {
+                                DrawPart(part, scale * pose.World, color, pass, slice, depthOffset);
+                            }
+                            if (reflection is { } reflectedWorld)
+                            {
+                                DrawPart(part, scale * reflectedWorld, mirrorTint, passes.Actor[0], null, 0);
+                            }
+                        }
+                    }
+                    continue;
+                }
+            }
+            textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
             // Field space already reflects X. An odd number of negative
             // model axes cancels that reflection and reverses the winding.
             bool reflected = pose.World.GetDeterminant() > 0;
@@ -80,10 +107,15 @@ public sealed partial class Ff9FieldRenderer
                 }
                 if (reflection is { } mirrored)
                 {
-                    Vector4 tint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? ActorTint(new Vector3((byte)mirror.A, (byte)mirror.B, (byte)mirror.C)) : Vector4.One;
                     TriangleMaterial mirrorMaterial = passes.Actor[0].Material with { Texture = material.Texture, Sampler = material.Sampler, ClipRectangle = view.Clip };
-                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, mirrored, tint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
+                    DrawMesh(target, view, scene.DepthShift, part.Vertices, part.Uvs, part.Indices, mirrored, mirrorTint, mirrorMaterial, passes.Actor[0].Cull, reflected: true);
                 }
+            }
+
+            void DrawPart(CrossoverActorPart part, Matrix4x4 world, Vector4 tint, UnityRenderState renderState, float? cut, float offset)
+            {
+                TriangleMaterial material = renderState.Material with { Texture = part.Material.Texture, Sampler = part.Material.Sampler, ClipRectangle = view.Clip };
+                DrawMesh(target, view, scene.DepthShift, part.Positions, part.Uvs, part.Indices, world, tint, material, false, cut, depthOffset: offset, colors: part.Colors);
             }
         }
     }
@@ -96,7 +128,7 @@ public sealed partial class Ff9FieldRenderer
         return poses.Resolve(resources, loaded!, state, id, state.Frame, moving);
     }
 
-    private void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, bool cull, float? slice = null, bool reflected = false, float depthOffset = 0)
+    private void DrawMesh(ITriangleRenderer target, View view, int depthShift, Vector3[] points, Vector2[] uvs, int[] indices, Matrix4x4 world, Vector4 color, TriangleMaterial material, bool cull, float? slice = null, bool reflected = false, float depthOffset = 0, Vector4[]? colors = null)
     {
         if (points.Length != uvs.Length)
         {
@@ -125,7 +157,7 @@ public sealed partial class Ff9FieldRenderer
             Vector2 screen = principal + new Vector2(position.X, position.Y) * (focal / position.Z);
             float orderingDepth = MathF.ScaleB(position.Z, -depthShift) + view.Camera.DepthOffset + depthOffset;
             float y = slice.HasValue ? Vector3.Transform(points[i], world).Y : 0;
-            fieldVertices[i] = new FieldVertex(screen, Depth(orderingDepth), uvs[i], y);
+            fieldVertices[i] = new FieldVertex(screen, Depth(orderingDepth), uvs[i], y) { Tint = colors?[i] ?? Vector4.One };
         }
 
         Span<FieldVertex> sliced = stackalloc FieldVertex[4];

@@ -10,6 +10,7 @@ internal static class Ff7AppearanceSelection
 {
     internal static IFf7ActorAppearance? Create(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets? assets)
     {
+        mappings = Array.FindAll(mappings, mapping => mapping.StoryGame == SessionGame.Ff7 && mapping.AppearanceGame == SessionGame.Ff8);
         if (mappings.Length == 0)
         {
             return null;

@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -3711,7 +3711,8 @@ static void InvalidEnvelope()
     Throws<InvalidDataException>(() => CombinedSessionCodec.Read(new MemoryStream(corrupt)));
     Throws<NotSupportedException>(() => (source with { Mappings = [new(SessionGame.Ff7, 9, SessionGame.Ff8, 0, "fixture")] }).Validate());
     Throws<NotSupportedException>(() => (source with { Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 11, "fixture")] }).Validate());
-    Throws<NotSupportedException>(() => (source with { Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff7, 0, "fixture")] }).Validate());
+    (source with { Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff7, 0, "fixture")] }).Validate();
+    Throws<NotSupportedException>(() => (source with { Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff8, 0, "fixture")] }).Validate());
     Throws<NotSupportedException>(() => (source with { Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, "fixture"), new(SessionGame.Ff7, 0, SessionGame.Ff8, 1, "fixture")] }).Validate());
 }
 

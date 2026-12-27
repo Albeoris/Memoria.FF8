@@ -685,6 +685,8 @@ internal sealed partial class LauncherWindow : Window
             Ff9Launch? ff9 = null;
             if (game == LauncherGame.Ff9)
             {
+                ff8Directory = await ResolveFf8ForCrossoverAsync();
+                launchLanguage = ff8Directory is null ? null : SelectedResourceLanguage;
                 string? resumePath = continueFf9.IsChecked == true ? ApplicationPaths.Current.Ff9QuickSave : null;
                 string newGameLanguage = SelectedFf9Language;
                 try
@@ -716,9 +718,9 @@ internal sealed partial class LauncherWindow : Window
             {
                 if (ff9 is not null)
                 {
-                    return GameInstallationSelection.CreateFf9StartInfo(AppContext.BaseDirectory, ff9, mediaDirectory, requestedGraphicsBackend, redirectOutput: !detached);
+                    return GameInstallationSelection.CreateFf9StartInfo(AppContext.BaseDirectory, ff9, mediaDirectory, requestedGraphicsBackend, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7ResourceLanguage: effectiveFf7ResourceLanguage, ff8GameDirectory: ff8Directory, resourceLanguage: launchLanguage);
                 }
-                return GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, ff8Directory, localOnly, mediaDirectory, requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: game == LauncherGame.Ff7, openModManager: openModManager, ff7ResourceLanguage: effectiveFf7ResourceLanguage);
+                return GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, ff8Directory, localOnly, mediaDirectory, requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: game == LauncherGame.Ff7, openModManager: openModManager, ff7ResourceLanguage: effectiveFf7ResourceLanguage, ff9GameDirectory: SelectedFf9Directory, ff9ResourceLanguage: SelectedFf9Language);
             }
 
             ProcessStartInfo start = StartInfo(detached: false);

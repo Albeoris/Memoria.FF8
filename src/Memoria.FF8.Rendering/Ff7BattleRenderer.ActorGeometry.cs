@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -52,12 +53,22 @@ public sealed partial class Ff7BattleRenderer
             BoneParents = LoadActor(actor.ModelPrefix).Data.Bones.Select(bone => bone.Parent).ToImmutableArray(),
             BoneTransforms = boneTransforms
         };
-        return pose with { DeferredMesh = new(() => CaptureActorMesh(actor, pose, parts)) };
+        return pose with { DeferredMesh = new(() => CaptureActorMesh(modelTextures, actor.ModelModifiers, pose, parts)) };
     }
 
     private readonly record struct ActorPartPose(PcPolygonModel Model, IReadOnlyList<PcTexture> Textures, Matrix4x4 Transform);
 
-    private Ff7BattleActorGeometry CaptureActorMesh(Ff7BattleActorVisual actor, Ff7BattleActorGeometry pose, List<ActorPartPose> parts)
+    internal static Ff7BattleActorGeometry CaptureFieldGeometry(Ff7FieldModelResources model, Ff7FieldPose pose, Ff7ModelTextureCache textures)
+    {
+        List<ActorPartPose> parts = [];
+        foreach (Ff7BoneGeometry part in model.Geometry)
+        {
+            parts.Add(new(part.Polygon, part.Textures, pose.Bones[part.BoneIndex]));
+        }
+        return CaptureActorMesh(textures, null, new([], []), parts);
+    }
+
+    private static Ff7BattleActorGeometry CaptureActorMesh(Ff7ModelTextureCache modelTextures, Ff7BattleActorModelModifiers? modifiers, Ff7BattleActorGeometry pose, List<ActorPartPose> parts)
     {
         ImmutableArray<Ff7BattleActorFace>.Builder faces = ImmutableArray.CreateBuilder<Ff7BattleActorFace>();
         ImmutableArray<Vector3>.Builder vertices = ImmutableArray.CreateBuilder<Vector3>();
@@ -89,7 +100,7 @@ public sealed partial class Ff7BattleRenderer
                     {
                         throw new InvalidDataException("The posed host polygon references an absent texture.");
                     }
-                    image = BattleModelTexture(textures[group.TextureNumber], group.TextureNumber, actor.ModelModifiers?.TexturePalette);
+                    image = modelTextures.Get(textures[group.TextureNumber], group.TextureNumber, modifiers?.TexturePalette);
                 }
                 NativeBattleForeignRenderMaterial surfaceMaterial = new(new(image, materialState.Blend, materialState.DepthTest ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always, materialState.DepthWrite, materialState.AlphaReference, materialState.Sampler) { PreserveTargetAlpha = false, TextureSelectsAlpha = false }, materialState.Cull);
                 for (int polygonIndex = group.PolygonStart; polygonIndex < group.PolygonStart + group.PolygonCount; polygonIndex++)
@@ -114,7 +125,7 @@ public sealed partial class Ff7BattleRenderer
                     }
                     return checked(vertexStart + index);
                 }
-                Vector2 Uv(int local) => image is null ? default : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], actor.ModelModifiers?.NativeUvOffset);
+                Vector2 Uv(int local) => image is null ? default : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], modifiers?.NativeUvOffset);
                 Vector4 Color(int local)
                 {
                     int vertex = group.VertexStart + local;

@@ -20,7 +20,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private const int ClosePhase = 8;
     private const int NormalAtbRate = 10;
 
-    public string CharacterName(PartyMember member) => _progress.CharacterName(Resources.Assets, member);
+    public string CharacterName(PartyMember member) => _guests.GetValueOrDefault(member.Slot)?.Name ?? _progress.CharacterName(Resources.Assets, member);
 
     private readonly GameProgress _progress;
     private readonly PartyCatalog _catalog;
@@ -52,18 +52,20 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     internal bool RetainEffectGraphics { get; }
 
-    public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1, bool retainEffectGraphics = true)
-        : this(resources, progress, catalog, globals, seed, pattern, null, retainEffectGraphics)
+    public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1, bool retainEffectGraphics = true, IBattleGuestProvider? guests = null)
+        : this(resources, progress, catalog, globals, seed, pattern, null, retainEffectGraphics, guests)
     {
     }
 
-    private Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed, int pattern, Snapshot? saved, bool retainEffectGraphics)
+    private Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed, int pattern, Snapshot? saved, bool retainEffectGraphics, IBattleGuestProvider? guests = null)
     {
         RetainEffectGraphics = retainEffectGraphics;
         Resources = resources;
         Rig = new Ff9BattleEffectRig(resources.Assets);
         _progress = progress;
         _catalog = catalog;
+        _guestProvider = guests;
+        _abilities = BindGuestAbilities(guests);
         _program = EventProgram.Parse(resources.Script);
         _random = progress.Random;
         if (seed is int initial)
@@ -118,9 +120,11 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 throw new InvalidDataException($"Missing party member {member}.");
             }
 
-            PartyMember player = progress.Party.Members[member];
-            bool gauge = globals[16] != 0 && (player.Category & 16) == 0 && (player.Slot != 2 || globals[17] == 0);
-            _slots[nextSlot] = new BattleUnit(nextSlot, i, player, catalog, ambush, gauge);
+            PartyMember story = progress.Party.Members[member];
+            BattleGuest? guest = _guests.GetValueOrDefault(member);
+            PartyMember player = guest?.Enter(story) ?? story;
+            bool gauge = guest == null && globals[16] != 0 && (player.Category & 16) == 0 && (player.Slot != 2 || globals[17] == 0);
+            _slots[nextSlot] = new BattleUnit(nextSlot, i, player, catalog, ambush, gauge, guest);
             nextSlot++;
         }
 
@@ -187,7 +191,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private bool PartyHas(SupportAbility ability)
     {
-        return _progress.Party.Slots.Any(slot => (uint)slot < _progress.Party.Members.Length && _progress.Party.Members[slot].HasSupport(ability));
+        return _progress.Party.Slots.Any(slot => (uint)slot < _progress.Party.Members.Length && (_guests.GetValueOrDefault(slot)?.Stats ?? _progress.Party.Members[slot]).HasSupport(ability));
     }
 
     public BattleResources Resources { get; }
@@ -426,7 +430,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 Rewards.Pay(_progress, _catalog, Units, _machine.Globals);
             }
 
-            Finished = true;
+            FinishBattle();
         }
     }
 
