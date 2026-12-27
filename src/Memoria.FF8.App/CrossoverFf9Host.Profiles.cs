@@ -150,6 +150,7 @@ internal sealed partial class CrossoverFf9Host
             Elements = Defense(sheet.ElementDefenses),
             ElementPercent = (element, status, magic) => ElementPercent(sheet.ElementDefenses, element, status, kit.ElementRule, magic),
             WeaponElements = Ff9BattleProfile.Elements(Ff8BattleProfile.Elements(kit.ElementRule.Select((byte)sheet.ElementAttack))),
+            WeaponElementPercent = kit.Attack.ElementPercent,
             Accuracy = kit.Attack.Hit ?? sheet.Hit,
             WeaponStatuses = CrossoverFf9Affinity.FromEight(kit.Attack.Statuses0, kit.Attack.Statuses1),
             WeaponStatusChance = Math.Clamp(kit.Attack.StatusAttack - 100, 0, 100),

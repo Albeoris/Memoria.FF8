@@ -27,10 +27,12 @@ public sealed partial class Ff9Resources
         return Language == "JP" ? ItemNames[item] + BattleLibra[8] : BattleLibra[8] + ItemNames[item];
     }
 
+    public static int BattleFollowIndex(int message) => message + 7;
+
     private string BattleFollow(int message)
     {
         battleFollow ??= ReadMenuText("etc/follow");
-        int index = message + 7;
+        int index = BattleFollowIndex(message);
         if ((uint)index >= battleFollow.Length || battleFollow[index].Length == 0)
         {
             throw new InvalidDataException($"Missing battle follow message {message}.");

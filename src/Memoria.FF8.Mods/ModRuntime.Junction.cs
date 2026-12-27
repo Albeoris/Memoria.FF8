@@ -4,7 +4,7 @@ public sealed partial class ModRuntime
 {
     private static string ConfigurationPath(string root, ModFormat format)
     {
-        return format.IsIros() && root.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase) ? root + ".ini" : Path.Combine(root, "mod.ini");
+        return format.IsCatalogPackage() && root.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase) ? root + ".ini" : Path.Combine(root, "mod.ini");
     }
 
     internal ModCatalogSnapshot ReadSeventhHeaven()
@@ -13,18 +13,18 @@ public sealed partial class ModRuntime
         List<ModPackage> packages = [];
         List<ModFile> files = [];
         List<ModDiagnostic> diagnostics = [];
-        DiscoverIros(ModFormat.SeventhHeaven, auto, packages, files, diagnostics, new CatalogIdentity(), [], new CompatibilityCatalogSnapshot(0, [], null), []);
+        DiscoverCatalogPackages(ModFormat.SeventhHeaven, auto, packages, files, diagnostics, new CatalogIdentity(), [], new CompatibilityCatalogSnapshot(0, [], null), []);
         return new ModCatalogSnapshot(0, packages, files, diagnostics);
     }
 
-    private void DiscoverIros(ModFormat format, bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, CatalogIdentity identities, HashSet<ModFileKey> visitedFiles, CompatibilityCatalogSnapshot compatibilityIndex, Dictionary<string, InstalledCompatibility[]> profileAdmissions)
+    private void DiscoverCatalogPackages(ModFormat format, bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, CatalogIdentity identities, HashSet<ModFileKey> visitedFiles, CompatibilityCatalogSnapshot compatibilityIndex, Dictionary<string, InstalledCompatibility[]> profileAdmissions)
     {
         HashSet<string> packageIds = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, Func<JunctionHextAnalysis, string, JunctionManifestMetadata>> reviewedResolvers = new(StringComparer.OrdinalIgnoreCase);
         IEnumerable<(string ModRoot, string Root, string Name)> roots = ModsDirectories.SelectMany(modRoot =>
         {
             string directory = Path.Combine(modRoot, format.ToString());
-            return Directory.Exists(directory) ? EnumerateIrosRoots(directory, format).Select(path => (modRoot, Root: path, Name: Path.GetRelativePath(directory, path).Replace('\\', '/'))) : [];
+            return Directory.Exists(directory) ? EnumerateCatalogRoots(directory, format).Select(path => (modRoot, Root: path, Name: Path.GetRelativePath(directory, path).Replace('\\', '/'))) : [];
         }).OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase);
         foreach ((string modRoot, string root, string relativeName) in roots)
         {
@@ -64,7 +64,7 @@ public sealed partial class ModRuntime
                 identities.Add(directBacking?.Revision ?? "");
                 bool isFolder = Directory.Exists(resourceRoot);
                 using FileStream? archive = compatible && !isFolder ? File.OpenRead(resourceRoot) : null;
-                string metadataPath = isFolder ? Directory.EnumerateFiles(resourceRoot).FirstOrDefault(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? Path.Combine(resourceRoot, "mod.xml") : resourceRoot;
+                string metadataPath = format == ModFormat.MemoriaIX ? Ff9PackageImporter.MetadataPath(resourceRoot) : isFolder ? Directory.EnumerateFiles(resourceRoot).FirstOrDefault(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? Path.Combine(resourceRoot, "mod.xml") : resourceRoot;
                 FileInfo metadata = new(metadataPath);
                 FileStamp metadataStamp = new(metadata.Length, metadata.LastWriteTimeUtc.Ticks);
                 IReadOnlyDictionary<string, int> optionOverrides = ModConfiguration.ReadJunctionOptions(ConfigurationPath(root, format));
@@ -191,13 +191,14 @@ public sealed partial class ModRuntime
                 BackingPath = resourceRoot == root ? null : resourceRoot,
                 DirectBacking = directBacking,
                 JunctionMetadata = manifestMetadata,
+                Priority = manifestMetadata?.ResourcePriority ?? 0,
                 JunctionArchiveSha256 = parentArchiveSha256,
                 JunctionHextDocuments = hextDocuments,
                 JunctionHextConflicts = localHext?.Conflicts.Select(conflict => conflict with { First = conflict.First with { PackageId = id }, Second = conflict.Second with { PackageId = id } }).ToArray() ?? [],
                 JunctionHextLocalIndeterminateProfiles = localHext?.IndeterminateProfiles ?? System.Collections.Frozen.FrozenSet<string>.Empty
             });
         }
-        ApplyIrosRelationships(format, packages, files, notices, profileAdmissions);
+        ApplyCatalogRelationships(format, packages, files, notices, profileAdmissions);
         if (format == ModFormat.Junction)
         {
             ApplyJunctionHextAnalysis(packages, notices, reviewedResolvers);
@@ -244,10 +245,18 @@ public sealed partial class ModRuntime
         }
     }
 
-    private static IEnumerable<string> EnumerateIrosRoots(string directory, ModFormat format)
+    private static IEnumerable<string> EnumerateCatalogRoots(string directory, ModFormat format)
     {
         foreach (string path in Directory.EnumerateFileSystemEntries(directory).OrderBy(path => Path.GetFileName(path), PathOrder))
         {
+            if (format == ModFormat.MemoriaIX)
+            {
+                if (Directory.Exists(path))
+                {
+                    yield return path;
+                }
+                continue;
+            }
             if (!Directory.Exists(path))
             {
                 if (path.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase))
@@ -280,7 +289,7 @@ public sealed partial class ModRuntime
         }
     }
 
-    private static void ApplyIrosRelationships(ModFormat format, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, IReadOnlyDictionary<string, InstalledCompatibility[]> profileAdmissions)
+    private static void ApplyCatalogRelationships(ModFormat format, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, IReadOnlyDictionary<string, InstalledCompatibility[]> profileAdmissions)
     {
         List<ModPackage> junction = packages.Where(package => package.Format == format).ToList();
         Dictionary<Guid, ModPackage[]> identities = junction.Where(package => package.JunctionMetadata?.Id is not null).GroupBy(package => package.JunctionMetadata!.Id!.Value).ToDictionary(group => group.Key, group => group.ToArray());

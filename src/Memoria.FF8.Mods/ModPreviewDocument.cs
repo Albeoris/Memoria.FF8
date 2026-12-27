@@ -128,6 +128,18 @@ public sealed partial class ModPreviewDocument : IDisposable
                 continue;
             }
             previewFiles.Add(file.RelativePath, file);
+            if (file.Format == ModFormat.MemoriaIX)
+            {
+                if (IsFf9Voice(file))
+                {
+                    entries.Add(new(file.RelativePath, "Audio", "Voices", file.RelativePath[Ff9VoiceRoot.Length..]));
+                }
+                else if (!file.RelativePath.EndsWith(".tpsheet", StringComparison.OrdinalIgnoreCase))
+                {
+                    entries.Add(new(file.RelativePath, "FFIX", Path.GetDirectoryName(file.RelativePath)?.Replace('\\', '/') ?? "Settings", Path.GetFileName(file.RelativePath)));
+                }
+                continue;
+            }
             if (FfnxTextureResolver.DescribeStagePreview(file) is { } stage)
             {
                 if (stage.IsReplacement && battleStages.Add(stage.Id))
@@ -194,7 +206,7 @@ public sealed partial class ModPreviewDocument : IDisposable
                 return true; // Synthetic entries have dedicated scene or gameplay presenters.
             }
             string path = file.RelativePath;
-            if (file.Format == ModFormat.SeventhHeaven || entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
+            if (file.Format is ModFormat.SeventhHeaven or ModFormat.MemoriaIX || entry.IsMedia || TextureModPaths.IsImage(path) || ItemOverrideMods.IsItemDocument(file) || ModPreviewResources.DescribeGameplayPath(file) is not null)
             {
                 return true;
             }
@@ -226,14 +238,14 @@ public sealed partial class ModPreviewDocument : IDisposable
         Backing = null;
     }
 
-    public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.Junction or ModFormat.SeventhHeaven or ModFormat.Demaster, IsSettingsGroup: false };
+    public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.MemoriaIX or ModFormat.Junction or ModFormat.SeventhHeaven or ModFormat.Demaster, IsSettingsGroup: false };
 
     internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null)
     {
         List<ModFile> files = [];
         JunctionManifestMetadata? junction = null;
         IReadOnlyList<JunctionReplacement>? ff7Replacements = null;
-        if (package.Format.IsIros())
+        if (package.Format.IsCatalogPackage())
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
             JunctionModPackage imported = package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
@@ -350,6 +362,10 @@ public sealed partial class ModPreviewDocument : IDisposable
             return new(new(detail.Before), new(detail.After));
         }
         files.TryGetValue(entry.SourcePath ?? entry.Id, out ModFile? file);
+        if (file?.Format == ModFormat.MemoriaIX)
+        {
+            return CompareFf9(file, profile, cancellationToken);
+        }
         if (file?.Format == ModFormat.SeventhHeaven)
         {
             return CompareFf7(file, profile, cancellationToken);
@@ -485,6 +501,10 @@ public sealed partial class ModPreviewDocument : IDisposable
     {
         token.ThrowIfCancellationRequested();
         string name = Path.GetFileName(file.RelativePath);
+        if (file.Format == ModFormat.MemoriaIX && IsFf9Voice(file))
+        {
+            return ResolveFf9Voice(file);
+        }
         if (file.Format == ModFormat.SeventhHeaven)
         {
             using Stream? original = OpenFf7Original(profile, file);

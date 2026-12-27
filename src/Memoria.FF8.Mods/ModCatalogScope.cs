@@ -4,6 +4,7 @@ public enum ModCatalogGame
 {
     Ff8,
     Ff7,
+    Ff9,
     CrossWorld
 }
 
@@ -12,13 +13,14 @@ public sealed class ModCatalogScope(ModCatalogGame game, string? targetProfile)
 {
     private readonly string[]? profile = targetProfile?.Split('/', 3);
     public ModCatalogGame Game { get; } = game;
-    private bool IncludesFf7 => Game != ModCatalogGame.Ff8;
-    private bool IncludesFf8 => Game != ModCatalogGame.Ff7;
+    private bool IncludesFf7 => Game is ModCatalogGame.Ff7 or ModCatalogGame.CrossWorld;
+    private bool IncludesFf8 => Game is ModCatalogGame.Ff8 or ModCatalogGame.CrossWorld;
 
     public bool Includes(ModFormat format) => format switch
     {
         ModFormat.SeventhHeaven => IncludesFf7,
-        ModFormat.Memoria => true,
+        ModFormat.MemoriaIX => Game == ModCatalogGame.Ff9,
+        ModFormat.Memoria => IncludesFf7 || IncludesFf8,
         _ => IncludesFf8
     };
 
@@ -109,6 +111,7 @@ public sealed class ModCatalogScope(ModCatalogGame game, string? targetProfile)
                 : installation.PackageId == ModRuntime.Ff7EnemyIntegrationPackageId ? IncludesFf7 : IncludesSource(installation.SourceId)).ToArray(),
             TargetLabel = Game switch
             {
+                ModCatalogGame.Ff9 => "FFIX",
                 ModCatalogGame.Ff7 => "FFVII",
                 ModCatalogGame.CrossWorld => "FFVII · FFVIII",
                 _ => snapshot.TargetLabel
@@ -116,5 +119,10 @@ public sealed class ModCatalogScope(ModCatalogGame game, string? targetProfile)
         };
     }
 
-    private bool IncludesSource(string sourceId) => sourceId == SeventhHeavenCatalog.SourceId ? IncludesFf7 : IncludesFf8;
+    private bool IncludesSource(string sourceId) => sourceId switch
+    {
+        Ff9ModCatalog.SourceId => Game == ModCatalogGame.Ff9,
+        SeventhHeavenCatalog.SourceId => IncludesFf7,
+        _ => IncludesFf8
+    };
 }

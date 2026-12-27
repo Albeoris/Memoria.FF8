@@ -510,7 +510,7 @@ public sealed class Ff9BattleTargetTests
     }
 
     [Fact]
-    public void InstalledCounterCopiesSignedScreenCrop()
+    public void InstalledCounterSkipsFilteredScreenCopyAndWarp()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_395") == "1", "Select the installed FFIX counter effect.");
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -534,19 +534,19 @@ public sealed class Ff9BattleTargetTests
         using Ff9BattleRenderer direct = new(resources, () => new GpuTriangleRenderer(device.Device));
         Display display = new(gpu);
         Present(57);
-        Assert.Equal(1, display.Copies);
-        Assert.True(display.Aligned > 0);
-        int warped = display.Warped;
+        // The installed dispatch skips both the image transfer and the shaded texture quads.
+        Assert.Equal(0, display.Copies);
+        Assert.Equal(0, display.Aligned);
         Present(74);
-        Assert.True(display.Warped > warped);
+        Assert.Equal(0, display.Warped);
         var original = GpuTestDevice.Read(gpu.Target);
         display.SuppressScreen = true;
         Present(74);
-        Assert.False(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
+        Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
         display.SuppressScreen = false;
         Present(74);
         Assert.True(original.AsSpan().SequenceEqual(GpuTestDevice.Read(gpu.Target)));
-        Assert.Equal(2, display.Copies);
+        Assert.Equal(0, display.Copies);
         Present(counter.End - counter.Start - 1);
         Assert.Contains(battle.Actions, action => action.Kind == BattleActionKind.Counter && action.Frame == counter.Impact);
 

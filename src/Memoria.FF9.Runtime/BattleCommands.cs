@@ -1,4 +1,5 @@
 using System.Numerics;
+using Memoria.Battle;
 using Memoria.FF9.Events;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -388,6 +389,7 @@ public sealed partial class Ff9Battle
         _currentCommand = command;
         BattleAction scheduled = new(Frame, command.Kind, command.Slot, command.TargetMask, command.Ability, program, 0, false, false);
         Performance = new BattlePerformance(this, scheduled, reflection, command);
+        VoiceCommand(command, actor);
         if (submitted && !actor.CommandIdle)
         {
             actor.Stance = null;
@@ -610,6 +612,7 @@ public sealed partial class Ff9Battle
             }
 
             int? result = null;
+            int stolen = byte.MaxValue;
             int? mpDamage = null;
             bool directHp = false;
             BattleImpactSymbol symbols = BattleImpactSymbol.None;
@@ -626,8 +629,8 @@ public sealed partial class Ff9Battle
             }
             else if (command.Kind == BattleActionKind.Steal || _guestCast?.Current is { Steal: true, UseWeapon: false, Attack.Program: 0 })
             {
-                result = Steal(actor, target, out bool success);
-                missed = !success;
+                result = Steal(actor, target, out stolen);
+                missed = stolen == byte.MaxValue;
             }
             else if (program == 6 && (target == actor || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
             {
@@ -658,14 +661,17 @@ public sealed partial class Ff9Battle
             }
             else if (program is 100 or 107 || command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.Accuracy) || Hits(actor, target))
             {
-                int element = weaponStrike ? actor.Weapon!.Element : ability.Element;
-                if ((element & target.Elements.Immune) != 0)
+                CombatContact? contact = _guestCast?.Current.SourceContact;
+                bool weaponElement = weaponStrike || contact?.UsesWeaponElement == true;
+                int element = weaponElement ? actor.Weapon!.Element : ability.Element;
+                byte? elementPercent = weaponElement ? actor.Guest?.WeaponElementPercent : contact?.ElementPercent;
+                if ((element & target.Elements.Immune) != 0 && elementPercent is null or 100)
                 {
                     symbols = BattleImpactSymbol.Guard;
                 }
                 else
                 {
-                    result = Damage(actor, target, program, power, shortRange, out targetCritical, element);
+                    result = Damage(actor, target, program, power, shortRange, out targetCritical, element, elementPercent);
                     critical |= targetCritical;
                     if (program == 6)
                     {
@@ -698,7 +704,7 @@ public sealed partial class Ff9Battle
             }
             if (_guestCast?.Current is { Steal: true, Attack.Program: not 0 } && target.Monster != null)
             {
-                Steal(actor, target, out _);
+                Steal(actor, target, out stolen);
             }
             bool showZeroHp = false;
             bool hitMotion = false;
@@ -773,6 +779,7 @@ public sealed partial class Ff9Battle
                 target.ShowImpact(Frame, result, targetCritical, ability.Type, mpDamage, symbols, directHp, showZeroHp, hitMotion);
             }
 
+            VoiceContact(command, actor, target, result, targetCritical, symbols, stolen);
             NotifyEnemy(actor, target, command);
         }
 
@@ -1056,7 +1063,37 @@ public sealed partial class Ff9Battle
         return Math.Min(limit, Math.Max(1, power - defense) * Math.Max(1, strength));
     }
 
-    private int Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0)
+    private readonly record struct PhysicalStrike(int Strength, int Defense, bool Absorb, bool Blocked, int NeutralStrength, int NeutralDefense, byte ElementPercent)
+    {
+        public int Amount(int power, bool critical)
+        {
+            int scale = critical ? 2 : 1;
+            int elemental = Blocked ? 0 : PhysicalAmount(Strength * scale, power, Defense, int.MaxValue);
+            if (Absorb)
+            {
+                elemental = -elemental;
+            }
+            if (ElementPercent == 100)
+            {
+                return elemental;
+            }
+            int neutral = PhysicalAmount(NeutralStrength * scale, power, NeutralDefense, int.MaxValue);
+            return CombatAffinities.MixPhysicalDamage(neutral, elemental, ElementPercent);
+        }
+    }
+
+    private static PhysicalStrike PrepareStrike(BattleUnit actor, BattleUnit target, int strength, int defense, int element, bool shortRange, byte? elementPercent)
+    {
+        // The elemental part may ignore defense on absorption. Both parts use the same variance and critical roll.
+        int neutralStrength = strength;
+        int neutralDefense = defense;
+        bool absorb = false;
+        bool blocked = element != 0 && elementPercent != 0 && !ApplyElement(actor, target, element, ref strength, ref defense, ref absorb);
+        return new PhysicalStrike(RowStrength(actor, target, strength, shortRange), defense, absorb, blocked,
+            RowStrength(actor, target, neutralStrength, shortRange), neutralDefense, elementPercent ?? 100);
+    }
+
+    private int Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0, byte? elementPercent = null)
     {
         int spread = PhysicalSpread(actor, program);
         int variation = _random.Word() % (spread + 1);
@@ -1084,25 +1121,22 @@ public sealed partial class Ff9Battle
         }
         strength = PhysicalStrength(actor, target, program, strength);
 
-        bool recovery = false;
         int defense = _guestCast?.Current.IgnoreDefense == true ? 0 : target.Defense;
         if (defense > 0 && target.Supports(SupportAbility.GambleDefense))
         {
             defense = _random.Word() % (defense * 2);
         }
-        if (element != 0 && !ApplyElement(actor, target, element, ref strength, ref defense, ref recovery))
+        PhysicalStrike strike = PrepareStrike(actor, target, strength, defense, element, shortRange, elementPercent);
+        if (strike is { Blocked: true, ElementPercent: 100 })
         {
             critical = false;
             return 0;
         }
-        strength = RowStrength(actor, target, strength, shortRange);
 
         int criticalRange = actor.Spirit / 4;
         critical = _guestCast?.Current.ForceCritical == true || program is not (19 or 100 or 102 or 107) && criticalRange > 0 && _random.Word() % criticalRange > _random.Word() % 100;
-        if (critical)
-        {
-            strength *= 2;
-        }
+        int amount = strike.Amount(power, critical);
+        bool recovery = amount < 0;
 
         if (program == 6)
         {
@@ -1113,7 +1147,7 @@ public sealed partial class Ff9Battle
             target.FaceOpponent();
             recovery = true;
         }
-        int amount = PhysicalAmount(strength, power, defense, HitPointLimit(recovery));
+        amount = Math.Min(Math.Abs(amount), HitPointLimit(recovery));
         return recovery ? -amount : amount;
     }
 

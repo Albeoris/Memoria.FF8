@@ -144,9 +144,17 @@ public sealed class Ff9FieldAudioTests
         ogg[39] = 2;
         BinaryPrimitives.WriteInt32LittleEndian(ogg[40..], 44100);
         Assert.Equal(new AkbAudio(2, 44100, 58, 3, 12), AkbAudio.Parse(source));
+        ogg[39] = 1;
+        Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source));
+        Assert.Equal(new AkbAudio(1, 44100, 58, 0, 0), AkbAudio.ParseVoice(source));
+        BinaryPrimitives.WriteInt32LittleEndian(ogg[40..], 48000);
+        Assert.Throws<InvalidDataException>(() => AkbAudio.ParseVoice(source));
+        BinaryPrimitives.WriteInt32LittleEndian(ogg[40..], 44100);
+        ogg[39] = 2;
         Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source.AsSpan(0, 100)));
         source[0xe8] = 65;
         Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source));
+        Assert.Throws<InvalidDataException>(() => AkbAudio.ParseVoice(source));
         source[0xe8] = 58;
         source[0xf4] = 1;
         Assert.Throws<InvalidDataException>(() => AkbAudio.Parse(source));

@@ -135,7 +135,7 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
     internal static Ff9GameStart CreateStart(LaunchOptions options)
     {
         ValidateSavePath(options);
-        return new Ff9GameStart(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), options.Ff9Language, options.Ff9SavePath);
+        return new Ff9GameStart(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), options.Ff9Language, options.Ff9SavePath, options.ModsDirectory, options.IsolatedMods ? options.ModLocations : null);
     }
 
     internal static int PlayTransferred(LaunchOptions options, CombinedSessionSave envelope)

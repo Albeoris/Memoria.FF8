@@ -124,11 +124,14 @@ public static partial class Ff8CombatActions
         {
             targets = targets with { Scope = TargetScope.Random };
         }
-        CombatElement element = healing ? CombatElement.None : Ff8BattleProfile.Elements(elementRule.Select(source.Element));
+        byte? elementPercent = physical ? source.ElementPercent : null;
+        CombatElement element = healing || elementPercent == 0 ? CombatElement.None : Ff8BattleProfile.Elements(elementRule.Select(source.Element));
         return new CombatContact(new(operation, element, conditions), targets, power, rate)
         {
             AlwaysHits = useWeapon && gunblade || source.Hit == 255,
             Physical = physical,
+            UsesWeaponElement = useWeapon,
+            ElementPercent = elementPercent,
             Fraction = fraction,
             RequiresReach = physical,
             IgnoreDefense = type is 15 or 22 or 36,

@@ -46,6 +46,7 @@ public sealed record BattleResources(int Id, byte[] Script, BattleScene Scene, I
 /// <summary>Resolves game identifiers against one installation. Only archive indices and requested assets are read.</summary>
 public sealed partial class Ff9Resources : IDisposable
 {
+    private readonly Ff9Content? content;
     private readonly string streaming;
     private readonly string data;
     private readonly Dictionary<string, UnityArchive> archives = new(StringComparer.OrdinalIgnoreCase);
@@ -55,8 +56,9 @@ public sealed partial class Ff9Resources : IDisposable
     private int nextFieldBundle = 1;
     private bool disposed;
 
-    public Ff9Resources(string root, string language = "US")
+    public Ff9Resources(string root, string language = "US", Ff9Content? content = null)
     {
+        this.content = content;
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         string installation = Path.GetFullPath(root);
         RootDirectory = installation;
@@ -77,6 +79,7 @@ public sealed partial class Ff9Resources : IDisposable
         Catalog = InstalledCatalog.Read(assembly, Language);
         assembly.Position = 0;
         Party = PartyCatalog.Read(assembly);
+        content?.Party.Apply(Party);
     }
 
     public string Language { get; }
@@ -112,7 +115,9 @@ public sealed partial class Ff9Resources : IDisposable
 
         string path = $"embeddedasset/text/{Language}/field/{location}.mes";
         UnityArchive embedded = Archive(Path.Combine(data, "resources.assets"));
-        IReadOnlyDictionary<int, string> messages = embedded.Assets.TryGetValue(path, out UnityObject? asset)
+        IReadOnlyDictionary<int, string> messages = content?.Read(path) is { } replacement
+            ? FieldMessages.Parse(replacement)
+            : embedded.Assets.TryGetValue(path, out UnityObject? asset)
             ? FieldMessages.Parse(embedded.ReadTextAsset(asset))
             : new Dictionary<int, string>();
         return new FieldResources(id, Catalog.Events[id], script, background, scene, mesh, messages)
@@ -210,6 +215,8 @@ public sealed partial class Ff9Resources : IDisposable
         return ReadBytes(Bundle(7), $"assets/resources/commonasset/eventengine/eventbinary/{category}/{Language}/{name}.eb.bytes");
     }
 
+    public int FieldTileSize(string background) => content?.TileSize(Path.GetFileName(FieldArchive(background).SourcePath)) ?? 32;
+
     public UnityTexture2D ReadAtlas(string background)
     {
         UnityArchive source = FieldArchive(background);
@@ -272,7 +279,8 @@ public sealed partial class Ff9Resources : IDisposable
 
     public string MoviePath(int id)
     {
-        return Path.Combine(streaming, "ma", MovieName(id) + ".bytes");
+        string name = "ma/" + MovieName(id) + ".bytes";
+        return content?.StreamPath(name) ?? Path.Combine(streaming, name);
     }
 
     private string MovieName(int id)
@@ -307,14 +315,15 @@ public sealed partial class Ff9Resources : IDisposable
         return source.Assets.TryGetValue(key, out UnityObject? asset) ? asset : throw new FileNotFoundException($"Missing Unity asset {key}.");
     }
 
-    private static byte[] ReadBytes(UnityArchive source, string key)
+    private byte[] ReadBytes(UnityArchive source, string key)
     {
-        return source.ReadTextAsset(Find(source, key));
+        return content?.Read(key) ?? source.ReadTextAsset(Find(source, key));
     }
 
     internal UnityArchive Bundle(int id)
     {
-        return Archive(Path.Combine(streaming, $"p0data{id}.bin"));
+        string name = $"p0data{id}.bin";
+        return Archive(content?.StreamPath(name) ?? Path.Combine(streaming, name));
     }
 
     private UnityArchive Archive(string path)
@@ -323,6 +332,7 @@ public sealed partial class Ff9Resources : IDisposable
         if (!archives.TryGetValue(path, out UnityArchive? archive))
         {
             archive = UnityArchive.Open(path);
+            content?.Bind(archive);
             archives.Add(path, archive);
         }
         return archive;
@@ -338,6 +348,7 @@ public sealed partial class Ff9Resources : IDisposable
         }
         archives.Clear();
         fieldArchives.Clear();
+        content?.Dispose();
         disposed = true;
     }
 }

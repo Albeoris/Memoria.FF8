@@ -7,13 +7,13 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class Ff9FieldRenderer
 {
-    private const int TileSize = 32;
+    private int tileSize = 32;
     private const int Padding = 2;
-    private const int Pitch = TileSize + 2 * Padding;
+    private int Pitch => tileSize + 2 * Padding;
     private readonly List<Tile> tiles = [];
     private readonly List<Border> borders = [];
 
-    private static void PrepareAtlas(FieldBackground scene, PixelImage atlas)
+    private void PrepareAtlas(FieldBackground scene, PixelImage atlas)
     {
         int columns = atlas.Width / Pitch;
         int capacity = columns * (atlas.Height / Pitch);
@@ -161,7 +161,7 @@ public sealed partial class Ff9FieldRenderer
             TriangleMaterial material = passes.Background[(int)sprite.Blend].Material with { Texture = atlas, Sampler = atlasSampler, ClipRectangle = tile.Clip };
             // Both edges of the upscaled cell carry the same half-texel shift.
             Vector2 cell = new(sprite.AtlasIndex % columns * Pitch + Padding - 0.5f, sprite.AtlasIndex / columns * Pitch + Padding - 0.5f);
-            Vector2 end = (cell + new Vector2(TileSize)) / extent;
+            Vector2 end = (cell + new Vector2(tileSize)) / extent;
             TrianglePrimitives.Quad(target, tile.Start, size, Depth(tile.Depth), tile.Color, material, end, cell / extent);
         }
     }

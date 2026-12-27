@@ -10,6 +10,8 @@ public sealed class UnityAssetSet : IDisposable
     private readonly string? playerDataDirectory;
     private bool disposed;
 
+    public Func<string, UnityTexture2D?>? SpriteTexture { get; init; }
+
     public UnityAssetSet(UnityManagedTypes? managedTypes = null, string? playerDataDirectory = null)
     {
         this.managedTypes = managedTypes;

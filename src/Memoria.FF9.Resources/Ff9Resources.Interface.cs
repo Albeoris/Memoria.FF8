@@ -15,7 +15,7 @@ public sealed partial class Ff9Resources
     private string[]? support;
     private string[]? supportHelp;
     private string[]? commands;
-    private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> ItemNames => itemNames ??= ReadMenuText("item/itm_name");
     public IReadOnlyList<string> ItemHelp => itemHelp ??= ReadMenuText("item/itm_help");
@@ -33,6 +33,8 @@ public sealed partial class Ff9Resources
         return FieldMessages.ReadList(ReadBytes(file, $"embeddedasset/text/{Language}/{bank}.mes"));
     }
 
+    public static bool IsUiAtlasName(string name) => name.EndsWith(" Atlas", StringComparison.OrdinalIgnoreCase) || name.EndsWith("_Atlas", StringComparison.OrdinalIgnoreCase);
+
     public UnityUiAtlas ReadUiAtlas(string name)
     {
         UnityAssetSet links = InterfaceFiles();
@@ -40,7 +42,8 @@ public sealed partial class Ff9Resources
         {
             throw new FileNotFoundException($"No installed interface atlas named {name}.");
         }
-        return UnityUiAtlas.Read(links, atlas.File, atlas.Component);
+        UnityUiAtlas basis = UnityUiAtlas.Read(links, atlas.File, atlas.Component);
+        return content?.Atlas(name, basis) ?? basis;
     }
 
     private UnityAssetSet InterfaceFiles()
@@ -49,7 +52,7 @@ public sealed partial class Ff9Resources
         if (uiFiles == null)
         {
             UnityManagedTypes types = UnityManagedTypes.Read(Directory.EnumerateFiles(Path.Combine(data, "Managed"), "*.dll"));
-            uiFiles = new UnityAssetSet(types, data);
+            uiFiles = new UnityAssetSet(types, data) { SpriteTexture = content == null ? null : content.Sprite };
             foreach (string path in Directory.EnumerateFiles(data, "sharedassets*.assets").Order(StringComparer.Ordinal).Append(Path.Combine(data, "resources.assets")))
             {
                 UnityArchive file = uiFiles.Open(path);
@@ -60,7 +63,7 @@ public sealed partial class Ff9Resources
                         continue;
                     }
                     UnityGameObject owner = file.ReadGameObject(item);
-                    if (!owner.Name.EndsWith(" Atlas", StringComparison.Ordinal) && !owner.Name.EndsWith("_Atlas", StringComparison.Ordinal))
+                    if (!IsUiAtlasName(owner.Name))
                     {
                         continue;
                     }

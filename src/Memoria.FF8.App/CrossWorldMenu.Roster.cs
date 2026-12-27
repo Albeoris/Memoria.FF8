@@ -116,7 +116,7 @@ internal sealed partial class CrossWorldMenu
                     using MemoryStream stream = new(payload, writable: false);
                     language = Ff9Session.ReadSaveLanguage(stream);
                 }
-                using Ff9Resources resources = new(directory, language);
+                using Ff9Resources resources = Mods.Ff9ModMount.Open(directory, language);
                 return Ff9Session.ReadRosterNames(resources, source.Ff9Payload);
             }
         }

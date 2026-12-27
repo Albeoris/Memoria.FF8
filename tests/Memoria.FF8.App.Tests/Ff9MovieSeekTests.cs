@@ -8,6 +8,49 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9MovieSeekTests
 {
     [Fact]
+    public void SkeletonBeforeVideoUsesTheSameTrackForTimingAndPresentation()
+    {
+        using MemoryStream data = new();
+        void Page(byte flags, byte serial, byte[] packet, byte granule = 0)
+        {
+            byte[] page = new byte[28];
+            "OggS"u8.CopyTo(page);
+            page[5] = flags;
+            page[6] = granule;
+            page[14] = serial;
+            page[26] = 1;
+            page[27] = checked((byte)packet.Length);
+            data.Write(page);
+            data.Write(packet);
+        }
+        Page(2, 1, "fishead\0"u8.ToArray());
+        byte[] video = new byte[42];
+        video[0] = 0x80;
+        "theora"u8.CopyTo(video.AsSpan(1));
+        video[15] = 3;
+        video[18] = 2;
+        video[25] = 30;
+        video[29] = 1;
+        Page(2, 2, video);
+        Page(4, 2, [0], 24);
+        data.Position = 0;
+        MovieTiming timing = MovieTiming.Read(data);
+        Assert.Equal(new MovieTiming(24, 30, 1), timing);
+        string file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(file, data.ToArray());
+            MovieInformation info = Ff9Scene.ReadMovieInformation(file, timing);
+            Assert.Equal(768, info.Width);
+            Assert.Equal(512, info.Height);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void MovieClockWaitsForTheDecodedCameraBeforeAdvancingTheField()
     {
         MovieTiming timing = new(1200, 15, 1);

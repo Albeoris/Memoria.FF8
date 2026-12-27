@@ -8,7 +8,8 @@ public enum ModFormat
     Demaster,
     Junction,
     Memoria,
-    SeventhHeaven
+    SeventhHeaven,
+    MemoriaIX
 }
 
 public enum ModEffectiveStatus
@@ -60,7 +61,7 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     internal IReadOnlyList<string> CompatibilityReceiptRoots { get; init; } = [];
     public bool MatchesCatalogEntry(RemoteModEntry entry)
     {
-        return Format.IsIros() && Format.CatalogSource() == entry.SourceId && JunctionMetadata?.Id == entry.Id;
+        return Format.IsCatalogPackage() && Format.CatalogSource() == entry.SourceId && JunctionMetadata?.Id == entry.Id;
     }
 
     public JunctionManifestMetadata? JunctionMetadata { get; init; }

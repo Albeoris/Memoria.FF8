@@ -133,7 +133,6 @@ internal sealed partial class LauncherWindow
         home.Children.Add(ff7Home);
         home.Children.Add(ff9Home);
         TabItem modsPage = CreateLauncherTab(Ui.Get("Core.Mods"), CreateModsPage(), scroll: false);
-        ff7AndFf8Controls.Add(modsPage);
         launcherPages.ItemsSource = new[]
         {
             CreateLauncherTab(Ui.Get("Core.Play"), home),
@@ -373,10 +372,6 @@ internal sealed partial class LauncherWindow
             ff7Home.IsVisible = ff7;
             ff9Home.IsVisible = ff9;
         }
-        if (ff9 && launcherPages.SelectedIndex == 1)
-        {
-            launcherPages.SelectedIndex = 0;
-        }
         foreach (Control control in ff7AndFf8Controls)
         {
             control.IsVisible = !ff9;
@@ -388,7 +383,7 @@ internal sealed partial class LauncherWindow
         {
             RefreshFf9QuickSave();
         }
-        manageOfficialMods.Content = Ui.Get(ff7 ? "Core.Mods" : "Updates.AdvancedInGame");
+        manageOfficialMods.Content = Ui.Get(ff7 || ff9 ? "Core.Mods" : "Updates.AdvancedInGame");
         UpdateManageModsAvailability();
         Title = SelectedGame switch
         {

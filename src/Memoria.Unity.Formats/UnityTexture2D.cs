@@ -15,6 +15,21 @@ public sealed record UnityTexture2D(string Name, int Width, int Height, int Form
     private const int Dxt1 = 10;
     private const int Dxt5 = 12;
 
+    public static UnityTexture2D FromRgba32(string name, int width, int height, ReadOnlySpan<byte> pixels)
+    {
+        if (width <= 0 || height <= 0 || (long)width * height > int.MaxValue / 4 || width * height * 4 != pixels.Length)
+        {
+            throw new InvalidDataException("Invalid RGBA texture extent.");
+        }
+        byte[] data = GC.AllocateUninitializedArray<byte>(pixels.Length);
+        int stride = width * 4;
+        for (int row = 0; row < height; row++)
+        {
+            pixels.Slice(row * stride, stride).CopyTo(data.AsSpan((height - 1 - row) * stride));
+        }
+        return new UnityTexture2D(name, width, height, Rgba32, 1, data);
+    }
+
     public bool IsEmpty => Width == 0 && Height == 0 && Data.Length == 0;
     public bool IsReadable { get; init; }
     public bool ReadAllowed { get; init; }

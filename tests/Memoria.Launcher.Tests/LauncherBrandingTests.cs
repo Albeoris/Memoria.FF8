@@ -40,8 +40,8 @@ public sealed class LauncherBrandingTests(LauncherHeadlessFixture fixture)
                 Assert.False(home.Children[0].IsVisible);
                 Assert.False(home.Children[1].IsVisible);
                 Assert.True(home.Children[2].IsVisible);
-                Assert.Equal(0, tabs.SelectedIndex);
-                Assert.False(Assert.IsType<TabItem>(tabs.Items[1]).IsVisible);
+                Assert.Equal(1, tabs.SelectedIndex);
+                Assert.True(Assert.IsType<TabItem>(tabs.Items[1]).IsVisible);
 
                 game.SelectedIndex = 0;
                 Assert.False(home.Children[2].IsVisible);

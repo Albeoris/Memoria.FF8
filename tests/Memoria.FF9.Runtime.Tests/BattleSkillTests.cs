@@ -606,6 +606,7 @@ internal static class BattleSkillTests
         Press(Ff9Session.ConfirmButton);
         BattleCommandTiming timing = BattleTestInput.WaitForCommand(battle, "The selected skill did not start.");
         int? title = battle.BattleTitle ? battle.Frame - 1 : null;
+        string? titleText = battle.BattleTitle ? battle.BattleMessage : null;
         while (battle.Frame < timing.Impact && !battle.Finished)
         {
             foreach (BattleUnit unit in battle.Units.Skip(1))
@@ -616,11 +617,12 @@ internal static class BattleSkillTests
             if (battle.BattleTitle)
             {
                 title ??= battle.Frame - 1;
+                titleText ??= battle.BattleMessage;
             }
         }
         if (ability is 182 or 188)
         {
-            Require(title != null && battle.BattleMessage == resources.BattleCommandTitle(ability), $"localized title for {ability} at {title} ({timing.Start}–{timing.Impact})");
+            Require(title != null && titleText == resources.BattleCommandTitle(ability), $"localized title for {ability} at {title} ({timing.Start}–{timing.Impact})");
         }
         Require(battle.Actions.Count == 0, "the skill waits for its own effect callback");
         if (ability == 93)

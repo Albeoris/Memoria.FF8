@@ -22,6 +22,7 @@ internal static class BattleGuestTests
             return;
         }
         using Ff9Resources resources = new(root);
+        BattleRuntimeTests.TestGuestCommands(resources);
         CheckVisitorTechniques(resources);
         CheckReturningMember(resources);
         CheckFieldRecovery(resources);

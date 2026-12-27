@@ -48,7 +48,7 @@ internal sealed partial class LauncherWindow
         }
         await InitializeLauncherModsAsync(force);
         officialModCheck?.Cancel();
-        if (SelectedModDirectory is null)
+        if (SelectedModDirectory is null || SelectedGame == LauncherGame.Ff9)
         {
             officialModNotifications = null;
             officialModDetails.IsEnabled = false;
@@ -157,11 +157,7 @@ internal sealed partial class LauncherWindow
 
     private async Task ManageOfficialModsAsync()
     {
-        if (SelectedGame == LauncherGame.Ff9)
-        {
-            return;
-        }
-        if (SelectedGame == LauncherGame.Ff7 || runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
+        if (SelectedGame is LauncherGame.Ff7 or LauncherGame.Ff9 || runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
         {
             launcherPages.SelectedIndex = 1;
             await InitializeLauncherModsAsync();

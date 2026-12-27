@@ -11,11 +11,29 @@ public enum Ff9SoundBank
     Effect,
     Music,
     Stream,
-    Movie
+    Movie,
+    Voice
 }
 
 /// <summary>A seekable Vorbis range in the user's UnityRaw installation.</summary>
 public sealed record Ff9AudioSource(string Path, long Offset, AkbAudio Format);
+
+public sealed record Ff9VoiceSettings(bool Enabled = true, bool StopVoiceWhenDialogDismissed = false, bool AutoDismissDialogAfterCompletion = false, int Volume = 100);
+
+/// <summary>Identifies one line in the mounted generation, independently of its storage format.</summary>
+public sealed class Ff9VoiceKey
+{
+}
+
+public readonly record struct Ff9FieldVoiceRequest(string Language, int Zone, int Message, int Page, int PageCount, int? Actor, int? Option, string Text);
+public readonly record struct Ff9BattleVoiceRequest(string Language, int? Battle, int Message);
+public delegate Ff9VoiceKey? Ff9VoiceVariant(string language);
+
+public interface IFf9VoiceCatalog
+{
+    Ff9VoiceKey? Find(Ff9FieldVoiceRequest request);
+    Ff9VoiceKey? Find(Ff9BattleVoiceRequest request);
+}
 
 public sealed partial class Ff9Resources
 {
@@ -23,6 +41,35 @@ public sealed partial class Ff9Resources
     private readonly Dictionary<(Ff9SoundBank Bank, int Id), Ff9AudioSource> audioSources = [];
     private EncounterMusic? fieldMusic;
     private EncounterMusic? worldMusic;
+
+    public Ff9VoiceSettings? Voice => content is { HasVoices: true, Voice.Enabled: true } ? content.Voice : null;
+    public IReadOnlyList<BattleVoiceRule> BattleVoices => Voice == null ? [] : content!.BattleVoices;
+
+    public Ff9VoiceKey? FieldVoice(FieldResources field, int message, int page, int? actor, int? option = null)
+    {
+        if (Voice == null || !Catalog.Locations.TryGetValue(field.Id, out int zone))
+        {
+            return null;
+        }
+        string text = FieldMessages.PlainText(field.Page(message, page).Source);
+        return content!.VoiceCatalog?.Find(new Ff9FieldVoiceRequest(Language, zone, message, page, field.PageCount(message), actor, option, text));
+    }
+
+    public Ff9VoiceKey? BattleVoice(int? battle, int message)
+    {
+        return Voice == null ? null : content!.VoiceCatalog?.Find(new Ff9BattleVoiceRequest(Language, battle, message));
+    }
+
+    public Ff9VoiceKey? BattleVoice(Ff9VoiceVariant variant)
+    {
+        return Voice == null ? null : variant(Language);
+    }
+
+    public Ff9AudioSource? FindVoice(Ff9VoiceKey key)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        return Voice == null ? null : content!.ReadVoice(key);
+    }
 
     public EncounterMusic ReadEncounterMusic(bool world)
     {
@@ -56,6 +103,11 @@ public sealed partial class Ff9Resources
     public Ff9AudioSource? FindAudio(Ff9SoundBank bank, int id)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (bank == Ff9SoundBank.Voice)
+        {
+            // Speech uses generation-specific keys instead of numeric sound indices.
+            return null;
+        }
         if (audioSources.TryGetValue((bank, id), out Ff9AudioSource? known))
         {
             return known;
@@ -64,6 +116,11 @@ public sealed partial class Ff9Resources
         if (!SoundNames(bank).TryGetValue(id, out string? resource))
         {
             return null;
+        }
+        if (content?.Sound(resource) is { } replacement)
+        {
+            audioSources.Add((bank, id), replacement);
+            return replacement;
         }
         const string prefix = "Sounds";
         int separator = resource.IndexOf('/');
@@ -88,7 +145,7 @@ public sealed partial class Ff9Resources
         {
             throw new InvalidDataException("Invalid sound stream range in Unity asset.");
         }
-        Ff9AudioSource result = new(Path.Combine(streaming, $"p0data{bundle}.bin"), asset.Offset + relative, audio);
+        Ff9AudioSource result = new(archive.SourcePath, asset.Offset + relative, audio);
         audioSources.Add((bank, id), result);
         return result;
     }

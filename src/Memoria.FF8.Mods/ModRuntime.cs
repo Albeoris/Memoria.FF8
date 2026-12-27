@@ -372,6 +372,40 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
     }
 
+    public ModOperationResult SetPackageOption(string packageId, string setting, int value)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposed();
+            ModPackage? package = installedPackages.FirstOrDefault(item => item.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
+            if (package?.JunctionMetadata is not { } metadata || !metadata.OptionValues.Any(option => option.Setting == setting && option.Value == value) || setting.IndexOfAny(['\r', '\n', '=']) >= 0)
+            {
+                return new(false, "Unknown package option.");
+            }
+            if (LanguagePackages.IsDependency(package) || package.HasLocalization || !isCompatible(package.Format))
+            {
+                return new(false, "This selection is managed by the active game profile.");
+            }
+            if (GetPackageLockReason(packageId) is string lockReason)
+            {
+                return new(false, lockReason);
+            }
+            try
+            {
+                ValidatePreferenceTarget(package);
+                string preferencePath = PreferencePath(package);
+                ValidatePreferencePath(preferencePath);
+                ModConfiguration.WriteJunctionOption(preferencePath, setting, value);
+                RequestRefreshCore(DateTime.MinValue);
+                return ModOperationResult.Completed;
+            }
+            catch (Exception exception) when (IsFileError(exception))
+            {
+                return OperationFailed(exception, packageId);
+            }
+        }
+    }
+
     public ModOperationResult SetAutoEnableNewMods(bool enabled)
     {
         lock (gate)
@@ -798,7 +832,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
         HashSet<string> rejected = new(result.RejectedPackageIds, StringComparer.OrdinalIgnoreCase);
         ModPackage[] packages = candidate.Packages.Where(package => rejected.Contains(package.Id)).ToArray();
-        if (packages.Length != rejected.Count || packages.Any(package => package.Status != ModEffectiveStatus.Active || package.Format.IsIros() || RequiredPackageReason(package.Id) is not null
+        if (packages.Length != rejected.Count || packages.Any(package => package.Status != ModEffectiveStatus.Active || package.Format.IsCatalogPackage() || RequiredPackageReason(package.Id) is not null
             || catalog.Packages.Any(previous => previous.Status == ModEffectiveStatus.Active && previous.Id.Equals(package.Id, StringComparison.OrdinalIgnoreCase))))
         {
             return false;
@@ -977,9 +1011,13 @@ public sealed partial class ModRuntime : IModService, IDisposable
         Dictionary<string, IReadOnlyDictionary<string, ModPackageInstallResult>> managed = new(ApplicationInstallation.ModPathComparer);
         foreach (ModFormat format in Enum.GetValues<ModFormat>())
         {
-            if (format.IsIros())
+            if ((format == ModFormat.MemoriaIX) != (edition == ModLibraryProfile.Ff9Edition))
             {
-                DiscoverIros(format, nextAutoEnable, packages, files, notices, identities, visitedFiles, compatibilityIndex, profileAdmissions);
+                continue;
+            }
+            if (format.IsCatalogPackage())
+            {
+                DiscoverCatalogPackages(format, nextAutoEnable, packages, files, notices, identities, visitedFiles, compatibilityIndex, profileAdmissions);
                 continue;
             }
             Dictionary<string, string> packageRootsById = new(StringComparer.OrdinalIgnoreCase);
@@ -1729,7 +1767,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             {
                 throw new IOException("The discovered package content changed. Refresh mods before changing its setting.");
             }
-            if (package.Format.IsIros())
+            if (package.Format.IsCatalogPackage())
             {
                 ValidateJunctionVersion(package.ResourceRoot, path, entry.Stamp);
             }

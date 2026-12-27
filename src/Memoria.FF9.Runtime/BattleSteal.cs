@@ -20,9 +20,9 @@ public sealed partial class BattleUnit
 
 public sealed partial class Ff9Battle
 {
-    private int? Steal(BattleUnit thief, BattleUnit target, out bool success)
+    private int? Steal(BattleUnit thief, BattleUnit target, out int item)
     {
-        success = false;
+        item = byte.MaxValue;
         if (target.StealItems.All(item => item == byte.MaxValue))
         {
             FollowMessage(11);
@@ -37,8 +37,7 @@ public sealed partial class Ff9Battle
             return null;
         }
 
-        success = true;
-        int item = target.TakeStealItem(slot);
+        item = target.TakeStealItem(slot);
         _progress.StealCount = Math.Min(9999, _progress.StealCount + 1);
         _progress.AddItem(item, 1);
         FollowMessage(12, Resources.Assets.ItemNames[item]);

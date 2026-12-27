@@ -119,7 +119,7 @@ internal static class CrossWorldSession
                     return CrossoverSaveAdapter.WithFf8(current, GameplaySaveComponentDocument.CaptureProgression(session.State, start));
                 }
             case SessionGame.Ff9:
-                using (Ff9Resources resources = new(options.Ff9GameDirectory!, options.Ff9Language ?? "US"))
+                using (Ff9Resources resources = Mods.Ff9ModMount.Open(options.Ff9GameDirectory!, options.Ff9Language ?? "US"))
                 {
                     return current with { Ff9Payload = Ff9Session.NewGame(resources).Capture() };
                 }
@@ -175,7 +175,7 @@ internal static class CrossWorldSession
         {
             using MemoryStream data = new(bytes, writable: false);
             string language = Ff9Session.ReadSaveLanguage(data, allowBattle: false);
-            using Ff9Resources resources = new(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), language);
+            using Ff9Resources resources = Mods.Ff9ModMount.Open(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), language);
             Ff9Session session = Ff9Session.Restore(resources, bytes);
             if (session.Battle is not null)
             {

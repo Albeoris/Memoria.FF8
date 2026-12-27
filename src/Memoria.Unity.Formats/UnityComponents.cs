@@ -24,7 +24,7 @@ public sealed partial class UnityArchive
         {
             throw new NotSupportedException($"Expected an unpacked sprite for {sprite.Name}.");
         }
-        return texture;
+        return links?.SpriteTexture?.Invoke(sprite.Name) ?? texture;
     }
 
     public UnityGameObject ReadGameObject(UnityObject asset)

@@ -6,11 +6,11 @@ using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed class Ff9GameStart(string root, string? language, string savePath) : IDisposable
+internal sealed class Ff9GameStart(string root, string? language, string savePath, string? modsDirectory = null, Memoria.FF8.Platform.ModDirectories? modLocations = null) : IDisposable
 {
     private Ff9Resources? resources;
 
-    internal Ff9Resources Resources => resources ??= new Ff9Resources(root, language ?? "US");
+    internal Ff9Resources Resources => resources ??= Mods.Ff9ModMount.Open(root, language ?? "US", modsDirectory, modLocations);
     internal CombinedSessionSave? Envelope { get; private set; }
     internal string SavePath => savePath;
     private int selection;
@@ -129,7 +129,7 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         }
 
         // A title-screen Continue uses the save's event scripts, even when New Game uses another language.
-        Ff9Resources selected = new(root, savedLanguage);
+        Ff9Resources selected = Mods.Ff9ModMount.Open(root, savedLanguage, modsDirectory, modLocations);
         Ff9Session session;
         try
         {

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text.Json;
 using Avalonia.Controls;
 using Memoria.FF8.Platform;
+using Mods = Memoria.FF8.Mods;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -135,7 +136,11 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
                 Assert.False(play.IsEnabled);
                 Assert.False(Get<Button>(window, "play").IsVisible);
                 Assert.False(Get<Button>(window, "startFf7").IsVisible);
-                Assert.Null(window.SelectedModProfile);
+                var profile = Assert.IsType<LauncherWindow.LauncherModProfile>(window.SelectedModProfile);
+                Assert.Equal("FFIX", profile.Edition);
+                Assert.True(profile.IsCompatible(Mods.ModFormat.MemoriaIX));
+                Assert.False(profile.IsCompatible(Mods.ModFormat.SeventhHeaven));
+                Assert.False(profile.IsCompatible(Mods.ModFormat.Junction));
                 if (OperatingSystem.IsWindows() && HostPlatforms.IsSupportedArchitecture)
                 {
                     Assert.Contains("FF9SpecialEffectPlugin.dll", Get<TextBlock>(window, "ff9Status").Text);
@@ -230,7 +235,11 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
                 Assert.Equal(OperatingSystem.IsWindows() && HostPlatforms.IsSupportedArchitecture, Get<Button>(window, "startFf9").IsEnabled);
                 Assert.Equal(directory, Assert.IsType<GameInstallation>(choices.SelectedItem).Directory);
                 Assert.Equal(2, choices.ItemCount);
-                Assert.Null(window.SelectedModProfile);
+                var profile = Assert.IsType<LauncherWindow.LauncherModProfile>(window.SelectedModProfile);
+                Assert.Equal("FFIX", profile.Edition);
+                Assert.True(profile.IsCompatible(Mods.ModFormat.MemoriaIX));
+                Assert.False(profile.IsCompatible(Mods.ModFormat.SeventhHeaven));
+                Assert.False(profile.IsCompatible(Mods.ModFormat.Junction));
             }
             finally
             {

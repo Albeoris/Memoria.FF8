@@ -511,9 +511,9 @@ public sealed class ModDownloadCoordinator : IDisposable
             }
             Update(id, state => state with { Phase = ModDownloadPhase.Verifying, CompletedBytes = written, BytesPerSecond = 0 }, token);
             using FileStream check = new(partialPath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
-            byte[] prefix = new byte[8];
-            int prefixLength = await check.ReadAsync(prefix, token);
-            if (prefixLength < 4 || !(prefix.AsSpan(0, 4).SequenceEqual("IROS"u8) || prefix.AsSpan(0, 4).SequenceEqual("PK\x03\x04"u8) || prefix.AsSpan(0, 4).SequenceEqual("PK\x05\x06"u8) || prefix.AsSpan(0, 4).SequenceEqual("Rar!"u8) || prefixLength >= 6 && prefix.AsSpan(0, 6).SequenceEqual(new byte[] { 0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c })))
+            byte[] prefix = new byte[256];
+            int prefixLength = await check.ReadAtLeastAsync(prefix, prefix.Length, throwOnEndOfStream: false, token);
+            if (!ModDownloadTransport.MatchesPayload(entry, prefix.AsSpan(0, prefixLength)))
             {
                 check.Close();
                 File.Delete(metadataPath);

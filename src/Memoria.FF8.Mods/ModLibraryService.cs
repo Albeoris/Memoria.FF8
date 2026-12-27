@@ -73,14 +73,15 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         supported = targetSupported;
         error = unavailableReason;
         this.openDownloadPage = openDownloadPage;
-        this.officialCacheDirectory = officialCacheDirectory;
+        bool ff9 = targetParts[0] == ModLibraryProfile.Ff9Edition;
+        this.officialCacheDirectory = ff9 ? null : officialCacheDirectory;
         compatibilityDownloadDirectory = Path.Combine(cacheDirectory, "compatibility-downloads");
-        this.officialSupported = officialSupported;
+        this.officialSupported = !ff9 && officialSupported;
         this.client = client;
         this.applyPendingChanges = applyPendingChanges;
-        catalog = new RemoteModCatalogCoordinator(Path.Combine(cacheDirectory, "catalog"), client);
+        catalog = new RemoteModCatalogCoordinator(Path.Combine(cacheDirectory, "catalog"), client, includeJunction: !ff9, includeSeventhHeaven: !ff9, includeFf9: ff9);
         downloads = new ModDownloadCoordinator(downloadsDirectory ?? Path.Combine(cacheDirectory, "downloads"), client);
-        if (officialSupported && officialCacheDirectory is not null)
+        if (this.officialSupported && this.officialCacheDirectory is not null)
         {
             officialDownloads = new ModDownloadCoordinator(officialDownloadsDirectory ?? installer.OfficialDownloadsDirectory, client);
         }
@@ -200,7 +201,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("Downloads are unavailable. Check the library error and download directory.");
         }
-        if (entry.Official is null ? !supported && entry.SourceId != SeventhHeavenCatalog.SourceId : !officialSupported)
+        if (entry.Official is null ? !supported && entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId) : !officialSupported)
         {
             throw new NotSupportedException("Downloads cannot be installed for this target or mod directory.");
         }
@@ -426,7 +427,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             replacements.Remove(id);
             throw new InvalidOperationException("The selected release is no longer available. Review the current catalog release.");
         }
-        if (job.CatalogInstall is null && entry.SourceId is RemoteModCatalogAdapter.SourceId or SeventhHeavenCatalog.SourceId)
+        if (job.CatalogInstall is null && entry.SourceId is RemoteModCatalogAdapter.SourceId or SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId)
         {
             entry = catalog.Snapshot.Entries.FirstOrDefault(candidate => candidate.SourceId == entry.SourceId && candidate.Id == entry.Id && !candidate.IsStale && candidate.Links.Count > 0) ?? entry;
         }
@@ -467,7 +468,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             return;
         }
-        if (state.Plan.Entry.Official is null ? !supported && state.Plan.Entry.SourceId != SeventhHeavenCatalog.SourceId : !officialSupported)
+        if (state.Plan.Entry.Official is null ? !supported && state.Plan.Entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId) : !officialSupported)
         {
             throw new InvalidOperationException("Installation is unavailable for this target or mod directory.");
         }

@@ -25,6 +25,7 @@ public sealed partial class Ff9Battle
         _pages = ReadPages(id);
         Dialog = new DialogState { TextId = id, Flags = flags, Owner = owner, InitialChoice = (flags & 1) != 0 ? _choice : 0 };
         BeginPage(Dialog);
+        VoiceMessage(id);
     }
 
     private DialogContext DialogContext => new(_progress, Resources.Assets, null, MessageValues, -1);

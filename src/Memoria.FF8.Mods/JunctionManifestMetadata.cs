@@ -26,6 +26,7 @@ public sealed record JunctionOptionValue(string Setting, string Name, int Value)
 
 public sealed record JunctionManifestMetadata
 {
+    public int ResourcePriority { get; init; }
     public Guid? Id { get; init; }
     public string? Version { get; init; }
     public string? Author { get; init; }

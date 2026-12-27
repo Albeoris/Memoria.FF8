@@ -128,7 +128,7 @@ public sealed partial class ModPackageInstaller
                     throw new InvalidOperationException("The checked download is no longer available. Select the installed package or check the download again.");
                 }
                 EnsureNoLinks(item.Root);
-                ModFormat format = item.NativeFiles is null ? IrosPackage.FormatFor(plan.Entry.SourceId) : ModFormat.Memoria;
+                ModFormat format = item.NativeFiles is null ? CatalogPackageFormat.FormatFor(plan.Entry.SourceId) : ModFormat.Memoria;
                 return ModPreviewDocument.Open(new(plan.PackageId, plan.Entry.Name, format, null, true, ModEffectiveStatus.Active, item.Payload), cancellationToken, useInstalledOptions: false);
             }
             finally
@@ -178,7 +178,7 @@ public sealed partial class ModPackageInstaller
         {
             return InspectNative(archivePath, entry, cancellationToken);
         }
-        if (!junctionSupported && entry.SourceId != SeventhHeavenCatalog.SourceId)
+        if (!junctionSupported && entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId))
         {
             throw new NotSupportedException("Junction packages are unsupported for this target edition.");
         }
@@ -186,7 +186,7 @@ public sealed partial class ModPackageInstaller
         {
             throw new NotSupportedException("This release requires unsupported catalog directives or dependency planning.");
         }
-        ModFormat format = IrosPackage.FormatFor(entry.SourceId);
+        ModFormat format = CatalogPackageFormat.FormatFor(entry.SourceId);
         string extension = format.ArchiveExtension();
         Guid token = Guid.NewGuid();
         string root = StatePath("prepared", token.ToString("N"));
@@ -194,8 +194,39 @@ public sealed partial class ModPackageInstaller
         try
         {
             string payload;
-            using (FileStream input = File.OpenRead(archivePath))
+            if (format == ModFormat.MemoriaIX)
             {
+                payload = Path.Combine(root, "content");
+                Directory.CreateDirectory(payload);
+                if (entry.SingleFileDestination is { } relative)
+                {
+                    string target = Path.Combine(payload, SafeRelative(relative));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    string asset = archivePath;
+                    if (IsPackageArchive(archivePath))
+                    {
+                        string wrapper = Path.Combine(root, "single");
+                        Directory.CreateDirectory(wrapper);
+                        ExtractWrapper(archivePath, wrapper, cancellationToken, allowRar: true);
+                        string[] contents = SafeFiles(wrapper).Take(2).ToArray();
+                        if (contents.Length != 1 || !Path.GetFileName(contents[0]).Equals(Path.GetFileName(target), StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new InvalidDataException("A single-file package must contain only the declared asset.");
+                        }
+                        asset = contents[0];
+                    }
+                    using FileStream source = File.OpenRead(asset);
+                    CopyBounded(source, target, cancellationToken, rewind: false);
+                }
+                else
+                {
+                    ExtractWrapper(archivePath, payload, cancellationToken, allowRar: true);
+                }
+                Ff9PackageImporter.RecordIdentity(payload, entry);
+            }
+            else
+            {
+                using FileStream input = File.OpenRead(archivePath);
                 Span<byte> header = stackalloc byte[4];
                 input.ReadExactly(header);
                 if (header.SequenceEqual("IROS"u8))
@@ -232,7 +263,10 @@ public sealed partial class ModPackageInstaller
             string stable = Path.Combine(root, Directory.Exists(payload) ? "content" : "content" + extension);
             if (Directory.Exists(payload))
             {
-                Directory.Move(payload, stable);
+                if (!string.Equals(payload, stable, StringComparison.Ordinal))
+                {
+                    Directory.Move(payload, stable);
+                }
             }
             else
             {
@@ -251,7 +285,7 @@ public sealed partial class ModPackageInstaller
             {
                 RequiredMods = package.Manifest.RequiredMods,
                 RequiresProfileAdmission = package.Manifest.RequiresProfileAdmission,
-                RequiresConfiguration = format == ModFormat.SeventhHeaven && package.Files.Count == 0,
+                RequiresConfiguration = format is ModFormat.SeventhHeaven or ModFormat.MemoriaIX && package.Files.Count == 0,
                 VersionWarning = entry.CompareVersion(version) == 0 ? null : $"The catalog lists version {entry.Version}, but the downloaded package contains version {version}."
             };
         }
@@ -271,13 +305,13 @@ public sealed partial class ModPackageInstaller
 
     private JunctionModPackage ValidatePackage(string path, RemoteModEntry entry, IReadOnlyDictionary<string, int>? options = null, bool allowVersionMismatch = false)
     {
-        if (!junctionSupported && entry.SourceId != SeventhHeavenCatalog.SourceId)
+        if (!junctionSupported && entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId))
         {
             throw new NotSupportedException("Junction packages are unsupported for this target edition.");
         }
         JunctionModPackage package = entry.SourceId == SeventhHeavenCatalog.SourceId
             ? SeventhHeavenModImporter.Open(path, options, requireReplacements: true)
-            : IrosPackage.FormatFor(entry.SourceId).Open(path, options);
+            : CatalogPackageFormat.FormatFor(entry.SourceId).Open(path, options);
         if (entry.SourceId == SeventhHeavenCatalog.SourceId)
         {
             // Older IROs may leave their identity to the subscription. Never replace a declared ID or version.
@@ -286,6 +320,14 @@ public sealed partial class ModPackageInstaller
         if (package.Manifest.Id != entry.Id)
         {
             throw new InvalidDataException($"Package GUID {package.Manifest.Id?.ToString() ?? "(missing)"} does not match catalog GUID {entry.Id}.");
+        }
+        if (entry.SourceId == Ff9ModCatalog.SourceId)
+        {
+            if (!targetProfile.StartsWith(ModLibraryProfile.Ff9Edition + "/", StringComparison.Ordinal) || entry.Version != package.Manifest.Version)
+            {
+                throw new InvalidDataException("Mismatched FFIX package target or release.");
+            }
+            return package;
         }
         if (!DecimalVersion(package.Manifest.Version, out decimal actual))
         {
@@ -322,19 +364,27 @@ public sealed partial class ModPackageInstaller
         return decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out version);
     }
 
-    private void ExtractWrapper(string path, string destination, CancellationToken cancellationToken, long? expectedExpanded = null)
+    private static bool IsPackageArchive(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        Span<byte> header = stackalloc byte[6];
+        int length = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
+        return header[..length].StartsWith("PK\x03\x04"u8) || header[..length].StartsWith("Rar!"u8) || header[..length].SequenceEqual(new byte[] { 0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c });
+    }
+
+    private void ExtractWrapper(string path, string destination, CancellationToken cancellationToken, long? expectedExpanded = null, bool allowRar = false)
     {
         using IArchive archive = ArchiveFactory.OpenArchive(path);
-        if (archive.Type is not (SharpCompress.Common.ArchiveType.Zip or SharpCompress.Common.ArchiveType.SevenZip))
+        if (archive.Type is not (SharpCompress.Common.ArchiveType.Zip or SharpCompress.Common.ArchiveType.SevenZip) && !(allowRar && archive.Type == SharpCompress.Common.ArchiveType.Rar))
         {
-            throw new NotSupportedException("Only ZIP and 7z outer wrappers are supported.");
+            throw new NotSupportedException(allowRar ? "Expected an FFIX ZIP, RAR or 7z package." : "Only ZIP and 7z outer wrappers are supported.");
         }
         HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> casing = new(StringComparer.OrdinalIgnoreCase);
         long expanded = 0;
         int count = 0;
         // Open solid 7z folders once. Seeking to each member separately decodes every preceding member again.
-        using SharpCompress.Readers.IReader? reader = archive.Type == SharpCompress.Common.ArchiveType.SevenZip ? archive.ExtractAllEntries() : null;
+        using SharpCompress.Readers.IReader? reader = archive.Type == SharpCompress.Common.ArchiveType.SevenZip || archive.IsSolid ? archive.ExtractAllEntries() : null;
         using IEnumerator<IArchiveEntry>? entries = reader is null ? archive.Entries.GetEnumerator() : null;
         while (reader?.MoveToNextEntry() ?? entries!.MoveNext())
         {
@@ -504,8 +554,9 @@ public sealed partial class ModPackageInstaller
             EnsureNoLinks(directory);
             foreach (string path in Directory.EnumerateFileSystemEntries(directory))
             {
-                EnsureNoLinks(path);
-                if (Directory.Exists(path))
+                FileAttributes attributes = File.GetAttributes(path);
+                RejectLink(attributes);
+                if ((attributes & FileAttributes.Directory) != 0)
                 {
                     pending.Push(path);
                 }
@@ -526,10 +577,22 @@ public sealed partial class ModPackageInstaller
     {
         for (string? current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
         {
-            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+            try
             {
-                throw new InvalidDataException("Installation paths must not contain links or reparse points.");
+                RejectLink(File.GetAttributes(current));
             }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // Publication also checks paths whose final components have not been created.
+            }
+        }
+    }
+
+    private static void RejectLink(FileAttributes attributes)
+    {
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException("Installation paths must not contain links or reparse points.");
         }
     }
 

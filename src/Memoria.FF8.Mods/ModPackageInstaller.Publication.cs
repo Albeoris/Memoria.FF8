@@ -88,7 +88,7 @@ public sealed partial class ModPackageInstaller
     private static Receipt? ReadBackingReceipt(string modsRoot, string canonicalPath)
     {
         string? parent = Path.GetDirectoryName(canonicalPath);
-        bool junction = IrosPackage.IsPackageDirectory(modsRoot, parent);
+        bool junction = CatalogPackageFormat.IsPackageDirectory(modsRoot, parent);
         bool memoria = ApplicationInstallation.ModPathComparer.Equals(parent, Path.Combine(modsRoot, "Memoria"));
         if ((!junction || !Path.GetFileName(canonicalPath).StartsWith("managed-", StringComparison.OrdinalIgnoreCase)) && !memoria)
         {

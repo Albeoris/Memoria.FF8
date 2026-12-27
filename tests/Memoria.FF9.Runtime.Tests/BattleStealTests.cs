@@ -146,8 +146,8 @@ internal static class BattleStealTests
             : [$"{battle.Resources.Messages[1]}{text[10]}{target.Level}", $"{text[11]}68{text[13]}68{text[12]}170{text[13]}170", text[1], resources.BattleWeakness(0)];
         foreach (string page in expected)
         {
-            Require(battle.ScannedSlot == 4 && battle.BattleMessage == page, "the live inspection uses the selected enemy and language");
-            for (int tick = 0; tick < 60; tick++)
+            Require(battle.ScannedSlot == 4 && battle.BattleMessage == page, $"the live inspection expected {page}, got {battle.BattleMessage} on slot {battle.ScannedSlot}");
+            for (int tick = 0; tick < resources.BattleMessageTicks; tick++)
             {
                 foreach (BattleUnit unit in battle.Units)
                 {

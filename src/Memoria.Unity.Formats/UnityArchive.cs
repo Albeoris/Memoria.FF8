@@ -10,6 +10,31 @@ public sealed partial class UnityArchive : IDisposable
 {
     private readonly FileStream stream;
     private readonly Lock gate = new();
+    private readonly Dictionary<long, Func<UnityTexture2D>> textures = [];
+    private readonly Dictionary<long, Func<byte[]>> payloads = [];
+
+    public void ReplaceTexture(UnityObject asset, Func<UnityTexture2D> read)
+    {
+        Register(asset, UnityObject.Texture2D, textures, read);
+    }
+
+    public void ReplaceTextAsset(UnityObject asset, Func<byte[]> read)
+    {
+        Register(asset, UnityObject.TextAsset, payloads, read);
+    }
+
+    private void Register<T>(UnityObject asset, int type, Dictionary<long, Func<T>> bindings, Func<T> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        lock (gate)
+        {
+            if (asset.ClassId != type || !ReferenceEquals(Objects.GetValueOrDefault(asset.PathId), asset))
+            {
+                throw new InvalidDataException("The selected object does not belong to this archive or resource type.");
+            }
+            bindings[asset.PathId] = read;
+        }
+    }
 
     public string SourcePath => stream.Name;
     public int FormatVersion => 15;
@@ -161,7 +186,14 @@ public sealed partial class UnityArchive : IDisposable
             UnityReader reader = OpenObject(asset, UnityObject.TextAsset);
             string name = reader.AlignedString();
             int length = reader.Int32();
-            if (includePayload)
+            if (payloads.TryGetValue(asset.PathId, out var read))
+            {
+                reader.Skip(length);
+                byte[] replacement = read();
+                length = replacement.Length;
+                data = includePayload ? replacement : [];
+            }
+            else if (includePayload)
             {
                 data = reader.Bytes(length);
             }
@@ -181,7 +213,8 @@ public sealed partial class UnityArchive : IDisposable
     {
         lock (gate)
         {
-            return UnityTexture2D.Read(OpenObject(asset, UnityObject.Texture2D));
+            UnityReader reader = OpenObject(asset, UnityObject.Texture2D);
+            return textures.TryGetValue(asset.PathId, out var read) ? read() : UnityTexture2D.Read(reader);
         }
     }
 

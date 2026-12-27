@@ -88,6 +88,7 @@ public sealed record BattleGuest(string Name, PartyMember Stats, IReadOnlyList<B
     public BattleElementDefense Elements { get; init; } = new(0, 0, 0, 0);
     public Func<int, BattleCondition, bool, int?>? ElementPercent { get; init; }
     public byte WeaponElements { get; init; }
+    public byte? WeaponElementPercent { get; init; }
     public BattleCondition WeaponStatuses { get; init; }
     public int WeaponStatusChance { get; init; }
     public int Accuracy { get; init; } = 100;

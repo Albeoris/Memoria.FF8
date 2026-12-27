@@ -153,6 +153,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
             UnityTexture2D texture = resources.ReadAtlas(id);
             next = UnityTextureCache.Decode(texture);
             atlasSampler = texture.Sampler();
+            tileSize = resources.FieldTileSize(id);
             PrepareAtlas(scene, next);
         }
 

@@ -12,7 +12,10 @@ public sealed partial class Ff9Battle
     private void ShowBattleMessage(int id, int priority = 3, bool title = false)
     {
         string text = Resources.Messages.TryGetValue(id, out string? value) ? value : throw new InvalidDataException($"Missing battle message {id}.");
-        SetBattleText(text, priority, title);
+        if (SetBattleText(text, priority, title))
+        {
+            VoiceMessage(id);
+        }
     }
 
     private void ShowCommandTitle(Command command)
@@ -34,17 +37,18 @@ public sealed partial class Ff9Battle
         SetBattleText(title, 1, true);
     }
 
-    private void SetBattleText(string? text, int priority, bool title = false)
+    private bool SetBattleText(string? text, int priority, bool title = false)
     {
         if (string.IsNullOrEmpty(text) || priority < _messagePriority)
         {
-            return;
+            return false;
         }
 
         _messagePriority = priority;
         BattleTitle = title;
         BattleMessage = text;
         _messageDuration = Resources.Assets.BattleMessageTicks * Ff9Session.FieldTicksPerBattleTick;
+        return true;
     }
 
     private ushort _reactionCommand;

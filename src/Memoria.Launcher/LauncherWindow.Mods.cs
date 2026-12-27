@@ -322,25 +322,31 @@ internal sealed partial class LauncherWindow
         RenderLauncherMods();
     }
 
-    internal sealed record LauncherModProfile(string Directory, string LocationOwner, string Language, GameDataEdition? Ff8Edition)
+    internal sealed record LauncherModProfile(string Directory, string LocationOwner, string Language, GameDataEdition? Ff8Edition, bool Ff9 = false)
     {
-        public string Edition => Ff8Edition?.ToString() ?? ModLibraryProfile.Ff7Edition;
+        public string Edition => Ff9 ? ModLibraryProfile.Ff9Edition : Ff8Edition?.ToString() ?? ModLibraryProfile.Ff7Edition;
 
-        public bool IsCompatible(ModFormat format) => Ff8Edition is { } edition ? ModCompatibility.IsCompatible(edition, format) : ModCompatibility.IsCompatibleWithFf7(format);
+        public bool IsCompatible(ModFormat format) => Ff9 ? format == ModFormat.MemoriaIX : Ff8Edition is { } edition ? ModCompatibility.IsCompatible(edition, format) : ModCompatibility.IsCompatibleWithFf7(format);
     }
 
     private string? SelectedModDirectory => SelectedGame switch
     {
         LauncherGame.Ff8 => (installations.SelectedItem as GameInstallation)?.Directory,
         LauncherGame.Ff7 => selectedFf7GameDirectory,
+        LauncherGame.Ff9 => SelectedFf9Directory,
         _ => null
     };
 
-    private string? SelectedModLanguage => SelectedGame == LauncherGame.Ff7 ? effectiveFf7ResourceLanguage : EffectiveResourceLanguage;
+    private string? SelectedModLanguage => SelectedGame switch
+    {
+        LauncherGame.Ff9 => SelectedFf9Language,
+        LauncherGame.Ff7 => effectiveFf7ResourceLanguage,
+        _ => EffectiveResourceLanguage
+    };
     private string? SelectedModLocationOwner => SelectedGame == LauncherGame.Ff7 ? SelectedFf8ForCrossover ?? selectedFf7GameDirectory : SelectedModDirectory;
 
     internal LauncherModProfile? SelectedModProfile => SelectedModDirectory is string directory && SelectedModLanguage is string language
-        ? new(directory, SelectedModLocationOwner ?? directory, language, SelectedGame == LauncherGame.Ff7 ? null : selectedResourceLanguages.Edition)
+        ? new(directory, SelectedModLocationOwner ?? directory, language, SelectedGame == LauncherGame.Ff8 ? selectedResourceLanguages.Edition : null, SelectedGame == LauncherGame.Ff9)
         : null;
 
     private bool LauncherModCommandsAvailable => !updating && !maintenanceCleaning &&
@@ -402,18 +408,19 @@ internal sealed partial class LauncherWindow
                 .Select(directory => ModLibraryProfile.CreateInstaller(directory, selected.Directory, edition, language, junction, locations.Preferences)).ToArray();
             ModPackageInstaller[] installers = previousInstallers.Prepend(installer).OrderBy(item => item.ModsRoot, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.ModsRoot, StringComparer.Ordinal).ToArray();
             // Recover transactions that have exclusive access before opening the library.
-            await Task.Run(() => RecoverLauncherModInstallations(installers, root));
+            Action<ModPackageInstaller>? validate = selected.Ff9 ? target => Ff9ModMount.CompleteApplications(target, selected.Directory, language, locations) : null;
+            await Task.Run(() => RecoverLauncherModInstallations(installers, root, validate));
             if (initialization != launcherModInitialization || !LauncherModCommandsAvailable || SelectedModProfile != selected)
             {
                 return;
             }
-            ModRuntime mods = new(ApplicationInstallation.DataDirectory, selected.IsCompatible, watch: false, edition: edition, language: language, modLocations: locations, observePackagePublications: true, classicGameDirectory: edition == "Classic" ? selected.Directory : null);
+            ModRuntime mods = new(ApplicationInstallation.DataDirectory, selected.IsCompatible, prepare: selected.Ff9 ? snapshot => Ff9ModMount.Validate(snapshot, selected.Directory) : null, watch: false, edition: edition, language: language, modLocations: locations, observePackagePublications: true, classicGameDirectory: edition == "Classic" ? selected.Directory : null);
             launcherMods = mods;
             mods.PreparePending(true);
             mods.CommitPending();
             string libraryCache = Path.Combine(paths.Cache, "mod-library");
             string transferCache = Path.Combine(libraryCache, "launcher-" + targetIdentity);
-            launcherModLibrary = new ModLibraryService(Path.Combine(libraryCache, targetIdentity), installer, launcherMods, profile, junction, openDownloadPage: OpenLauncherModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: true, applyPendingChanges: cancellationToken => ApplyLauncherModChangesAsync(installers, mods, cancellationToken), previousInstallers: previousInstallers, officialDownloadsDirectory: Path.Combine(transferCache, "official-downloads"), refreshCatalogOnStartup: true, downloadsDirectory: Path.Combine(transferCache, "downloads"));
+            launcherModLibrary = new ModLibraryService(Path.Combine(libraryCache, targetIdentity), installer, launcherMods, profile, junction, openDownloadPage: OpenLauncherModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: !selected.Ff9, applyPendingChanges: cancellationToken => ApplyLauncherModChangesAsync(installers, mods, validate, cancellationToken), previousInstallers: previousInstallers, officialDownloadsDirectory: Path.Combine(transferCache, "official-downloads"), refreshCatalogOnStartup: true, downloadsDirectory: Path.Combine(transferCache, "downloads"));
             launcherModIdentity = libraryIdentity;
             launcherModTarget = (selected.Directory, new(edition, language));
             launcherModTimer.Start();
@@ -426,7 +433,7 @@ internal sealed partial class LauncherWindow
         }
     }
 
-    private static bool RecoverLauncherModInstallations(IEnumerable<ModPackageInstaller> installers, string primaryRoot, bool applyLiveChanges = false)
+    private static bool RecoverLauncherModInstallations(IEnumerable<ModPackageInstaller> installers, string primaryRoot, Action<ModPackageInstaller>? validate, bool applyLiveChanges = false)
     {
         bool exclusivelyAvailable = true;
         bool changed = false;
@@ -469,7 +476,12 @@ internal sealed partial class LauncherWindow
             foreach (ModPackageInstaller installer in writable)
             {
                 changed |= installer.RecoverRelocations(writable).Any(result => result.Relocated);
-                changed |= installer.RecoverAndApply().Any(result => result.Error is null);
+                var applications = installer.RecoverAndApply();
+                changed |= applications.Any(result => result.Error is null);
+                if (applications.Any(result => result.Installed))
+                {
+                    validate?.Invoke(installer);
+                }
                 installer.ReclaimPackageBackings();
             }
             return exclusivelyAvailable || changed;
@@ -483,7 +495,7 @@ internal sealed partial class LauncherWindow
         }
     }
 
-    private async Task<bool> ApplyLauncherModChangesAsync(IReadOnlyList<ModPackageInstaller> installers, ModRuntime mods, CancellationToken cancellationToken)
+    private async Task<bool> ApplyLauncherModChangesAsync(IReadOnlyList<ModPackageInstaller> installers, ModRuntime mods, Action<ModPackageInstaller>? validate, CancellationToken cancellationToken)
     {
         bool available = await Dispatcher.UIThread.InvokeAsync(() => !cancellationToken.IsCancellationRequested && ReferenceEquals(launcherMods, mods));
         if (!available)
@@ -494,7 +506,7 @@ internal sealed partial class LauncherWindow
         return await Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool applied = RecoverLauncherModInstallations(installers, mods.PrimaryModsDirectory, applyLiveChanges: true);
+            bool applied = RecoverLauncherModInstallations(installers, mods.PrimaryModsDirectory, validate, applyLiveChanges: true);
             if (applied)
             {
                 // The UI timer publishes the refreshed catalog on the runtime's owning thread.
@@ -587,7 +599,12 @@ internal sealed partial class LauncherWindow
             return;
         }
         ModLibrarySnapshot shared = launcherModLibrary.View;
-        ModCatalogScope scope = new(SelectedGame == LauncherGame.Ff7 ? ModCatalogGame.Ff7 : ModCatalogGame.Ff8, shared.TargetProfile);
+        ModCatalogScope scope = new(SelectedGame switch
+        {
+            LauncherGame.Ff7 => ModCatalogGame.Ff7,
+            LauncherGame.Ff9 => ModCatalogGame.Ff9,
+            _ => ModCatalogGame.Ff8
+        }, shared.TargetProfile);
         ModLibrarySnapshot snapshot = scope.Filter(shared);
         string? category = (launcherModCategory.SelectedItem as LauncherModCategory)?.Name;
         string search = launcherModSearch.Text?.Trim() ?? "";
@@ -1004,7 +1021,7 @@ internal sealed partial class LauncherWindow
         {
             return Ui.Get("Mods.DownloadUnpublished");
         }
-        if (entry.Official is null ? !snapshot.TargetSupported && entry.SourceId != SeventhHeavenCatalog.SourceId : !snapshot.OfficialSupported)
+        if (entry.Official is null ? !snapshot.TargetSupported && entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId) : !snapshot.OfficialSupported)
         {
             return Ui.Get("Mods.DownloadsUnsupported");
         }
@@ -1059,15 +1076,43 @@ internal sealed partial class LauncherWindow
                 {
                     return;
                 }
-                ModOperationResult result = launcherMods.SetEnabled(installed.Package.Id, enabled.IsChecked == true);
+                await FinishPreferenceAsync(launcherMods.SetEnabled(installed.Package.Id, enabled.IsChecked == true));
+            };
+            async Task FinishPreferenceAsync(ModOperationResult result)
+            {
                 if (!result.Success)
                 {
                     await LauncherDialogs.ShowAsync(this, Ui.Get("Mods.ChangeModFailed"), result.Error ?? Ui.Get("Mods.SavePreferenceFailed"));
                 }
                 PollLauncherMods();
                 RenderLauncherMods();
-            };
+            }
             actions.Children.Add(enabled);
+            if (!installed.Package.HasLocalization && installed.Package.JunctionMetadata is { } metadata)
+            {
+                foreach (var group in metadata.OptionValues.GroupBy(option => option.Setting, StringComparer.OrdinalIgnoreCase))
+                {
+                    JunctionOptionValue[] choices = group.ToArray();
+                    int current = metadata.Options.GetValueOrDefault(group.Key);
+                    ComboBox picker = new()
+                    {
+                        ItemsSource = choices.Select(option => option.Name).ToArray(),
+                        SelectedIndex = Array.FindIndex(choices, option => option.Value == current),
+                        IsEnabled = LauncherModCommandsAvailable,
+                        HorizontalAlignment = HorizontalAlignment.Stretch
+                    };
+                    picker.SelectionChanged += async (_, _) =>
+                    {
+                        int index = picker.SelectedIndex;
+                        if (launcherMods is not null && LauncherModCommandsAvailable && index >= 0 && index < choices.Length && choices[index].Value != current)
+                        {
+                            await FinishPreferenceAsync(launcherMods.SetPackageOption(installed.Package.Id, group.Key, choices[index].Value));
+                        }
+                    };
+                    body.Children.Add(LauncherDescription(group.Key));
+                    body.Children.Add(picker);
+                }
+            }
             if (installed.Package.Compatibility is { } compatibility && (compatibility.Support != CompatibilitySupport.Full || installed.CompatibilityAcquisition is not null))
             {
                 AddAction(Ui.Get("Mods.Retry"), () => launcherModLibrary?.RetryCompatibility(installed.Package.Id));

@@ -86,7 +86,10 @@ public sealed partial class Ff9Battle
 
     private void FollowMessage(int id, string? value = null)
     {
-        SetBattleText(Resources.Assets.BattleFollowText(id, value), Resources.Assets.BattleFollowPriority(id));
+        if (SetBattleText(Resources.Assets.BattleFollowText(id, value), Resources.Assets.BattleFollowPriority(id)))
+        {
+            VoiceMessage(Memoria.FF9.Resources.Ff9Resources.BattleFollowIndex(id), shared: true);
+        }
     }
 
     private int SpareChange(BattleUnit actor, BattleAttack attack)

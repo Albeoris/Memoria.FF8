@@ -8,8 +8,19 @@ internal readonly record struct DialogContext(GameProgress Progress, Ff9Resource
 
 public sealed partial class DialogState
 {
+    private bool voiceFinished;
+
+    public void CompleteVoice(int page)
+    {
+        if (Page == page)
+        {
+            voiceFinished = true;
+        }
+    }
+
     internal void BeginPage(DialogPage page, DialogContext context, ref int signal, ref int choice)
     {
+        voiceFinished = false;
         Timing = null;
         SubstitutionLengths = null;
         Timer = page.Timer;
@@ -144,6 +155,10 @@ public sealed partial class DialogState
             return false;
         }
         if (Timer > 0 && --Timer == 0)
+        {
+            return true;
+        }
+        if (voiceFinished && Timer == 0 && PromptButton == 0 && ChoiceCount == 0)
         {
             return true;
         }

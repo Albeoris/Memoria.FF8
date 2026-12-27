@@ -26,6 +26,10 @@ internal sealed partial class Ff9Scene
     public void UpdateAudio(Ff9Session session, Ff9FieldAudio? fieldAudio, TimeSpan elapsed, bool pause)
     {
         PrepareBattleAudio(session.Battle);
+        if (session.Battle == null && !pause && !ShowingResult)
+        {
+            fieldAudio?.UpdateVoices(session.Field, session.State);
+        }
         if (battleAudio is { MusicSelected: false } && battleEntry is not { MusicDue: false })
         {
             battleAudio.StartMusic(session.BattleMusic, fieldAudio);
@@ -81,6 +85,8 @@ internal sealed class Ff9BattleAudio : IDisposable
         Battle = battle;
         voices = new Ff9FieldAudio(output, battle.Resources.Assets, tools, report);
         Battle.Sound += Dispatch;
+        Battle.Voice += voices.PlayBattleVoice;
+        Battle.VoicePriority = voices.VoicePriority;
     }
 
     public void Update(TimeSpan elapsed, bool pause)
@@ -99,6 +105,8 @@ internal sealed class Ff9BattleAudio : IDisposable
     public void Dispose()
     {
         Battle.Sound -= Dispatch;
+        Battle.Voice -= voices.PlayBattleVoice;
+        Battle.VoicePriority = null;
         voices.Dispose();
     }
 }

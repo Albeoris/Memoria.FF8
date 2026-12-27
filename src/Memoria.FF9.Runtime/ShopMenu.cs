@@ -67,7 +67,7 @@ public sealed class ShopMenu
         if (Selling)
         {
             return progress.Inventory.Where(stack => stack.Key is >= 0 and < 255 && stack.Value > 0)
-                .Select(stack => new ShopOffer(stack.Key, catalog.Items[stack.Key].Price / 2, [], true)).ToArray();
+                .Select(stack => new ShopOffer(stack.Key, catalog.Items[stack.Key].SellingPrice ?? catalog.Items[stack.Key].Price / 2, [], true)).ToArray();
         }
         if (Synthesis(catalog))
         {

@@ -20,6 +20,12 @@ public readonly record struct CombatAffinities(CombatElement Attack, CombatEleme
 {
     public int OnHitChance { get; init; }
 
+    /// <summary>Apply a junction's elemental share to the signed difference before the host's damage cap.</summary>
+    public static int MixPhysicalDamage(int neutral, int elemental, byte percent)
+    {
+        return checked((int)(neutral + ((long)elemental - neutral) * percent / 100));
+    }
+
     public int DamagePercent(CombatElement element)
     {
         if ((Absorb & element) != 0)

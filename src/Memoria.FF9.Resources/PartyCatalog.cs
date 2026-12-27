@@ -12,7 +12,10 @@ public sealed record PartyAbility(int Id, int MaxAp);
 public sealed record BattleStatusData(int Priority, int Interval, int Duration, uint Clear, uint Block);
 public sealed record PartySupport(int Category, int Cost, int Name, int Help, int HelpSize);
 public sealed record PartyCommand(int Type, int Count, int Ability, int[] Abilities);
-public sealed record ItemData(int Name, int Help, int Price, int EquipMask, int Shape, int Color, int Level, int Bonus, int[] Abilities, int Type, int Sort);
+public sealed record ItemData(int Name, int Help, int Price, int EquipMask, int Shape, int Color, int Level, int Bonus, int[] Abilities, int Type, int Sort)
+{
+    public int? SellingPrice { get; init; }
+}
 public sealed record ItemWeapon(int Category, int AddedStatus, string? Model, int Program, int Power, int Element, int Rate, int[] Offset);
 public sealed record ItemArmor(int Defense, int Evasion, int MagicDefense, int MagicEvasion);
 public sealed record ItemBonus(int Dexterity, int Strength, int Magic, int Spirit, BattleElementDefense Elements, int ElementBoost);
@@ -224,12 +227,21 @@ public sealed class PartyCatalog
 
     private static uint ReadTargeting(PartyTableReader reader)
     {
+        uint value = Targeting(reader.Number(), reader.Number(), reader.Number(), reader.Number(), reader.Number(), reader.Number(), reader.Number(), reader.Number());
+        reader.Constructor("CMD_INFO");
+        return value;
+    }
+
+    public static uint Targeting(int cursor, int ally, int display, int visual, int sound, int dead, int camera, int defaultDead)
+    {
         ReadOnlySpan<int> widths = [4, 1, 3, 9, 12, 1, 1, 1];
+        ReadOnlySpan<int> fields = [cursor, ally, display, visual, sound, dead, camera, defaultDead];
+        int index = 0;
         uint command = 0;
         int offset = 0;
         foreach (int width in widths)
         {
-            uint value = (uint)reader.Number();
+            uint value = (uint)fields[index++];
             if (value >= 1u << width)
             {
                 throw new InvalidDataException("Ability command field exceeds its packed width.");
@@ -237,7 +249,6 @@ public sealed class PartyCatalog
             command |= value << offset;
             offset += width;
         }
-        reader.Constructor("CMD_INFO");
         return command;
     }
 }

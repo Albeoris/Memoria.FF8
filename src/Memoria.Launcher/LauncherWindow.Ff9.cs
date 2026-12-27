@@ -192,6 +192,10 @@ internal sealed partial class LauncherWindow
 
     private void SaveFf9Selection()
     {
+        if (SelectedGame == LauncherGame.Ff9)
+        {
+            _ = InitializeLauncherModsAsync();
+        }
         try
         {
             LauncherSettings settings = LauncherSettings.Load(LauncherSettings.DefaultPath);

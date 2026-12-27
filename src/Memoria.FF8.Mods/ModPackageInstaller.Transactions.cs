@@ -362,7 +362,7 @@ public sealed partial class ModPackageInstaller
             bool canReplace = status.Installed && receipt.Version.Length > 0;
             return status with { CanReplace = canReplace, CanUninstall = canReplace && !receipt.Migrated, LastChangeError = failure?.Message };
         }
-        if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : IrosPackage.ArchiveExtension(receipt.SourceId)))
+        if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : CatalogPackageFormat.ArchiveExtension(receipt.SourceId)))
         {
             return Result(receipt, false, false, "The installation receipt does not match this target.");
         }
@@ -543,7 +543,7 @@ public sealed partial class ModPackageInstaller
         {
             return;
         }
-        ModFormat format = IrosPackage.FormatFor(entry.SourceId);
+        ModFormat format = CatalogPackageFormat.FormatFor(entry.SourceId);
         string junction = Path.Combine(modsRoot, format.ToString());
         if (!Directory.Exists(junction))
         {
@@ -555,7 +555,7 @@ public sealed partial class ModPackageInstaller
             {
                 continue;
             }
-            IEnumerable<string> candidates = Directory.Exists(root) && !Directory.GetFiles(root).Any(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ? Directory.GetFiles(root).Where(path => path.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase)) : [root];
+            IEnumerable<string> candidates = format != ModFormat.MemoriaIX && Directory.Exists(root) && !Directory.GetFiles(root).Any(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ? Directory.GetFiles(root).Where(path => path.EndsWith(format.ArchiveExtension(), StringComparison.OrdinalIgnoreCase)) : [root];
             foreach (string candidate in candidates)
             {
                 try
@@ -575,14 +575,19 @@ public sealed partial class ModPackageInstaller
 
     private void ValidateJournal(Journal journal, string path)
     {
-        if (journal is null || journal.Next is null || string.IsNullOrWhiteSpace(journal.Next.SourceId) || journal.Next.ModId == Guid.Empty || (journal.Next.SourceId == OfficialModCatalog.SourceId ? !NuGet.Versioning.NuGetVersion.TryParse(journal.Next.Version, out _) : !DecimalVersion(journal.Next.Version, out _)))
+        if (journal is null || journal.Next is null || string.IsNullOrWhiteSpace(journal.Next.SourceId) || journal.Next.ModId == Guid.Empty || (journal.Next.SourceId switch
+        {
+            Ff9ModCatalog.SourceId => string.IsNullOrWhiteSpace(journal.Next.Version) || journal.Next.Version.Length > 128,
+            OfficialModCatalog.SourceId => !NuGet.Versioning.NuGetVersion.TryParse(journal.Next.Version, out _),
+            _ => !DecimalVersion(journal.Next.Version, out _)
+        }))
         {
             throw new InvalidDataException("Installation journal identity is missing or invalid.");
         }
         RemoteModEntry entry = new(journal.Next.SourceId, journal.Next.ModId, "", journal.Next.Version);
         string name = ManagedName(entry);
-        bool validDestination = journal.Next.SourceId == OfficialModCatalog.SourceId ? ValidNativeReceipt(journal.Next) : journal.Next.Target == targetProfile && journal.Next.DestinationName == name + (journal.Next.Folder ? "" : IrosPackage.ArchiveExtension(journal.Next.SourceId));
-        if (journal.Schema != 1 || journal.Next.Schema != 1 || !validDestination || journal.StageName != (journal.Next.Folder ? "content" : "content" + IrosPackage.ArchiveExtension(journal.Next.SourceId)) || !Path.GetFullPath(path).Equals(JournalPath(name), StringComparison.OrdinalIgnoreCase))
+        bool validDestination = journal.Next.SourceId == OfficialModCatalog.SourceId ? ValidNativeReceipt(journal.Next) : journal.Next.Target == targetProfile && journal.Next.DestinationName == name + (journal.Next.Folder ? "" : CatalogPackageFormat.ArchiveExtension(journal.Next.SourceId));
+        if (journal.Schema != 1 || journal.Next.Schema != 1 || !validDestination || journal.StageName != (journal.Next.Folder ? "content" : "content" + CatalogPackageFormat.ArchiveExtension(journal.Next.SourceId)) || !Path.GetFullPath(path).Equals(JournalPath(name), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Unsupported journal schema, target or destination mapping.");
         }
@@ -645,7 +650,7 @@ public sealed partial class ModPackageInstaller
         {
             throw new InvalidDataException("Invalid installation destination.");
         }
-        return Path.Combine(modsRoot, source == OfficialModCatalog.SourceId ? "Memoria" : IrosPackage.FormatFor(source).ToString(), name);
+        return Path.Combine(modsRoot, source == OfficialModCatalog.SourceId ? "Memoria" : CatalogPackageFormat.FormatFor(source).ToString(), name);
     }
 
     private string ReceiptPath(string name) => StatePath("receipts", name + ".json");
@@ -654,7 +659,7 @@ public sealed partial class ModPackageInstaller
     private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
     private static string SettingsHash(string path) => File.Exists(path) ? TextHash(File.ReadAllText(path)) : "missing";
     private static string TextHash(string text) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
-    private static string PackageId(Receipt receipt) => receipt.Official?.RuntimePackageId ?? IrosPackage.FormatFor(receipt.SourceId) + "/" + receipt.DestinationName;
+    private static string PackageId(Receipt receipt) => receipt.Official?.RuntimePackageId ?? CatalogPackageFormat.FormatFor(receipt.SourceId) + "/" + receipt.DestinationName;
 
     private static ModPackageInstallResult Result(Receipt receipt, bool restart, bool installed, string? error = null) => new(receipt.InstallationId, PackageId(receipt), receipt.Version, restart, installed, error)
     {
@@ -735,7 +740,19 @@ public sealed partial class ModPackageInstaller
         if (OperatingSystem.IsWindows() && File.Exists(destination))
         {
             // Move with overwrite cannot replace an open destination on Windows even when readers share deletion.
-            File.Replace(stagedFile, destination, null);
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Replace(stagedFile, destination, null);
+                    return;
+                }
+                catch (IOException exception) when (attempt < 10 && (exception.HResult & 0xffff) is 32 or 33 or 1175 && File.Exists(stagedFile) && File.Exists(destination))
+                {
+                    // Sharing violations and ERROR_UNABLE_TO_REMOVE_REPLACED leave both names in place.
+                    Thread.Sleep(10);
+                }
+            }
         }
         else
         {

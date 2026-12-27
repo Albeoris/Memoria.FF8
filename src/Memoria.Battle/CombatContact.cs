@@ -29,6 +29,8 @@ public sealed record CombatContact(SpellEffect Effect, CombatTargeting Targets, 
     public int Accuracy { get; init; } = 100;
     public bool ForceCritical { get; init; }
     public bool Physical { get; init; }
+    public bool UsesWeaponElement { get; init; }
+    public byte? ElementPercent { get; init; }
     public bool AlwaysHits { get; init; }
     public bool Reflectable { get; init; }
     public bool RequiresReach { get; init; }

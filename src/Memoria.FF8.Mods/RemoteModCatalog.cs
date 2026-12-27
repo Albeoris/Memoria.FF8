@@ -21,6 +21,7 @@ public static class ModCatalogSource
 
     public static string Label(string sourceId) => sourceId switch
     {
+        Ff9ModCatalog.SourceId => "Memoria · FFIX",
         SeventhHeavenCatalog.SourceId => SeventhHeavenLabel,
         RemoteModCatalogAdapter.SourceId => "Junction VIII · FFVIII",
         OfficialModCatalog.SourceId => "Memoria",
@@ -56,7 +57,7 @@ public static class ModCatalogSource
 
     public static (string Extension, string Directory) ManualInstallation(string sourceId)
     {
-        ModFormat format = IrosPackage.FormatFor(sourceId);
+        ModFormat format = CatalogPackageFormat.FormatFor(sourceId);
         return (format.ArchiveExtension(), "Mods/" + format);
     }
 
@@ -65,6 +66,9 @@ public static class ModCatalogSource
 
 public sealed record RemoteModEntry(string SourceId, Guid Id, string Name, string Version)
 {
+    public string? SingleFileDestination { get; init; }
+    public string? InstallationName { get; init; }
+    public int Priority { get; init; }
     public OfficialModComponent? Official { get; init; }
     public string? CompatibilityError { get; init; }
     public bool IsStale { get; init; }
@@ -87,11 +91,11 @@ public sealed record RemoteModEntry(string SourceId, Guid Id, string Name, strin
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<OfficialModComponent> RequiredLanguagePackages { get; init; } = [];
 
-    public int? CompareVersion(string other) => SourceId == OfficialModCatalog.SourceId
+    public int? CompareVersion(string other) => Version == other ? 0 : SourceId is OfficialModCatalog.SourceId or Ff9ModCatalog.SourceId
         ? NuGet.Versioning.NuGetVersion.TryParse(Version, out var current) && NuGet.Versioning.NuGetVersion.TryParse(other, out var previous) ? current.CompareTo(previous) : null
         : CompareRelease(Version, other);
 
-    internal bool IsSameDownload(RemoteModEntry other) => Links.SequenceEqual(other.Links) && Official?.Latest?.Artifact == other.Official?.Latest?.Artifact;
+    internal bool IsSameDownload(RemoteModEntry other) => SingleFileDestination == other.SingleFileDestination && Links.SequenceEqual(other.Links) && Official?.Latest?.Artifact == other.Official?.Latest?.Artifact;
 
     internal bool IsSameRelease(RemoteModEntry other) => SourceId == other.SourceId && Id == other.Id && Version == other.Version && IsSameDownload(other);
 
@@ -123,6 +127,10 @@ public static class RemoteModCatalogAdapter
 
     internal static IReadOnlyList<RemoteModEntry> Parse(byte[] data, string sourceId, out int rejectedCount, IReadOnlyList<RemoteModEntry>? previous)
     {
+        if (sourceId == Ff9ModCatalog.SourceId)
+        {
+            return Ff9ModCatalog.Parse(data, out rejectedCount);
+        }
         if (data.Length > MaximumCatalogBytes)
         {
             throw new InvalidDataException("Catalog exceeds its size limit.");
@@ -257,7 +265,7 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
     private readonly RemoteCatalogSnapshot[] published;
     private RemoteCatalogSnapshot? combined;
 
-    public RemoteModCatalogCoordinator(string cacheDirectory, HttpClient? client = null, bool includeJunction = true, bool includeSeventhHeaven = true)
+    public RemoteModCatalogCoordinator(string cacheDirectory, HttpClient? client = null, bool includeJunction = true, bool includeSeventhHeaven = true, bool includeFf9 = false)
     {
         string directory = Path.GetFullPath(cacheDirectory);
         client ??= ownedClient = ModDownloadTransport.CreateClient();
@@ -270,6 +278,10 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
         {
             selected.Add(new(Qhimm, directory, client));
             selected.Add(new(Sega, directory, client));
+        }
+        if (includeFf9)
+        {
+            selected.Add(new(new RemoteCatalogFeed("Memoria · FFIX", Ff9ModCatalog.SourceId, "catalog-ffix", Ff9ModCatalog.Feed), directory, client));
         }
         subscriptions = selected.ToArray();
         published = new RemoteCatalogSnapshot[subscriptions.Length];

@@ -538,11 +538,13 @@ public static class BattleRuntimeTests
         }
     }
 
-    private static void TestGuestCommands(Ff9Resources resources)
+    internal static void TestGuestCommands(Ff9Resources resources)
     {
         PartyCatalog catalog = resources.Party;
         GameProgress progress = new();
         PartyState.Initialize(catalog, progress);
+        // Isolate spell selection. With the starting inventory, auto-play uses Phoenix Down on the undead opponent first.
+        progress.Inventory.Clear();
         progress.Party.Slots = [8, -1, -1, -1];
         PartyMember guest = progress.Party.Members[8];
         guest.Abilities = [];
@@ -556,8 +558,9 @@ public static class BattleRuntimeTests
         {
             battle.Tick();
         }
-        Require(battle.ReadySlot == 0 && battle.AutoPlayInput().Z == 1, "the injured guest can choose a healing spell");
-        battle.Tick(new FieldInput(0, 0, 1));
+        FieldInput input = battle.AutoPlayInput();
+        Require(battle.ReadySlot == 0 && input.Z == 1, "the injured guest can choose a healing spell");
+        battle.Tick(input);
         Require(battle.SelectedAbility == 2, "the quick selection offers Cura without learned abilities");
         battle.Tick(new FieldInput(Ff9Session.MenuButton));
         int[] spells = battle.Choices.Where(choice => choice.Kind == BattleActionKind.Spell && choice.CommandId != 7).Select(choice => choice.Ability).ToArray();

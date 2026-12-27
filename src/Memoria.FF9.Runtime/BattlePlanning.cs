@@ -971,16 +971,17 @@ public sealed partial class Ff9Battle
                 return 0;
             }
             multiplier = actor.WeaponPowerMultiplier(enemy, multiplier);
+            if (enemy.Heading == 180)
+            {
+                // A regular strike faces the opponent before its damage is evaluated.
+                multiplier += multiplier / 2;
+            }
+            PhysicalStrike strike = PrepareStrike(actor, enemy, multiplier, defense, weapon.Element, (weapon.Category & 3) == 1, actor.Guest?.WeaponElementPercent);
+            return Math.Clamp(strike.Amount(power, false), 0, Math.Min(enemy.Hp, NativeDamageLimit));
         }
-        if (ability == null && enemy.Heading == 180)
-        {
-            // A regular strike faces the opponent before its damage is evaluated.
-            multiplier += multiplier / 2;
-        }
-        multiplier = RowStrength(actor, enemy, multiplier, ability == null && (weapon.Category & 3) == 1);
-        int element = ability?.Program is 9 or 63 or 85 ? ability.Element : weapon.Element;
+        int element = ability.Program is 9 or 63 or 85 ? ability.Element : weapon.Element;
         bool absorbed = false;
-        bool hits = ability?.Program is 9 or 63 or 85
+        bool hits = ability.Program is 9 or 63 or 85
             ? ApplyMagicElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) == BattleImpactSymbol.None
             : ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed);
         if (!hits || absorbed)
@@ -988,7 +989,7 @@ public sealed partial class Ff9Battle
             return 0;
         }
         int amount = Math.Max(1, multiplier) * Math.Max(1, power - defense);
-        if (ability?.Program == 85 && !FullSummon(actor, abilityId))
+        if (ability.Program == 85 && !FullSummon(actor, abilityId))
         {
             amount = amount * 2 / 3;
         }

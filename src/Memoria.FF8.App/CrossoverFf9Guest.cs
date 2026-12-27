@@ -17,7 +17,7 @@ internal sealed class CrossoverFf9Guest : IDisposable
             throw new InvalidOperationException("Select the FFIX installation before using its party in another world.");
         }
         using MemoryStream stream = new(payload, writable: false);
-        resources = new(gameDirectory, Ff9Session.ReadSaveLanguage(stream));
+        resources = Mods.Ff9ModMount.Open(gameDirectory, Ff9Session.ReadSaveLanguage(stream));
         try
         {
             session = Ff9Session.Restore(resources, payload, retainEffectGraphics: false);

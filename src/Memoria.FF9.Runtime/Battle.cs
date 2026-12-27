@@ -244,6 +244,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         // A direct simulation step (including a headless resume) leaves the camera.
         entryStage = EntryStage.None;
+        UpdateVoiceStatuses();
         if (TickGuestInteraction(input))
         {
             return;
@@ -401,6 +402,21 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private void StartResult(int result)
     {
         VictoryPose = result == 1 && !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoVictoryPose);
+        UpdateVoiceStatuses();
+        if (VictoryPose)
+        {
+            Speak(BattleVoiceMoment.VictoryPose);
+        }
+        if (result is 1 or 2 or 3 or 4 or 6)
+        {
+            Speak(result switch
+            {
+                3 => BattleVoiceMoment.Defeated,
+                4 => BattleVoiceMoment.Flee,
+                6 => BattleVoiceMoment.GameOver,
+                _ => BattleVoiceMoment.Victory
+            });
+        }
         Result = result == 2 ? 1 : result;
         Phase = ClosePhase;
         _pendingResult = null;

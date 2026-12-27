@@ -427,7 +427,7 @@ public static class Ff7NativeBattleDamage
         }
         else if (!immune && !action.IgnoreNativeAffinity && action.GuestElementPercent is byte percent)
         {
-            elementalDamage = damage + (elementalDamage - damage) * percent / 100;
+            elementalDamage = CombatAffinities.MixPhysicalDamage(damage, elementalDamage, percent);
         }
         if (!immune && !zombieHoly && !action.IgnoreNativeAffinity && action.GuestElementAdjustment != 0)
         {
