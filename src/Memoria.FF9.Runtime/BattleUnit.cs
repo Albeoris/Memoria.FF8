@@ -191,10 +191,11 @@ public sealed partial class BattleUnit
     public bool TranceModel { get; internal set; }
     public BattleElementDefense Elements { get; internal set; }
     public int ElementBoost { get; }
-    public uint ImmuneStatuses => statusesReset ? 0 : innateImmunity | (uint)(Guest?.Immune ?? 0);
+    internal BattleCondition AutomaticImmunity { get; set; }
+    public uint ImmuneStatuses => (statusesReset ? 0 : innateImmunity | (uint)(Guest?.Immune ?? 0)) | (uint)AutomaticImmunity;
     public uint PermanentStatuses => statusesReset ? 0 : innatePermanent;
-    internal int[] StatusTime { get; } = new int[32];
-    internal int[] PulseTime { get; } = new int[32];
+    internal int[] StatusTime { get; private set; } = new int[32];
+    internal int[] PulseTime { get; private set; } = new int[32];
     public int Dexterity { get; private set; }
     public int Strength { get; internal set; }
     public int Magic { get; internal set; }

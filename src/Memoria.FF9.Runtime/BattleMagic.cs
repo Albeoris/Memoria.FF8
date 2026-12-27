@@ -370,12 +370,12 @@ public sealed partial class Ff9Battle
 
     private bool SplitCast(BattleAttack ability)
     {
-        return ability.Cursor is >= 3 and <= 5 && _guestCast?.Links.ScaleDamage == null && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? 0)) > 1;
+        return ability.Cursor is >= 3 and <= 5 && _guestCast?.Links.ScaleDamage == null && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? _guestCast?.Targets ?? 0)) > 1;
     }
 
     private static BattleImpactSymbol ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool checkFlight = true)
     {
-        if (!actor.Supports(SupportAbility.MagicElementNull) && !ApplyElement(actor, target, element, ref multiplier, ref defense, ref recovery))
+        if (!actor.Supports(SupportAbility.MagicElementNull) && !ApplyElement(actor, target, element, ref multiplier, ref defense, ref recovery, magic: true))
         {
             return BattleImpactSymbol.Guard;
         }
@@ -387,10 +387,13 @@ public sealed partial class Ff9Battle
         return BattleImpactSymbol.None;
     }
 
-    private static bool ApplyElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery)
+    private static bool ApplyElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool magic = false)
     {
         BattleElementDefense resistance = target.Elements;
-        if ((element & resistance.Immune) != 0)
+        int? source = element != 0 && target.Guest is { ElementPercent: { } scale } guest && (element & BattleUnit.ChangedElements(guest.Elements, resistance)) == 0
+            ? scale(element, (BattleCondition)target.Status, magic)
+            : null;
+        if (source == 0 || source == null && (element & resistance.Immune) != 0)
         {
             return false;
         }
@@ -398,8 +401,7 @@ public sealed partial class Ff9Battle
         {
             multiplier += multiplier / 2;
         }
-        if (target.Guest is { ElementPercent: { } scale } guest && BitOperations.IsPow2(element) &&
-            (element & BattleUnit.ChangedElements(guest.Elements, resistance)) == 0 && scale(element, (BattleCondition)target.Status) is int percent)
+        if (source is int percent)
         {
             if (percent < 0)
             {
@@ -407,7 +409,7 @@ public sealed partial class Ff9Battle
                 defense = 0;
             }
             multiplier = checked((int)((long)multiplier * Math.Abs(percent) / 100));
-            return percent != 0;
+            return true;
         }
         if ((element & resistance.Half) != 0)
         {

@@ -481,7 +481,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                     QueueAutomaticOrder(unit, ability);
                     continue;
                 }
-                unit.Guest?.Ready?.Invoke(new BattleGuestSelection(unit, Units, 0, _random.Byte), Frame);
+                unit.Guest?.Ready?.Invoke(GuestSelection(unit, 0), Frame);
                 _readyOrder.Add(unit.Slot);
             }
         }

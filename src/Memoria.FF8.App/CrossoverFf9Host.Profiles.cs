@@ -148,8 +148,8 @@ internal sealed partial class CrossoverFf9Host
             Ready = ready,
             Reproject = () => FromEight(slot, eight[slot], null) with { Ready = ready },
             Elements = Defense(sheet.ElementDefenses),
-            ElementPercent = (element, status) => ElementPercent(sheet.ElementDefenses, element, status),
-            WeaponElements = Ff9BattleProfile.Elements(Ff8BattleProfile.Elements((byte)sheet.ElementAttack)),
+            ElementPercent = (element, status, magic) => ElementPercent(sheet.ElementDefenses, element, status, kit.ElementRule, magic),
+            WeaponElements = Ff9BattleProfile.Elements(Ff8BattleProfile.Elements(kit.ElementRule.Select((byte)sheet.ElementAttack))),
             Accuracy = kit.Attack.Hit ?? sheet.Hit,
             WeaponStatuses = CrossoverFf9Affinity.FromEight(kit.Attack.Statuses0, kit.Attack.Statuses1),
             WeaponStatusChance = Math.Clamp(kit.Attack.StatusAttack - 100, 0, 100),
@@ -160,16 +160,15 @@ internal sealed partial class CrossoverFf9Host
 
     private int Limit(int index, int stat) => Math.Clamp(stat, 1, session.Catalog.StatLimits[index]);
 
-    internal static int? ElementPercent(IReadOnlyList<int> values, int element, BattleCondition status)
+    internal static int? ElementPercent(ReadOnlySpan<int> values, int element, BattleCondition status, Ff8ElementRule rule = default, bool magic = false)
     {
         CombatElement kind = Ff9BattleProfile.Elements(checked((byte)element));
         byte origin = Ff8BattleProfile.Elements(kind);
-        int index = System.Numerics.BitOperations.TrailingZeroCount(origin);
-        if (index >= values.Count)
+        if (origin == 0 || Ff9BattleProfile.Elements(Ff8BattleProfile.Elements(origin)) != element || (origin >> values.Length) != 0)
         {
             return null;
         }
-        int resistance = kind == CombatElement.Holy && status.HasFlag(BattleCondition.Zombie) ? 700 : values[index];
+        int resistance = rule.Defense(values, origin, status.HasFlag(BattleCondition.Zombie), magic);
         return NativeBattleDamage.Element(100, origin, resistance, false, 100);
     }
 

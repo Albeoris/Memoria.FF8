@@ -1541,10 +1541,7 @@ public sealed partial class Ff7BattleSession
         }
         else if (GetGuestProjection(targetSlot) is { } projection)
         {
-            if (projection.OriginElementDefenses is { } defenses)
-            {
-                action = action with { GuestElementAdjustment = Ff7GuestBattleElements.DefenseAdjustment(elements, defenses) };
-            }
+            action = Ff7GuestBattleElements.WithDefense(action, elements, projection, GetOriginSavedStatuses(targetSlot));
             IReadOnlyList<byte>? statusResistances = projection.OriginStatusResistances is { } statuses ? statuses : null;
             result = Ff7NativeBattleActionResolver.ResolveGuestContact(Stats(source), sourceVitals, Stats(target), targetVitals, action, Ff7GuestBattleStatuses.ProjectIncoming(statusRecord), random, source.Actor.Slot == targetSlot, statusResistances, GetOriginBattleStatuses(targetSlot), GetOriginSavedStatuses(source.Actor.Slot), GetOriginSavedStatuses(targetSlot), requestPlayerTheft: requestPlayerTheft);
         }

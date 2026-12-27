@@ -26,4 +26,10 @@ internal static class CrossoverFf9Affinity
         CombatCondition conditions = Ff9BattleProfile.Conditions.Read((uint)statuses);
         return (ushort)Ff8BattleProfile.Conditions.Merge(previous, conditions, Ff9BattleProfile.Conditions.Supported & Ff8BattleProfile.Conditions.Read(byte.MaxValue));
     }
+
+    internal static ulong TacticStatuses(ulong statuses, ulong original = 0)
+    {
+        ulong packed = Ff8BattleProfile.Conditions.Merge(original, Ff9BattleProfile.Conditions.Read(statuses), Ff9BattleProfile.Conditions.Supported);
+        return (packed & byte.MaxValue) | ((packed >> 8) << 16);
+    }
 }

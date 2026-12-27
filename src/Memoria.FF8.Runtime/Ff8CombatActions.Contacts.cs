@@ -54,7 +54,7 @@ public static partial class Ff8CombatActions
         return action.AttackType == 28 ? 1 : action.Power * (IsHealing(action.AttackType) ? 5 : 8) / 18;
     }
 
-    public static CombatContact? DescribeContact(BattleNativeAction action, BattleNativeAction weapon, bool gunblade, int level, int damagePercent, int? damageLimit, Func<int>? guardianBoost = null)
+    public static CombatContact? DescribeContact(BattleNativeAction action, BattleNativeAction weapon, bool gunblade, int level, int damagePercent, int? damageLimit, Func<int>? guardianBoost = null, Ff8ElementRule elementRule = default)
     {
         if (action.PresentationOnly || action.TargetFlags is not byte flags || action.HitCount == 0 || (flags & 0x30) == 0x30)
         {
@@ -124,7 +124,7 @@ public static partial class Ff8CombatActions
         {
             targets = targets with { Scope = TargetScope.Random };
         }
-        CombatElement element = healing ? CombatElement.None : Ff8BattleProfile.Elements((byte)(source.Element & -source.Element));
+        CombatElement element = healing ? CombatElement.None : Ff8BattleProfile.Elements(elementRule.Select(source.Element));
         return new CombatContact(new(operation, element, conditions), targets, power, rate)
         {
             AlwaysHits = useWeapon && gunblade || source.Hit == 255,

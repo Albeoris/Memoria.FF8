@@ -655,8 +655,8 @@ public sealed partial class Ff7BattleSession
     private Ff7BattleDamageAction ProjectGuestOutgoingAttack(int targetSlot, Ff7BattleGuestPhysicalHit hit)
     {
         Ff7BattleDamageAffinity affinity = hit.Attack.IgnoreNativeAffinity ? Ff7BattleDamageAffinity.Normal : ResolveBattleAffinity(targetSlot, hit.Elements, hit.Attack.Affinity);
-        int adjustment = GetGuestProjection(targetSlot)?.OriginElementDefenses is { } defenses ? Ff7GuestBattleElements.DefenseAdjustment(hit.Elements, defenses) : 0;
-        return hit.Attack with { Affinity = affinity, GuestElementPercent = hit.ElementPercent, GuestElementAdjustment = adjustment, NativeElements = hit.Elements == ushort.MaxValue ? (ushort)0 : hit.Elements };
+        Ff7BattleDamageAction action = hit.Attack with { Affinity = affinity, GuestElementPercent = hit.ElementPercent, NativeElements = hit.Elements == ushort.MaxValue ? (ushort)0 : hit.Elements };
+        return Ff7GuestBattleElements.WithDefense(action, hit.Elements, GetGuestProjection(targetSlot), GetOriginSavedStatuses(targetSlot));
     }
 
     private static void ValidateGuestAction(ushort ability, Ff7BattleGuestPhysicalHit hit)

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
@@ -11,6 +12,8 @@ public sealed record Ff7BattleGuestProjection(ushort MaximumHp, ushort Level, by
     public byte? Evasion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<int>? OriginElementDefenses { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public Ff8ElementRule? OriginElementRule { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<byte>? OriginStatusResistances { get; init; }
 
@@ -25,7 +28,7 @@ public sealed record Ff7BattleGuestProjection(ushort MaximumHp, ushort Level, by
     internal static Ff7BattleGuestProjection From(Ff7BattleGuestVitalsBinding source) => new(source.MaximumHp, source.Level, source.Luck, source.Defense, source.MagicDefense);
 
     public bool Equals(Ff7BattleGuestProjection? other)
-        => ReferenceEquals(this, other) || other is not null && MaximumHp == other.MaximumHp && Level == other.Level && Luck == other.Luck && Defense == other.Defense && MagicDefense == other.MagicDefense && Dexterity == other.Dexterity && Evasion == other.Evasion && SameValues(OriginElementDefenses, other.OriginElementDefenses) && SameValues(OriginStatusResistances, other.OriginStatusResistances);
+        => ReferenceEquals(this, other) || other is not null && MaximumHp == other.MaximumHp && Level == other.Level && Luck == other.Luck && Defense == other.Defense && MagicDefense == other.MagicDefense && Dexterity == other.Dexterity && Evasion == other.Evasion && OriginElementRule == other.OriginElementRule && SameValues(OriginElementDefenses, other.OriginElementDefenses) && SameValues(OriginStatusResistances, other.OriginStatusResistances);
 
     public override int GetHashCode()
     {
@@ -37,6 +40,7 @@ public sealed record Ff7BattleGuestProjection(ushort MaximumHp, ushort Level, by
         hash.Add(MagicDefense);
         hash.Add(Dexterity);
         hash.Add(Evasion);
+        hash.Add(OriginElementRule);
         AddValues(ref hash, OriginElementDefenses);
         AddValues(ref hash, OriginStatusResistances);
         return hash.ToHashCode();

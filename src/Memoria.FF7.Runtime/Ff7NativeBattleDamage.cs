@@ -121,6 +121,7 @@ public readonly record struct Ff7BattleDamageAction(byte Formula, byte Power, by
     internal bool QuadraMagic { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     internal int GuestElementAdjustment { get; init; }
+    internal bool HasGuestElementDefense { get; init; }
 
     public static Ff7BattleDamageAction FromAttack(Ff7BattleAttack attack)
     {
@@ -419,7 +420,7 @@ public static class Ff7NativeBattleDamage
         }
         int elementalDamage = immune ? 0 : ApplyAffinity(damage, action.Affinity);
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(target.OriginSavedStatuses);
-        bool zombieHoly = zombie && (action.NativeElements & 0x100) != 0 && !action.Healing && !action.IgnoreNativeAffinity;
+        bool zombieHoly = zombie && !action.HasGuestElementDefense && (action.NativeElements & 0x100) != 0 && !action.Healing && !action.IgnoreNativeAffinity;
         if (!immune && zombieHoly)
         {
             elementalDamage = damage + damage * (action.GuestElementPercent ?? 100) / 100;

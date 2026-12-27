@@ -100,7 +100,7 @@ internal sealed partial class CrossoverFf9Host
         {
             boost = CreateBoost(spell);
         }
-        CombatContact? contact = Ff8CombatActions.DescribeContact(spell, kit.Attack, kit.HasGunblade, ability.AbilityLevel ?? kit.Level, ability.DamagePercent, ability.GuardianForceDamageLimit, boost == null ? null : () => boost.Percent);
+        CombatContact? contact = Ff8CombatActions.DescribeContact(spell, kit.Attack, kit.HasGunblade, ability.AbilityLevel ?? kit.Level, ability.DamagePercent, ability.GuardianForceDamageLimit, boost == null ? null : () => boost.Percent, kit.ElementRule);
         BattleGuestCommand command = Ff9BattleProfile.BindContact(ability.Name, 0, contact);
         if (contact is null || command.UnavailableReason != null)
         {

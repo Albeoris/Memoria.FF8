@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Memoria.Battle.Profiles;
 
 namespace Memoria.FF8.Runtime;
 
@@ -230,6 +231,12 @@ public static class NativeBattleDamage
     public static int PrimaryHitPointLimit(byte attackFlags, int? nativeLimit, int tuningLimit)
     {
         return tuningLimit == 9_999 ? nativeLimit ?? HitPointLimit(attackFlags) : tuningLimit;
+    }
+
+    public static Ff8ElementRule ElementRule(NativeBattleDamageStages? stages, NativeBattleDamagePreparation? preparation)
+    {
+        NativeBattleZombieMagicRule? rule = preparation?.ZombieMagic;
+        return new(stages?.AverageElementDefense == true, rule?.ElementMask ?? 0, rule?.Defense ?? 0);
     }
 
     public static int Element(int damage, byte elementMask, int defense, bool physical, int elementPercent)

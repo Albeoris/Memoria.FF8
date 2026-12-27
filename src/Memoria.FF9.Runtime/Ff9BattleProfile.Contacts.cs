@@ -63,6 +63,7 @@ public static partial class Ff9BattleProfile
         BattleAttack attack = new(targeting, (byte)program, (byte)Math.Clamp(power, 0, 255), element, (byte)Math.Clamp(rate, 0, 100), category, 0, (byte)Math.Min(cost, 255), 0, 0, 0);
         return new BattleGuestCommand(name, attack, cost, statuses)
         {
+            SourceContact = contact,
             Accuracy = contact.Accuracy,
             ForceCritical = contact.ForceCritical,
             RandomTarget = contact.Targets.Scope == TargetScope.Random,

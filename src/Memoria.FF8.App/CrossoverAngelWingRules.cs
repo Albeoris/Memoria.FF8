@@ -4,6 +4,11 @@ namespace Memoria.FF8;
 
 internal sealed record CrossoverAngelWingRules(AngelWingPolicy? Tactics, AngelWingWeaponPolicy? Weapons)
 {
+    internal static (ushort Saved, uint Battle) Immunity(AngelWingPolicy? tactics)
+    {
+        return ((ushort)(0x30 | (tactics?.BlockedSavedStatusMask ?? 0)), 0x4000 | (tactics?.BlockedBattleStatusMask ?? 0));
+    }
+
     public void Validate()
     {
         if (Tactics is not null && Weapons is not null)

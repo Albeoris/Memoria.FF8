@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
@@ -127,6 +128,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
 {
     public byte CharacterId { get; init; }
     public uint StatusPassives { get; init; }
+    public Ff8ElementRule ElementRule { get; init; }
     public byte RenzokukenPower { get; init; }
     public CrossoverGuestEquipment? Equipment { get; init; }
     public byte? MaximumHpWeapon { get; init; }
@@ -351,6 +353,7 @@ internal sealed record CrossoverFf8BattleKit(int RecordRow, ushort HitPoints, in
         return new(row, saved.HitPoints.Minimum, vitals.GetMagicMaximumHitPoints(row, maximumHpWeapon), rules.EffectiveLevel, weapon, resources.ReadPlayerStats(vitals, row, weapon), resources.ReadPlayerNativeStatusData(vitals, row), resources.ReadPlayerNativeAttackData(vitals, row, weapon), resources.ReadNativeLimitDefinition(characterId), profile.RenzokukenFinisherMask, resources.ReadPlayerNativeCommandSlots(vitals, row), spells)
         {
             CharacterId = (byte)characterId,
+            ElementRule = NativeBattleDamage.ElementRule(resources.NativeDamageStages, resources.NativeDamagePreparation),
             Equipment = equipment,
             MaximumHpWeapon = maximumHpWeapon,
             WeaponProfile = profile,

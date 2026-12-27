@@ -18,6 +18,7 @@ public sealed partial class Ff9Battle
         if (!actor.Alive)
         {
             actor.AutomaticAbility = null;
+            actor.AutomaticImmunity = 0;
             actor.Guest?.Gauge?.KnockOut();
             InterruptOrders(actor);
             RemoveReady(actor);

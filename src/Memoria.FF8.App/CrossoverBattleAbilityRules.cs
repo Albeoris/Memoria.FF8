@@ -128,7 +128,7 @@ internal static class CrossoverBattleAbilityRules
             GuestOriginStatusAttack = action.StatusAttack,
             ParameterOperation = parameter is null ? null : new(parameter.StatusMask, parameter.ResistanceIndex, parameter.VitalityReductionPercent, parameter.SpiritReductionPercent)
         };
-        byte element = (byte)(action.Element & -action.Element);
+        byte element = kit.ElementRule.Select(action.Element);
         return new(source, mechanics, healing ? (ushort)0x200 : Ff7GuestBattleElements.ToHost(element)) { StatusRecord = record, ElementPercent = physical ? action.ElementPercent : null };
     }
 

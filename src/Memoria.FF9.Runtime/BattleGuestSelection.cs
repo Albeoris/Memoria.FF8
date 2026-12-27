@@ -5,6 +5,28 @@ namespace Memoria.FF9.Runtime;
 /// <summary>Source selection runs on admission and again before each authored follow-up.</summary>
 public readonly record struct BattleGuestSelection(BattleUnit Actor, IReadOnlyList<BattleUnit> Units, int Requested, Func<int> RandomByte)
 {
+    internal Ff9Battle? Host { get; init; }
+
+    public CombatForecast Forecast(BattleGuestCommand command, BattleUnit recipient, int targets)
+    {
+        return (Host ?? throw new InvalidOperationException("Command previews require a battle owner.")).ForecastGuestMagic(Actor, command, recipient, targets);
+    }
+
+    internal static int RandomIndex(int roll, int count) => roll * count >> 8;
+
+    public static double RandomShare(int index, int count)
+    {
+        int hits = 0;
+        for (int roll = 0; roll <= byte.MaxValue; roll++)
+        {
+            if (RandomIndex(roll, count) == index)
+            {
+                hits++;
+            }
+        }
+        return hits / 256.0;
+    }
+
     public int Targets(BattleGuestCommand step)
     {
         CombatTargeting targeting = Ff9BattleProfile.Targets(step.Attack);

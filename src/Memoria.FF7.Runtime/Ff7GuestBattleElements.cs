@@ -9,15 +9,16 @@ public static class Ff7GuestBattleElements
 
     public static byte ToOrigin(ushort elements) => Ff8BattleProfile.Elements(Ff7BattleProfile.Elements(elements));
 
-    internal static int DefenseAdjustment(ushort elements, IReadOnlyList<int> originDefenses)
+    internal static Ff7BattleDamageAction WithDefense(Ff7BattleDamageAction action, ushort elements, Ff7BattleGuestProjection? projection, ushort saved)
     {
-        byte origin = ToOrigin(elements);
-        if (origin == 0)
+        if (projection?.OriginElementDefenses is not { } defenses || elements == ushort.MaxValue || ToOrigin(elements) is 0)
         {
-            return 0;
+            return action;
         }
-        // The FFVIII attack consumer uses the lowest elemental bit when more than one is set.
-        int index = System.Numerics.BitOperations.TrailingZeroCount((uint)origin);
-        return 800 - originDefenses[index];
+        Ff8ElementRule rule = projection.OriginElementRule.GetValueOrDefault();
+        bool zombie = !action.Healing && Ff7OriginSavedStatusRules.IsZombie(saved);
+        bool physical = action.NativePhysicalCategory ?? action.UsePhysicalStats;
+        int resistance = rule.Defense(defenses.AsSpan(), ToOrigin(elements), zombie, !physical);
+        return action with { GuestElementAdjustment = 800 - resistance, HasGuestElementDefense = true };
     }
 }

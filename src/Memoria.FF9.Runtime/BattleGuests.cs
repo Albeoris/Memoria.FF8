@@ -32,6 +32,7 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
     public BattleAttack? Presentation { get; init; }
     public Func<string>? MenuLabel { get; init; }
     public string DisplayName => MenuLabel?.Invoke() ?? Name;
+    public bool CanForecastMagic => SourceContact is { Physical: false } && UnavailableReason == null && MagicDamage == null && ActivateLinks == null;
     public int Contacts { get; init; } = 1;
     public bool RandomTarget { get; init; }
     public bool RequiresReach { get; init; }
@@ -56,6 +57,9 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
     public Func<IReadOnlyList<BattleUnit>, bool>? HasSource { get; init; }
     public Func<BattleGuestSelection, BattleGuestOperation>? Execute { get; init; }
     public Func<BattleGuestSelection, BattleGuestCommand?>? AutomaticTurn { get; init; }
+    public BattleCondition AutomaticImmunity { get; init; }
+    public int DamageMultiplier { get; init; } = 1;
+    internal CombatContact? SourceContact { get; init; }
     public Func<bool>? Visible { get; init; }
     public Func<int, int>? CompletionHpCost { get; init; }
     public Func<bool, BattleGuestLinks>? ActivateLinks { get; init; }
@@ -82,7 +86,7 @@ public sealed record BattleGuest(string Name, PartyMember Stats, IReadOnlyList<B
     public BattleGuestGauge? Gauge { get; init; }
     public Action<BattleGuestSelection, int>? Ready { get; init; }
     public BattleElementDefense Elements { get; init; } = new(0, 0, 0, 0);
-    public Func<int, BattleCondition, int?>? ElementPercent { get; init; }
+    public Func<int, BattleCondition, bool, int?>? ElementPercent { get; init; }
     public byte WeaponElements { get; init; }
     public BattleCondition WeaponStatuses { get; init; }
     public int WeaponStatusChance { get; init; }
@@ -218,7 +222,7 @@ public sealed partial class Ff9Battle
 
     private void QueueAutomaticOrder(BattleUnit actor, int ability)
     {
-        BattleGuestSelection context = new(actor, Units, 0, _random.Byte);
+        BattleGuestSelection context = GuestSelection(actor, 0);
         BattleGuestCommand? next = _guestCommands[ability].AutomaticTurn!(context);
         if (next == null)
         {
@@ -237,7 +241,7 @@ public sealed partial class Ff9Battle
         {
             return false;
         }
-        BattleGuestSelection selection = new(actor, Units, targets, _random.Byte);
+        BattleGuestSelection selection = GuestSelection(actor, targets);
         BattleGuestCommand? selected = spell.SelectContact != null ? spell.SelectContact(selection) : spell;
         if (selected == null || selected.UnavailableReason != null)
         {
@@ -260,6 +264,7 @@ public sealed partial class Ff9Battle
         if (spell.AutomaticTurn != null)
         {
             actor.AutomaticAbility = order.Ability;
+            actor.AutomaticImmunity = spell.AutomaticImmunity;
             return true;
         }
         BattleGuestOperation operation = spell.Execute?.Invoke(selection) ?? default;
@@ -312,7 +317,7 @@ public sealed partial class Ff9Battle
         BattleUnit actor = Unit(order.Slot);
         while (_pendingResult == null && actor.CanAct)
         {
-            BattleGuestSelection selection = new(actor, Units, cast.Targets, _random.Byte);
+            BattleGuestSelection selection = GuestSelection(actor, cast.Targets);
             bool newStep = false;
             if (!cast.Pending.TryDequeue(out BattleGuestCommand? step))
             {

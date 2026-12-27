@@ -319,7 +319,7 @@ public sealed partial class Ff9Battle
                 guest = _guestCast.Current;
                 if (guest.SelectOwnTargets)
                 {
-                    BattleGuestSelection selection = new(actor, Units, command.TargetMask, _random.Byte);
+                    BattleGuestSelection selection = GuestSelection(actor, command.TargetMask);
                     command = command with { TargetMask = selection.Targets(guest) };
                 }
                 if (command.Kind != BattleActionKind.Attack)
@@ -706,43 +706,8 @@ public sealed partial class Ff9Battle
             if (result is int amount)
             {
                 missed = false;
-                int? contactLimit = directHp ? null : _guestCast?.Current.DamageLimit;
-                if (!directHp && _guestCast?.ActiveLinks?.ScaleDamage is { } scale)
-                {
-                    amount = Math.Clamp(scale(amount), -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
-                }
-                else if (contactLimit is int limit)
-                {
-                    // Fixed damage bypasses the formula-specific caps.
-                    amount = Math.Min(amount, limit);
-                }
-                if ((ability.Category & 8) != 0)
-                {
-                    RemoveStatuses(target, (uint)(BattleCondition.Confuse | BattleCondition.Sleep));
-                }
-                if ((ability.Category & 16) != 0)
-                {
-                    target.Status &= ~((uint)BattleCondition.Vanish & ~target.PermanentStatuses);
-                }
-                if (Performance?.Reflection is { } reflection && reflection.Counts[target.Slot] > 0)
-                {
-                    int multiplier = reflection.Counts[target.Slot] * (actor.Supports(SupportAbility.ReflectDouble) ? 2 : 1);
-                    amount = (int)Math.Clamp((long)amount * multiplier, -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
-                }
-                if (!directHp && target.Guest is { } recipient)
-                {
-                    amount = recipient.Modifiers.Incoming(amount);
-                }
-                if (!directHp && target.Has(BattleCondition.Petrify))
-                {
-                    showZeroHp = amount != 0;
-                    amount = 0;
-                    if (mpDamage.HasValue)
-                    {
-                        mpDamage = 0;
-                    }
-                }
-                else if (!directHp && amount > 0 && target != actor)
+                amount = ResolveContactAmount(actor, target, ability, amount, directHp, ref mpDamage, out showZeroHp);
+                if (!directHp && amount > 0 && target != actor)
                 {
                     // A rear hit turns its recipient at contact, before a second
                     // attacker can benefit from the same opening.
@@ -899,9 +864,55 @@ public sealed partial class Ff9Battle
         return RandomTarget(alternatives);
     }
 
+    private int ResolveContactAmount(BattleUnit actor, BattleUnit target, BattleAttack ability, int amount, bool directHp, ref int? mpDamage, out bool showZeroHp)
+    {
+        showZeroHp = false;
+        int? contactLimit = directHp ? null : _guestCast?.Current.DamageLimit;
+        if (!directHp && _guestCast?.ActiveLinks?.ScaleDamage is { } scale)
+        {
+            amount = Math.Clamp(scale(amount), -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
+        }
+        else if (contactLimit is int limit)
+        {
+            // Fixed damage bypasses the formula-specific caps.
+            amount = Math.Min(amount, limit);
+        }
+        if (!directHp && _guestCast?.Current.DamageMultiplier is int factor && factor != 1)
+        {
+            amount = (int)Math.Clamp((long)amount * factor, -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
+        }
+        if ((ability.Category & 8) != 0)
+        {
+            RemoveStatuses(target, (uint)(BattleCondition.Confuse | BattleCondition.Sleep));
+        }
+        if ((ability.Category & 16) != 0)
+        {
+            target.Status &= ~((uint)BattleCondition.Vanish & ~target.PermanentStatuses);
+        }
+        if (Performance?.Reflection is { } reflection && reflection.Counts[target.Slot] > 0)
+        {
+            int multiplier = reflection.Counts[target.Slot] * (actor.Supports(SupportAbility.ReflectDouble) ? 2 : 1);
+            amount = (int)Math.Clamp((long)amount * multiplier, -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
+        }
+        if (!directHp && target.Guest is { } recipient)
+        {
+            amount = recipient.Modifiers.Incoming(amount);
+        }
+        if (!directHp && target.Has(BattleCondition.Petrify))
+        {
+            showZeroHp = amount != 0;
+            amount = 0;
+            if (mpDamage.HasValue)
+            {
+                mpDamage = 0;
+            }
+        }
+        return amount;
+    }
+
     private int RandomTarget(int alternatives)
     {
-        int index = _random.Byte() * BitOperations.PopCount((uint)alternatives) >> 8;
+        int index = BattleGuestSelection.RandomIndex(_random.Byte(), BitOperations.PopCount((uint)alternatives));
         for (int i = 0; i < index; i++)
         {
             alternatives &= alternatives - 1;

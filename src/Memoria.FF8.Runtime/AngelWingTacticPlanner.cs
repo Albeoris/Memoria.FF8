@@ -45,7 +45,7 @@ public static class AngelWingTacticPlanner
         return missing * 100L > maximumHp * policy.AllyMissingHpAbovePercent ? Math.Min(missing, Math.Max(0, healing)) : 0;
     }
 
-    public static AngelWingTacticScores ScoreTargets<T>(IReadOnlyList<T> recipients, Func<T, AngelWingRecipientScore> readScore, bool randomTarget)
+    public static AngelWingTacticScores ScoreTargets<T>(IReadOnlyList<T> recipients, Func<T, AngelWingRecipientScore> readScore, bool randomTarget, Func<int, int, double>? randomShare = null)
     {
         double enemyUtility = 0;
         double allyUtility = 0;
@@ -56,7 +56,7 @@ public static class AngelWingTacticPlanner
         {
             AngelWingRecipientScore score = readScore(recipients[i]);
             // Random-on-side selects one recipient per hit, using a uniform byte modulo the side count.
-            double share = randomTarget ? (1 + (255 - i) / recipients.Count) / 256.0 : 1;
+            double share = randomTarget ? randomShare?.Invoke(i, recipients.Count) ?? (1 + (255 - i) / recipients.Count) / 256.0 : 1;
             if (score.IsAlly)
             {
                 enemyUtility -= share * (score.RemovedBuffs + score.Debuff + Math.Max(0, score.Damage));

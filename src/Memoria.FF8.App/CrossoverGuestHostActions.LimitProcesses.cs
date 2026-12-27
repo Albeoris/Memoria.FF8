@@ -70,8 +70,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             {
                 return 0;
             }
-            AngelWingPolicy? tactic = encounter.AngelWingRules?.Tactics;
-            return Ff7GuestBattleStatuses.ToHostStatuses((ushort)(0x30 | (tactic?.BlockedSavedStatusMask ?? 0)), 0x4000 | (tactic?.BlockedBattleStatusMask ?? 0));
+            (ushort saved, uint battle) = CrossoverAngelWingRules.Immunity(encounter.AngelWingRules?.Tactics);
+            return Ff7GuestBattleStatuses.ToHostStatuses(saved, battle);
         }
     }
     public bool ProcessOwnsReadyTurn => angelWing;
@@ -766,7 +766,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private bool ProcessTargetAbsorbs(BattleNativeAction action, int slot)
     {
-        ushort hostElement = Ff7GuestBattleElements.ToHost((byte)(action.Element & -action.Element));
+        ushort hostElement = Ff7GuestBattleElements.ToHost(kit.ElementRule.Select(action.Element));
         return host.GuestAbilityTarget(slot).Native?.Affinities.Any(affinity => affinity.Rate == 6 && (hostElement & (1 << affinity.Type)) != 0) == true;
     }
 

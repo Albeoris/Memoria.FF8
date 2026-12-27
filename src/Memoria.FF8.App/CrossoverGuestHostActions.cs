@@ -170,6 +170,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             Dexterity = savedProjection.Dexterity ?? currentProjection.Dexterity,
             Evasion = savedProjection.Evasion ?? currentProjection.Evasion,
             OriginElementDefenses = savedProjection.OriginElementDefenses ?? currentProjection.OriginElementDefenses,
+            OriginElementRule = savedProjection.OriginElementRule ?? currentProjection.OriginElementRule,
             OriginStatusResistances = savedProjection.OriginStatusResistances ?? currentProjection.OriginStatusResistances
         };
         if (restoredProjection != currentProjection)
@@ -882,6 +883,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         Dexterity = ProjectSpeed(kit.Stats.Speed),
         Evasion = checked((byte)kit.Stats.Evasion),
         OriginElementDefenses = kit.Stats.ElementDefenses.ToImmutableArray(),
+        OriginElementRule = kit.ElementRule,
         OriginStatusResistances = kit.Statuses.Resistances
     };
 

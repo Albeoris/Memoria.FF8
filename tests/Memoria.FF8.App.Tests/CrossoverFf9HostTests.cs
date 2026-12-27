@@ -49,6 +49,13 @@ public sealed class CrossoverFf9HostTests
         Assert.Equal(80, CrossoverFf9Host.ElementPercent(values, 4, 0));
         Assert.Equal(200, CrossoverFf9Host.ElementPercent(values, 64, BattleCondition.Zombie));
         Assert.Null(CrossoverFf9Host.ElementPercent(values, 128, 0));
+        Assert.Null(CrossoverFf9Host.ElementPercent(values, 128 | 4, 0));
+        Assert.Equal(-20, CrossoverFf9Host.ElementPercent(values, 2 | 4, 0));
+        Ff8ElementRule rule = new(true, 4, 875);
+        Assert.Equal(30, CrossoverFf9Host.ElementPercent(values, 2 | 4, 0, rule));
+        Assert.Equal(40, CrossoverFf9Host.ElementPercent(values, 1 | 4, 0, rule));
+        Assert.Equal(140, CrossoverFf9Host.ElementPercent(values, 64 | 4, BattleCondition.Zombie, rule));
+        Assert.Equal(25, CrossoverFf9Host.ElementPercent(values, 4, BattleCondition.Zombie, rule, magic: true));
     }
 
     [Fact]

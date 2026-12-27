@@ -1016,26 +1016,18 @@ public sealed partial class BattleSession
 
     private byte SelectAttackElements(byte mask)
     {
-        return definition.NativeDamageStages?.AverageElementDefense == true ? mask : (byte)(mask & -mask);
+        return NativeBattleDamage.ElementRule(definition.NativeDamageStages, definition.NativeDamagePreparation).Select(mask);
     }
 
     private int ReadAttackElementDefense(BattleCombatant target, byte mask, bool physical)
     {
-        uint elements = SelectAttackElements(mask);
-        int count = System.Numerics.BitOperations.PopCount(elements);
-        int total = 0;
-        while (elements != 0)
-        {
-            int index = System.Numerics.BitOperations.TrailingZeroCount(elements);
-            total += physical ? EffectiveNativeElementDefense(target, index) : ReadNativeMagicElementDefense(target, index);
-            elements &= elements - 1;
-        }
-        return total / count;
+        bool zombie = (NativeSavedStatusBits(target) & 0x40) != 0;
+        return NativeBattleDamage.ElementRule(definition.NativeDamageStages, definition.NativeDamagePreparation).Defense(target.ElementDefenseSpan, mask, zombie, !physical);
     }
 
     private static int EffectiveNativeElementDefense(BattleCombatant target, int element)
     {
-        return element == 7 && (NativeSavedStatusBits(target) & 0x40) != 0 ? 700 : target.ElementDefenseAt(element);
+        return NativeBattleDamage.ElementRule(null, null).Defense(target.ElementDefenseSpan, checked((byte)(1 << element)), (NativeSavedStatusBits(target) & 0x40) != 0, false);
     }
 
     private static bool HasNativeFloat(uint battleStatuses) => (battleStatuses & 0x2000) != 0;

@@ -88,15 +88,6 @@ public sealed partial class BattleSession
         return NativeBattleDamage.Element(damage, action.Element, ReadAttackElementDefense(target, action.Element, physical: false), physical: false, elementPercent: 0);
     }
 
-    private int ReadNativeMagicElementDefense(BattleCombatant target, int index)
-    {
-        if (definition.NativeDamagePreparation?.ZombieMagic is { } rule && (NativeSavedStatusBits(target) & 0x40) != 0 && (rule.ElementMask & (1 << index)) != 0)
-        {
-            return rule.Defense;
-        }
-        return EffectiveNativeElementDefense(target, index);
-    }
-
     private int CalculateElapsedMagicDamage(BattleCombatant actor, int power, uint counter)
     {
         int damage = unchecked((int)(power * (counter / 1000)));
