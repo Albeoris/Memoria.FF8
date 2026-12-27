@@ -395,6 +395,7 @@ public sealed partial class Ff7BattleSession
         }
         if (snapshot is not null)
         {
+            snapshot = RestoreProjectilePresentation(snapshot);
             ValidateSnapshot(snapshot, requestId, initialActors);
             ValidateManipulationSnapshot(snapshot);
             byte[] aliases = snapshot.PartyAiAliases ?? progress.PartyAiAliases ?? Ff7KernelBattleAi.RestoreDeclaredAliases(kernel[2].Data, snapshot.Actors.Where(actor => actor.Actor.Slot < 3).Select(actor => actor.Identity));

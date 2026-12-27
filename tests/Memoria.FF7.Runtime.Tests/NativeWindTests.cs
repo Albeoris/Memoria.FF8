@@ -6,7 +6,7 @@ internal static class NativeWindTests
 {
     public static void Run()
     {
-        CheckSequence(false, 0x8EDDCABE, 0x05EFCB68, 0xBE96187F);
+        CheckSequence(false, 0x8EDDCABE, 0x05EFCB68, 0x8AAE69A0);
         CheckSequence(true, 0x82A9C89D, 0xC5A80426, 0x6768E905);
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         if (string.IsNullOrWhiteSpace(root))
@@ -70,6 +70,10 @@ internal static class NativeWindTests
                 }
                 else if (draw is Ff7BattlePrimaryWindSpiralDraw spiral)
                 {
+                    if (!moving && spiralCount == 1573)
+                    {
+                        Check(tick == 55 && spiral.Frame == 6 && spiral.Sprite == new Ff7BattleCloudSprite(-656, -3978, 1616, 9621), "Stationary wind lost the full-precision cosine before the spiral was projected.");
+                    }
                     Accumulate(ref spiralPath, tick, spiral.Frame, spiral.Sprite);
                     spiralCount++;
                 }

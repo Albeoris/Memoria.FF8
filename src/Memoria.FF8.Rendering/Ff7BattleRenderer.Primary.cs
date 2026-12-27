@@ -924,8 +924,13 @@ public sealed partial class Ff7BattleRenderer
                 case Ff7BattlePrimaryLaserCannonBeamDraw laserCannonBeam:
                     DrawLaserCannonBeam(renderer, laserCannonBeam, view);
                     break;
-                case Ff7BattlePrimaryLaserCannonImpactDraw laserCannonImpact:
-                    DrawLaserCannonImpact(renderer, laserCannonImpact, view);
+                case Ff7BattlePrimaryLaserCannonFlareDraw flare:
+                    laserCannonFlare ??= LoadBillboard(LaserCannonPath + "maru.s", ["laser01.tex"], 3, _ => 0, TriangleBlend.Add);
+                    DrawLaserCannonSprite(renderer, laserCannonFlare, flare.Position, flare.Frame, view);
+                    break;
+                case Ff7BattlePrimaryLaserCannonImpactDraw laserHit:
+                    laserCannonImpact ??= LoadBillboard(LaserCannonPath + "hit1.s", ["laser00.tex"], 8, _ => 0, TriangleBlend.Add);
+                    DrawLaserCannonSprite(renderer, laserCannonImpact, laserHit.Position, laserHit.Frame, view);
                     break;
                 case Ff7BattleTailLaserMeshDraw tailLaserMesh:
                     DrawTailLaserMesh(renderer, tailLaserMesh, view);
@@ -965,6 +970,9 @@ public sealed partial class Ff7BattleRenderer
                     break;
                 case Ff7BattlePrimaryWaveSpriteDraw waveSprite:
                     DrawWaveSprite(renderer, waveSprite, view);
+                    break;
+                case Ff7BattlePrimaryThrowSpearTrailDraw spearTrail:
+                    DrawThrowSpearTrail(renderer, spearTrail, view);
                     break;
                 case Ff7BattlePrimaryResourceProjectileDraw projectile:
                     DrawResourceProjectile(renderer, projectile, view);

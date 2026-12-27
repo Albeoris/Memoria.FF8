@@ -9,6 +9,7 @@ public sealed partial class Ff7BattleRenderer
 {
     private const string LaserCannonPath = "ff7/data/battle/special/reza1/";
     private PixelImage? laserCannonBeam;
+    private Ff7BattleBillboardRenderer? laserCannonFlare;
     private Ff7BattleBillboardRenderer? laserCannonImpact;
 
     private void DrawLaserCannonBeam(ITriangleRenderer renderer, Ff7BattlePrimaryLaserCannonBeamDraw beam, CameraView view)
@@ -20,10 +21,15 @@ public sealed partial class Ff7BattleRenderer
             return;
         }
 
-        Vector2 source = CameraSpaceTriangleSubmission.Project(new(start, Vector2.Zero), view.Width, view.Height, view.Focal).Position;
-        Vector2 target = CameraSpaceTriangleSubmission.Project(new(end, Vector2.Zero), view.Width, view.Height, view.Focal).Position;
-        Vector2 sourcePixel = new(unchecked((short)source.X), unchecked((short)source.Y));
-        Vector2 targetPixel = new(unchecked((short)target.X), unchecked((short)target.Y));
+        // Quantize the endpoints and construct the perpendicular in the original screen coordinates.
+        Vector2 Project(Vector3 point)
+        {
+            Vector2 pixel = CameraSpaceTriangleSubmission.Project(new(point, Vector2.Zero), 320, 240, view.NativeFocal).Position;
+            return new(unchecked((short)pixel.X), unchecked((short)pixel.Y));
+        }
+
+        Vector2 sourcePixel = Project(start);
+        Vector2 targetPixel = Project(end);
         Vector2 delta = targetPixel - sourcePixel;
         int averageDepth = (LaserCannonOrderDepth(start.Z) + LaserCannonOrderDepth(end.Z)) / 2;
         float length = delta.Length();
@@ -33,15 +39,17 @@ public sealed partial class Ff7BattleRenderer
         }
 
         float unit = 4096 / length;
-        int dx = ((int)(delta.X * unit) * 512 / averageDepth) >> 6;
-        int dy = ((int)(delta.Y * unit) * 512 / averageDepth) >> 6;
+        int dx = ((int)(delta.X * unit) * view.NativeFocal / averageDepth) >> 6;
+        int dy = ((int)(delta.Y * unit) * view.NativeFocal / averageDepth) >> 6;
         Vector2 offset = new(dy, -dx);
         PixelImage texture = laserCannonBeam ??= ReadLaserCannonBeamTexture();
         float v0 = beam.Frame * 32f / texture.Height;
         float v1 = (beam.Frame * 32 + 31f) / texture.Height;
         float u1 = 255f / texture.Width;
         float reciprocalDepth = 1 / start.Z;
-        TriangleVertex Vertex(Vector2 position, float u, float v) => new(position, reciprocalDepth, 1, new(u, v), Vector4.One);
+        float scale = view.Focal / view.NativeFocal;
+        Vector2 center = new(view.Width * 0.5f, view.Height * 0.5f);
+        TriangleVertex Vertex(Vector2 position, float u, float v) => new(center + (position - new Vector2(160, 120)) * scale, reciprocalDepth, 1, new(u, v), Vector4.One);
         TriangleVertex a = Vertex(sourcePixel + offset, 0, v0);
         TriangleVertex b = Vertex(sourcePixel - offset, 0, v1);
         TriangleVertex c = Vertex(targetPixel + offset, u1, v0);
@@ -69,15 +77,12 @@ public sealed partial class Ff7BattleRenderer
             throw new InvalidDataException("FFVII Laser Cannon texture differs from its original quad packet.");
         }
 
-        byte[] header = texture.Header.ToArray();
-        BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), palette);
-        return Ff7TextureDecoder.Decode(texture with { Header = header });
+        return Ff7TextureDecoder.Decode(texture, paletteOverride: palette);
     }
 
-    private void DrawLaserCannonImpact(ITriangleRenderer renderer, Ff7BattlePrimaryLaserCannonImpactDraw impact, CameraView view)
+    private static void DrawLaserCannonSprite(ITriangleRenderer renderer, Ff7BattleBillboardRenderer sprite, Ff7BattleBraverPoint position, int frame, CameraView view)
     {
-        laserCannonImpact ??= LoadBillboard(LaserCannonPath + "hit1.s", ["laser00.tex"], 8, _ => 0, TriangleBlend.Add);
-        Vector3 anchor = SpriteAnchor(impact.Position.X, impact.Position.Y, impact.Position.Z, 200, view);
-        laserCannonImpact.Draw(renderer, impact.Frame, anchor, view.Width, view.Height, view.Focal);
+        Vector3 anchor = SpriteAnchor(position.X, position.Y, position.Z, 200, view);
+        sprite.Draw(renderer, frame, anchor, view.Width, view.Height, view.Focal);
     }
 }

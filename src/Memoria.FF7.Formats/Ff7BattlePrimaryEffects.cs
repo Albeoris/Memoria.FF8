@@ -651,6 +651,8 @@ namespace Memoria.FF7.Formats;
 [JsonDerivedType(typeof(Ff7BattlePrimarySmogSprite), "SmogSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryDeathController), "ActorDeath")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketController), "RocketController")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCoinVolley), "CoinVolley")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryCoin), "Coin")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceProjectile), "ResourceProjectile")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketMissile), "RocketMissile")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketExplosion), "RocketExplosion")]
@@ -975,6 +977,7 @@ public sealed record Ff7BattlePrimaryResourceRelease : Ff7BattlePrimaryCallback
 [JsonDerivedType(typeof(Ff7BattlePrimaryBadBreathDraw), "BadBreath")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryAqualungDraw), "Aqualung")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryLaserCannonBeamDraw), "LaserCannonBeam")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryLaserCannonFlareDraw), "LaserCannonFlareSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryLaserCannonImpactDraw), "LaserCannonImpact")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryBigBomberMeshDraw), "BigBomberMesh")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryBigBomberSpriteDraw), "BigBomberSprite")]
@@ -1007,6 +1010,7 @@ public sealed record Ff7BattlePrimaryResourceRelease : Ff7BattlePrimaryCallback
 [JsonDerivedType(typeof(Ff7BattlePrimarySmogSpriteDraw), "SmogSprite")]
 [JsonDerivedType(typeof(Ff7BattlePrimarySmogCloudDraw), "SmogCloud")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryRocketDraw), "Rocket")]
+[JsonDerivedType(typeof(Ff7BattlePrimaryThrowSpearTrailDraw), "ThrowSpearTrail")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryResourceProjectileDraw), "ResourceProjectile")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryWaveMeshDraw), "WaveMesh")]
 [JsonDerivedType(typeof(Ff7BattlePrimaryWaveSpriteDraw), "WaveSprite")]
@@ -2185,6 +2189,10 @@ public static partial class Ff7BattlePrimaryEffects
             case Ff7BattlePrimaryRocketMissile:
             case Ff7BattlePrimaryRocketExplosion:
                 return ExecuteRocket(callback, pass);
+            case Ff7BattlePrimaryCoinVolley volley:
+                return AdvanceCoinVolley(volley, pass);
+            case Ff7BattlePrimaryCoin coin:
+                return AdvanceCoin(coin, pass);
             case Ff7BattlePrimaryResourceProjectile projectile:
                 return ExecuteResourceProjectile(projectile, pass);
             case Ff7BattlePrimaryDeathController death:

@@ -50,7 +50,7 @@ internal static partial class Ff7BattleEffectMatrix
         return new(value.X, value.Y, value.Z);
     }
 
-    private static Ff7BattleParticlePoint TransformAxis(Ff7BattleParticlePoint point, Ff7BattleSearchScopeBasis basis)
+    internal static Ff7BattleParticlePoint TransformAxis(Ff7BattleParticlePoint point, Ff7BattleSearchScopeBasis basis)
     {
         return new(
             (short)(((long)point.X * basis.Right.X + (long)point.Y * basis.Up.X + (long)point.Z * basis.Forward.X) / 4096),
@@ -70,9 +70,10 @@ internal static partial class Ff7BattleEffectMatrix
 
     private static (float Sine, float Cosine) Trig(short angle)
     {
-        double radians = angle * 0.087890625f * (Math.PI / 180);
-        // The native rotation routines keep the sine argument in the FPU but reload a float for cosine.
-        return ((float)Math.Sin(radians), (float)Math.Cos((float)radians));
+        const double degreesToRadians = 3.14159265359 / 180;
+        double radians = angle * 0.087890625f * degreesToRadians;
+        // The PC rotation routines call cosine first, then reload the saved single-precision angle for sine.
+        return ((float)Math.Sin((float)radians), (float)Math.Cos(radians));
     }
 
     private static short Word(float value)

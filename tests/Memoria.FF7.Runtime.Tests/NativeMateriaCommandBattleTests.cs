@@ -57,6 +57,9 @@ internal static class NativeMateriaCommandBattleTests
         Check(thrown.Action?.Animation == 0x21 && thrown.LastHit!.Damage is { Missed: false, Damage: > 0 } && thrown.Capture().Inventory.Single(item => item.ItemId == 129).Quantity == 1, "Throw must spend and hit with exactly the selected stocked weapon.");
 
         AdvanceUntil(thrown, battle => battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any(draw => draw.WeaponSelector is not null) == true);
+        Check(thrown.PrimaryEffects!.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Single().WeaponSelector == 1, "Throw must use the inventory weapon index, not its hitmark.");
+        AdvanceUntil(thrown, battle => battle.PrimaryEffects?.ImpactTargets == 0x10);
+        Check(thrown.PrimaryEffects!.PositionedSounds.Any(cue => cue.Sound == 18), "Thrown blade contact must play the weapon sound once at its frozen target.");
 
         Ff7Progress coin = Equip(0x27, 0xFFFFFF) with { Gil = 1200 };
         Ff7BattleSession paid = Ready(coin, hp: 100);
@@ -69,6 +72,11 @@ internal static class NativeMateriaCommandBattleTests
         Check(BinaryPrimitives.ReadUInt32LittleEndian(paid.Capture().AiGlobalMemory!.AsSpan(0x38)) == 770, "Coin must debit exactly 430 gil from the encounter economy.");
 
         AdvanceUntil(paid, battle => battle.PrimaryEffects?.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Any(draw => draw.WeaponSelector is null) == true);
+        Check(paid.PrimaryEffects!.Draws.OfType<Ff7BattlePrimaryResourceProjectileDraw>().Count() == 2, "Coin must begin with one pair of projectiles.");
+        Ff7BattleSession restoredPayment = Session(coin, paid.Capture());
+        AdvanceUntil(paid, battle => battle.PrimaryEffects?.ImpactTargets == 0x30);
+        AdvanceUntil(restoredPayment, battle => battle.PrimaryEffects?.ImpactTargets == 0x30);
+        Check(paid.Tick == restoredPayment.Tick && BinaryPrimitives.ReadUInt32LittleEndian(restoredPayment.Capture().AiGlobalMemory!.AsSpan(0x38)) == 770, "Restoring the active Coin volley must preserve contact timing without repeating payment.");
 
         Ff7Progress mimic = Equip(0x2B, otherMateria: 0x31);
         Ff7BattleSession originalSpell = Ready(mimic, hp: 1000);
