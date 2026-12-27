@@ -54,8 +54,16 @@ public sealed partial class Ff7BattleSession
             return false;
         }
         bool summon = command.CommandId == (byte)Ff7BattleCommand.Summon;
-        ushort candidates = summon ? Mask(state.Actors.Where(actor => actor.Actor.Slot >= 4 && (actor.Actor.Conditions & 8) != 0)) : series.InitialTargets;
-        ushort targets = Mask(state.Actors.Where(actor => (candidates & (1 << actor.Actor.Slot)) != 0 && IsAlive(actor)));
+        ushort targets = 0;
+        foreach (Ff7BattleActorState actor in state.Actors)
+        {
+            ushort bit = (ushort)(1 << actor.Actor.Slot);
+            bool selected = summon ? actor.Actor.Slot >= 4 && (actor.Actor.Conditions & 8) != 0 : (series.InitialTargets & bit) != 0;
+            if (selected && IsAlive(actor))
+            {
+                targets |= bit;
+            }
+        }
         if (targets == 0)
         {
             return false;
