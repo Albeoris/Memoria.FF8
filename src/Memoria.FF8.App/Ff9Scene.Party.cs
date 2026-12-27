@@ -1,12 +1,56 @@
+using Memoria.FF8.GameUi;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
     private UnitySpriteSheet? faces;
+    private CrossoverAppearance? guestArtwork;
+    private readonly Dictionary<int, Texture2D> guestPortraits = [];
+
+    private Texture2D? GuestPortrait(PartyMember member)
+    {
+        if (guestPortraits.TryGetValue(member.Slot, out Texture2D? portrait))
+        {
+            return portrait;
+        }
+        if (guestArtwork?.Portrait(member.Slot) is not { } pixels)
+        {
+            return null;
+        }
+        portrait = MonoGameUiCanvas.CreateTexture(device, pixels);
+        guestPortraits.Add(member.Slot, portrait);
+        return portrait;
+    }
+
+    private void ReleaseGuestPortraits()
+    {
+        namingCanvas?.SetBorrowedHostImage(0, null);
+        foreach (Texture2D portrait in guestPortraits.Values)
+        {
+            portrait.Dispose();
+        }
+        guestPortraits.Clear();
+    }
+
+    private Rectangle DrawPortrait(PartyMember member, int x, int y, int height)
+    {
+        if (GuestPortrait(member) is { } guest)
+        {
+            Rectangle bounds = new(x, y, (int)MathF.Round(height * (float)guest.Width / guest.Height), height);
+            batch.Draw(guest, bounds, Color.White);
+            return bounds;
+        }
+        faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
+        string sprite = resources.Catalog.Portraits[member.SerialId];
+        Rectangle portrait = new(x, y, faces.WidthForHeight(sprite, height), height);
+        faces.Draw(batch, sprite, portrait);
+        return portrait;
+    }
 
     private void DrawSelection(PartySelection selection, GameProgress progress, Rectangle bounds, float size, int margin, string confirm, string cancel)
     {
@@ -17,7 +61,6 @@ internal sealed partial class Ff9Scene
         {
             return;
         }
-        faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
         for (int i = 0; i < selection.Slots.Length; i++)
         {
             int column = i / PartySelection.PartySize;
@@ -27,10 +70,8 @@ internal sealed partial class Ff9Scene
             if (slot >= 0)
             {
                 PartyMember hero = progress.Party.FieldMember(slot);
-                string sprite = resources.Catalog.Portraits[hero.SerialId];
                 int height = Math.Min(row - 2 * margin, width / 3);
-                Rectangle portrait = new(box.Left + margin, box.Top + margin, faces.WidthForHeight(sprite, height), height);
-                faces.Draw(batch, sprite, portrait);
+                Rectangle portrait = DrawPortrait(hero, box.Left + margin, box.Top + margin, height);
                 string name = GuestName?.Invoke(hero) ?? progress.CharacterName(resources, hero);
                 Color color = selection.Fixed(slot) ? Color.Gray : i == selection.Cursor || i == selection.Picked ? Accent : Color.White;
                 text.DrawLineClipped(batch, name, size, new Vector2(portrait.Right + margin, portrait.Top), color, box);
@@ -230,12 +271,8 @@ internal sealed partial class Ff9Scene
 
         void Portrait(Rectangle box, PartyMember hero, bool active)
         {
-            faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
-            string face = resources.Catalog.Portraits[hero.SerialId];
             int faceHeight = Math.Min(4 * row, box.Height) - margin * 2;
-            int width = faces.WidthForHeight(face, faceHeight);
-            Rectangle portrait = new(box.Left + 2 * margin, box.Top + margin, width, faceHeight);
-            faces.Draw(batch, face, portrait);
+            Rectangle portrait = DrawPortrait(hero, box.Left + 2 * margin, box.Top + margin, faceHeight);
             int x = portrait.Right + margin;
             int y = box.Top + margin;
             string name = GuestName?.Invoke(hero) ?? progress.CharacterName(resources, hero);

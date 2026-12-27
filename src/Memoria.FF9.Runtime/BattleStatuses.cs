@@ -39,6 +39,10 @@ public sealed partial class Ff9Battle
 
     private void InterruptOrders(BattleUnit actor)
     {
+        if (_charging?.Order.Slot == actor.Slot)
+        {
+            _charging = null;
+        }
         // Only pending orders are removed. A command already at its impact
         // and system orders such as death or a call to Phoenix keep their slot.
         for (int i = _commands.Count; i > 0; i--)

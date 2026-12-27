@@ -42,6 +42,10 @@ public sealed partial class BattleSession
         {
             return false;
         }
+        if (bindingTargetFlags == null && action.Ability == BattleAbility.Magic && actor.MagicPoints is { } pool && pool.Targeting.TryGetValue(action.Id, out var targets))
+        {
+            return targets.CanSelect(target.Id == actor.Id, actor.IsPlayer == target.IsPlayer);
+        }
         byte? targetFlags = bindingTargetFlags ?? action.NativeAction?.TargetFlags;
         if (targetFlags is byte flags && NativeBattleLimitRules.IsFixedAllyTarget(flags))
         {
@@ -78,13 +82,13 @@ public sealed partial class BattleSession
         return NativeBattleMagicRepetition.PlayerCounts(ProjectDoubleStatus(NativeBattleStatusBits(actor)), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
     }
 
-    private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets)
+    private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets, bool groupMagic)
     {
         if (targets is null)
         {
             return [];
         }
-        if (action.Ability != BattleAbility.Magic || action.NativeAction is not { Command: 2, TargetFlags: byte flags } || targets.Count is < 1 or > 3 || targets[0] != firstTarget ||
+        if (action.Ability != BattleAbility.Magic || action.NativeAction is not { Command: 2 } || actor.TargetFlags(action, groupMagic) is not byte flags || targets.Count is < 1 or > 3 || targets[0] != firstTarget ||
             !(actor.IsPlayer && GetPlayerMagicCastCounts(actor.Id, action.Id).Any(count => targets.Count <= count)))
         {
             throw new InvalidOperationException("Magic target groups require the current native Double/Triple status, sufficient stock and one installed spell.");
@@ -140,6 +144,7 @@ public sealed partial class BattleSession
         string? reservationId = command.MagicReservationId;
         int reserved = reservationId is null ? count : magicVitals!.MagicSystem.Reservations.FirstOrDefault(reservation => reservation.ActionId == reservationId)?.Count ?? 0;
         int completed = 0;
+        bool group = command.TargetRequest.Selection is BattleTargetSelection.SideGroup;
         try
         {
             for (int index = 0; index < count; index++)
@@ -166,7 +171,7 @@ public sealed partial class BattleSession
                 {
                     PayBloodMagicCost(actor);
                 }
-                else if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost))
+                else if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost, group))
                 {
                     break;
                 }
@@ -175,12 +180,12 @@ public sealed partial class BattleSession
                 // Apply all casts covered by the first use before removing its junctioned stock.
                 if (sharesFirstUse && completed == castsForFirstUse)
                 {
-                    SpendMagicGroupStock(actor, command.ActionId, reservationId, 1);
+                    SpendMagicGroupStock(actor, command.ActionId, reservationId, 1, group);
                 }
             }
             if (completed > 0 && completed < castsForFirstUse)
             {
-                SpendMagicGroupStock(actor, command.ActionId, reservationId, 1);
+                SpendMagicGroupStock(actor, command.ActionId, reservationId, 1, group);
             }
         }
         finally
@@ -194,11 +199,11 @@ public sealed partial class BattleSession
         return command with { TargetId = target.Id, TargetRequest = targets, MagicCasts = [], NativeMagicCastMode = 0, NativeAction = action.NativeAction };
     }
 
-    private bool SpendMagicGroupStock(BattleCombatant actor, int spell, string? reservationId, int completed)
+    private bool SpendMagicGroupStock(BattleCombatant actor, int spell, string? reservationId, int completed, bool group)
     {
         if (actor.MagicPoints is not null)
         {
-            actor.SpendMagicPoints(spell);
+            actor.SpendMagicPoints(spell, group);
             return actor.MagicPoints.Quote(spell).Allowed;
         }
         if (reservationId is not null)
@@ -261,7 +266,7 @@ public sealed partial class BattleSession
                     {
                         return false;
                     }
-                    target = SelectMagicGroupTarget(invocation, candidate => IsValidSelectedActionTarget(actor, action, candidate), action.AllTargets);
+                    target = SelectMagicGroupTarget(invocation, candidate => IsValidSelectedActionTarget(actor, action, candidate), targets.Selection is BattleTargetSelection.SideGroup);
                 }
                 if (target is null)
                 {

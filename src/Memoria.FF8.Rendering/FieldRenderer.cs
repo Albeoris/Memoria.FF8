@@ -14,6 +14,7 @@ namespace Memoria.FF8.Rendering;
 public readonly record struct ActorVisual(int ObjectId, int ModelId, float X, float Y, float Z, float Direction, int AnimationId, float AnimationFrame, bool Visible, Vector3? FirstControlRotation = null, float RootTranslationZ = 0, bool AdditionalControlDisabled = false, Vector3? PolygonColor = null, byte? GroundShadowRadius601To608 = null, byte? GroundShadowLevel609 = null, Vector3? GroundShadowCentre = null, IReadOnlyList<byte>? GroundShadowRadii601To608 = null, IReadOnlyDictionary<int, Vector3>? SkinTranslations = null, bool PrimitiveTransparencyEnabled = false, IReadOnlyList<PixelImage>? RegisteredTextures = null, FieldAnimationBlend? AnimationBlend = null, bool GroundShadowEnabled = true, Vector3? PresentationPolygonColor = null)
 {
     public FieldSpringBoneVisual? SpringBones { get; init; }
+    internal int StoryCharacter { get; init; } = -1;
     public float PresentationScale { get; init; } = 1;
 
     public Matrix4x4 ModelToField()
@@ -41,7 +42,6 @@ public sealed partial class FieldRenderer
 {
     internal ICrossoverAppearance? AppearanceProvider { get; set; }
     private readonly Dictionary<int, float> characterHeights = [];
-    private static readonly PixelImage UntexturedSurface = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
     private static readonly IReadOnlyDictionary<int, Vector2> EmptyScrollOffsets = new Dictionary<int, Vector2>();
     public const int Width = 320;
     public const int Height = 240;
@@ -656,7 +656,7 @@ public sealed partial class FieldRenderer
         }
         if (AppearanceProvider is { } provider)
         {
-            int character = provider.FieldCharacter(model.MainCharacterSourceId);
+            int character = actor.StoryCharacter is >= 0 and < 254 ? actor.StoryCharacter : provider.FieldCharacter(model.MainCharacterSourceId);
             if (provider.HasCharacter(character))
             {
                 DrawAppearance(actor, model, provider, character);
@@ -736,7 +736,7 @@ public sealed partial class FieldRenderer
         Matrix4x4 toField = mesh.Fit(height) * Matrix4x4.CreateRotationX(-MathF.PI / 2) * Matrix4x4.CreateRotationZ(-MathF.PI / 2) * Matrix4x4.CreateTranslation(0, 0, actor.RootTranslationZ) * actor.ModelToField();
         foreach (CrossoverActorPart part in mesh.Parts)
         {
-            PixelImage texture = part.Material.Texture ?? UntexturedSurface;
+            PixelImage texture = part.Texture;
             Vector2 size = new(texture.Width, texture.Height);
             if (projected.Length < part.Positions.Length)
             {

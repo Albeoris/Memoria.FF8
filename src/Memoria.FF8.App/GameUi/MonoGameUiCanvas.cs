@@ -278,7 +278,21 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     internal void InvalidateCrossoverCardImages()
     {
         artwork.InvalidateCrossoverCards();
-        foreach (UiImageSource key in images.Keys.Where(key => (key.Kind is UiImageKind.Card or UiImageKind.CardFace or UiImageKind.CardFaceGrayscale) && CrossoverCardKey.TryFromMatchId(key.Id, out _)).ToArray())
+        InvalidateImages(key => (key.Kind is UiImageKind.Card or UiImageKind.CardFace or UiImageKind.CardFaceGrayscale) && CrossoverCardKey.TryFromMatchId(key.Id, out _));
+    }
+
+    internal void SetCrossoverPortraits(CrossoverAppearance? appearance)
+    {
+        if (!ReferenceEquals(artwork.GuestPortraits, appearance))
+        {
+            artwork.GuestPortraits = appearance;
+            InvalidateImages(key => key.Kind is UiImageKind.CharacterPortrait or UiImageKind.CharacterPortraitGrayscale);
+        }
+    }
+
+    private void InvalidateImages(Func<UiImageSource, bool> predicate)
+    {
+        foreach (UiImageSource key in images.Keys.Where(predicate).ToArray())
         {
             images[key].Dispose();
             images.Remove(key);
@@ -324,21 +338,27 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         if (!images.TryGetValue(source, out Texture2D? texture))
         {
             PixelImage image = prepared ?? (source.Kind == UiImageKind.HostArtwork ? ReadHostImage(source) : artwork.Read(source, text.FontFamily));
-            texture = new Texture2D(device, image.Width, image.Height);
-            try
-            {
-                texture.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
-                ImageUploadCount++;
-                images.Add(source, texture);
-                imageSources[source] = image;
-            }
-            catch
-            {
-                texture.Dispose();
-                throw;
-            }
+            texture = CreateTexture(device, image);
+            ImageUploadCount++;
+            images.Add(source, texture);
+            imageSources[source] = image;
         }
         return texture;
+    }
+
+    internal static Texture2D CreateTexture(GraphicsDevice device, PixelImage image)
+    {
+        Texture2D texture = new(device, image.Width, image.Height);
+        try
+        {
+            texture.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
+            return texture;
+        }
+        catch
+        {
+            texture.Dispose();
+            throw;
+        }
     }
 
     private PixelImage ReadHostImage(UiImageSource source)

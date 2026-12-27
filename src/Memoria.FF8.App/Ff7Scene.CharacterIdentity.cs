@@ -44,6 +44,6 @@ internal sealed partial class Ff7Scene
     private Ff7CharacterPresentationIdentity ReadCharacterIdentity()
     {
         Func<int, string>? defaultName = HasLocalizedText || installation.Language != "en" ? character => Ff7GameTextExport.CharacterName(installation, character) : null;
-        return Ff7CharacterPresentationIdentity.FromSave(envelope, suspendedGuests.HasPayload ? suspendedGuests.Read() : null, defaultName);
+        return Ff7CharacterPresentationIdentity.FromSave(envelope, suspendedGuests.HasPayload ? suspendedGuests.Read() : null, defaultName, crossoverAppearance);
     }
 }

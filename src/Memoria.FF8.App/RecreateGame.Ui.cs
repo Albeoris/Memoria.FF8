@@ -56,6 +56,7 @@ internal sealed partial class RecreateGame
         newGameMagicPreferences = newGameMagicPreferences with { ChocoboWorldMode = DefaultChocoboWorldMode };
         session.Restore(ChocoboWorldSettings.Migrate(session.State, resourceHost!.Resources.Source.Edition));
         uiCanvas = new MonoGameUiCanvas(GraphicsDevice, batch, pixel, text, options.GameDirectory, resourceHost?.Resources, itemId => FindInventoryItemOverride(itemId)?.Use?.Image, ReadCrossoverCardArtwork, FindEnemyPortrait);
+        uiCanvas.SetCrossoverPortraits(crossWorldAppearance);
         if (!File.Exists(UiPreferencesPath))
         {
             uiPreferences.Save(UiPreferencesPath);

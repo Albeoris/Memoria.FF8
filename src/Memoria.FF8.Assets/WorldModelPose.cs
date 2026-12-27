@@ -35,7 +35,7 @@ public static class WorldModelPose
         positions = positions[..model.Vertices.Count];
         WriteTransforms(model, sample.Previous, sample.Current, sample.Fraction, transforms);
         // Native body rotation follows skinning and precedes the render-axis conversion.
-        Matrix4x4 body = Matrix4x4.CreateRotationZ(nativeRoll) * Matrix4x4.CreateRotationY(nativeHeading - MathF.PI) * Matrix4x4.CreateRotationX(nativePitch);
+        Matrix4x4 body = BodyRotation(nativeHeading, nativePitch, nativeRoll);
         if (model.VisualRig is { } visual)
         {
             FieldVisualPhase phase = new(previousFrameIndex, currentFrameIndex, blend);
@@ -53,9 +53,13 @@ public static class WorldModelPose
         }
         for (int index = 0; index < positions.Length; index++)
         {
-            Vector3 native = Vector3.Transform(positions[index], body);
-            positions[index] = new Vector3(native.X, -native.Y, -native.Z);
+            positions[index] = Vector3.Transform(positions[index], body);
         }
+    }
+
+    public static Matrix4x4 BodyRotation(float nativeHeading, float nativePitch = 0, float nativeRoll = 0)
+    {
+        return Matrix4x4.CreateRotationZ(nativeRoll) * Matrix4x4.CreateRotationY(nativeHeading - MathF.PI) * Matrix4x4.CreateRotationX(nativePitch) * Matrix4x4.CreateScale(1, -1, -1);
     }
 
     private static (AnimationFrame Previous, AnimationFrame Current, float Fraction) ReadBlend(FieldModel model, int animationId, int previousFrameIndex, int currentFrameIndex, float blend)

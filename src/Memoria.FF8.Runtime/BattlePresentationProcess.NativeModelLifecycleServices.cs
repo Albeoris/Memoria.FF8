@@ -22,6 +22,11 @@ public sealed partial class BattlePresentationProcess
             case NativeBattleSequenceCueKind.ActionCallback:
                 throw new InvalidDataException("Native AA must publish its active header contacts inline.");
             case NativeBattleSequenceCueKind.TriggerWindow:
+                // A body sequence can be shared by different weapon profiles. Limit blocks own separate widgets.
+                if (model.ResourceMagicId is null && !actor.UsesWeaponTrigger)
+                {
+                    break;
+                }
                 graphics = PrepareNativeTriggerWidget(graphics with { ActorModels = graphics.ActorModels.Set(owner, model) }, owner, cue);
                 services.Emit(new NativeBattleModelTriggerRegistered(owner, actor.ActorId, graphics.TriggerWidget!));
                 break;

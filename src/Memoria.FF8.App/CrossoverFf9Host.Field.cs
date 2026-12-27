@@ -34,7 +34,7 @@ internal sealed partial class CrossoverFf9Host
             else
             {
                 GameAssets game = appearance!.Ff8!;
-                using BattleAssets resources = new(options.GameDirectory, game.Resources);
+                using BattleAssets resources = new(options.GameDirectory, game.Resources, appearance.Ff8Host);
                 NativeCharacterVitals source = EightVitals(game);
                 CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(source, resources, identity, source: document);
                 guest = new FieldGuest(EightStats(kit, source.Records[kit.RecordRow]), kit.RecordRow, null);

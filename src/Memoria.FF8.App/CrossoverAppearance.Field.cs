@@ -8,7 +8,7 @@ internal sealed partial class CrossoverAppearance
 {
     private Func<CrossoverMotion, long, CrossoverActorMesh> Ff8FieldCharacter(int character)
     {
-        var (_, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character);
+        var (_, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character, ff8Save?.Progression?.FieldContinuation?.Actors);
         FieldModel model = target with { Animations = Ff8!.ResolveNativeFieldClips(entry, target) };
         var surfaces = model.Faces.GroupBy(face => (face.Texture, face.SemiTransparent)).Select(group =>
         {

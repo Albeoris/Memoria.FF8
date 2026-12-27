@@ -13,7 +13,7 @@ internal sealed partial class Ff7Scene
 {
     private MenuController? playerMenu;
     private Ff7KernelTextResources? menuText;
-    private readonly Dictionary<int, int> menuPortraits = [];
+    private readonly Dictionary<(SessionGame Origin, int Character), int> menuPortraits = [];
     private MonoGameUiCanvas? nativePortraitCanvas;
     private Ff7Installation? nativePortraitResources;
     private Action<ControlsProfile>? writeSharedControls;
@@ -248,10 +248,10 @@ internal sealed partial class Ff7Scene
         {
             return new(UiImageKind.CharacterPortrait, identity.PortraitCharacter);
         }
-        return NativeMenuPortrait(identity.PortraitCharacter);
+        return NativeMenuPortrait(identity);
     }
 
-    private UiImageSource NativeMenuPortrait(int characterId)
+    private UiImageSource NativeMenuPortrait(Ff7CharacterDisplayIdentity identity)
     {
         Ff7Installation selected = Session?.CurrentResources ?? installation;
         if (!ReferenceEquals(nativePortraitCanvas, dialogueCanvas) || !ReferenceEquals(nativePortraitResources, selected))
@@ -260,19 +260,15 @@ internal sealed partial class Ff7Scene
             nativePortraitCanvas = dialogueCanvas;
             nativePortraitResources = selected;
         }
-        if (!menuPortraits.TryGetValue(characterId, out int id))
+        var key = (identity.PortraitGame, identity.PortraitCharacter);
+        if (!menuPortraits.TryGetValue(key, out int id))
         {
-            Ff7MenuPortrait portrait = selected.GetMenuPortrait(characterId);
-            ReadOnlySpan<uint> pixels = portrait.Pixels.Span;
-            Color[] colors = new Color[pixels.Length];
-            for (int index = 0; index < colors.Length; index++)
-            {
-                uint value = pixels[index];
-                colors[index] = Color.FromNonPremultiplied((byte)(value >> 16), (byte)(value >> 8), (byte)value, (byte)(value >> 24));
-            }
+            var portrait = identity.PortraitGame == SessionGame.Ff7
+                ? CrossoverAppearance.DecodePortrait(selected.GetMenuPortrait(identity.PortraitCharacter))
+                : crossoverAppearance!.SourcePortrait(identity.PortraitGame, identity.PortraitCharacter);
             id = Interlocked.Increment(ref nextNamingPortrait);
-            nativePortraitCanvas!.RegisterHostImage(id, UploadTexture(portrait.Width, portrait.Height, colors));
-            menuPortraits.Add(characterId, id);
+            nativePortraitCanvas!.RegisterHostImage(id, MonoGameUiCanvas.CreateTexture(device, portrait));
+            menuPortraits.Add(key, id);
         }
         return new(UiImageKind.HostArtwork, id);
     }

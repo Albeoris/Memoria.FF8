@@ -37,6 +37,7 @@ public sealed record WorldRenderFrame(Vector3 Position, float Heading, int Anima
     public IReadOnlyList<Vector2> MapLocations { get; init; } = [];
     public IReadOnlyList<Vector2> MapVehicles { get; init; } = [];
     public WorldAnimationBlend? AvatarAnimationBlend { get; init; }
+    internal CrossoverActorMesh? AvatarAppearance { get; init; }
     public IReadOnlyList<WorldForestParticleFrame>? ForestParticles { get; init; }
     public ushort TerrainReplacementMask { get; init; }
 }

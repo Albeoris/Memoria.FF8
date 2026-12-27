@@ -66,7 +66,7 @@ internal sealed partial class Ff7Scene
             bool japanese = installation.Language == "ja";
             string displayName = Ff7CharacterDisplayName.Resolve(Session.Progress.Characters, menu.Parameter, japanese, installation);
             Ff7CharacterDisplayIdentity identity = characterIdentity.Resolve(menu.Parameter, displayName);
-            UiImageSource portrait = identity.PortraitGame == SessionGame.Ff8 ? MappedNamingPortrait(identity.PortraitCharacter) : NativeMenuPortrait(identity.PortraitCharacter);
+            UiImageSource portrait = identity.PortraitGame == SessionGame.Ff8 ? MappedNamingPortrait(identity.PortraitCharacter) : NativeMenuPortrait(identity);
             namingDraftEdited = false;
             namingMenus.NamingControllerConnected = japanese && controllerConnected;
             namingMenus.OpenNamePrompt(menu.Parameter, identity.Name, name => CompleteIdentityNaming(menu.RequestId, menu.Parameter, name, identity.PresentationOwned), NamingOptions(identity, portrait, japanese));

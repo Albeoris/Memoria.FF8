@@ -15,9 +15,35 @@ public interface IBattleGuestProvider
 
 public sealed record BattleGuestResult(int StorySlot, int Hp, int Mp, BattleCondition Status, int Experience, int AbilityPoints);
 
+public sealed record BattleGuestLinks(int Casts = 1, Func<int, int>? ScaleDamage = null, Func<int, int, int, (int Hp, int Mp)>? Absorb = null);
+
+public sealed record BattleGuestCharge(Func<int> Duration, Func<BattleUnit, int, int?> Step, Func<int, bool> AbsorbDamage);
+
 public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Cost, BattleCondition Statuses = 0, string? UnavailableReason = null)
 {
     public BattleAttack? Presentation { get; init; }
+    public int Contacts { get; init; } = 1;
+    public bool RandomTarget { get; init; }
+    public bool RequiresReach { get; init; }
+    public bool UseWeapon { get; init; }
+    public bool StatusOnly { get; init; }
+    public bool Steal { get; init; }
+    public bool ForceCritical { get; init; }
+    public int? Accuracy { get; init; }
+    public bool Retarget { get; init; }
+    public bool IgnoreDefense { get; init; }
+    public int TargetLevelMultiple { get; init; }
+    public Func<int, int, int>? MagicDamage { get; init; }
+    public BattleCondition RequiredCondition { get; init; }
+    public BattleCondition ConsumedCondition { get; init; }
+    public bool ChangesStats { get; init; }
+    public Func<bool>? Available { get; init; }
+    public Func<int, int>? CompletionHpCost { get; init; }
+    public Func<bool, BattleGuestLinks>? ActivateLinks { get; init; }
+    public BattleGuestCharge? Charge { get; init; }
+    public Action? Completed { get; init; }
+    public Action? DefeatedTarget { get; init; }
+    public IReadOnlyList<BattleGuestCommand> FollowUps { get; init; } = [];
     public Func<int>? Stock { get; init; }
     public Func<bool>? Spend { get; init; }
     public Func<int>? GroupUses { get; init; }
@@ -26,7 +52,9 @@ public sealed record BattleGuestCommand(string Name, BattleAttack Attack, int Co
 
 public sealed record BattleGuest(string Name, PartyMember Stats, IReadOnlyList<BattleGuestCommand> Spells)
 {
+    public BattleGuestCommand? WeaponCommand { get; init; }
     public BattleElementDefense Elements { get; init; } = new(0, 0, 0, 0);
+    public Func<int, BattleCondition, int?>? ElementPercent { get; init; }
     public byte WeaponElements { get; init; }
     public BattleCondition WeaponStatuses { get; init; }
     public int WeaponStatusChance { get; init; }
@@ -34,7 +62,8 @@ public sealed record BattleGuest(string Name, PartyMember Stats, IReadOnlyList<B
     public IReadOnlyDictionary<BattleCondition, int>? Resistances { get; init; }
     public bool LongRange { get; init; }
     public bool CanGainExperience { get; init; } = true;
-    public Func<int>? ReadMaximumHp { get; init; }
+    public bool SeparateAbilityPointRecipients { get; init; }
+    public Func<BattleGuest>? Reproject { get; init; }
     public BattleCondition Immune { get; init; }
     public BattleCondition Permanent { get; init; }
 
@@ -59,9 +88,67 @@ public sealed partial class Ff9Battle
     private readonly Dictionary<int, int> _firstSpell = [];
     private readonly IBattleGuestProvider? _guestProvider;
     private readonly BattleAttack[] _abilities;
+    private GuestCast? _guestCast;
+    private PendingCharge? _charging;
+
+    private sealed class PendingCharge(Command order, BattleGuestCharge source)
+    {
+        public readonly Command Order = order;
+        public readonly BattleGuestCharge Source = source;
+        public int Remaining = source.Duration();
+        public int Elapsed;
+    }
+
+    private void AdvanceGuestCharge()
+    {
+        if (_charging == null)
+        {
+            return;
+        }
+        BattleUnit actor = Unit(_charging.Order.Slot);
+        int? decrement = _charging.Source.Step(actor, ++_charging.Elapsed);
+        if (!decrement.HasValue)
+        {
+            InterruptOrders(actor);
+        }
+        else
+        {
+            _charging.Remaining = Math.Max(0, _charging.Remaining - decrement.Value);
+        }
+    }
+
+    private bool AbsorbChargeDamage(BattleUnit target, int amount)
+    {
+        return _charging is { Remaining: > 0 } charge && charge.Order.Slot == target.Slot && charge.Source.AbsorbDamage(amount);
+    }
+
+    private sealed class GuestCast(int slot, BattleGuestCommand command, int targets, BattleGuestLinks links)
+    {
+        public readonly int Slot = slot;
+        public readonly BattleGuestCommand Command = command;
+        public readonly int Targets = targets;
+        public readonly BattleGuestLinks Links = links;
+        public readonly Queue<BattleGuestCommand> Pending = new();
+        public BattleGuestCommand Current = command;
+        public int ResolvedTargets;
+        public BattleGuestLinks? ActiveLinks => Current.UseWeapon && !ReferenceEquals(Current, Command) ? null : Links;
+    }
+
     public bool HasGuests => _guests.Count != 0;
     public BattleGuestCommand? SelectedGuestCommand => SelectedAction == BattleActionKind.Spell ? _guestCommands.GetValueOrDefault(SelectedAbility) : null;
-    internal BattleGuestCommand? GuestCommand(Command command) => command.Kind == BattleActionKind.Spell && !command.ReturnMagic ? _guestCommands.GetValueOrDefault(command.Ability) : null;
+    internal BattleGuestCommand? GuestCommand(Command command)
+    {
+        if (command.Kind == BattleActionKind.Attack && !command.Reaction)
+        {
+            return _guestCast?.Slot == command.Slot ? _guestCast.Current : Unit(command.Slot).Guest?.WeaponCommand;
+        }
+        if (command.Kind != BattleActionKind.Spell || command.ReturnMagic)
+        {
+            return null;
+        }
+        BattleGuestCommand? ability = _guestCommands.GetValueOrDefault(command.Ability);
+        return _guestCast is { } cast && cast.Slot == command.Slot && ReferenceEquals(cast.Command, ability) ? cast.Current : ability;
+    }
 
     private BattleAttack[] BindGuestAbilities(IBattleGuestProvider? provider)
     {
@@ -80,7 +167,7 @@ public sealed partial class Ff9Battle
             _firstSpell.Add(slot, abilities.Count);
             foreach (BattleGuestCommand spell in guest.Spells)
             {
-                if (spell.Cost < 0 || spell.Stock != null && spell.Spend == null)
+                if (spell.Cost < 0 || spell.Stock != null && spell.Spend == null || spell.Contacts <= 0 || spell.FollowUps.Any(step => step.Contacts <= 0))
                 {
                     throw new InvalidDataException("A guest spell requires a valid cost transaction.");
                 }
@@ -93,14 +180,16 @@ public sealed partial class Ff9Battle
 
     private bool CanCastGuest(BattleUnit actor, BattleGuestCommand spell)
     {
-        return spell.UnavailableReason == null && actor.Mp >= spell.Cost && spell.Stock?.Invoke() is not <= 0 &&
+        return spell.UnavailableReason == null && actor.Mp >= spell.Cost && spell.Stock?.Invoke() is not <= 0 && spell.Available?.Invoke() != false &&
+            (spell.RequiredCondition == 0 || actor.Has(spell.RequiredCondition)) &&
+            (spell.Charge == null || _charging == null) &&
             ((spell.Attack.Category & 2) == 0 || !actor.Has(BattleCondition.Silence) && !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic));
     }
 
     private bool CommitGuestCommand(BattleUnit actor, BattleGuestCommand spell, int targets)
     {
-        bool grouped = System.Numerics.BitOperations.PopCount((uint)targets) > 1;
-        if (!CanCastGuest(actor, spell) || grouped && spell.GroupUses?.Invoke() is <= 0 || spell.Spend?.Invoke() == false)
+        bool grouped = !spell.RandomTarget && System.Numerics.BitOperations.PopCount((uint)targets) > 1;
+        if (!CanCastGuest(actor, spell) || spell.RequiresReach && targets > 15 && CannotReach(actor) || grouped && spell.GroupUses?.Invoke() is <= 0 || spell.Spend?.Invoke() == false)
         {
             return false;
         }
@@ -108,26 +197,80 @@ public sealed partial class Ff9Battle
         {
             spell.SpendGroupUse?.Invoke();
         }
-        if (spell.Spend != null)
+        if (spell.ConsumedCondition != 0)
         {
-            // A shared stock can supply HP junctions for other participants.
+            RemoveStatuses(actor, (uint)spell.ConsumedCondition);
+        }
+        if (spell.ChangesStats)
+        {
+            // A shared stock can supply junctions for other participants.
             foreach (BattleUnit unit in Units)
             {
-                if (unit.Guest is not { ReadMaximumHp: { } read } guest || unit.MaxHp != guest.Stats.MaxHp)
+                if (unit.Guest?.Reproject is { } read)
                 {
-                    continue;
+                    unit.RefreshGuest(read());
+                    _guests[unit.Member!.Slot] = unit.Guest!;
                 }
-                int maximum = read();
-                if (maximum != unit.MaxHp)
+            }
+        }
+        BattleGuestLinks links = spell.ActivateLinks?.Invoke(grouped) ?? new();
+        _guestCast = new GuestCast(actor.Slot, spell, targets, links);
+        for (int cast = 0; cast < links.Casts; cast++)
+        {
+            for (int i = cast == 0 ? 1 : 0; i < spell.Contacts; i++)
+            {
+                _guestCast.Pending.Enqueue(spell);
+            }
+            foreach (BattleGuestCommand step in spell.FollowUps)
+            {
+                for (int i = 0; i < step.Contacts; i++)
                 {
-                    guest.Stats.MaxHp = maximum;
-                    unit.MaxHp = maximum;
-                    unit.Hp = Math.Min(unit.Hp, maximum);
-                    unit.UpdateHealth();
+                    _guestCast.Pending.Enqueue(step);
                 }
             }
         }
         return true;
+    }
+
+    private bool ContinueGuestCast()
+    {
+        if (_guestCast is not { } cast || _currentCommand is not { } order)
+        {
+            return false;
+        }
+        BattleUnit actor = Unit(order.Slot);
+        while (_pendingResult == null && actor.CanAct && cast.Pending.TryDequeue(out BattleGuestCommand? step))
+        {
+            int targets = SelectTargets(cast.Targets, step.Attack.TargetsDead, step.Retarget);
+            if (targets == 0)
+            {
+                continue;
+            }
+            if (step.RequiresReach && targets > 15 && CannotReach(actor))
+            {
+                continue;
+            }
+            cast.Current = step;
+            cast.ResolvedTargets = 0;
+            if (step.RandomTarget)
+            {
+                targets = RandomTarget(targets);
+            }
+            Command next = OfferCover(order with { TargetMask = targets }, step.Attack);
+            StartPerformance(next, actor, step.Attack.Program, ReflectSpell(next.TargetMask, step.Attack));
+            return true;
+        }
+        if (actor.Alive && cast.Command.CompletionHpCost is { } charge)
+        {
+            int amount = charge(actor.MaxHp);
+            actor.Hp = Math.Max(0, actor.Hp - amount);
+            actor.UpdateHealth();
+            actor.ShowImpact(Frame, amount, false, 0);
+            QueueFigures(Performance!, Frame);
+        }
+        cast.Command.Completed?.Invoke();
+        _guestCast = null;
+        return false;
     }
 
     private uint AbilityStatuses(BattleAttack attack)
@@ -146,7 +289,8 @@ public sealed partial class Ff9Battle
             {
                 int slot = unit.Member!.Slot;
                 BattleMemberReward? reward = Rewards.Members.GetValueOrDefault(slot);
-                results.Add(new BattleGuestResult(slot, unit.Hp, unit.Mp, unit.GuestExitStatus ?? (BattleCondition)unit.Status, reward?.Experience ?? 0, reward == null ? 0 : Rewards.AbilityPoints));
+                bool grantsAp = reward != null || Rewards.Paid && !unit.Expelled && unit.Guest!.SeparateAbilityPointRecipients;
+                results.Add(new BattleGuestResult(slot, unit.Hp, unit.Mp, unit.GuestExitStatus ?? (BattleCondition)unit.Status, reward?.Experience ?? 0, grantsAp ? Rewards.AbilityPoints : 0));
             }
             foreach ((int slot, BattleMemberReward reward) in _guestProvider!.Settle(results, Rewards.Paid))
             {

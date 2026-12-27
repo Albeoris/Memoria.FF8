@@ -9,6 +9,7 @@ public readonly record struct Ff7GroupTargeting(Ff7BattleCommand Command, byte A
 /// <summary>Reads the initial per-action battle uses granted by All and Mega All materia.</summary>
 public static class Ff7NativeBattleAll
 {
+    internal const int UnlimitedUses = int.MaxValue;
     private const byte CommandStockMask = 0x80;
 
     public static IReadOnlyDictionary<byte, int> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)

@@ -468,6 +468,8 @@ public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {
     [JsonIgnore]
     public int? MagicPoints { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableDictionary<int, int>? GroupMagicUses { get; init; }
     public byte[] DrawnMagicIds { get; init; } = [];
     public byte? LimitTurnCrisis { get; init; }
     public bool ReceivedInvincibility { get; init; }

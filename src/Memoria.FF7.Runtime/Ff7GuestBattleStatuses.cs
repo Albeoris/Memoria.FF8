@@ -1,3 +1,4 @@
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
@@ -27,28 +28,11 @@ public static class Ff7GuestBattleStatuses
     public const uint OriginDefenseReduction = 0x1000000;
     public const uint DispellableOriginBattle = 0x621F2;
 
-    // FFVIII keeps the saved and battle banks separate. Its defense row indexes battle bits after the saved byte.
-    private static readonly (int OriginIndex, uint HostMask)[] Common =
-    [
-        (0, Ff7NativeBattleActionResolver.Death),
-        (1, Ff7NativeBattleActionResolver.Poison),
-        (2, Petrify),
-        (3, Ff7NativeBattleActionResolver.Darkness),
-        (4, Silence),
-        (5, Berserk),
-        (8, Ff7NativeBattleActionResolver.Sleep),
-        (9, Haste),
-        (10, Ff7NativeBattleActionResolver.Slow),
-        (11, Stop),
-        (12, Ff7NativeBattleStatuses.Regen),
-        (13, Barrier),
-        (14, MagicBarrier),
-        (15, Ff7NativeBattleStatuses.Reflect),
-        (18, Ff7NativeBattleStatuses.DeathSentence),
-        (19, Ff7NativeBattleStatuses.Peerless),
-        (20, Ff7NativeBattleStatuses.SlowNumb),
-        (22, Ff7NativeBattleStatuses.Confusion)
-    ];
+    // Resistance rolls must retain the order of the native junction row.
+    private static readonly (int OriginIndex, uint HostMask)[] Common = Enumerable.Range(0, 40)
+        .Select(index => (index, mask: (uint)Ff7BattleProfile.Conditions.Write(Ff8BattleProfile.Conditions.Read(1UL << index))))
+        .Where(pair => pair.mask != 0)
+        .ToArray();
 
     public static bool IsLivingTarget(Ff7BattleAiActor actor, bool allowsPetrify)
     {
@@ -62,42 +46,17 @@ public static class Ff7GuestBattleStatuses
 
     public static uint ToHostStatuses(ushort saved, uint battle)
     {
-        ulong origin = saved & 0xFFu | (ulong)battle << 8;
-        uint host = 0;
-        foreach ((int index, uint mask) in Common)
-        {
-            if ((origin & (1ul << index)) != 0)
-            {
-                host |= mask;
-            }
-        }
-        return host;
+        return (uint)Ff7BattleProfile.Conditions.Write(Ff8BattleProfile.Conditions.Read(Ff8BattleProfile.Pack(saved, battle)));
     }
 
     public static ushort ToOrigin(uint host, ushort originalSaved = 0)
     {
-        ushort saved = (ushort)(originalSaved & ~SupportedOrigin);
-        foreach ((int index, uint mask) in Common)
-        {
-            if (index < 8 && (host & mask) != 0)
-            {
-                saved |= (ushort)(1 << index);
-            }
-        }
-        return saved;
+        return (ushort)((originalSaved & ~SupportedOrigin) | (int)(Ff8BattleProfile.Conditions.Write(Ff7BattleProfile.Conditions.Read(host)) & SupportedOrigin));
     }
 
     public static uint ToOriginBattle(uint host, uint originalBattle = 0)
     {
-        uint battle = originalBattle & ~SupportedOriginBattle;
-        foreach ((int index, uint mask) in Common)
-        {
-            if (index >= 8 && (host & mask) != 0)
-            {
-                battle |= 1u << (index - 8);
-            }
-        }
-        return battle;
+        return (originalBattle & ~SupportedOriginBattle) | (uint)(Ff8BattleProfile.Conditions.Write(Ff7BattleProfile.Conditions.Read(host)) >> 8);
     }
 
     public static ushort ToHostElements(byte elements) => Ff7GuestBattleElements.ToHost(elements);
@@ -110,7 +69,7 @@ public static class Ff7GuestBattleStatuses
             return null;
         }
         // FFVIII encodes its junction contribution above a 100 baseline. FFVII uses four-percent steps.
-        byte hostChance = chance >= 200 ? (byte)63 : (byte)Math.Min(25, (chance - 100 + 4) / 4);
+        byte hostChance = Ff7BattleProfile.StatusThreshold(chance - 100);
         return new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, hostChance, byte.MaxValue, 0, mask, 0, ushort.MaxValue);
     }
 

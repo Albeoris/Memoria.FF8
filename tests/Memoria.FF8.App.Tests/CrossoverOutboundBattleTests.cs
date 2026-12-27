@@ -1,3 +1,5 @@
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -12,6 +14,49 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverOutboundBattleTests
 {
+    [Fact]
+    public void ProfilesRoundTripEachBitAndPreserveUntranslatableSourceState()
+    {
+        foreach (ConditionMap profile in new[] { Ff7BattleProfile.Conditions, Ff8BattleProfile.Conditions, Ff9BattleProfile.Conditions })
+        {
+            for (int index = 0; index < 64; index++)
+            {
+                ulong mask = 1UL << index;
+                Assert.Equal(profile.NativeMask & mask, profile.Write(profile.Read(mask)));
+            }
+        }
+        for (int index = 0; index <= byte.MaxValue; index++)
+        {
+            Assert.Equal(index, Ff8BattleProfile.Elements(Ff8BattleProfile.Elements((byte)index)));
+            Assert.Equal(index, Ff9BattleProfile.Elements(Ff9BattleProfile.Elements((byte)index)));
+        }
+        Assert.Equal(CombatElement.Shadow, Ff9BattleProfile.Elements((byte)128));
+        Assert.Equal(CombatElement.Poison, Ff8BattleProfile.Elements((byte)16));
+        Assert.Equal(CombatElement.Gravity, Ff7BattleProfile.Elements((ushort)32));
+        Assert.Equal(0u, CrossoverFf9Affinity.SevenStatuses((uint)BattleCondition.Virus));
+        Assert.Equal(0x8040, CrossoverFf9Affinity.ToEight(BattleCondition.Zombie, 0x8002));
+    }
+
+    [Fact]
+    public void DirectTransferKeepsZombieAndFloatDefensesAndTheWeaponStatusRate()
+    {
+        CombatAffinities defense = new(CombatElement.Water, 0, 0, 0, 0, CombatCondition.Sleep, CombatCondition.Zombie | CombatCondition.Float, CombatCondition.Float | CombatCondition.AutoLife, CombatCondition.Regen) { OnHitChance = 19 };
+        CrossoverVisitor guest = new("Visitor", 12, 340, 410, 8, 28, 19, 17, 15, 23, 12, 18, 8, 6, 14, false, false, defense, [], []);
+        BattleCombatantDefinition resident = new() { ModelId = 0, WeaponId = 3, WeaponProfile = new(3, 0, 1, BattleWeaponCapabilities.Gunblade, 1), DrainPercent = 20 };
+        BattleCombatantDefinition actor = GameWorld.BindVisitor(resident, guest, [], command => new(command, "Command", 0, 0));
+        Assert.Equal(200, actor.NativeStatusResistances[6]);
+        Assert.Equal(200, actor.NativeStatusResistances[8 + 13]);
+        Assert.Equal(0x2010u, actor.NativeStatus1);
+        Assert.True(actor.AutoRevive);
+        Assert.True(actor.AutoRegen);
+        Assert.Equal(3, actor.WeaponId);
+        Assert.Equal(BattleWeaponCapabilities.None, actor.WeaponProfile!.Capabilities);
+        Assert.Equal(0, actor.DrainPercent);
+        Ff7BattleVisitor seven = Ff7Scene.PrepareBattleVisitor(0, guest, []);
+        Assert.Equal(Ff7NativeBattleActionResolver.Sleep, seven.Stats.Equipment.AttackStatuses);
+        Assert.Equal(5, seven.WeaponStatusThreshold);
+    }
+
     [Fact]
     public void FieldMenuProjectsBothVisitorsAndOnlySpendsOnTheirHomeRecords()
     {
@@ -96,7 +141,7 @@ public sealed class CrossoverOutboundBattleTests
     public void VisitorsKeepTheirOwnMagicPointsStatusesAndEquipmentInBothHosts()
     {
         Ff7EquipmentEffects defense = new(0x40, 1, 2, 4, 8, 0, Ff7NativeBattleStatuses.Silence, Ff7NativeBattleStatuses.Haste, 0, null);
-        CrossoverVisitor guest = new("Visitor", 12, 340, 410, 8, 28, 19, 17, 15, 23, 12, 18, 8, 6, 14, false, false, defense, [], []);
+        CrossoverVisitor guest = new("Visitor", 12, 340, 410, 8, 28, 19, 17, 15, 23, 12, 18, 8, 6, 14, false, false, Ff7BattleProfile.Affinities(defense), [], []);
         BattleCombatantDefinition resident = new() { Id = "story", Name = "Story", IsPlayer = true, ModelId = 2, MagicRecordId = 2, EquipmentIds = [3], AutoRegen = true, Abilities = [BattleAbility.Draw] };
         BattleCombatantDefinition eight = GameWorld.BindVisitor(resident, guest, [], command => new(command, $"Command {command}", 0, 0));
         Assert.Equal(2, eight.ModelId);
@@ -122,18 +167,23 @@ public sealed class CrossoverOutboundBattleTests
     [Fact]
     public void MatchingRequiresTheSameOperationElementAndStatusRegardlessOfVisualOrAbilityId()
     {
-        CrossoverSpellEffect fire = new(BattleActionEffect.Damage, 1, 0);
-        CrossoverGuestSpell[] spells = [new("First", 6, 12, fire), new("Second", 10, 27, fire)];
+        SpellEffect fire = new(CombatOperation.Damage, CombatElement.Fire);
+        SpellTemplate[] tiers = [new(fire, 12), new(fire, 27), new(fire, 48)];
+        CombatSpell[] spells = [CombatSpell.Learn("First", 6, tiers[0], tiers), CombatSpell.Learn("Second", 10, tiers[1], tiers)];
         var catalog = new[]
         {
-            (Id: 7, Effect: fire with { Elements = 2 }, Power: 12),
-            (Id: 8, Effect: fire with { Statuses = 4 }, Power: 12),
+            (Id: 7, Effect: fire with { Elements = CombatElement.Ice }, Power: 12),
+            (Id: 8, Effect: fire with { Conditions = CombatCondition.Poison }, Power: 12),
             (Id: 5, Effect: fire, Power: 24),
             (Id: 4, Effect: fire, Power: 8),
-            (Id: 3, Effect: fire with { Kind = BattleActionEffect.Heal }, Power: 8)
+            (Id: 3, Effect: fire with { Operation = CombatOperation.Heal }, Power: 8)
         };
-        var pairs = CrossoverGuestSpell.Match(spells, catalog, entry => entry.Effect, entry => entry.Power);
+        var pairs = CombatSpell.Bind(spells, catalog, entry => new(entry.Effect, entry.Power));
         Assert.Equal(new[] { (4, 6), (5, 10) }, pairs.Select(pair => (pair.Host.Id, pair.Source.Cost)));
+        var isolated = CombatSpell.Bind([spells[1]], catalog, entry => new(entry.Effect, entry.Power));
+        Assert.Equal(5, Assert.Single(isolated).Host.Id);
+        CombatSpell third = CombatSpell.Learn("Third", 24, tiers[2], tiers);
+        Assert.Empty(CombatSpell.Bind([third], catalog, entry => new(entry.Effect, entry.Power)));
     }
 
     [Theory]
@@ -172,7 +222,18 @@ public sealed class CrossoverOutboundBattleTests
             original.Tick();
         }
         BattleCombatant target = original.Combatants.First(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable);
-        original.QueueAction(caster.Id, target.Id, BattleAbility.Magic, spell.Id);
+        BattleInput group = new(BattleInputKind.Action, ActorId: caster.Id, TargetId: target.Id, Ability: BattleAbility.Magic, ActionId: spell.Id) { GroupMagic = true };
+        if (source == SessionGame.Ff9)
+        {
+            Assert.True(pool.CanGroup(spell.Id));
+            original.QueueAction(group);
+        }
+        else
+        {
+            Assert.False(pool.CanGroup(spell.Id));
+            Assert.Throws<InvalidOperationException>(() => original.QueueAction(group));
+            original.QueueAction(caster.Id, target.Id, BattleAbility.Magic, spell.Id);
+        }
         Assert.Equal(pool.Current, caster.MagicPoints!.Current);
         BattleSession resumed = original.ForkForContinuation();
         foreach (BattleSession active in new[] { original, resumed })
@@ -217,8 +278,9 @@ public sealed class CrossoverOutboundBattleTests
         Assert.Equal(0, host.ReadyPlayer);
         Ff7BattleCommandOption spell = host.PlayerMenuCommands(0).First(choice => choice.Command == Ff7BattleCommand.Magic && choice.Cost > 0 && choice.ValidTargets != 0);
         Assert.Contains(profile.Spells, choice => choice.Cost == spell.Cost);
-        ushort target = (ushort)(spell.ValidTargets & -spell.ValidTargets);
-        Assert.True(host.Submit(0, spell.Command, spell.Argument, target));
+        Assert.True(spell.GroupUses > 0);
+        ushort target = (ushort)(spell.ValidTargets & ~0xF);
+        Assert.True(host.Submit(0, spell.Command, spell.Argument, target, group: true));
         Assert.Equal(profile.Mp, host.Actors[0].Actor.MagicPoints);
         host = new(formation, original.Progress with { Party = [0, 255, 255] }, kernel, Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers, 1, snapshot: host.Capture(), animations: animations, battleVisitors: [visitor]);
         Assert.Equal(profile.Name, host.Name(0));

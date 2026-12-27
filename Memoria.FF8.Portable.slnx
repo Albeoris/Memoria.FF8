@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/Memoria.AutoPlay/Memoria.AutoPlay.csproj" />
+  <Project Path="src/Memoria.Battle/Memoria.Battle.csproj" />
   <Project Path="tools/Memoria.FF8.LinuxTesting/Memoria.FF8.LinuxTesting.csproj" />
   <Project Path="tests/Memoria.FF8.LinuxTesting.Tests/Memoria.FF8.LinuxTesting.Tests.csproj" />
   <Project Path="tests/Memoria.FF8.Bootstrap.Tests/Memoria.FF8.Bootstrap.Tests.csproj" />

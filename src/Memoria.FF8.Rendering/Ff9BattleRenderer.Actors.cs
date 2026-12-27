@@ -230,11 +230,14 @@ public sealed partial class Ff9BattleRenderer
         {
             if (scene.Battle.VictoryPose && unit.Member is { VictoryPose: > 0 } && unit.CanFight && !unit.Expelled)
             {
-                clip = effects.Rig.Clip(unit, 18);
+                motion = CrossoverUnityActor.Win;
+                motionFrame = elapsedTicks;
+                clip = effects.Rig.Clip(unit, motion);
                 if (elapsedTicks >= clip.FrameCount)
                 {
                     elapsedTicks -= clip.FrameCount;
-                    clip = effects.Rig.Clip(unit, 19);
+                    motion = CrossoverUnityActor.WinLoop;
+                    clip = effects.Rig.Clip(unit, motion);
                     elapsedTicks %= clip.FrameCount;
                 }
                 sample = clip.DurationSeconds * elapsedTicks / clip.FrameCount;

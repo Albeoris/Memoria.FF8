@@ -60,9 +60,15 @@ internal sealed partial class Ff9Scene : IDisposable
     internal SpriteBatch Batch => batch;
     internal Func<PartyMember, string>? GuestName { get; set; }
 
-    internal void SetCrossoverAppearance(ICrossoverAppearance? appearance)
+    internal void SetCrossoverAppearance(CrossoverAppearance? appearance)
     {
+        if (!ReferenceEquals(guestArtwork, appearance))
+        {
+            ReleaseGuestPortraits();
+            guestArtwork = appearance;
+        }
         field.AppearanceProvider = appearance;
+        world.AppearanceProvider = appearance;
         combat.AppearanceProvider = appearance;
     }
 
@@ -339,6 +345,7 @@ internal sealed partial class Ff9Scene : IDisposable
         icons?.Dispose();
         tutorialIcons?.Dispose();
         faces?.Dispose();
+        ReleaseGuestPortraits();
         DisposeWorldInterface();
         foreach (Texture2D texture in uiTextures.Values)
         {

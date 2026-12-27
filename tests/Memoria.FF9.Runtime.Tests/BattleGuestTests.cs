@@ -27,7 +27,12 @@ internal static class BattleGuestTests
         CheckBattle(resources, menu: false);
         CheckBattle(resources, menu: true, cancel: true);
         CheckSupport(resources);
-        Console.WriteLine("FFIX guest profiles, field recovery, menu, shortcut, cancellation and settlement passed.");
+        CheckSeries(resources, lethal: false);
+        CheckSeries(resources, lethal: true);
+        CheckSeries(resources, lethal: false, cancel: true);
+        CheckChargedOrder(resources, cancel: false);
+        CheckChargedOrder(resources, cancel: true);
+        Console.WriteLine("FFIX guest profiles, field recovery, contact sequences, charges, cancellation and settlement passed.");
     }
 
     private static void CheckFieldRecovery(Ff9Resources resources)
@@ -138,6 +143,7 @@ internal static class BattleGuestTests
             BattleAttack damage = new(8, 9, 90, 1, 0, 2, 0, 7, 0, 0, 0);
             BattleGuestCommand spell = new("Burst", damage, 7)
             {
+                ChangesStats = true,
                 Stock = () => Stock,
                 Spend = () =>
                 {
@@ -148,7 +154,11 @@ internal static class BattleGuestTests
             return new BattleGuest(name, stats, Support == null ? [spell, spell with { Name = "Unavailable", UnavailableReason = "Unsupported targeting." }] : [Support])
             {
                 Elements = new BattleElementDefense(4, 0, 0, 0),
-                ReadMaximumHp = () => Stock == 0 ? 290 : 340,
+                Reproject = () => new BattleGuest(name, new PartyMember { MaxHp = Stock == 0 ? 290 : 340, Dexterity = 27, Magic = 47, Strength = 21, Spirit = 19, Attack = 35 }, [])
+                {
+                    Elements = new BattleElementDefense(0, 0, 4, 0),
+                    WeaponElements = 8
+                },
                 WeaponElements = 16,
                 Immune = BattleCondition.Blind
             };
@@ -200,6 +210,140 @@ internal static class BattleGuestTests
             battle.Tick();
         }
         Require(uses == 0 && battle.Units[0].Mp == 17 && battle.Units.Take(2).All(unit => unit.Has(BattleCondition.Haste)), "one charge and two host status applications");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
+    }
+
+    private static void CheckSeries(Ff9Resources resources, bool lethal, bool cancel = false)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        bool available = true;
+        int activated = 0;
+        BattleGuestCommand contact = new("Contact", new BattleAttack(8, 26, 0, 0, 10, 2, 0, 0, 0, 0, 0), 0)
+        {
+            RandomTarget = true
+        };
+        BattleGuestCommand cast = contact with
+        {
+            Contacts = 2,
+            FollowUps = [contact],
+            Available = () => available,
+            CompletionHpCost = maximum => maximum * 30 / 100,
+            ActivateLinks = _ =>
+            {
+                activated++;
+                return new BattleGuestLinks(2, amount => amount / 2, (_, _, _) => (1, 0));
+            }
+        };
+        Provider provider = new() { Support = cast };
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26, retainEffectGraphics: false, guests: provider);
+        IBattleEventHost host = battle;
+        BattleUnit actor = battle.Units[0];
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, unit == actor ? ushort.MaxValue : 0);
+        }
+        for (int i = 0; i < 80 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        if (lethal)
+        {
+            host.WriteMember(0, 36, 20);
+        }
+        int opening = actor.Hp;
+        Press(Ff9Session.MenuButton);
+        Press(0x40);
+        Press(0x40);
+        Require(battle.Choices[battle.ChoiceIndex].Cost == 102 && activated == 0, "source HP cost quoted without payment");
+        Press(Ff9Session.ConfirmButton);
+        Require(battle.SelectedMask == 48, "random targeting previews the selection pool");
+        Press(Ff9Session.ConfirmButton);
+        available = !cancel;
+        Require(actor.Queued && actor.Hp == opening, "queued blood payment is pending");
+        for (int i = 0; i < 360 && actor.Queued; i++)
+        {
+            battle.Tick();
+            if (battle.Actions.Count is > 0 and < 6)
+            {
+                Require(actor.Hp == opening + battle.Actions.Count, "each contact recovers HP before completion");
+            }
+        }
+        if (cancel)
+        {
+            Require(!actor.Queued && activated == 0 && actor.Hp == opening && battle.Actions.Count == 0, "cancelled native quote preserves links and HP");
+            return;
+        }
+        Require(activated == 1 && battle.Actions.Count == 6 && battle.Actions.All(hit => hit.TargetMask is 16 or 32 && hit.Damage == 5), "two casts of three independent contacts charge once");
+        Require(actor.Hp == Math.Max(0, opening + 6 - 102) && actor.Has(BattleCondition.Death) == lethal && actor.Mp == 21, "completion HP charge can knock out the caster");
+
+        void Press(int button)
+        {
+            battle.Tick(new FieldInput(button));
+            battle.Tick();
+        }
+    }
+
+    private static void CheckChargedOrder(Ff9Resources resources, bool cancel)
+    {
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, -1, -1];
+        int ticks = 0;
+        int completed = 0;
+        int defeated = 0;
+        BattleGuestCommand summon = new("Charge", new BattleAttack(8, 9, 1, 0, 0, 16, 0, 0, 0, 0, 0), 0)
+        {
+            Charge = new BattleGuestCharge(() => 12, (_, elapsed) =>
+            {
+                ticks = elapsed;
+                return cancel && elapsed == 9 ? null : elapsed <= 10 ? 0 : 1;
+            }, _ => false),
+            MagicDamage = (_, _) => 9999,
+            Completed = () => completed++,
+            DefeatedTarget = () => defeated++
+        };
+        Provider provider = new() { Support = summon };
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed: 26, retainEffectGraphics: false, guests: provider);
+        IBattleEventHost host = battle;
+        BattleUnit actor = battle.Units[0];
+        foreach (BattleUnit unit in battle.Units)
+        {
+            host.WriteMember(unit.Slot, 40, unit == actor ? ushort.MaxValue : 0);
+        }
+        for (int i = 0; i < 80 && battle.ReadySlot == null; i++)
+        {
+            battle.Tick();
+        }
+        Press(Ff9Session.MenuButton);
+        Press(0x40);
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Require(ticks == 0, "a charge starts only after confirmation");
+        Press(Ff9Session.ConfirmButton);
+        for (int i = 0; i < 300 && actor.Queued; i++)
+        {
+            if (ticks < 22)
+            {
+                Require(battle.Actions.Count == 0, "a held charge cannot run early");
+            }
+            battle.Tick();
+        }
+        Require(!actor.Queued, "a finished or interrupted charge releases its owner");
+        if (cancel)
+        {
+            Require(ticks == 9 && completed == 0 && defeated == 0 && battle.Actions.Count == 0, "interrupted charge grants no progress");
+        }
+        else
+        {
+            Require(ticks >= 22 && completed == 1 && defeated == 2 && battle.Actions is [{ TargetMask: 48, Damage: 19998 }], "one completed charge credits both defeated targets");
+        }
 
         void Press(int button)
         {
@@ -276,6 +420,7 @@ internal static class BattleGuestTests
         }
         Require(battle.Finished && battle.Result == 1 && battle.Actions is [{ Kind: BattleActionKind.Spell, TargetMask: 48, Damage: > 0 }], "guest command won the formation");
         Require(actor.Mp == 14 && actor.MaxHp == 290 && provider.Stock == 0 && provider.Result is { StorySlot: 0, Hp: 290, Mp: 14, Experience: 23, AbilityPoints: 1 }, "cost, HP junction and guest reward");
+        Require(actor is { Dexterity: 27, Magic: 47, Strength: 21, Spirit: 19, Elements.Half: 4, Weapon.Element: 8 } && !actor.Supports(SupportAbility.AutoLife), "refresh guest junctions without borrowing host equipment");
         Require(battle.Rewards.Members[0].Levels == 1 && actor.Member!.Level == 16 && progress.Party.Members[1].Experience == 23, "host and guest progression are independent");
         battle.Tick();
         Require(provider.Calls == 1 && before.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(progress.Party.Members[0])), "settle once and preserve the original character");

@@ -17,6 +17,15 @@ internal sealed partial class Ff7Scene
         {
             mappedAppearanceAssets = new GameAssets(directory, resources: resources.Resources, modelOverrides: resources);
             appearance = Ff7AppearanceSelection.Create(envelope.Ff8GuestsInFf7, installation, mappedAppearanceAssets);
+            BindFieldCostumes();
+        }
+    }
+
+    private void BindFieldCostumes()
+    {
+        if (appearance is Ff7AppearanceSelection.Selection selected)
+        {
+            selected.SetFieldCostumes(suspendedGuests.TryRead()?.Progression?.FieldContinuation?.Actors);
         }
     }
 
@@ -33,6 +42,7 @@ internal sealed partial class Ff7Scene
         ReplaceOriginGameplayProfile(profile);
         RefreshCharacterIdentity();
         appearance = selected;
+        BindFieldCostumes();
         renderer = null;
         renderedGeneration = -1;
         ResetInterpolationPresentation();

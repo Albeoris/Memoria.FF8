@@ -467,17 +467,14 @@ public static class Ff7NativeBattleActionResolver
         }
         if (damage.Damage != 0 && (action.LinkedMateriaEffects & (Ff7MateriaCommandEffect.AbsorbMp | Ff7MateriaCommandEffect.AbsorbHp)) != 0)
         {
-            int sign = Math.Sign(damage.Damage);
-            long magnitude = Math.Abs((long)damage.Damage);
+            (int hp, int mp) = LinkedRecovery(action.LinkedMateriaEffects, damage.Damage, target.Hp, target.Mp);
             if ((action.LinkedMateriaEffects & Ff7MateriaCommandEffect.AbsorbMp) != 0)
             {
-                int amount = (int)Math.Min(magnitude / 100, target.Mp);
-                nextSource = ApplyDamage(nextSource, -sign * amount, true);
+                nextSource = ApplyDamage(nextSource, -mp, true);
             }
             if ((action.LinkedMateriaEffects & Ff7MateriaCommandEffect.AbsorbHp) != 0)
             {
-                int amount = (int)Math.Min(magnitude / 10, target.Hp);
-                nextSource = ApplyDamage(nextSource, -sign * amount, false);
+                nextSource = ApplyDamage(nextSource, -hp, false);
             }
             if (sameActor)
             {
@@ -502,6 +499,15 @@ public static class Ff7NativeBattleActionResolver
             return action with { BackAttack = true };
         }
         return action;
+    }
+
+    public static (int Hp, int Mp) LinkedRecovery(Ff7MateriaCommandEffect effects, int damage, long targetHp, long targetMp)
+    {
+        int sign = Math.Sign(damage);
+        long magnitude = Math.Abs((long)damage);
+        int hp = (effects & Ff7MateriaCommandEffect.AbsorbHp) != 0 ? (int)Math.Min(magnitude / 10, targetHp) : 0;
+        int mp = (effects & Ff7MateriaCommandEffect.AbsorbMp) != 0 ? (int)Math.Min(magnitude / 100, targetMp) : 0;
+        return (sign * hp, sign * mp);
     }
 
     public static bool SupportsResidentAttack(Ff7BattleAttack record)

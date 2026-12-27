@@ -12,6 +12,7 @@ namespace Memoria.FF8.GameUi;
 internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService? resources = null, Func<int, ModFile?>? findItemUseImage = null, Func<int, (CrossoverCardDefinition Definition, PixelImage? Front)?>? readCrossoverCardArt = null, Func<int, ModFile?>? findEnemyPortrait = null)
 {
     private NativeMenuArtwork? portraits;
+    internal CrossoverAppearance? GuestPortraits { get; set; }
     private CardArtwork? cards;
     private NativeTutorialArtwork? tutorials;
     private NativeMagazineArtwork? magazines;
@@ -141,8 +142,8 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.TurnOrderPreview => ReadTurnOrderPreview(),
             UiImageKind.SystemTimerDigit => ReadTimerDigit(source.Id),
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
-            UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
-            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(Portraits.GetCharacterPortrait(source.Id)),
+            UiImageKind.CharacterPortrait => CharacterPortrait(source.Id),
+            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(CharacterPortrait(source.Id)),
             UiImageKind.HostArtwork => hostImages.GetValueOrDefault(source.Id) ?? throw new InvalidOperationException($"Host artwork {source.Id} is not registered."),
             UiImageKind.GuardianForcePortrait => ReadGuardianPortrait(source.Id),
             UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(ReadGuardianPortrait(source.Id)),
@@ -168,6 +169,11 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.EnemyPortrait => ReadEnemyPortrait(source.Id),
             _ => throw new NotSupportedException($"Unsupported menu artwork kind {source.Kind}.")
         };
+    }
+
+    private PixelImage CharacterPortrait(int character)
+    {
+        return GuestPortraits?.Portrait(character) ?? Portraits.GetCharacterPortrait(character);
     }
 
     private PixelImage ReadGuardianPortrait(int portrait)

@@ -282,6 +282,7 @@ internal sealed partial class RecreateGame
         }
         crossWorldAppearance?.Dispose();
         crossWorldAppearance = incoming;
+        uiCanvas?.SetCrossoverPortraits(incoming);
         nativePartyWindowUi = null;
         partyWindowVisitors = null;
         world?.SetCrossoverAppearance(incoming);

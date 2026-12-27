@@ -3,6 +3,7 @@ using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
 using FieldCharacterCatalog = Memoria.FF8.Assets.FieldCharacterCatalog;
 
 namespace Memoria.FF8;
@@ -52,9 +53,29 @@ internal sealed partial class Ff7ModelAppearance
         }
     }
 
-    internal static (Ff8FieldAnatomy Anatomy, ModelCatalogEntry Entry, FieldModel Target) LoadFieldCharacter(GameAssets assets, int character)
+    internal static (Ff8FieldAnatomy Anatomy, ModelCatalogEntry Entry, FieldModel Target) LoadFieldCharacter(GameAssets assets, int character, GameplaySaveFieldActors? actors = null)
     {
         Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(profile => profile.Character == (CharacterId)character);
+        if (actors is not null)
+        {
+            // Model indices belong to the saved field. Only a visible, explicitly bound actor can supply its costume.
+            GameplaySaveFieldActor? actor = actors.Actors.FirstOrDefault(actor => actor.Identity.Active && actor.Identity.CharacterId == character && actor.Appearance.Visible && actor.Identity.ModelId is >= 0 and < ushort.MaxValue);
+            if (actor is not null)
+            {
+                string field = assets.ReadFieldCatalog().Single(field => field.Id == actors.FieldId).Name;
+                ModelCatalogEntry selected = assets.GetFieldModelSource(field, actor.Identity.ModelId);
+                if (selected.ModelLibraryResource is not null)
+                {
+                    FieldModel candidate = assets.LoadFieldModelSource(selected);
+                    FieldHumanoidRigProfile profile = FieldHumanoidRigProfile.Profiles.Single(item => item.Character == anatomy.Character);
+                    bool packageCompatible = anatomy.RequiredSpringPackage is null || anatomy.Library.Equals(candidate.MainCharacterSourceId, StringComparison.OrdinalIgnoreCase);
+                    if (packageCompatible && candidate.Animations.Count >= 3 && profile.Matches(candidate.Bones))
+                    {
+                        return (anatomy, selected, candidate);
+                    }
+                }
+            }
+        }
         string[] address = anatomy.Source.Split('/');
         ModelCatalogEntry entry = assets.GetFieldModelSource(address[1], int.Parse(address[2], System.Globalization.CultureInfo.InvariantCulture));
         if (entry.ModelLibraryResource != $"field/main_chr/{anatomy.Library}.mch")
@@ -65,9 +86,9 @@ internal sealed partial class Ff7ModelAppearance
         return (anatomy, entry, target);
     }
 
-    internal static Ff7ModelAppearance CreateFieldCharacter(GameAssets assets, int character, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool worldModel = false)
+    internal static Ff7ModelAppearance CreateFieldCharacter(GameAssets assets, int character, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool worldModel = false, GameplaySaveFieldActors? actors = null)
     {
-        var (anatomy, entry, target) = LoadFieldCharacter(assets, character);
+        var (anatomy, entry, target) = LoadFieldCharacter(assets, character, actors);
         if (!worldModel)
         {
             target = CrossWorldSpringPackages.Apply(anatomy, entry, target);

@@ -20,6 +20,11 @@ public sealed class GeometryCatalog
         {
             // Different script IDs can name the same geometry. The database order chooses the file.
             ids.TryAdd(name, id);
+            // WMAnimationBank binds its two on-foot models to Zidane and Dagger.
+            if (name is "GEO_SUB_W0_001" or "GEO_SUB_W0_002")
+            {
+                fieldCharacters.Add(id, name == "GEO_SUB_W0_001" ? 0 : 2);
+            }
             if (name.StartsWith("GEO_MAIN_F", StringComparison.OrdinalIgnoreCase) || name.StartsWith("GEO_SUB_F", StringComparison.OrdinalIgnoreCase))
             {
                 // Costume variants change the number after F.
@@ -67,7 +72,7 @@ public sealed class GeometryCatalog
         "MAIN_F0_EIK", "MAIN_F0_SLM", "SUB_F0_CNA", "SUB_F0_MRC", "SUB_F0_BLN", "SUB_F0_BTX"
     ];
 
-    public bool TryPartyField(int character, out int geometry, out string stem)
+    public bool TryPartyField(int character, out int geometry, out string stem, int? battleGeometry = null, IEnumerable<int>? visibleModels = null)
     {
         if ((uint)character >= PartyFields.Length)
         {
@@ -76,6 +81,26 @@ public sealed class GeometryCatalog
             return false;
         }
         stem = PartyFields[character];
+        if (visibleModels is not null)
+        {
+            foreach (int candidate in visibleModels)
+            {
+                if (fieldCharacters.TryGetValue(candidate, out int actor) && actor == character && !Names[candidate].StartsWith("GEO_SUB_W", StringComparison.OrdinalIgnoreCase))
+                {
+                    geometry = candidate;
+                    return true;
+                }
+            }
+        }
+        if (battleGeometry is int equipped)
+        {
+            int costume = Resolve(equipped);
+            if (fieldCharacters.TryGetValue(costume, out int owner) && owner == character)
+            {
+                geometry = costume;
+                return true;
+            }
+        }
         return ids.TryGetValue("GEO_" + stem, out geometry);
     }
 

@@ -23,6 +23,11 @@ public sealed class CrossoverFf9HostTests
         Assert.Equal(0x1CF, CrossoverFf9Affinity.SevenElements(0xFF));
         Assert.Equal(0x7F, CrossoverFf9Affinity.NineElements(0x1FF));
         Assert.Equal(new Memoria.FF9.Formats.BattleElementDefense(1, 2, 4, 8), CrossoverFf9Host.Defense([900, 920, 820, 700, 800, 800, 800, 800]));
+        int[] values = [900, 920, 820, 700, 800, 800, 800, 800];
+        Assert.Equal(-20, CrossoverFf9Host.ElementPercent(values, 2, 0));
+        Assert.Equal(80, CrossoverFf9Host.ElementPercent(values, 4, 0));
+        Assert.Equal(200, CrossoverFf9Host.ElementPercent(values, 64, BattleCondition.Zombie));
+        Assert.Null(CrossoverFf9Host.ElementPercent(values, 128, 0));
     }
 
     [Fact]
@@ -43,6 +48,29 @@ public sealed class CrossoverFf9HostTests
         Assert.Equal(103, haste.Attack.Program);
         Assert.NotNull(CrossoverFf9Host.Spell("C", action, null, 0x10, 2, 0).UnavailableReason);
         Assert.NotNull(CrossoverFf9Host.Spell("D", action, record with { StatusMask = Ff7NativeBattleStatuses.Frog }, 0, 2, 0).UnavailableReason);
+        BattleGuestCommand random = CrossoverFf9Host.Spell("E", action, null, 0, 0x96, 7);
+        Assert.Null(random.UnavailableReason);
+        Assert.True(random.RandomTarget);
+        Assert.Equal(8, random.Attack.Cursor);
+        BattleGuestCommand physical = CrossoverFf9Host.Spell("F", new(0x11, 25, 100, UsePhysicalStats: true, LongRange: false), null, 0, 0x12, 0);
+        Assert.Null(physical.UnavailableReason);
+        Assert.True(physical.RequiresReach);
+        Assert.Equal(8, physical.Attack.Program);
+        Assert.Equal(0, physical.Attack.Category & 2);
+    }
+
+    [Fact]
+    public void LinkedCastsRespectNativePriorityAndRecoveryBounds()
+    {
+        Assert.Equal(60, Ff7NativeBattleDamage.LinkedDamage(100, true, true, false, 2));
+        Assert.Equal(79, Ff7NativeBattleDamage.LinkedDamage(100, false, true, false, 2));
+        const Ff7MateriaCommandEffect drains = Ff7MateriaCommandEffect.AbsorbHp | Ff7MateriaCommandEffect.AbsorbMp;
+        Assert.Equal((25, 2), Ff7NativeBattleActionResolver.LinkedRecovery(drains, 250, 40, 4));
+        Assert.Equal((-15, -1), Ff7NativeBattleActionResolver.LinkedRecovery(drains, -250, 15, 1));
+        Assert.Equal((0, 0), Ff7NativeBattleActionResolver.LinkedRecovery(Ff7MateriaCommandEffect.None, 250, 40, 4));
+        Assert.Equal(2, Ff7BattleSession.ContactCount(Ff7BattleCommand.DoubleCut, null));
+        Assert.Equal(4, Ff7BattleSession.ContactCount(Ff7BattleCommand.FourCut, null));
+        Assert.Equal(1, Ff7BattleSession.ContactCount(Ff7BattleCommand.Attack, null));
     }
 
     [Fact]
@@ -60,7 +88,8 @@ public sealed class CrossoverFf9HostTests
         int row = initial.FindPhysicalRow(0);
         NativeCharacterVital original = initial.Records[row];
         int magic = initial.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
-        initial.Records[row] = original with { Junction = original.Junction with { Commands = (uint)magic, GuardianForces = 1u << 2 } };
+        int guardian = initial.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)3) + 20;
+        initial.Records[row] = original with { Junction = original.Junction with { Commands = (uint)(magic | guardian << 8), GuardianForces = 1u << 2 } };
         initial = initial.ChangeMagicStock(row, 1, 4, MagicOperationReason.ScriptReward, out _);
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(initial) };
         CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new()
@@ -93,7 +122,7 @@ public sealed class CrossoverFf9HostTests
         Assert.Contains(battle.Units[0].Guest!.Spells, spell => spell.UnavailableReason == null && spell.Stock?.Invoke() == 4);
         host.WriteMember(0, 36, 24);
         host.WriteMember(1, 36, 35);
-        battle.Tick(new FieldInput(Ff9Session.ConfirmButton, 0, 1));
+        SelectGuestOrder(battle, spell => spell.Stock?.Invoke() == 4);
         for (int i = 0; i < 600 && battle.Actions.Count == 0; i++)
         {
             battle.Tick();
@@ -162,6 +191,58 @@ public sealed class CrossoverFf9HostTests
         Assert.Equal(12, next.Units[1].Hp);
         Assert.Equal(recovered, next.Units[1].Mp);
         Assert.Contains(next.Units[0].Guest!.Spells, spell => spell.Stock?.Invoke() == 3);
+        BattleGuestCommand summon = Assert.Single(next.Units[0].Guest!.Spells, spell => spell.Charge != null);
+        Assert.Null(summon.UnavailableReason);
+        int charge = summon.Charge!.Duration();
+        Assert.True(charge > 0);
+        IBattleEventHost resumedHost = next;
+        resumedHost.WriteMember(0, 40, ushort.MaxValue);
+        for (int i = 0; i < 80 && next.ReadySlot == null; i++)
+        {
+            next.Tick();
+        }
+        SelectGuestOrder(next, spell => spell == summon);
+        Assert.Empty(next.Actions);
+        for (int i = 0; i < charge + 600 && next.Actions.Count == 0; i++)
+        {
+            foreach (BattleUnit unit in next.Units.Skip(1))
+            {
+                resumedHost.WriteMember(unit.Slot, 40, 0);
+            }
+            next.Tick();
+        }
+        Assert.Contains(next.Actions, action => action.Kind == BattleActionKind.Spell && action.Slot == 0 && action.Damage > 0);
+        foreach (BattleUnit enemy in next.Units.Where(unit => !unit.IsPlayer && unit.Alive))
+        {
+            resumedHost.WriteMember(enemy.Slot, 36, 0);
+        }
+        for (int i = 0; i < 300 && !next.Finished; i++)
+        {
+            next.Tick();
+        }
+        Assert.True(next.Rewards.Paid);
+        NativeCharacterVitals afterSummon = CrossoverSaveAdapter.ReadFf8(provider.Current).RestoreCharacterVitals(game.ReadNewGameCharacterVitals());
+        Assert.Equal(3, afterSummon.GetMagicCount(row, 1));
+        Assert.True(afterSummon.Records[row].GuardianForceCompatibility![2] < result.Records[row].GuardianForceCompatibility![2]);
+
+        static void SelectGuestOrder(Ff9Battle target, Func<BattleGuestCommand, bool> match)
+        {
+            void Press(int button)
+            {
+                target.Tick(new FieldInput(button));
+                target.Tick();
+            }
+            Press(Ff9Session.MenuButton);
+            for (int i = 0; i < target.Choices.Count && (target.SelectedGuestCommand is not { } ability || !match(ability)); i++)
+            {
+                Press(0x40);
+            }
+            Assert.NotNull(target.SelectedGuestCommand);
+            Assert.True(match(target.SelectedGuestCommand));
+            Press(Ff9Session.ConfirmButton);
+            Assert.True(target.ChoosingTarget);
+            Press(Ff9Session.ConfirmButton);
+        }
 
         int UseItem(int program, int recipient)
         {

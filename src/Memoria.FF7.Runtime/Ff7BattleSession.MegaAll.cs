@@ -24,7 +24,10 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        remaining = new(remaining) { [key] = uses - 1 };
+        if (uses != Ff7NativeBattleAll.UnlimitedUses)
+        {
+            remaining = new(remaining) { [key] = uses - 1 };
+        }
         return true;
     }
 

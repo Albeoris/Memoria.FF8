@@ -53,15 +53,15 @@ internal static class CrossWorldSession
         CharacterMappingAssociations.Validate(mappings);
         WorldRoster.Validate(mappings);
         CombinedSessionSave next = CrossoverSaveAdapter.WithMappings(current, mappings);
-        foreach (SessionGame game in mappings.Where(m => m.StoryGame == destination || !current.HasWorld(m.AppearanceGame)).Select(m => m.AppearanceGame).Append(destination).Distinct())
+        IEnumerable<SessionGame> required = mappings.Where(m => m.StoryGame == destination || !current.HasWorld(m.AppearanceGame)).Select(m => m.AppearanceGame).Append(destination);
+        next = PrepareWorlds(next, required, options, fullCombat, preferences);
+        GameplaySaveCharacters? characters = null;
+        foreach (CharacterAppearanceMapping mapping in mappings.Where(m => m.StoryGame == destination && m.AppearanceGame == SessionGame.Ff8))
         {
-            if (!Installed(options, game))
+            characters ??= CrossoverSaveAdapter.ReadFf8(next).Characters;
+            if (CrossoverGuestRecord.FindOriginalRow(characters.Records, characters.ExtendedRosterEnabled, mapping.AppearanceCharacter) < 0)
             {
-                throw new InvalidOperationException($"Select {Name(game)} in the launcher first.");
-            }
-            if (!next.HasWorld(game))
-            {
-                next = CreateWorld(next, options, game, fullCombat, preferences);
+                throw new InvalidOperationException("The selected guest requires an available FFVIII roster record. Check the extended roster setting.");
             }
         }
         if (destination == SessionGame.Ff7)
@@ -75,6 +75,22 @@ internal static class CrossWorldSession
                 CrossoverFf8BattleKit.ValidateWorldSwitchMappings(candidate, options.GameDirectory);
             }
         });
+    }
+
+    internal static CombinedSessionSave PrepareWorlds(CombinedSessionSave current, IEnumerable<SessionGame> required, LaunchOptions options, bool fullCombat, GameplayPreferences? preferences)
+    {
+        foreach (SessionGame game in required.Distinct())
+        {
+            if (!Installed(options, game))
+            {
+                throw new InvalidOperationException($"Select {Name(game)} in the launcher first.");
+            }
+            if (!current.HasWorld(game))
+            {
+                current = CreateWorld(current, options, game, fullCombat, preferences);
+            }
+        }
+        return current;
     }
 
     private static CombinedSessionSave CreateWorld(CombinedSessionSave current, LaunchOptions options, SessionGame game, bool fullCombat, GameplayPreferences? preferences)

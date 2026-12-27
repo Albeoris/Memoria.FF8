@@ -468,7 +468,7 @@ public sealed partial class Ff7BattleSession
             bool locked = (flags & 0x10) != 0 || revive;
             Ff7BattleAttack? recovery = command switch
             {
-                Ff7BattleCommand.Magic => ReadKernelAttack(argument),
+                Ff7BattleCommand.Magic => ReadCasterSpell(slot, argument),
                 Ff7BattleCommand.Item => ReadBattleItem(argument),
                 Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + argument),
                 Ff7BattleCommand.Limit => limits[argument - 0x80],
@@ -650,19 +650,23 @@ public sealed partial class Ff7BattleSession
             (byte)Ff7BattleCommand.Steal => 0x22,
             (byte)Ff7BattleCommand.Mug => 0x24,
             (byte)Ff7BattleCommand.Manipulate => 0x2C,
-            (byte)Ff7BattleCommand.Magic => 0x1D,
+            (byte)Ff7BattleCommand.Magic => PlayerMagicAnimation,
             (byte)Ff7BattleCommand.EnemySkill => 0x1E,
             (byte)Ff7BattleCommand.Summon => 0x1F,
             (byte)Ff7BattleCommand.Morph => 0x28,
             (byte)Ff7BattleCommand.Deathblow => 0x2A,
-            (byte)Ff7BattleCommand.Item => (command.TargetMask & 15) != 0 ? 0x20 : 0x21,
-            (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => 0x21,
+            (byte)Ff7BattleCommand.Item => PlayerItemAnimation((command.TargetMask & 15) != 0),
+            (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => PlayerItemAnimation(targetsParty: false),
             (byte)Ff7BattleCommand.Change => (Actor(command.ActorSlot).Actor.Conditions & 0x40) != 0 ? 3 : 4,
             (byte)Ff7BattleCommand.Limit when IsVincentStrike(command) => 0x40 + command.Argument - 0x70,
             (byte)Ff7BattleCommand.Limit => IsTifaStrike(command) && TifaReels.All(row => row.Symbol == Ff7BeatRushSlot.Miss) ? -1 : Ff7NativeBattleLimits.ReadActionAnimation(characters[command.ActorSlot]!, kernel, command.Argument),
             _ => -1
         };
     }
+
+    public const int PlayerMagicAnimation = 0x1D;
+
+    public static int PlayerItemAnimation(bool targetsParty) => targetsParty ? 0x20 : 0x21;
 
     private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command)
     {
@@ -1263,12 +1267,7 @@ public sealed partial class Ff7BattleSession
             EnterVincentForm(command, source, record!.AdditionalEffectModifier);
             return;
         }
-        int contacts = (Ff7BattleCommand)command.CommandId switch
-        {
-            Ff7BattleCommand.DoubleCut => 2,
-            Ff7BattleCommand.FourCut => 4,
-            _ => additional == 0 ? record!.AdditionalEffectModifier : 1
-        };
+        int contacts = ContactCount((Ff7BattleCommand)command.CommandId, record);
         if (additional is 0 or 5 or 0x14 or 0x18 or 0x1A)
         {
             record = record! with { AdditionalEffect = byte.MaxValue };
@@ -1290,7 +1289,7 @@ public sealed partial class Ff7BattleSession
         {
             command = PrepareQuadraMagic(command, source);
         }
-        Ff7BattleDamageAction action = record is null ? ReadWeaponCommandDamage(command, party[slot]!.Value.Attack) : Ff7BattleDamageAction.FromAttack(record);
+        Ff7BattleDamageAction action = record is null ? ReadWeaponCommandDamage((Ff7BattleCommand)command.CommandId, party[slot]!.Value.Attack) : Ff7BattleDamageAction.FromAttack(record);
         action = Ff7NativeBattleDamage.BindBattleOperands(action, source.Actor.HitPoints, source.Actor.MaxHitPoints, battleEscapes, ElapsedSeconds);
         action = action with { LinkedMateriaEffects = MimeCommandEffects(command), QuadraMagic = command.QuadraMagic is not null };
         if (cast.MpTurboLevel > 0)

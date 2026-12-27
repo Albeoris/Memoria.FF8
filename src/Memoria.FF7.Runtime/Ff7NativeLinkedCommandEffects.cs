@@ -20,7 +20,7 @@ public readonly record struct Ff7LinkedCommandEffect(byte Command, byte Argument
     public int QuadraMagicCasts => QuadraMagicCopies == 0 ? 0 : Math.Min(8, 3 + QuadraMagicCopies);
 }
 
-internal static class Ff7NativeLinkedCommandEffects
+public static class Ff7NativeLinkedCommandEffects
 {
     internal static IReadOnlyList<Ff7LinkedCommandEffect> Read(Ff7CharacterState character, IReadOnlyList<KernelSection> kernel)
     {
@@ -122,7 +122,7 @@ internal static class Ff7NativeLinkedCommandEffects
 
     internal static Ff7MateriaCommandEffect ForAction(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument) => ActionEntry(effects, command, argument).Effects;
 
-    internal static Ff7LinkedCommandEffect ActionEntry(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
+    public static Ff7LinkedCommandEffect ActionEntry(IReadOnlyList<Ff7LinkedCommandEffect> effects, byte command, ushort argument)
     {
         int ability = command is (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon ? argument : 0;
         foreach (Ff7LinkedCommandEffect effect in effects)

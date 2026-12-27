@@ -36,7 +36,7 @@ internal readonly record struct MenuInput(int Buttons)
     internal int Move(int cursor, int count) => count == 0 ? 0 : (cursor + count + Vertical) % count;
 }
 
-public sealed class PartyMenu
+public sealed partial class PartyMenu
 {
     public PartyPage Page { get; set; }
     public PartyAction Action { get; set; }
@@ -68,13 +68,18 @@ public sealed class PartyMenu
 
     public int[] Choices(PartyCatalog catalog, GameProgress progress)
     {
+        return ChoicesFor(catalog, progress, Action == PartyAction.Item ? null : Members(progress)[Character]);
+    }
+
+    public int[] ChoicesFor(PartyCatalog catalog, GameProgress progress, PartyMember? selected)
+    {
         IEnumerable<int> owned = progress.Inventory.Keys.Where(id => id is >= 0 and < 255 && progress.ItemCount(id) > 0);
         if (Action == PartyAction.Item)
         {
             return owned.OrderBy(id => catalog.Items[id].Sort).ThenBy(id => id).ToArray();
         }
 
-        PartyMember member = Members(progress)[Character];
+        PartyMember member = selected ?? throw new InvalidOperationException("Select a party member.");
         if (member.IsGuest)
         {
             return [];
@@ -180,7 +185,7 @@ public sealed class PartyMenu
                 {
                     if (Action == PartyAction.Row)
                     {
-                        progress.Party.Members[members[Character].Slot].Row ^= 1;
+                        ToggleRow(progress.Party.Members[members[Character].Slot]);
                         break;
                     }
                     if (Action is PartyAction.Support or PartyAction.Magic)
@@ -254,19 +259,7 @@ public sealed class PartyMenu
                 Cursor = input.Move(Cursor, options.Length);
                 if (input.Confirm)
                 {
-                    PartyMember member = members[Character];
-                    int previous = member.Equipment[Slot];
-                    int next = options[Cursor];
-                    if (next != 255)
-                    {
-                        progress.RemoveItem(next, 1);
-                    }
-                    if (previous != 255)
-                    {
-                        progress.AddItem(previous, 1);
-                    }
-                    member.Equipment[Slot] = next;
-                    member.Update(catalog, initialize: false, rebuild: false, scenario);
+                    Equip(catalog, progress, members[Character], options[Cursor], scenario);
                     Page = PartyPage.Gear;
                 }
                 break;
@@ -283,9 +276,8 @@ public sealed class PartyMenu
                 if (input.Confirm)
                 {
                     int id = Choices(catalog, progress)[Cursor];
-                    if (UseItem(id, catalog, progress, members[Character]))
+                    if (TryUseOwnedItem(id, catalog, progress, members[Character]))
                     {
-                        progress.RemoveItem(id, 1);
                         if (progress.ItemCount(id) == 0)
                         {
                             int count = Choices(catalog, progress).Length;

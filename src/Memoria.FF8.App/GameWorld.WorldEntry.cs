@@ -75,6 +75,7 @@ internal sealed partial class GameWorld
 
     private void ConfigureWorldScene(WorldMapScene scene)
     {
+        scene.AppearanceProvider = crossoverAppearance;
         scene.PlayerMovementSpeedPercent = worldMovementSpeedPercent;
         scene.PrepareFieldEntry = PrepareNativeWorldFieldEntry;
         scene.PublishPartySelection = PublishWorldPartySelection;

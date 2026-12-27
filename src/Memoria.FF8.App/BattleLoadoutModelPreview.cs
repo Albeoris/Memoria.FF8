@@ -56,13 +56,10 @@ internal sealed class BattleLoadoutModelPreview
 
     internal static BattleLoadoutModelPreview Prepare(BattleAssets resources, int character, int costume, int weaponId)
     {
-        return new(PrepareMotion(resources, character, costume, weaponId, CrossoverMotion.Battle, 0));
+        return new(PrepareMotion(resources, character, costume, weaponId, CrossoverMotion.Battle, default));
     }
 
-    internal const byte HitSequence = 4;
-    internal static byte KnockoutSequence => NativeBattleGraphicsModels.PlayerStandingSequence(2);
-
-    internal static CrossoverFf8BattleActorVisual[] PrepareMotion(BattleAssets resources, int character, int costume, int weaponId, CrossoverMotion motion, byte attack)
+    internal static CrossoverFf8BattleActorVisual[] PrepareMotion(BattleAssets resources, int character, int costume, int weaponId, CrossoverMotion motion, CrossoverFf8Motions motions)
     {
         BattleModel body = resources.LoadPlayerForWeapon(character, costume, weaponId);
         BattleModel? weapon = resources.ResolvePlayerRenderWeapon(character, weaponId, body);
@@ -87,13 +84,7 @@ internal sealed class BattleLoadoutModelPreview
         model = NativeBattleGraphicsModels.SelectSequence(model, NativeBattleGraphicsModels.PlayerStandingSequence(0));
         var inputs = new NativeBattleSequenceInputs(0, 0);
         model = NativeBattleSequenceMachine.Advance(owner, model, resource, inputs).Model;
-        byte? clip = motion switch
-        {
-            CrossoverMotion.Attack => NativeBattleSequenceDependencies.ReadPlayerAttackPose(resource, attack),
-            CrossoverMotion.Knockout => NativeBattleSequenceDependencies.ReadPlayerReactionPose(resource, KnockoutSequence, knockedOut: true),
-            CrossoverMotion.Hit => NativeBattleSequenceDependencies.ReadPlayerReactionPose(resource, HitSequence, knockedOut: false),
-            _ => null
-        };
+        byte? clip = motions.Clip(resource, motion);
         if (clip is byte selected && (selected >= resource.AnimationFrames.Length || resource.AnimationFrames[selected] == 0 || independentWeapon && selected >= resource.LinkedAnimationFrames.Length))
         {
             throw new InvalidDataException($"The selected player motion has no body or weapon clip {selected}.");

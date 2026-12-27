@@ -1,3 +1,4 @@
+using Memoria.Battle;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -88,12 +89,21 @@ internal sealed partial class Ff7Scene
     {
         static byte ByteStat(int value) => (byte)Math.Clamp(value, 0, byte.MaxValue);
         Ff7BattleDamageActor actor = new(checked((ushort)guest.Level), ByteStat(guest.Strength + guest.Attack), ByteStat(guest.Magic), ByteStat(guest.Speed), ByteStat(guest.Luck), ByteStat(guest.Evade), ByteStat(guest.MagicEvade), checked((ushort)guest.Defense), checked((ushort)guest.MagicDefense), BackRow: guest.BackRow);
-        Ff7BattleDamageAction attack = new(0x11, 16, 100, LongRange: guest.LongRange, CanBeBlinded: true, UsePhysicalStats: true) { NativeElements = guest.Equipment.AttackElements, NativePhysicalCategory = true };
-        Ff7BattlePlayerStats stats = new(actor, attack, guest.LongRange ? (byte)0x13 : (byte)0x33, guest.Equipment.AttackElements) { Equipment = guest.Equipment, AttackFlags = 0xFFFB };
-        var matches = CrossoverGuestSpell.Match(guest.Spells, catalog, spell => CrossoverGuestSpell.FromFf7(spell.Attack), spell => spell.Attack.Power).ToArray();
-        Ff7BattleSpell[] spells = matches.Select(pair => pair.Host with { Attack = pair.Host.Attack with { CastingCost = checked((ushort)pair.Source.Cost) } }).ToArray();
+        Ff7EquipmentEffects equipment = Ff7BattleProfile.Equipment(guest.Equipment);
+        Ff7BattleDamageAction attack = new(0x11, 16, ByteStat(guest.Accuracy), LongRange: guest.LongRange, CanBeBlinded: true, UsePhysicalStats: true) { NativeElements = equipment.AttackElements, NativePhysicalCategory = true };
+        Ff7BattlePlayerStats stats = new(actor, attack, guest.LongRange ? (byte)0x13 : (byte)0x33, equipment.AttackElements) { Equipment = equipment, AttackFlags = 0xFFFB };
+        var matches = CombatSpell.Bind(guest.Spells, catalog, spell => CrossoverGuestSpell.FromFf7(spell.Attack)).ToArray();
+        Ff7BattleSpell[] spells = matches.Select(pair => pair.Host with
+        {
+            Attack = pair.Host.Attack with
+            {
+                CastingCost = checked((ushort)pair.Source.Cost),
+                TargetFlags = pair.Source.Targets is { } targets ? Ff7BattleProfile.Targets(targets, selectable: true) : pair.Host.Attack.TargetFlags
+            }
+        }).ToArray();
         return new(story, guest.Name, checked((ushort)guest.Hp), checked((ushort)guest.MaxHp), checked((ushort)guest.Mp), checked((ushort)guest.MaxMp), stats, spells)
         {
+            WeaponStatusThreshold = Ff7BattleProfile.StatusThreshold(guest.Equipment.OnHitChance),
             SpellNames = matches.ToDictionary(pair => pair.Host.AttackId, pair => pair.Source.Name),
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matches.Select(pair => pair.Source)).Select(spell => spell.Name)]
         };

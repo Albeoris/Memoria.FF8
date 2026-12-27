@@ -36,6 +36,8 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
     public bool ForcePhysical { get; init; }
     public BattleSmartAttackPreview? SmartAttackPreview { get; init; }
     public string? DrawCastTargetId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GroupMagic { get; init; }
     public System.Collections.Immutable.ImmutableArray<string> MagicTargets { get; init; } = [];
     public BattleScanButton? ScanButton { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -65,6 +67,10 @@ public sealed record BattleInput(BattleInputKind Kind, int Frames = 1, string? A
                 string.IsNullOrWhiteSpace(pick.TargetId) || pick.TargetId.Length > 128) || multiItem.Picks[0].ItemId != ActionId || multiItem.Picks[0].TargetId != TargetId))
         {
             throw new InvalidDataException("A multi-item action requires one or two selected items and targets.");
+        }
+        if (GroupMagic && (Kind != BattleInputKind.Action || Ability != BattleAbility.Magic))
+        {
+            throw new InvalidDataException("A spell is required for group magic.");
         }
         if (MagicTargets.IsDefault || MagicTargets.Length > 3 || !MagicTargets.IsEmpty && (Kind != BattleInputKind.Action || Ability != BattleAbility.Magic || MagicTargets[0] != TargetId || MagicTargets.Any(target => string.IsNullOrWhiteSpace(target) || target.Length > 128)))
         {

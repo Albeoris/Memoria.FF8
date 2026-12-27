@@ -377,6 +377,10 @@ public sealed partial class Ff9Battle
     private int TargetMask(int ability, bool group)
     {
         int mask = 1 << SelectedTarget;
+        if (SelectedAction == BattleActionKind.Attack && ReadySlot is int slot && Unit(slot).Guest?.WeaponCommand?.Attack.Cursor == 8)
+        {
+            return Units.Where(IsEnemyTarget).Sum(target => target.Mask);
+        }
         if (SelectedAction is not (BattleActionKind.Spell or BattleActionKind.Jump) || ability < 0)
         {
             return mask;
@@ -421,6 +425,14 @@ public sealed partial class Ff9Battle
 
     private void QueueCommand(BattleUnit actor, Command action)
     {
+        if (GuestCommand(action) is { Charge: { } source } ability)
+        {
+            if (!CanCastGuest(actor, ability))
+            {
+                return;
+            }
+            _charging = new PendingCharge(action, source);
+        }
         if (_firstCast.HasValue)
         {
             _commands.Enqueue(_firstCast.Value);
@@ -437,7 +449,7 @@ public sealed partial class Ff9Battle
         }
         if (SelectedAction == BattleActionKind.Attack)
         {
-            return candidate.Alive;
+            return candidate.Alive && (ReadySlot is not int owner || Unit(owner).Guest?.WeaponCommand?.Attack.Cursor != 8 || !candidate.IsPlayer);
         }
         if (SelectedAction == BattleActionKind.Item)
         {
@@ -455,7 +467,7 @@ public sealed partial class Ff9Battle
             {
                 return false;
             }
-            if (_choices.Count == 0)
+            if (_choices.Count == 0 && !_guestCommands.ContainsKey(spell))
             {
                 return attack.Program == 10 || !candidate.IsPlayer;
             }
@@ -484,7 +496,8 @@ public sealed partial class Ff9Battle
                 BattleGuestCommand spell = guest.Spells[i];
                 if (showUnavailable || CanCastGuest(actor, spell))
                 {
-                    yield return new BattleChoice(BattleActionKind.Spell, GuestMagic, first + i, spell.Cost, spell.Stock?.Invoke() ?? 0) { Guest = spell };
+                    int cost = spell.CompletionHpCost?.Invoke(actor.MaxHp) ?? spell.Cost;
+                    yield return new BattleChoice(BattleActionKind.Spell, GuestMagic, first + i, cost, spell.Stock?.Invoke() ?? 0) { Guest = spell };
                 }
             }
             yield break;

@@ -3,6 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Memoria.Battle/Memoria.Battle.csproj" />
     <ProjectReference Include="../Memoria.AutoPlay/Memoria.AutoPlay.csproj" />
     <ProjectReference Include="../Memoria.FF9.Events/Memoria.FF9.Events.csproj" />
     <ProjectReference Include="../Memoria.FF9.Resources/Memoria.FF9.Resources.csproj" />

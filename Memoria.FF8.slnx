@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Memoria.AutoPlay/Memoria.AutoPlay.csproj" />
+    <Project Path="src/Memoria.Battle/Memoria.Battle.csproj" />
     <Project Path="src/Memoria.FF7.Formats/Memoria.FF7.Formats.csproj" />
     <Project Path="src/Memoria.FF7.Resources/Memoria.FF7.Resources.csproj" />
     <Project Path="src/Memoria.FF7.Events/Memoria.FF7.Events.csproj" />

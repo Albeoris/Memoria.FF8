@@ -67,7 +67,9 @@ public sealed partial class Ff7BattleSession
         {
             return null;
         }
-        byte chance = command.CommandId == (byte)Ff7BattleCommand.Flash ? (byte)63 : (byte)5;
+        byte chance = command.CommandId == (byte)Ff7BattleCommand.Flash ? (byte)63
+            : visitors.TryGetValue(command.ActorSlot, out Ff7BattleVisitor? visitor) ? visitor.WeaponStatusThreshold
+            : Ff7BattleProfile.AddedEffectChance;
         return new(action.Accuracy, 0, 0, 0, 0, 0, 0, 0, 0, action.Formula, action.Power, 0, chance, byte.MaxValue, 0, statuses, elements, (ushort)(flags | 0x10));
     }
 }

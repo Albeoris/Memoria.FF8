@@ -710,7 +710,7 @@ internal sealed partial class BattleHudElement : UiElement
         string? selectedTargetId = controller.SelectedTarget?.Id;
         DrawTargetModelPointers(canvas, theme, targets, group, selectedTargetId);
         string action = controller.SelectingScanTargets ? controller.ScanCommandLabel : controller.TargetActionCaption;
-        string help = controller.SelectingScanTargets ? controller.SystemText("battle.hud.scan.targets-help", "Review known data or cast Scan.") : controller.CanConfirmMagicTargets ? controller.MagicConfirmCaption : group ? controller.TargetGroupDescription : controller.PhysicalOverrideCaption;
+        string help = controller.SelectingScanTargets ? controller.SystemText("battle.hud.scan.targets-help", "Review known data or cast Scan.") : controller.CanConfirmMagicTargets ? controller.MagicConfirmCaption : controller.GroupMagicHint ?? (group ? controller.TargetGroupDescription : controller.PhysicalOverrideCaption);
         bool expanded = targets.Count > 4;
         float maximumWidth = expanded ? Layout.ViewportRight - 54 - 26 : 442;
         float actionFont = 20 * Scale * controller.TextScale;

@@ -266,6 +266,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _previousButtons = input.Buttons;
         _previousX = Math.Sign(input.X);
 
+        AdvanceGuestCharge();
         TickCommand();
         TickSequence();
         TickCamera();
@@ -421,6 +422,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
     private void CancelCommands()
     {
+        _charging = null;
         _commands.Clear();
         _readyOrder.Clear();
         ResetSelection();

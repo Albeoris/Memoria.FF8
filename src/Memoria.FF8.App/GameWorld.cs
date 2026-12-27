@@ -17,7 +17,11 @@ internal sealed partial class GameWorld : IDisposable
     private readonly bool ownsMovieClock;
     private readonly GameAssets assets;
     public ITextTermSource TextTerms => assets.ReadNativeTextTerms();
-    internal IReadOnlyDictionary<int, string> FieldDialogueNames(string encoded) => DialogueTextFormatter.LocalizedCharacterNames(encoded, Events.Scene.Names, assets.Resources);
+    internal IReadOnlyDictionary<int, string> FieldDialogueNames(string encoded)
+    {
+        IReadOnlyDictionary<int, string> names = crossoverAppearance is CrossoverAppearance guests ? guests.DialogueNames(encoded, Events.Scene.Names) : Events.Scene.Names;
+        return DialogueTextFormatter.LocalizedCharacterNames(encoded, names, assets.Resources);
+    }
     private readonly bool ownsAssets;
     private readonly ResourceService? resources;
     private readonly IModelOverrideSource? modelOverrides;
@@ -706,6 +710,10 @@ internal sealed partial class GameWorld : IDisposable
     internal void SetCrossoverAppearance(ICrossoverAppearance? appearance)
     {
         crossoverAppearance = appearance;
+        if (worldScene is not null)
+        {
+            worldScene.AppearanceProvider = appearance;
+        }
         if (renderer != null)
         {
             renderer.AppearanceProvider = appearance;

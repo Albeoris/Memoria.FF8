@@ -9,7 +9,7 @@ public sealed partial class Ff9Battle
 {
     private void TickCommand()
     {
-        if (Performance != null && Frame >= Performance.Timing.End)
+        if (Performance != null && Frame >= Performance.Timing.End && !ContinueGuestCast())
         {
             EndCommand(Performance.Timing);
             Performance = null;
@@ -72,6 +72,13 @@ public sealed partial class Ff9Battle
         }
         TickSounds(performance);
         int target = performance.TargetsAt(Frame);
+        if (_guestCast is { } cast)
+        {
+            // A host presentation may signal the same target more than once.
+            // The source command owns the contact count and its repetitions.
+            target &= ~cast.ResolvedTargets;
+            cast.ResolvedTargets |= target;
+        }
         if (target != 0 || Frame == timing.Impact && timing.Kind == BattleActionKind.ScriptSequence)
         {
             Command running = _currentCommand ?? throw new InvalidOperationException("An active battle performance requires a command.");
@@ -109,6 +116,10 @@ public sealed partial class Ff9Battle
 
     private bool CommandBlocked(Command command)
     {
+        if (_charging is { Remaining: > 0 } charge && charge.Order == command)
+        {
+            return true;
+        }
         if (command.Kind == BattleActionKind.ScriptSequence || command.CommandId is 56 or 58 or > 59)
         {
             return false;
@@ -193,11 +204,15 @@ public sealed partial class Ff9Battle
         {
             return _abilities[_catalog.Commands[command.CommandId].Ability];
         }
-        return command.PlayerOrder && !command.ReturnMagic ? _abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
+        return command.PlayerOrder && !command.ReturnMagic ? GuestCommand(command)?.Attack ?? _abilities[command.Ability] : Resources.Scene.Attacks[command.Ability];
     }
 
     private void BeginCommand(Command command)
     {
+        if (_charging?.Order == command)
+        {
+            _charging = null;
+        }
         BattleUnit actor = Unit(command.Slot);
         if (command.CommandId == 57)
         {
@@ -289,6 +304,10 @@ public sealed partial class Ff9Battle
                 RejectCommand(command, actor);
                 return;
             }
+            if (guest?.RandomTarget == true)
+            {
+                command = command with { TargetMask = RandomTarget(command.TargetMask) };
+            }
 
             if (guest == null && command.Kind == BattleActionKind.Spell && !command.ReturnMagic && !PrepareSkill(actor, ability, ref command))
             {
@@ -312,10 +331,6 @@ public sealed partial class Ff9Battle
                 if (!actor.Supports(SupportAbility.ReflectNull))
                 {
                     reflection = ReflectSpell(command.TargetMask, ability);
-                    if (reflection != null && guest?.Presentation is { } visual)
-                    {
-                        reflection = reflection with { Effect = visual.VisualId };
-                    }
                 }
             }
         }
@@ -332,6 +347,15 @@ public sealed partial class Ff9Battle
             }
         }
 
+        StartPerformance(command, actor, program, reflection);
+    }
+
+    private void StartPerformance(Command command, BattleUnit actor, int program, BattleReflection? reflection)
+    {
+        if (reflection != null && GuestCommand(command)?.Presentation is { } visual)
+        {
+            reflection = reflection with { Effect = visual.VisualId };
+        }
         bool submitted = command.PlayerOrder && !command.Reaction && command.CommandId < 55;
         if (submitted && actor.Stance is { Motion: 9 } ready)
         {
@@ -499,7 +523,8 @@ public sealed partial class Ff9Battle
         int program;
         int power;
         bool shortRange;
-        if (command.Kind == BattleActionKind.Attack)
+        bool weaponStrike = command.Kind == BattleActionKind.Attack || _guestCast?.Current.UseWeapon == true;
+        if (weaponStrike)
         {
             ItemWeapon weapon = actor.Weapon ?? throw new InvalidDataException("A physical attack requires a weapon.");
             program = weapon.Program;
@@ -514,7 +539,7 @@ public sealed partial class Ff9Battle
         {
             program = ability.Program;
             power = ability.Power;
-            shortRange = true;
+            shortRange = _guestCast?.Current.RequiresReach ?? true;
             if (Performance is { Sequence: not null, HasCalculation: false })
             {
                 Record(command, program);
@@ -567,11 +592,15 @@ public sealed partial class Ff9Battle
             bool trouble = program is 1 or 2 or 3 or 4 or 5 or 7 or 8 && target.Has(BattleCondition.Trouble);
             bool targetCritical = false;
             uint weaponStatus = 0;
-            if (breath.HasValue)
+            if (_guestCast?.Current.TargetLevelMultiple is > 0 and int divisor && target.Level % divisor != 0)
+            {
+                result = null;
+            }
+            else if (breath.HasValue)
             {
                 result = breath;
             }
-            else if (command.Kind == BattleActionKind.Steal)
+            else if (command.Kind == BattleActionKind.Steal || _guestCast?.Current is { Steal: true, UseWeapon: false, Attack.Program: 0 })
             {
                 result = Steal(actor, target, out bool success);
                 missed = !success;
@@ -592,13 +621,20 @@ public sealed partial class Ff9Battle
             {
                 result = ThrowDamage(actor, target, _catalog.Weapons[command.Ability]);
             }
-            else if (command.Kind != BattleActionKind.Attack && program is not (8 or 100 or 107))
+            else if (_guestCast?.Current.StatusOnly == true)
+            {
+                if (Hits(actor, target))
+                {
+                    result = ApplyStatus(target, AbilityStatuses(ability), out symbols);
+                }
+            }
+            else if (!weaponStrike && program is not (8 or 100 or 107))
             {
                 result = ApplyAbility(actor, target, ability, out mpDamage, out symbols, out directHp);
             }
             else if (program is 100 or 107 || command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.Accuracy) || Hits(actor, target))
             {
-                int element = command.Kind == BattleActionKind.Attack ? actor.Weapon!.Element : ability.Element;
+                int element = weaponStrike ? actor.Weapon!.Element : ability.Element;
                 if ((element & target.Elements.Immune) != 0)
                 {
                     symbols = BattleImpactSymbol.Guard;
@@ -613,7 +649,7 @@ public sealed partial class Ff9Battle
                         actor.UpdateHealth();
                         actor.ShowImpact(Frame, -result.Value, false, 0);
                     }
-                    else if (command.Kind == BattleActionKind.Attack && actor.Guest is { WeaponStatuses: not 0 } visitor && visitor.WeaponStatusChance > _random.Word() % 100)
+                    else if (weaponStrike && actor.Guest is { WeaponStatuses: not 0 } visitor && visitor.WeaponStatusChance > _random.Word() % 100)
                     {
                         weaponStatus = (uint)visitor.WeaponStatuses;
                     }
@@ -636,12 +672,21 @@ public sealed partial class Ff9Battle
             {
                 missed = false;
             }
+            if (_guestCast?.Current is { Steal: true, Attack.Program: not 0 } && target.Monster != null)
+            {
+                Steal(actor, target, out _);
+            }
             bool showZeroHp = false;
             bool hitMotion = false;
             bool counter = CounterAttack(target, actor, command, ability);
             if (result is int amount)
             {
                 missed = false;
+                if (!directHp && _guestCast?.ActiveLinks?.ScaleDamage is { } scale)
+                {
+                    amount = Math.Clamp(scale(amount), -9999, 9999);
+                    result = amount;
+                }
                 if ((ability.Category & 8) != 0)
                 {
                     RemoveStatuses(target, (uint)(BattleCondition.Confuse | BattleCondition.Sleep));
@@ -675,12 +720,28 @@ public sealed partial class Ff9Battle
                 // Capture the recipient's pose before a fatal hit changes its state.
                 hitMotion = (amount > 0 || directHp) && target.CanPlayHitMotion(actor, ability.Category, weaponStatus);
                 damage += amount;
-                target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
+                bool alive = target.Alive;
+                (int hp, int mp) = _guestCast?.ActiveLinks?.Absorb?.Invoke(amount, target.Hp, target.Mp) ?? default;
+                if (amount <= 0 || directHp || !AbsorbChargeDamage(target, amount))
+                {
+                    target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
+                }
                 if (mpDamage is int mana)
                 {
                     target.Mp = Math.Clamp(target.Mp - mana, 0, target.MaxMp);
                 }
                 target.UpdateHealth();
+                if (alive && !target.Alive && !target.IsPlayer)
+                {
+                    _guestCast?.Command.DefeatedTarget?.Invoke();
+                }
+                if (hp != 0 || mp != 0)
+                {
+                    actor.Hp = Math.Clamp(actor.Hp + hp, 0, actor.MaxHp);
+                    actor.Mp = Math.Clamp(actor.Mp + mp, 0, actor.MaxMp);
+                    actor.UpdateHealth();
+                    actor.ShowImpact(Frame, hp == 0 ? null : -hp, false, 0, mp == 0 ? null : -mp);
+                }
                 if (amount > 0 && trouble)
                 {
                     ShareTroubleDamage(target, amount);
@@ -800,6 +861,11 @@ public sealed partial class Ff9Battle
             return valid;
         }
 
+        return RandomTarget(alternatives);
+    }
+
+    private int RandomTarget(int alternatives)
+    {
         int index = _random.Byte() * BitOperations.PopCount((uint)alternatives) >> 8;
         for (int i = 0; i < index; i++)
         {
@@ -811,7 +877,7 @@ public sealed partial class Ff9Battle
 
     private bool Hits(BattleUnit actor, BattleUnit target)
     {
-        int hit = actor.Guest?.Accuracy ?? 100;
+        int hit = _guestCast?.Current.Accuracy ?? actor.Guest?.Accuracy ?? 100;
         if (actor.Has(BattleCondition.Blind | BattleCondition.Confuse))
         {
             hit /= 2;
@@ -956,7 +1022,7 @@ public sealed partial class Ff9Battle
         strength = PhysicalStrength(actor, target, program, strength);
 
         bool recovery = false;
-        int defense = target.Defense;
+        int defense = _guestCast?.Current.IgnoreDefense == true ? 0 : target.Defense;
         if (defense > 0 && target.Supports(SupportAbility.GambleDefense))
         {
             defense = _random.Word() % (defense * 2);
@@ -969,7 +1035,7 @@ public sealed partial class Ff9Battle
         strength = RowStrength(actor, target, strength, shortRange);
 
         int criticalRange = actor.Spirit / 4;
-        critical = program is not (19 or 100 or 102 or 107) && criticalRange > 0 && _random.Word() % criticalRange > _random.Word() % 100;
+        critical = _guestCast?.Current.ForceCritical == true || program is not (19 or 100 or 102 or 107) && criticalRange > 0 && _random.Word() % criticalRange > _random.Word() % 100;
         if (critical)
         {
             strength *= 2;

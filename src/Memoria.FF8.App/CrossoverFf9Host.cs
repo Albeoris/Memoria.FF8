@@ -79,13 +79,13 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         if (working == null)
         {
             encounter = $"mixed:{Guid.NewGuid():N}";
-            working = MagicCastingService.BeginEncounter(EightVitals(game), encounter);
+            working = MagicCastingService.BeginEncounter(EightVitals(game).DeepCopy(), encounter);
             ordinal = 0;
         }
-        using BattleAssets resources = new(options.GameDirectory, game.Resources);
+        using BattleAssets resources = new(options.GameDirectory, game.Resources, appearance.Ff8Host);
         CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(working, resources, identity, source: document);
         eight.Add(story.Slot, kit);
-        return FromEight(names[story.Slot], kit);
+        return FromEight(story.Slot, kit, resources);
     }
 
     public IReadOnlyDictionary<int, BattleMemberReward> Settle(IReadOnlyList<BattleGuestResult> results, bool victory)
@@ -132,6 +132,7 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         encounter = null;
         seven.Clear();
         eight.Clear();
+        summoned.Clear();
         return earned;
     }
 
@@ -140,15 +141,20 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         GameplayTuning tuning = document!.Progression?.Rules.Preferences.Tuning ?? new();
         byte[] participants = eight.Values.Select(kit => checked((byte)kit.RecordRow)).ToArray();
         NativeHpWord[] initialHp = vitals.Records.Select(record => record.HitPoints).ToArray();
-        foreach (BattleGuestResult result in results.Where(result => eight.ContainsKey(result.StorySlot)))
+        BattleGuestResult[] guests = results.Where(result => eight.ContainsKey(result.StorySlot)).ToArray();
+        NativeCharacterVitals initial = vitals;
+        foreach (var group in guests.GroupBy(result => (result.Experience, result.AbilityPoints)))
+        {
+            byte[] owners = group.Select(result => checked((byte)eight[result.StorySlot].RecordRow)).ToArray();
+            Ff7BattleReward bonus = new(0, (uint)group.Key.Experience, 0, []) { Ff8AbilityPoints = (uint)group.Key.AbilityPoints };
+            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(bonus, false, document, tuning, vitals, owners, appearance!.Ff8Host?.GuardianRules.GrowthBonus);
+            vitals = rewards.Apply(vitals, appearance!.Ff8!, owners, tuning.PermanentStatIncrement);
+        }
+        foreach (BattleGuestResult result in guests)
         {
             int row = eight[result.StorySlot].RecordRow;
-            byte[] owner = [checked((byte)row)];
-            NativeCharacterVital before = vitals.Records[row];
-            int level = vitals.CharacterLevel(before);
-            Ff7BattleReward bonus = new(0, (uint)result.Experience, 0, []) { Ff8AbilityPoints = (uint)result.AbilityPoints };
-            CrossoverGuestBattleRewards rewards = CrossoverGuestBattleRewards.Project(bonus, false, document, tuning, vitals, owner);
-            vitals = rewards.Apply(vitals, appearance!.Ff8!, owner, tuning.PermanentStatIncrement);
+            NativeCharacterVital before = initial.Records[row];
+            int level = initial.CharacterLevel(before);
             NativeCharacterVital after = vitals.Records[row];
             earned.Add(result.StorySlot, new BattleMemberReward(checked((int)(after.Experience - before.Experience)), vitals.CharacterLevel(after) - level, []));
         }

@@ -2,6 +2,7 @@ using System.Numerics;
 using System.Runtime.CompilerServices;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8;
@@ -9,24 +10,26 @@ namespace Memoria.FF8;
 internal sealed partial class CrossoverAppearance
 {
     private FieldSelection? fieldSelection;
+    private PcFieldModels? savedFieldModels;
 
     private Func<CrossoverMotion, long, CrossoverActorMesh> Ff7FieldCharacter(int character)
     {
-        PcFieldModelDescriptor descriptor = Ff7FieldAnatomy.Locomotion.Select(pair =>
+        Ff7Installation installed = ff7Save!.FieldResourceContext is { } context ? Ff7!.ForContext(context) : Ff7!;
+        PcFieldModelDescriptor descriptor = SavedFieldActor(installed, character) ?? Ff7FieldAnatomy.Locomotion.Select(pair =>
             new PcFieldModelDescriptor(pair.Key, 0, pair.Key, "1", [], 0, [pair.Value.Walk[0], pair.Value.Run[0]]))
             .Single(candidate => CrossoverCharacterCatalog.IdentifyStoryCharacter(candidate) == character);
-        using LgpArchive archive = Ff7!.OpenArchive(Ff7ResourceRole.CharacterArchive);
+        using LgpArchive archive = installed.OpenArchive(Ff7ResourceRole.CharacterArchive);
         Ff7FieldModelResources model = Ff7FieldModelResources.Load(archive, descriptor);
         Ff7ModelTextureCache textures = new();
         PcFieldAnimation idle = model.ReadAppearanceReference(descriptor);
-        PcFieldAnimation walk = model.Animations[descriptor.Animations[0]];
-        PcFieldAnimation run = model.Animations[descriptor.Animations[1]];
+        PcFieldAnimation walk = model.Animations[descriptor.Animations[^2]];
+        PcFieldAnimation run = model.Animations[descriptor.Animations[^1]];
         CrossoverActorMesh neutral = Sample(idle, 0, null);
         return (motion, frame) => motion switch
         {
             CrossoverMotion.Walking => Sample(walk, frame, neutral.Height),
             CrossoverMotion.Running => Sample(run, frame, neutral.Height),
-            _ => neutral
+            _ => idle.Frames.Count == 1 || descriptor.Animations.Count == 2 ? neutral : Sample(idle, frame, neutral.Height)
         };
 
         CrossoverActorMesh Sample(PcFieldAnimation animation, long frame, float? height)
@@ -36,6 +39,28 @@ internal sealed partial class CrossoverAppearance
             Ff7BattleActorGeometry geometry = Ff7BattleRenderer.CaptureFieldGeometry(model, pose, textures);
             return CrossoverActorMesh.FromGeometry(geometry, Matrix4x4.Identity, height);
         }
+    }
+
+    private PcFieldModelDescriptor? SavedFieldActor(Ff7Installation installed, int character)
+    {
+        Ff7Actor? actor = ff7Save!.World is null ? ff7Save.Process.Actors.FirstOrDefault(actor => actor.EntityBound && actor.Visible && actor.PartyCharacter == character) : null;
+        if (actor is null)
+        {
+            return null;
+        }
+        if (savedFieldModels is null)
+        {
+            using LgpArchive archive = installed.OpenArchive(Ff7ResourceRole.FieldArchive);
+            PcFieldFile field = PcFieldFile.Read(archive, archive.Find(ff7Save.FieldName).Single());
+            savedFieldModels = PcFieldModels.Read(field.GetSection(PcFieldSectionKind.Models).Span);
+        }
+        PcFieldModelDescriptor descriptor = savedFieldModels.Models[actor.Model];
+        string hrc = Path.ChangeExtension(Path.GetFileName(descriptor.Hrc), ".hrc");
+        if (!Ff7FieldAnatomy.Locomotion.TryGetValue(hrc, out var clips) || (uint)actor.DefaultAnimation >= descriptor.Animations.Count)
+        {
+            return null;
+        }
+        return descriptor with { Animations = [descriptor.Animations[actor.DefaultAnimation], clips.Walk[0], clips.Run[0]] };
     }
 
     internal IFf7ActorAppearance ForFf7Field(IFf7ActorAppearance? other)
@@ -110,6 +135,7 @@ internal sealed partial class CrossoverAppearance
             {
                 Ff7FieldGait.Run => CrossoverMotion.Running,
                 Ff7FieldGait.Walk => CrossoverMotion.Walking,
+                _ when actor.PoseDomain == Ff7ActorPoseDomain.World && actor.AnimationIndex == 1 => CrossoverMotion.Running,
                 _ => CrossoverMotion.Standing
             };
             CrossoverActorMesh mesh = provider.Sample(character, motion, actor.AnimationFrame16 / 16);

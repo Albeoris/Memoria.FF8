@@ -75,7 +75,6 @@ public sealed partial class BattleUnit
         Guest = guest;
         (innatePermanent, innateImmunity) = SupportStatuses();
         innatePermanent |= (uint)(guest?.Permanent ?? 0);
-        innateImmunity |= (uint)(guest?.Immune ?? 0);
         clearOnDeath = catalog.Statuses[8].Clear;
         Row = backAttack ? member.Row ^ 1 : member.Row;
         Heading = backAttack ? 0 : 180;
@@ -161,10 +160,10 @@ public sealed partial class BattleUnit
     internal void FaceOpponent() => Heading = IsPlayer ? 180 : 0;
     public int Mask => 1 << Slot;
     public PartyMember? Member { get; }
-    public BattleGuest? Guest { get; }
+    public BattleGuest? Guest { get; private set; }
     internal BattleCondition? GuestExitStatus { get; private set; }
     public BattleMonster? Monster { get; }
-    public ItemWeapon? Weapon { get; }
+    public ItemWeapon? Weapon { get; private set; }
     public bool IsPlayer => Member != null;
     public bool Active { get; internal set; } = true;
     public int Row { get; internal set; }
@@ -191,14 +190,14 @@ public sealed partial class BattleUnit
     public bool TranceModel { get; internal set; }
     public BattleElementDefense Elements { get; internal set; }
     public int ElementBoost { get; }
-    public uint ImmuneStatuses => statusesReset ? 0 : innateImmunity;
+    public uint ImmuneStatuses => statusesReset ? 0 : innateImmunity | (uint)(Guest?.Immune ?? 0);
     public uint PermanentStatuses => statusesReset ? 0 : innatePermanent;
     internal int[] StatusTime { get; } = new int[32];
     internal int[] PulseTime { get; } = new int[32];
-    public int Dexterity { get; }
+    public int Dexterity { get; private set; }
     public int Strength { get; internal set; }
     public int Magic { get; internal set; }
-    public int Spirit { get; }
+    public int Spirit { get; private set; }
     public int Defense { get; internal set; }
     public int Evasion { get; internal set; }
     public int MagicDefense { get; internal set; }
@@ -297,6 +296,54 @@ public sealed partial class BattleUnit
     internal bool Has(BattleCondition condition) => (Status & (uint)condition) != 0;
 
     internal event Action<BattleUnit>? LifeChanged;
+
+    internal static int ChangedElements(BattleElementDefense previous, BattleElementDefense current)
+    {
+        return (previous.Immune ^ current.Immune) | (previous.Absorb ^ current.Absorb) | (previous.Half ^ current.Half) | (previous.Weak ^ current.Weak);
+    }
+
+    internal void RefreshGuest(BattleGuest next)
+    {
+        BattleGuest current = Guest ?? throw new InvalidOperationException("Only a visitor can refresh a source loadout.");
+        PartyMember previous = current.Stats;
+        PartyMember fresh = next.Stats;
+        if (fresh.MaxHp <= 0 || fresh.Dexterity is < 0 or >= 60 || fresh.Spirit <= 0)
+        {
+            throw new InvalidDataException("Invalid guest stats after resource payment.");
+        }
+
+        // Keep battle-local changes, including scripted stat overrides, and
+        // scale a partially filled gauge without resetting a queued turn.
+        int maximum = MaxAtb;
+        Dexterity = previous.Dexterity = fresh.Dexterity;
+        Atb = (int)((long)Atb * MaxAtb / maximum);
+        Spirit = previous.Spirit = fresh.Spirit;
+        Strength = Math.Max(0, Strength + fresh.Strength - previous.Strength);
+        Magic = Math.Max(0, Magic + fresh.Magic - previous.Magic);
+        Defense = Math.Max(0, Defense + fresh.Defense - previous.Defense);
+        Evasion = Math.Max(0, Evasion + fresh.Evasion - previous.Evasion);
+        MagicDefense = Math.Max(0, MagicDefense + fresh.MagicDefense - previous.MagicDefense);
+        MagicEvasion = Math.Max(0, MagicEvasion + fresh.MagicEvasion - previous.MagicEvasion);
+        if (MaxHp == previous.MaxHp)
+        {
+            MaxHp = fresh.MaxHp;
+            Hp = Math.Min(Hp, MaxHp);
+        }
+        previous.MaxHp = fresh.MaxHp;
+        previous.Strength = fresh.Strength;
+        previous.Magic = fresh.Magic;
+        previous.Defense = fresh.Defense;
+        previous.Evasion = fresh.Evasion;
+        previous.MagicDefense = fresh.MagicDefense;
+        previous.MagicEvasion = fresh.MagicEvasion;
+        previous.Attack = fresh.Attack;
+        int changed = ChangedElements(current.Elements, Elements);
+        byte Merge(byte active, byte projected) => (byte)((active & changed) | (projected & ~changed));
+        Elements = new BattleElementDefense(Merge(Elements.Immune, next.Elements.Immune), Merge(Elements.Absorb, next.Elements.Absorb), Merge(Elements.Half, next.Elements.Half), Merge(Elements.Weak, next.Elements.Weak));
+        Weapon = Weapon! with { Power = previous.Attack, Element = next.WeaponElements };
+        Guest = next with { Stats = previous, Spells = current.Spells, Reproject = current.Reproject };
+        UpdateHealth();
+    }
 
     internal void UpdateHealth()
     {

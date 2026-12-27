@@ -363,7 +363,7 @@ public sealed partial class Ff9Battle
 
     private bool SplitCast(BattleAttack ability)
     {
-        return ability.Cursor is >= 3 and <= 5 && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? 0)) > 1;
+        return ability.Cursor is >= 3 and <= 5 && _guestCast?.Links.ScaleDamage == null && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? 0)) > 1;
     }
 
     private static BattleImpactSymbol ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool checkFlight = true)
@@ -390,6 +390,17 @@ public sealed partial class Ff9Battle
         if ((element & actor.ElementBoost) != 0)
         {
             multiplier += multiplier / 2;
+        }
+        if (target.Guest is { ElementPercent: { } scale } guest && BitOperations.IsPow2(element) &&
+            (element & BattleUnit.ChangedElements(guest.Elements, resistance)) == 0 && scale(element, (BattleCondition)target.Status) is int percent)
+        {
+            if (percent < 0)
+            {
+                recovery = true;
+                defense = 0;
+            }
+            multiplier = checked((int)((long)multiplier * Math.Abs(percent) / 100));
+            return percent != 0;
         }
         if ((element & resistance.Half) != 0)
         {
@@ -424,8 +435,17 @@ public sealed partial class Ff9Battle
             return null;
         }
 
-        int multiplier = ability.Program == 18 ? _random.Word() % Math.Max(1, actor.Magic + actor.Level) : RecoveryMagic.Roll(actor.Magic, actor.Level, _random);
-        int defense = ability.Program == 18 ? 0 : target.MagicDefense;
+        int defense = ability.Program == 18 || _guestCast?.Current.IgnoreDefense == true ? 0 : target.MagicDefense;
+        int multiplier;
+        if (_guestCast?.Current.MagicDamage is { } formula)
+        {
+            multiplier = formula(defense, _random.Byte());
+            defense = 0;
+        }
+        else
+        {
+            multiplier = ability.Program == 18 ? _random.Word() % Math.Max(1, actor.Magic + actor.Level) : RecoveryMagic.Roll(actor.Magic, actor.Level, _random);
+        }
         if (ability.Program == 21 && actor.Level == target.Level)
         {
             multiplier += actor.Level;
@@ -473,7 +493,7 @@ public sealed partial class Ff9Battle
         }
 
         int power = ability.Power + (ability.Program == 85 ? SummonBonus(actor, _currentCommand!.Value.Ability) : 0);
-        int raw = Math.Max(1, multiplier) * Math.Max(drain ? 0 : 1, power - defense);
+        int raw = _guestCast?.Current.MagicDamage != null ? multiplier : Math.Max(1, multiplier) * Math.Max(drain ? 0 : 1, power - defense);
         if (ability.Program == 15)
         {
             int mana = Math.Min(Math.Min(9999, raw / 4), recovery ? actor.Mp : target.Mp);

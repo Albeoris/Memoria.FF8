@@ -1,0 +1,76 @@
+using Memoria.FF9.Resources;
+
+namespace Memoria.FF9.Runtime;
+
+public sealed partial class PartyMenu
+{
+    public static void ToggleRow(PartyMember member)
+    {
+        member.Row ^= 1;
+    }
+
+    internal static bool TryUseOwnedItem(int id, PartyCatalog catalog, GameProgress progress, PartyMember target)
+    {
+        if (progress.ItemCount(id) <= 0 || !UseItem(id, catalog, progress, target))
+        {
+            return false;
+        }
+        progress.RemoveItem(id, 1);
+        return true;
+    }
+
+    internal void Equip(PartyCatalog catalog, GameProgress progress, PartyMember member, int next, int scenario)
+    {
+        if (Action != PartyAction.Equipment || (uint)Slot >= member.Equipment.Length || !ChoicesFor(catalog, progress, member).Contains(next))
+        {
+            throw new InvalidOperationException("This item cannot be equipped by the selected party member.");
+        }
+        int previous = member.Equipment[Slot];
+        if (next != 255)
+        {
+            progress.RemoveItem(next, 1);
+        }
+        if (previous != 255)
+        {
+            progress.AddItem(previous, 1);
+        }
+        member.Equipment[Slot] = next;
+        member.Update(catalog, initialize: false, rebuild: false, scenario);
+    }
+}
+
+public sealed partial class Ff9Session
+{
+    private PartyMember InventoryMember(int slot)
+    {
+        if (Battle is not null || BattleGuests is not null || (uint)slot >= Progress.Party.Members.Length)
+        {
+            throw new InvalidOperationException("A visiting character requires its original saved FFIX party outside battle.");
+        }
+        return Progress.Party.Members[slot];
+    }
+
+    public bool UseVisitorItem(int character, int item)
+    {
+        PartyMember target = InventoryMember(character);
+        PartyMenu menu = new() { Action = PartyAction.Item };
+        return menu.ChoicesFor(Catalog, Progress, target).Contains(item) && PartyMenu.TryUseOwnedItem(item, Catalog, Progress, target);
+    }
+
+    public void EquipVisitor(int character, int slot, int item)
+    {
+        PartyMenu menu = new() { Action = PartyAction.Equipment, Slot = slot };
+        menu.Equip(Catalog, Progress, InventoryMember(character), item, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals));
+    }
+
+    public bool CastVisitorMagic(int character, int spell, IReadOnlyList<int> targets)
+    {
+        PartyMember caster = InventoryMember(character);
+        PartyMenu menu = new() { Action = PartyAction.Magic };
+        if (targets.Count == 0 || targets.Count > Progress.Party.Slots.Length || targets.Distinct().Count() != targets.Count || !menu.ChoicesFor(Catalog, Progress, caster).Contains(spell))
+        {
+            return false;
+        }
+        return FieldMagic.Cast(Catalog, Progress, caster, Catalog.Abilities[spell], targets.Select(InventoryMember).ToArray(), 0, targets.Count > 1, HighSpellCost);
+    }
+}

@@ -14,6 +14,12 @@ public sealed partial class Ff7BattleSession
 
     private static readonly ConditionalWeakTable<KernelSection, KernelAttackRows> KernelAttacks = new();
 
+    private Ff7BattleAttack ReadCasterSpell(int slot, ushort ability)
+    {
+        return visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor) && visitor.Spells.FirstOrDefault(spell => spell.AttackId == ability) is { } spell
+            ? spell.Attack : ReadKernelAttack(ability);
+    }
+
     public (ushort Elements, uint Statuses) ReadCommandResistanceProfile(int slot, Ff7BattleCommandOption option)
     {
         if (UsesWeaponDamage((byte)option.Command) && party[slot] is not null)
@@ -27,7 +33,8 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleAttack? record = option.Command switch
         {
-            Ff7BattleCommand.Magic or Ff7BattleCommand.Summon => ReadKernelAttack(option.Argument),
+            Ff7BattleCommand.Magic => ReadCasterSpell(slot, option.Argument),
+            Ff7BattleCommand.Summon => ReadKernelAttack(option.Argument),
             Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + option.Argument),
             Ff7BattleCommand.Item => ReadBattleItem(option.Argument),
             Ff7BattleCommand.Limit when (uint)(option.Argument - 0x80) < limits.Count => limits[option.Argument - 0x80],
@@ -52,7 +59,7 @@ public sealed partial class Ff7BattleSession
         return command.CommandId switch
         {
             0x20 => ReadSceneAttack(command),
-            (byte)Ff7BattleCommand.Magic => ReadKernelAttack(SelectedAttackId(command, selection)),
+            (byte)Ff7BattleCommand.Magic => ReadCasterSpell(command.ActorSlot, SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.Summon when selection != AttackRecordSelection.Damage => ReadKernelAttack(SelectedAttackId(command, selection)),
             (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
             (byte)Ff7BattleCommand.Coin or (byte)Ff7BattleCommand.Throw => ReadNativeResourceAttack(command),

@@ -17,15 +17,25 @@ public sealed partial class Ff7BattleSession
         return flags == byte.MaxValue ? stats.AttackTargetFlags : flags;
     }
 
-    private static Ff7BattleDamageAction ReadWeaponCommandDamage(Ff7BattleQueuedCommand command, Ff7BattleDamageAction weapon)
+    public static Ff7BattleDamageAction ReadWeaponCommandDamage(Ff7BattleCommand command, Ff7BattleDamageAction weapon)
     {
-        return (Ff7BattleCommand)command.CommandId switch
+        return command switch
         {
             Ff7BattleCommand.Morph => weapon with { Power = 2 },
             Ff7BattleCommand.Deathblow => weapon with { Accuracy = (byte)(weapon.Accuracy / 3), ForceCritical = true },
             Ff7BattleCommand.SlashAll or Ff7BattleCommand.FourCut => weapon with { LongRange = true },
             Ff7BattleCommand.Flash => weapon with { LongRange = true, Formula = 0xB0, Accuracy = (byte)(weapon.Accuracy / 2) },
             _ => weapon
+        };
+    }
+
+    public static int ContactCount(Ff7BattleCommand command, Ff7BattleAttack? record)
+    {
+        return command switch
+        {
+            Ff7BattleCommand.DoubleCut => 2,
+            Ff7BattleCommand.FourCut => 4,
+            _ => record is { AdditionalEffect: 0 } ? record.AdditionalEffectModifier : 1
         };
     }
 

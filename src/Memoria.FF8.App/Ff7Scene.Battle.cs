@@ -1021,10 +1021,31 @@ internal sealed partial class Ff7Scene
         {
             motion = CrossoverMotion.Hit;
         }
-        else if (battle.Action is { Command.CommandId: (byte)Ff7BattleCommand.Attack } attack && attack.Command.ActorSlot == slot)
+        else if (battle.IsPlayerVictoryPose(slot, clip))
         {
-            motion = CrossoverMotion.Attack;
-            motionFrame = (battle.Tick - attack.StartedAt) / Ff7BattleSession.LogicUpdatesPerPresentation;
+            motion = CrossoverMotion.Victory;
+        }
+        else if (battle.IsPlayerEscapePose(slot, clip))
+        {
+            motion = CrossoverMotion.Escape;
+        }
+        else if (battle.Action is { } action && action.Command.ActorSlot == slot)
+        {
+            motion = (Ff7BattleCommand)action.Command.CommandId switch
+            {
+                Ff7BattleCommand.Attack => CrossoverMotion.Attack,
+                Ff7BattleCommand.Magic or Ff7BattleCommand.EnemySkill or Ff7BattleCommand.Summon => CrossoverMotion.Cast,
+                Ff7BattleCommand.Item => CrossoverMotion.Item,
+                _ => CrossoverMotion.Battle
+            };
+            if (motion != CrossoverMotion.Battle)
+            {
+                motionFrame = (battle.Tick - action.StartedAt) / Ff7BattleSession.LogicUpdatesPerPresentation;
+            }
+        }
+        else if (actor.Defending)
+        {
+            motion = CrossoverMotion.Guard;
         }
         return new(model, placement.Position, placement.Yaw * MathF.Tau / 4096, clip, frame, weapon, battle.RenderActorLimit(slot))
         {

@@ -1,3 +1,5 @@
+using Memoria.Battle;
+using Memoria.Battle.Profiles;
 using System.Collections.Immutable;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -51,36 +53,28 @@ internal sealed partial class GameWorld
     internal static BattleCombatantDefinition BindVisitor(BattleCombatantDefinition resident, CrossoverVisitor guest, IEnumerable<BattleActionDefinition> actions, Func<byte, BattleNativeCommandBinding> command)
     {
         static int ByteStat(int value) => Math.Clamp(value, 0, byte.MaxValue);
-        Ff7EquipmentEffects equipment = guest.Equipment;
-        byte attack = Ff7GuestBattleElements.ToOrigin(equipment.AttackElements);
+        CombatAffinities equipment = guest.Equipment;
+        byte attack = Ff8BattleProfile.Elements(equipment.Attack);
         byte percent = attack == 0 ? (byte)0 : (byte)100;
         int[] defenses = new int[8];
         for (int bit = 0; bit < defenses.Length; bit++)
         {
-            defenses[bit] = equipment.DefenseAgainst(Ff7GuestBattleElements.ToHost((byte)(1 << bit))) switch
-            {
-                Ff7BattleDamageAffinity.Double => 700,
-                Ff7BattleDamageAffinity.Half => 850,
-                Ff7BattleDamageAffinity.Nullify => 900,
-                Ff7BattleDamageAffinity.Absorb => 1000,
-                _ => 800
-            };
+            defenses[bit] = 900 - equipment.DamagePercent(Ff8BattleProfile.Elements((byte)(1 << bit)));
         }
-        ushort saved = (ushort)(Ff7GuestBattleStatuses.ToOrigin(equipment.InitialStatuses) | CrossoverFf9Affinity.ToEight(guest.NineStatuses, 0));
-        uint statuses = Ff7GuestBattleStatuses.ToOriginBattle(equipment.InitialStatuses);
-        if ((guest.NineStatuses & BattleCondition.Float) != 0)
-        {
-            statuses |= Ff7GuestBattleStatuses.OriginFloat;
-        }
+        ConditionMap conditions = Ff8BattleProfile.Conditions;
+        ulong initial = conditions.Write(equipment.Initial | equipment.Permanent);
+        ulong onHit = conditions.Write(equipment.OnHit);
+        ulong immune = conditions.Write(equipment.Prevented);
         byte[] resistances = new byte[40];
         for (int bit = 0; bit < resistances.Length; bit++)
         {
-            uint mask = bit < 8 ? Ff7GuestBattleStatuses.ToHostStatuses((ushort)(1 << bit), 0) : Ff7GuestBattleStatuses.ToHostStatuses(0, 1u << (bit - 8));
-            resistances[bit] = (equipment.ImmuneStatuses & mask) != 0 ? (byte)200 : (byte)100;
+            resistances[bit] = (immune & (1UL << bit)) != 0 ? (byte)200 : (byte)100;
         }
-        var matched = CrossoverGuestSpell.Match(guest.Spells, actions, CrossoverGuestSpell.FromFf8, action => action.Power).ToArray();
+        var matched = CombatSpell.Bind(guest.Spells, actions, CrossoverGuestSpell.FromFf8).ToArray();
         BattleMagicPoints pool = new(guest.Mp, guest.MaxMp, matched.ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.Cost))
         {
+            GroupUses = matched.Where(pair => pair.Source.GroupUses.HasValue).ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.GroupUses!.Value),
+            Targeting = matched.Where(pair => pair.Source.Targets.HasValue).ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.Targets!.Value),
             Names = matched.ToImmutableDictionary(pair => pair.Host.Id, pair => pair.Source.Name),
             Unavailable = [.. guest.Unsupported, .. guest.Spells.Except(matched.Select(pair => pair.Source)).Select(spell => spell.Name)]
         };
@@ -88,13 +82,15 @@ internal sealed partial class GameWorld
         ImmutableArray<BattleNativeCommandBinding> commands = slots.Where(slot => slot != 0).Select(command).ToImmutableArray();
         BattleNativeAction? physical = resident.NativeAttack is { } weapon ? weapon with
         {
+            AttackType = 1,
             Power = (byte)ByteStat(guest.Attack),
+            Critical = 0,
             Element = attack,
             ElementPercent = percent,
-            Statuses0 = Ff7GuestBattleStatuses.ToOrigin(equipment.AttackStatuses),
-            Statuses1 = Ff7GuestBattleStatuses.ToOriginBattle(equipment.AttackStatuses),
-            StatusAttack = equipment.AttackStatuses == 0 ? (byte)100 : (byte)200,
-            Hit = 100
+            Statuses0 = (byte)onHit,
+            Statuses1 = (uint)(onHit >> 8),
+            StatusAttack = (byte)(100 + equipment.OnHitChance),
+            Hit = (byte)ByteStat(guest.Accuracy)
         } : null;
         return resident with
         {
@@ -110,20 +106,28 @@ internal sealed partial class GameWorld
             Spirit = ByteStat(guest.MagicDefense),
             Luck = ByteStat(guest.Luck),
             Evasion = ByteStat(guest.Evade),
-            Hit = 100,
-            NativeStatus0 = saved,
-            NativeStatus1 = statuses,
+            Hit = ByteStat(guest.Accuracy),
+            NativeStatus0 = (byte)initial,
+            NativeStatus1 = (uint)(initial >> 8),
             NativeStatusResistances = resistances,
             NativeRetainedStatusBits = 0,
             ElementAttack = attack,
             ElementAttackPercent = percent,
             ElementDefenses = defenses,
             NativePlayerStatRules = null,
+            MaximumHpMultiplier = 1,
+            GuardianForceCompatibility = null,
+            // The linked model loader still needs the story weapon resource. The guest owns the mechanics.
+            WeaponName = null,
+            WeaponProfile = resident.WeaponId is int weaponId ? new(weaponId, resident.WeaponProfile?.ResourceOwner ?? resident.ModelId, 0, BattleWeaponCapabilities.None, 0) : null,
+            NativeRenzokukenMagicIds = [],
+            NativeKillCount = 0,
+            DrainPercent = 0,
             NativeAttack = physical,
             NativeLimitFamilies = null,
             NativeLimit = null,
-            AutoRegen = false,
-            AutoRevive = (guest.NineStatuses & BattleCondition.AutoLife) != 0,
+            AutoRegen = (equipment.Permanent & CombatCondition.Regen) != 0,
+            AutoRevive = (equipment.Initial & CombatCondition.AutoLife) != 0,
             Hide = false,
             NativeStartsWithFullGauge = false,
             NativeCommands = commands,

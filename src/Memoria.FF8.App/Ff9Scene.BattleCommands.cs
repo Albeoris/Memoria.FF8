@@ -38,6 +38,10 @@ internal sealed partial class Ff9Scene
                 bool selected = command == id;
                 bool available = id > 0 && (battle.Choices.Count == 0 || battle.Choices.Any(choice => choice.CommandId == id));
                 string name = id > 0 ? FieldMessages.PlainText(resources.CommandNames[id]) : "";
+                if (id == 1 && battle.ReadySlot is int owner && battle.Units.First(unit => unit.Slot == owner).Guest?.WeaponCommand is { } replacement)
+                {
+                    name = replacement.Name;
+                }
                 DrawMenuButton(viewport, hud.Buttons[i], name, available, selected);
             }
         }
@@ -179,8 +183,9 @@ internal sealed partial class Ff9Scene
 
             Color? color = selected == i ? Color.White : null;
             DrawHudLabel(viewport, list.Name, origin, choice.Guest?.Name ?? ActionName(progress, choice.Kind, choice.Ability), color);
-            int cost = items ? battle.AvailableItemCount(choice.Ability) : choice.Guest?.Stock != null ? choice.Count : choice.Cost;
-            DrawHudLabel(viewport, list.Cost, origin, cost.ToString(CultureInfo.InvariantCulture), color);
+            int cost = items ? battle.AvailableItemCount(choice.Ability) : choice.Guest?.Stock != null && choice.Cost == 0 ? choice.Guest.Stock() : choice.Cost;
+            string label = choice.Guest?.CompletionHpCost != null ? $"{cost} HP" : cost.ToString(CultureInfo.InvariantCulture);
+            DrawHudLabel(viewport, list.Cost, origin, label, color);
             if (selected == i)
             {
                 DrawBattleHand(area);

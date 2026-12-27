@@ -655,19 +655,24 @@ public static class Ff7NativeBattleDamage
         {
             damage -= damage * 3 / 10;
         }
-        if (action.QuadraMagic)
+        return LinkedDamage(damage, action.QuadraMagic, action.Split, (statuses & barrier) != 0, action.MpTurboLevel);
+    }
+
+    public static int LinkedDamage(int damage, bool quadraMagic, bool split, bool barrier, byte mpTurboLevel)
+    {
+        if (quadraMagic)
         {
             damage >>= 1;
         }
-        else if (action.Split)
+        else if (split)
         {
             damage = damage * 2 / 3;
         }
-        if ((statuses & barrier) != 0)
+        if (barrier)
         {
             damage /= 2;
         }
-        return damage + damage * action.MpTurboLevel / 10;
+        return damage + damage * mpTurboLevel / 10;
     }
 
     private static int ApplyModifier(int value, int modifier) => value + value * modifier / 100;

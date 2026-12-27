@@ -51,21 +51,24 @@ public static class NativeBattleSequenceDependencies
     /// <summary>Finds the body clip playing at a physical contact, or at projectile launch for a ranged attack.</summary>
     public static byte ReadPlayerAttackPose(NativeBattleGraphicsResource resource, byte sequence) => ReadPlayerPose(resource, sequence, null);
 
+    /// <summary>Magic and item sequences hold the delivery pose across their B9 timed waits.</summary>
+    public static byte ReadPlayerHeldPose(NativeBattleGraphicsResource resource, byte sequence) => ReadPlayerPose(resource, sequence, 0xB9);
+
     /// <summary>A2 restores the previous stance after a hit. A3 makes the down pose the new stance.</summary>
     public static byte ReadPlayerReactionPose(NativeBattleGraphicsResource resource, byte sequence, bool knockedOut) => ReadPlayerPose(resource, sequence, knockedOut ? (byte)0xA3 : (byte)0xA2);
 
-    private static byte ReadPlayerPose(NativeBattleGraphicsResource resource, byte sequence, byte? stanceOpcode)
+    private static byte ReadPlayerPose(NativeBattleGraphicsResource resource, byte sequence, byte? poseOpcode)
     {
         HashSet<byte?> candidates = [];
         HashSet<byte?> launches = [];
         Scan(resource, sequence, (opcode, _, _, pose) =>
         {
             // An already active stance can restore its state without selecting a new clip.
-            if (stanceOpcode.HasValue ? opcode == stanceOpcode && pose.HasValue : opcode is 0xAA or 0xB2 or 0xB7)
+            if (poseOpcode.HasValue ? opcode == poseOpcode && pose.HasValue : opcode is 0xAA or 0xB2 or 0xB7)
             {
                 candidates.Add(pose);
             }
-            else if (stanceOpcode is null && opcode == 0xB0)
+            else if (poseOpcode is null && opcode == 0xB0)
             {
                 launches.Add(pose);
             }

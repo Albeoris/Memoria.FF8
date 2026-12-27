@@ -262,7 +262,7 @@ public sealed partial class BattleHudController
 
     private byte? TargetFlags(BattleActionDefinition? action)
     {
-        return HasGuardianFormCommands ? SelectedGuardianFormCommand.TargetFlags : action?.NativeAction?.TargetFlags;
+        return HasGuardianFormCommands ? SelectedGuardianFormCommand.TargetFlags : action is null ? null : SelectedActor?.TargetFlags(action, groupMagic && CanGroupMagic) ?? action.NativeAction?.TargetFlags;
     }
 
     private BattleCombatant[] BothSideTargets(BattleActionDefinition action)
@@ -478,6 +478,11 @@ public sealed partial class BattleHudController
         {
             CancelTarget();
         }
+        else if (input == MenuInput.Alternate && CanGroupMagic && !CanConfirmMagicTargets)
+        {
+            groupMagic = !groupMagic;
+            SoundRequested?.Invoke(MenuSound.Move);
+        }
         else if (input == MenuInput.Alternate && CanConfirmMagicTargets)
         {
             ConfirmAction(finishMagicTargets: true);
@@ -658,6 +663,7 @@ public sealed partial class BattleHudController
             {
                 return;
             }
+            groupMagic = false;
             SelectingTarget = true;
             BeginMagicTargetSelection(actor);
             RestoreTargetCursor();

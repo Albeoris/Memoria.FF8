@@ -102,6 +102,12 @@ public sealed partial class Ff7BattleSession
     }
 
     public const int PlayerKnockedOutClip = 6;
+    public const int PlayerVictoryClip = 2;
+    public const int PlayerEscapeClip = 7;
+
+    public bool IsPlayerVictoryPose(int slot, int clip) => slot is >= 0 and < 3 && clip == PlayerVictoryClip && Outcome == Ff7BattleOutcome.Victory && CelebrateVictory;
+
+    public bool IsPlayerEscapePose(int slot, int clip) => slot is >= 0 and < 3 && clip == PlayerEscapeClip && (Outcome == Ff7BattleOutcome.Escaped || state.EscapePoseStarted.HasValue);
 
     public bool IsPlayerHitPose(int slot, int clip)
     {
@@ -146,21 +152,18 @@ public sealed partial class Ff7BattleSession
         }
         if (slot < 3 && Outcome == Ff7BattleOutcome.Victory && CelebrateVictory)
         {
-            const int victoryClip = 2;
-            int count = animations!.ClipFrameCount(prefix, victoryClip);
+            int count = animations!.ClipFrameCount(prefix, PlayerVictoryClip);
             int elapsed = Math.Max(0, state.TerminalFrames - 1);
             int frame = actor.Identity == 1 ? elapsed % count : Math.Min(elapsed, count - 1);
-            return (victoryClip, frame);
+            return (PlayerVictoryClip, frame);
         }
         if (slot < 3 && Outcome == Ff7BattleOutcome.Escaped)
         {
-            const int runClip = 7;
-            return (runClip, Math.Max(0, state.TerminalFrames - 1) % animations!.ClipFrameCount(prefix, runClip));
+            return (PlayerEscapeClip, Math.Max(0, state.TerminalFrames - 1) % animations!.ClipFrameCount(prefix, PlayerEscapeClip));
         }
         if (slot < 3 && state.EscapePoseStarted is long start && CanAct(actor))
         {
-            const int runClip = 7;
-            return (runClip, (int)((PresentationTick - start) % animations!.ClipFrameCount(prefix, runClip)));
+            return (PlayerEscapeClip, (int)((PresentationTick - start) % animations!.ClipFrameCount(prefix, PlayerEscapeClip)));
         }
         int clip = actor.Actor.IdleAction;
         int frames = animations!.ClipFrameCount(prefix, clip);

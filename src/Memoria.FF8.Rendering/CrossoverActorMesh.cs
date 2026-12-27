@@ -1,4 +1,5 @@
 using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
@@ -10,8 +11,20 @@ internal enum CrossoverMotion
     Running,
     Battle,
     Attack,
+    Cast,
+    Item,
+    Victory,
+    Escape,
+    Guard,
     Hit,
     Knockout
+}
+
+internal static class CrossoverMotions
+{
+    internal static bool IsBattle(this CrossoverMotion motion) => motion is not (CrossoverMotion.Standing or CrossoverMotion.Walking or CrossoverMotion.Running);
+
+    internal static bool Loops(this CrossoverMotion motion) => !motion.IsBattle() || motion is CrossoverMotion.Battle or CrossoverMotion.Escape or CrossoverMotion.Guard;
 }
 
 internal interface ICrossoverAppearance
@@ -23,6 +36,8 @@ internal interface ICrossoverAppearance
 
 internal sealed record CrossoverActorPart(Vector3[] Positions, Vector2[] Uvs, int[] Indices, TriangleMaterial Material, Vector4[]? Colors = null)
 {
+    private static readonly PixelImage UntexturedSurface = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
+    internal PixelImage Texture => Material.Texture ?? UntexturedSurface;
     internal Vector4 Color(int index) => Colors?[index] ?? Vector4.One;
 }
 

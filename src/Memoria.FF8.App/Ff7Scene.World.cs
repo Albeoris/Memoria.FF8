@@ -81,7 +81,7 @@ internal sealed partial class Ff7Scene
         Ff7WorldResources models = world.ModelResources;
         if (!ReferenceEquals(worldPresentationOwner, world) || !ReferenceEquals(worldModelResources, models))
         {
-            worldPresentation = new(installation, models, appearance);
+            worldPresentation = new(installation, models, FieldAppearance);
             worldModelResources = models;
             worldPresentationOwner = world;
         }

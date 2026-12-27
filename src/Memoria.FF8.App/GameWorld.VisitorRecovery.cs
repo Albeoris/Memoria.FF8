@@ -1,3 +1,4 @@
+using Memoria.Battle.Profiles;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
@@ -14,7 +15,7 @@ internal sealed partial class GameWorld
         {
             get
             {
-                ushort status = CrossoverFf9Affinity.ToEight(Profile.NineStatuses, 0);
+                ushort status = (ushort)(Ff8BattleProfile.Conditions.Write(Profile.Equipment.Initial) & byte.MaxValue);
                 if (Profile.Hp == 0)
                 {
                     status |= 1;

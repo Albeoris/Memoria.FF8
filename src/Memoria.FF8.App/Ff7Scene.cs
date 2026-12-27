@@ -626,6 +626,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void ReplaceCrossoverAppearance(CombinedSessionSave saved)
     {
         CrossoverAppearance? nextAppearance = appearanceOptions is null ? null : CrossoverAppearance.Create(saved, appearanceOptions);
+        ReleaseNativeMenuPortraits();
         crossoverAppearance?.Dispose();
         crossoverAppearance = nextAppearance;
         if (battleRenderer is not null)
@@ -672,6 +673,7 @@ internal sealed partial class Ff7Scene : IDisposable
         battleEntryObserved = session?.Battle is not null;
         envelope = saved;
         suspendedGuests = guestState;
+        BindFieldCostumes();
         dialogueCanvas?.InvalidateCrossoverCardImages();
         retainedBattleAtbMode = retainedMode;
         ReplaceOriginGameplayProfile(profile);

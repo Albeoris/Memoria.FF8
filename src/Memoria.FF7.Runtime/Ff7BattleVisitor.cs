@@ -4,7 +4,10 @@ namespace Memoria.FF7.Runtime;
 public sealed record Ff7BattleVisitor(int StoryCharacter, string Name, ushort Hp, ushort MaximumHp, ushort Mp, ushort MaximumMp, Ff7BattlePlayerStats Stats, IReadOnlyList<Ff7BattleSpell> Spells)
 {
     public IReadOnlyDictionary<byte, string> SpellNames { get; init; } = new Dictionary<byte, string>();
+    public byte WeaponStatusThreshold { get; init; }
     public IReadOnlyList<string> Unavailable { get; init; } = [];
+
+    internal Dictionary<byte, int> GroupUses() => Spells.Where(spell => (spell.Attack.TargetFlags & 8) != 0).ToDictionary(spell => spell.AttackId, _ => Ff7NativeBattleAll.UnlimitedUses);
 
     internal void Validate()
     {

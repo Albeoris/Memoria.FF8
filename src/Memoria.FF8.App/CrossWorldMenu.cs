@@ -10,7 +10,7 @@ using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
 
-internal sealed class CrossWorldMenu : IDisposable
+internal sealed partial class CrossWorldMenu : IDisposable
 {
     private static readonly string[] Ff9Names = ["Zidane", "Vivi", "Garnet", "Steiner", "Freya", "Quina", "Eiko", "Amarant", "Beatrix"];
     private readonly LaunchOptions options;
@@ -40,12 +40,14 @@ internal sealed class CrossWorldMenu : IDisposable
     private string? file;
     private Task<string?>? picker;
     private Task<CombinedSessionSave>? pending;
-    private bool preparing;
+    private enum PendingAction { Import, Inventory, Apply }
+    private PendingAction pendingAction;
     private string? bank;
     private int bankSlot;
     private MouseState previous;
     private SessionGame Host => worlds[destination];
-    private int ApplyRow => 3 + WorldRoster.Count(Host);
+    private int InventoryRow => 3 + WorldRoster.Count(Host);
+    private int ApplyRow => InventoryRow + 1;
     private bool Busy => pending != null || picker != null;
 
     internal CrossWorldMenu(GraphicsDevice device, LaunchOptions options, CombinedSessionSave current, MouseState mouse, Action<CombinedSessionSave> accept, Action cancel, bool starting = false, bool fullCombat = true, Func<string, string, string>? localize = null, GameplayPreferences? preferences = null)
@@ -71,7 +73,7 @@ internal sealed class CrossWorldMenu : IDisposable
         pixel.SetData([Color.White]);
     }
 
-    private static string[] Names(SessionGame game) => game switch
+    private static string[] FallbackNames(SessionGame game) => game switch
     {
         SessionGame.Ff7 => CrossoverCharacterCatalog.StoryNames,
         SessionGame.Ff8 => CrossoverCharacterCatalog.AppearanceNames,
@@ -143,6 +145,11 @@ internal sealed class CrossWorldMenu : IDisposable
         {
             return;
         }
+        if (InventoryOpen)
+        {
+            ApplyInventory(input);
+            return;
+        }
         if (details != null)
         {
             details.Apply(input);
@@ -208,8 +215,9 @@ internal sealed class CrossWorldMenu : IDisposable
                 edited.UnionWith(editedBeforeFile ?? []);
                 editedBeforeFile = null;
                 extended = null;
+                ResetInventory();
             }
-            else if (CrossWorldSession.CanImport(original))
+            else if (CrossWorldSession.CanImport(draft))
             {
                 picker = ModelBrowserDialogs.PathAsync(ModelBrowserDialogs.Desktop.OpenFileAsync(new(Label("file", "Choose one save"), PlayerSaveStore.DefaultDirectory, [new("Game saves", ["ffsave", "json", "sav", "ff7", "ff8"]), new("All files", ["*"])])));
             }
@@ -223,20 +231,33 @@ internal sealed class CrossWorldMenu : IDisposable
             edited.Add(Host);
             mappings = mappings.Where(m => m.StoryGame != Host).ToArray();
         }
-        else if (cursor >= 3 && cursor < ApplyRow)
+        else if (cursor >= 3 && cursor < InventoryRow)
         {
             CycleRole(cursor - 3, direction);
         }
+        else if (cursor == InventoryRow && input == MenuInput.Confirm)
+        {
+            SessionGame[] missing = mappings.Where(mapping => mapping.StoryGame == Host && !draft.HasWorld(mapping.AppearanceGame)).Select(mapping => mapping.AppearanceGame).Distinct().ToArray();
+            if (missing.Length == 0)
+            {
+                OpenInventory();
+            }
+            else
+            {
+                pendingAction = PendingAction.Inventory;
+                pending = Task.Run(() => CrossWorldSession.PrepareWorlds(draft, missing, options, fullCombat, preferences));
+            }
+        }
         else if (cursor == ApplyRow && input == MenuInput.Confirm)
         {
-            preparing = true;
+            pendingAction = PendingAction.Apply;
             pending = Task.Run(() => CrossWorldSession.Prepare(draft, Host, mappings, options, fullCombat, preferences));
         }
     }
 
     private void ReadFile(string path, int? slot)
     {
-        preparing = false;
+        pendingAction = PendingAction.Import;
         pending = Task.Run(() =>
         {
             CombinedSessionSave source = CrossWorldSession.ReadSource(path, options, slot);
@@ -271,9 +292,15 @@ internal sealed class CrossWorldMenu : IDisposable
         {
             pending = null;
             CombinedSessionSave result = operation.GetAwaiter().GetResult();
-            if (preparing)
+            if (pendingAction == PendingAction.Apply)
             {
                 accept(result);
+            }
+            else if (pendingAction == PendingAction.Inventory)
+            {
+                draft = result;
+                extended = null;
+                OpenInventory();
             }
             else
             {
@@ -283,6 +310,7 @@ internal sealed class CrossWorldMenu : IDisposable
                 draft = result;
                 mappings = selected;
                 extended = null;
+                ResetInventory();
                 notice = string.Join(" + ", CrossWorldSession.Worlds.Where(result.HasWorld).Select(CrossWorldSession.Name));
             }
         }
@@ -328,18 +356,23 @@ internal sealed class CrossWorldMenu : IDisposable
             }
             else if (mouse.LeftButton == ButtonState.Pressed && previous.LeftButton == ButtonState.Released)
             {
+                if (InventoryOpen)
+                {
+                    ClickInventory(mouse, bounds);
+                    return;
+                }
                 Rectangle panel = Panel(bounds);
                 int row = (int)Math.Floor((mouse.Y - panel.Top) / RowHeight(panel)) - 2;
                 if (panel.Contains(mouse.Position) && row >= 0 && row <= ApplyRow)
                 {
                     cursor = row;
-                    Apply(mouse.X < panel.Center.X && (row == 0 || row >= 3 && row < ApplyRow) ? MenuInput.Left : MenuInput.Confirm);
+                    Apply(mouse.X < panel.Center.X && (row == 0 || row >= 3 && row < InventoryRow) ? MenuInput.Left : MenuInput.Confirm);
                 }
             }
         }
         catch (Exception error) when (GameInstallationCheck.IsInstallationError(error) || error is InvalidOperationException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception or OperationCanceledException)
         {
-            if (!preparing && ReferenceEquals(draft, original))
+            if (pendingAction == PendingAction.Import && ReferenceEquals(draft, original))
             {
                 file = null;
             }
@@ -357,10 +390,15 @@ internal sealed class CrossWorldMenu : IDisposable
         return new(bounds.Center.X - width / 2, bounds.Y + bounds.Height / 25, width, bounds.Height * 23 / 25);
     }
 
-    private static float RowHeight(Rectangle panel) => Math.Max(1, panel.Height / 19.5f);
+    private static float RowHeight(Rectangle panel) => Math.Max(1, panel.Height / 20.5f);
 
     public void Draw(SpriteBatch batch, Rectangle bounds, string family)
     {
+        if (InventoryOpen)
+        {
+            DrawInventory(batch, bounds, family);
+            return;
+        }
         if (details != null)
         {
             canvas!.BeginFrame(TimeSpan.Zero);
@@ -391,21 +429,23 @@ internal sealed class CrossWorldMenu : IDisposable
             text.DrawLineClipped(batch, right, font, new(panel.Center.X, y + row * 0.09f), color, strip, family);
         }
         Row(0, Label("destination", "Destination"), $"‹  {CrossWorldSession.Name(Host)}   ·   {(draft.HasWorld(Host) ? Label("continue", "Continue") : Label("new", "New Game"))}  ›");
-        Row(1, bank != null ? Label("slot", "Choose FFVII slot") : file != null ? Label("remove", "Remove selection") : Label("file", "Choose one save"), bank != null ? $"‹  {bankSlot + 1} / 15  ›" : file ?? (CrossWorldSession.CanImport(original) ? Label("browse", "Browse…") : Label("linked", "Already linked")));
+        Row(1, bank != null ? Label("slot", "Choose FFVII slot") : file != null ? Label("remove", "Remove selection") : Label("file", "Choose one save"), bank != null ? $"‹  {bankSlot + 1} / 15  ›" : file ?? (CrossWorldSession.CanImport(draft) ? Label("browse", "Browse…") : Label("linked", "Already linked")));
         Row(2, Label("reset", "Reset this party"), Label("originals", "Original characters"));
         for (int i = 0; i < WorldRoster.Count(Host); i++)
         {
             CharacterAppearanceMapping? m = Mapping(i);
             Row(3 + i, Names(Host)[i], m == null ? Label("original", "Original") : $"‹  {CrossWorldSession.Name(m.AppearanceGame)}   ·   {Names(m.AppearanceGame)[m.AppearanceCharacter]}  ›");
         }
+        Row(InventoryRow, Label("inventory", "Guest inventory"), HasInventoryChanges ? "✓  ›" : CanOpenInventory ? "›" : "—");
         Row(ApplyRow, Label("apply", "Apply"), Busy ? Label("busy", "Preparing…") : $"{(!draft.HasWorld(Host) ? Label("new", "New Game") : Label("continue", "Continue"))}  {CrossWorldSession.Name(Host)}");
         string help = notice ?? Label("controls", "↑ ↓ Select   ← → Change   Confirm to choose   Cancel to return") + (CanInspect ? "    " + Label("details", "Tab · FFVIII portraits and animations") : "");
-        text.DrawWrappedClipped(batch, help, font * 0.78f, new(panel.X + row, panel.Y + row * 17.45f), panel.Width - row * 2, notice == null ? Color.LightBlue : gold, panel, family);
+        text.DrawWrappedClipped(batch, help, font * 0.78f, new(panel.X + row, panel.Y + row * 18.45f), panel.Width - row * 2, notice == null ? Color.LightBlue : gold, panel, family);
         batch.End();
     }
 
     public void Dispose()
     {
+        CloseInventory();
         CloseDetails();
         canvas?.Dispose();
         detailBatch?.Dispose();

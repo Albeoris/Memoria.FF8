@@ -28,6 +28,20 @@ public sealed partial class Ff7Session
         public int AttackAnimation => Ff7BattleSession.PlayerAttackAnimation(Character, kernel);
         public Ff7CharacterSheetStats Stats { get; }
         public IReadOnlyList<Ff7BattleSpell> Spells { get; }
+        public IEnumerable<Ff7BattleSpell> SpellCatalog => Ff7NativeBattleSpells.Catalog(kernel);
+        public IReadOnlyList<Ff7BattleSummon> Summons => Ff7NativeBattleSummons.Read(Character, kernel);
+        public Ff7BattlePlayerStats BattleStats => Ff7NativeBattlePlayerStats.Create(Character, kernel, modifiers, requireBattleEffects: false);
+
+        public IEnumerable<Ff7BattleSpell> EnemySkills()
+        {
+            ReadOnlyMemory<byte> attacks = kernel.Single(section => section.Type == 1).Data;
+            foreach (byte skill in Stats.GrantedEnemySkills)
+            {
+                byte attackId = checked((byte)(0x48 + skill));
+                Ff7BattleAttack record = Ff7BattleAttack.Read(attacks.Span.Slice(attackId * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+                yield return new Ff7BattleSpell(attackId, record);
+            }
+        }
 
         private Ff7CharacterState Project(Ff7Progress source, int identity)
         {

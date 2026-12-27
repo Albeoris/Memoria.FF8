@@ -6,6 +6,7 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class BattleHudController
 {
+    private bool groupMagic;
     private int magicCastCount = 1;
     private bool magicCastCountSelected;
     private readonly List<string> selectedMagicTargets = [];
@@ -17,6 +18,9 @@ public sealed partial class BattleHudController
     {
         session.PublishWaitInteraction(WaitInteraction);
     }
+    private bool CanGroupMagic => SelectingTarget && SelectedCommand == BattleAbility.Magic && SelectedAction is { } spell &&
+        SelectedActor?.MagicPoints?.CanGroup(spell.Id, magicCastCount) == true;
+    internal string? GroupMagicHint => CanGroupMagic ? MagicConfirmBindingHint + " · " + (groupMagic ? SystemText("battle.ui.magic.single", "Single target") : SystemText("battle.ui.magic.group", "Group")) : null;
     public bool CanConfirmMagicTargets => SelectingTarget && SelectedCommand == BattleAbility.Magic && selectedMagicTargets.Count > 0;
     public string MagicConfirmBindingHint { get; set; } = new KeyboardInput().BindingPrompt(ControlAction.Card);
     public string MagicConfirmCaption => CanConfirmMagicTargets ? FormatSystemText("magic.ConfirmCasts", MagicUiText.Get("ConfirmCasts"), MagicConfirmBindingHint, selectedMagicTargets.Count) : "";
@@ -122,6 +126,7 @@ public sealed partial class BattleHudController
 
     private BattleInput WithMagicTargets(BattleInput input)
     {
+        input = input with { GroupMagic = groupMagic && CanGroupMagic };
         return selectedMagicTargets.Count == 0 ? input : input with { TargetId = selectedMagicTargets[0], MagicTargets = selectedMagicTargets.ToImmutableArray() };
     }
 }
