@@ -397,12 +397,16 @@ public sealed partial class Ff9Session : IEventHost
         return JsonSerializer.SerializeToUtf8Bytes(save, SaveOptions);
     }
 
-    public static string ReadSaveLanguage(Stream save)
+    public static string ReadSaveLanguage(Stream save, bool allowBattle = true)
     {
         SaveHeader? header = JsonSerializer.Deserialize<SaveHeader>(save, SaveOptions);
         if (header?.Version is not (1 or 2) || !Ff9Resources.SupportsLanguage(header.Language))
         {
             throw new InvalidDataException("Unsupported FFIX save version or event language.");
+        }
+        if (!allowBattle && header.Version == 2)
+        {
+            throw new InvalidOperationException("Resume the saved FFIX battle and finish it before switching parties.");
         }
         return header.Language;
     }

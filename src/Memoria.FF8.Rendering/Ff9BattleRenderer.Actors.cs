@@ -57,6 +57,9 @@ public sealed partial class Ff9BattleRenderer
 
     private sealed record Pose(UnityModel Model, Matrix4x4[] Transforms, Matrix4x4 World, bool Hidden, float Intensity)
     {
+        internal CrossoverMotion Motion { get; init; }
+        internal int MotionFrame { get; init; }
+
         public Matrix4x4 Bone(int index)
         {
             string name = "bone" + index.ToString("D3", CultureInfo.InvariantCulture);
@@ -173,8 +176,7 @@ public sealed partial class Ff9BattleRenderer
 
         if (visible && provider is not null)
         {
-            CrossoverMotion motion = unit.Alive ? CrossoverMotion.Battle : CrossoverMotion.Knockout;
-            CrossoverActorMesh mesh = provider.Sample(unit.Member!.Slot, motion, Ff9BattlePose.AnimationTick(unit, openingFrame, resultFrame.GetValueOrDefault()));
+            CrossoverActorMesh mesh = provider.Sample(unit.Member!.Slot, pose.Motion, pose.MotionFrame);
             Matrix4x4 transform = mesh.Fit(CrossoverUnityActor.HostHeight(model)) * camera;
             foreach (CrossoverActorPart part in mesh.Parts)
             {
@@ -221,6 +223,7 @@ public sealed partial class Ff9BattleRenderer
         int motion = effect?.Motion ?? Ff9BattlePose.StandMotion(unit);
         UnityAnimationClip clip = effect?.AnimationId is int animation ? effects.Rig.Clip(animation) : effects.Rig.Clip(unit, motion);
         int tick = Ff9BattlePose.AnimationTick(unit, openingFrame, resultFrame.GetValueOrDefault());
+        int motionFrame = effect?.MotionFrame ?? tick;
         float sample = effect != null ? Ff9BattleEffectRig.SampleTime(clip, effect) : Ff9BattleEffectRig.SampleTime(clip, tick);
         float intensity = 1;
         if (resultFrame is int elapsedTicks && scene.Battle.Result == 1)
@@ -240,6 +243,8 @@ public sealed partial class Ff9BattleRenderer
         else if (unit.Knockout is { } fall)
         {
             clip = effects.Rig.Clip(unit, fall.Motion);
+            motion = fall.Motion;
+            motionFrame = fall.Frame;
             sample = Ff9BattleEffectRig.SampleTime(clip, fall.Frame, loop: false);
             intensity = (fall.FadeRate ?? 32) / 32f;
         }
@@ -250,6 +255,8 @@ public sealed partial class Ff9BattleRenderer
             if (elapsed < hit.FrameCount)
             {
                 clip = hit;
+                motion = impact.Motion;
+                motionFrame = elapsed;
                 sample = Ff9BattleEffectRig.SampleTime(hit, elapsed, loop: false);
             }
         }
@@ -257,7 +264,11 @@ public sealed partial class Ff9BattleRenderer
         {
             intensity *= fadeLevel / 32f;
         }
-        Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity);
+        Pose pose = new(model, model.Transforms(clip, sample, anchor), world, (effect?.Hidden ?? unit.Hidden) || intensity <= 0, intensity)
+        {
+            Motion = CrossoverUnityActor.BattleMotion(motion, unit.Alive),
+            MotionFrame = motionFrame
+        };
         actors[unit.Slot] = pose;
         return pose;
     }

@@ -1643,6 +1643,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         noticeWindow.Show(message, durationSeconds);
     }
 
+    private GameplayPreferences NewGamePreferences()
+    {
+        return newGameMagicPreferences with { BattleAllyCount = uiPreferences.BattleAllyCount, AdditionalEnemies = uiPreferences.AdditionalEnemies, ChocoboWorldMode = newGameMagicPreferences.ChocoboWorldMode ?? DefaultChocoboWorldMode, WeaponMagazineRequired = uiPreferences.WeaponMagazineRequired, WeaponUpgradeOrder = uiPreferences.WeaponUpgradeOrder, CardModOnce = uiPreferences.CardModOnce, LimitOncePerTurn = uiPreferences.LimitOncePerTurn, InvincibilityOncePerBattle = uiPreferences.InvincibilityOncePerBattle, SelphieCardSlots = uiPreferences.SelphieCardSlots, DrawOncePerSpell = uiPreferences.DrawOncePerSpell, Difficulty = uiPreferences.Difficulty, AtbMode = uiPreferences.AtbMode, GunbladeMode = uiPreferences.GunbladeMode, BattleAssist = uiPreferences.BattleAssist, TripleTriad = uiPreferences.TripleTriad, GuardianFormsEnabled = uiPreferences.GuardianFormsEnabled };
+    }
+
     private void StartNewGameSession(Memoria.FF7.Runtime.CombinedSessionSave? setup = null)
     {
         if (resourceHost is not null && !resourceHost.TryPrepareGameplayDifficulty(uiPreferences.Difficulty))
@@ -1653,7 +1658,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         GameSession fresh = resourceHost?.CreateColdSession() ?? GameWorld.CreateColdProcess(options);
         fresh.StartNewGame(fresh.State.NativeBattleMemory);
-        fresh.SetGameplayPreferences(newGameMagicPreferences with { BattleAllyCount = uiPreferences.BattleAllyCount, AdditionalEnemies = uiPreferences.AdditionalEnemies, ChocoboWorldMode = newGameMagicPreferences.ChocoboWorldMode ?? DefaultChocoboWorldMode, WeaponMagazineRequired = uiPreferences.WeaponMagazineRequired, WeaponUpgradeOrder = uiPreferences.WeaponUpgradeOrder, CardModOnce = uiPreferences.CardModOnce, LimitOncePerTurn = uiPreferences.LimitOncePerTurn, InvincibilityOncePerBattle = uiPreferences.InvincibilityOncePerBattle, SelphieCardSlots = uiPreferences.SelphieCardSlots, DrawOncePerSpell = uiPreferences.DrawOncePerSpell, Difficulty = uiPreferences.Difficulty, AtbMode = uiPreferences.AtbMode, GunbladeMode = uiPreferences.GunbladeMode, BattleAssist = uiPreferences.BattleAssist, TripleTriad = uiPreferences.TripleTriad, GuardianFormsEnabled = uiPreferences.GuardianFormsEnabled });
+        fresh.SetGameplayPreferences(NewGamePreferences());
         StopAutoPlayForPlayerSession();
         if (setup != null)
         {

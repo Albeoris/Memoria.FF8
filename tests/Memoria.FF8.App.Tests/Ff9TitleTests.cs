@@ -41,7 +41,11 @@ public sealed class Ff9TitleTests
         Assert.True(start.CrossWorldSelected);
         Assert.Null(start.UpdateTitle(new InputFrame { Confirm = true }));
         Assert.Equal(1, requested);
+        start.ShowNotice("World transfer failed.");
+        Assert.Null(start.UpdateTitle(default));
+        Assert.Equal("World transfer failed.", start.Notice);
         Assert.Null(start.UpdateTitle(new InputFrame { MenuVertical = -1 }));
+        Assert.Null(start.Notice);
         Assert.True(start.ContinueSelected);
         Assert.Null(start.UpdateTitle(new InputFrame { Confirm = true }));
         Assert.NotNull(start.Notice);

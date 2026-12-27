@@ -14,6 +14,71 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverWorldSwitchMenuTests
 {
+    [Theory]
+    [InlineData(MenuPresentation.Vector)]
+    [InlineData(MenuPresentation.Classic)]
+    public void TitleAndDebugRoomOpenTheSameEditorButOnlyLivePlayNeedsSavePermission(MenuPresentation presentation)
+    {
+        MenuData data = new();
+        data.SupportedActions.UnionWith(["new-game-crossworld", "new-game-start"]);
+        int opened = 0;
+        bool playing = false;
+        MenuController menu = new(() => data, _ => Assert.Fail("Unexpected gameplay action")) { Presentation = presentation };
+        menu.ConnectWorldSwitch(() => playing ? null : "No active session", () => opened++);
+        menu.Open("new-game-options");
+        menu.SelectEntry("new-game-options", "cross-world");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(1, opened);
+        Assert.Equal("new-game-options", menu.ScreenId);
+        playing = true;
+        menu.Open("debug-room", demo: true);
+        menu.SelectEntry("debug-room", "world-switch");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(2, opened);
+    }
+
+    [Fact]
+    public void FreshSevenLoadsBothOriginsAndRetainsEightNewGameRules()
+    {
+        LaunchOptions options = new();
+        Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
+        CharacterAppearanceMapping[] roles = CharacterMappingAssociations.Assign([], SessionGame.Ff7, 0, SessionGame.Ff8, 0);
+        roles = CharacterMappingAssociations.Assign(roles, SessionGame.Ff7, 1, SessionGame.Ff9, 1);
+        GameplayPreferences preferences = new() { SharedMagicStock = true, AtbMode = BattleAtbMode.TurnBased };
+        CombinedSessionSave target = CrossWorldSession.Prepare(new() { ActiveGame = SessionGame.Ff8 }, SessionGame.Ff7, roles, options, preferences: preferences);
+        PreparedCrossover prepared = Program.PrepareCombined(options, target);
+        Assert.True(prepared.Ff8.GameplayPreferences.SharedMagicStock);
+        Assert.Equal(BattleAtbMode.TurnBased, prepared.Ff8.GameplayPreferences.AtbMode);
+        Ff7Installation installation = Ff7Installation.Discover(options.Ff7GameDirectory!);
+        Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using GameResourceHost host = GameResourceHost.OpenForPlayerLoad(options);
+        using Ff7Scene scene = new(device.Device, installation, "", new(native.FieldNearPlane, native.FieldFarPlane), null, target, audioEnabled: false, isolatedSettingsDirectory: TestResources.ArtifactDirectory, appearanceOptions: options);
+        scene.Ff9GameDirectory = options.Ff9GameDirectory;
+        scene.UseSharedOriginGameplayResources(host);
+        scene.PrepareMappedAppearance(options.GameDirectory, host);
+        scene.ConfigureCharacterIdentity(options.GameDirectory);
+        scene.ConfigureSharedDialogueDefaults(batch, options.GameDirectory, TestResources.ArtifactDirectory);
+        scene.Continue(target);
+        Assert.NotNull(scene.Session);
+        scene.Update(new GameTime(), default);
+        Assert.Null(scene.Error);
+        CombinedSessionSave captured = scene.Capture();
+        Assert.Equal(roles, captured.Mappings);
+        Assert.Equal(target.Ff9Payload, captured.Ff9Payload);
+        Assert.True(CrossoverSaveAdapter.ReadFf8(captured).Progression!.Rules.Preferences.SharedMagicStock);
+        CombinedSessionSave? requested = null;
+        scene.WorldSwitchRequested += value => requested = value;
+        scene.Update(new GameTime(), new KeyboardState(Keys.F2));
+        MenuController menu = Assert.IsType<MenuController>(scene.ActiveDebugRoom);
+        menu.SelectEntry("debug-room", "world-switch");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.NotNull(requested);
+        Assert.Equal(roles, requested.Mappings);
+        Assert.Equal(captured.Ff9Payload, requested.Ff9Payload);
+    }
+
     [Fact]
     public void OneEditorAcceptsMixedOriginsAndPreservesThemWhileInspectingAnotherWorld()
     {

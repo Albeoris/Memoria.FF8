@@ -1,6 +1,5 @@
 using System.Globalization;
 using Memoria.FF7.Runtime;
-using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using Memoria.FF9.Runtime;
 
@@ -17,11 +16,22 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         bool autoPlay = headless;
         bool title = false;
         bool newGame = false;
+        bool continueQuickSave = false;
         long steps = long.MaxValue;
         LaunchOptions options = new();
         for (int i = 0; i < args.Length; i++)
         {
             string key = args[i];
+            if (key == "--achievements-local-only")
+            {
+                options = options with { AchievementsLocalOnly = true };
+                continue;
+            }
+            if (!headless && key == "--continue")
+            {
+                continueQuickSave = true;
+                continue;
+            }
             if (!headless && key == "--auto-play")
             {
                 autoPlay = true;
@@ -90,9 +100,19 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         {
             throw new ArgumentException("Select the FFIX installation with --game-dir or MEMORIA_FF9_GAME_DIR.");
         }
-        if (resume != null && string.Equals(resume, output, StringComparison.OrdinalIgnoreCase))
+        if (continueQuickSave && resume != null)
         {
-            throw new ArgumentException("Choose a separate output file to preserve the input save.");
+            throw new ArgumentException("Choose either --continue or --resume.");
+        }
+        options = options with { Ff9GameDirectory = Path.GetFullPath(root), Ff9Language = language, Ff9ResumePath = resume, Ff9SavePath = output ?? options.Ff9SavePath };
+        if (!headless || output != null)
+        {
+            ValidateSavePath(options);
+        }
+        if (continueQuickSave)
+        {
+            // Continue reopens the writable quick slot, just like the title-screen action.
+            resume = options.Ff9SavePath;
         }
 
         if (title && (newGame || resume != null || autoPlay) || newGame && resume != null)
@@ -101,13 +121,26 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         }
         bool interactive = !autoPlay && options.CaptureFramePath == null && options.ExitAfterFrames == null && options.ExitAfterSeconds == null;
         bool showTitle = title || interactive && !newGame && resume == null;
-        options = options with { Ff9GameDirectory = Path.GetFullPath(root), Ff9Language = language };
         return new Ff9Command(root, language, resume, output, autoPlay, showTitle, steps, options);
+    }
+
+    private static void ValidateSavePath(LaunchOptions options)
+    {
+        if (options.Ff9ResumePath is string source && string.Equals(Path.GetFullPath(source), Path.GetFullPath(options.Ff9SavePath), StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Choose a separate --output file to preserve the input save.");
+        }
+    }
+
+    internal static Ff9GameStart CreateStart(LaunchOptions options)
+    {
+        ValidateSavePath(options);
+        return new Ff9GameStart(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), options.Ff9Language, options.Ff9SavePath);
     }
 
     internal static int PlayTransferred(LaunchOptions options, CombinedSessionSave envelope)
     {
-        using Ff9GameStart start = new(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), options.Ff9Language, ApplicationPaths.Current.Ff9QuickSave);
+        using Ff9GameStart start = CreateStart(options);
         Ff9Session session = start.RestoreCombined(envelope, false);
         using Ff9Game game = new(start, session, MediaToolsInstallation.ResolveDirectory(options.MediaToolsDirectory), false, options);
         game.Run();
@@ -118,7 +151,7 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
     {
         Ff9Command command = Parse(args, headless);
         GraphicsHostReadiness.RequireBackend(command.Options.RequestedGraphicsBackend);
-        using Ff9GameStart start = new(command.Root, command.Language, command.Output ?? ApplicationPaths.Current.Ff9QuickSave);
+        using Ff9GameStart start = headless ? new Ff9GameStart(command.Root, command.Language, command.Options.Ff9SavePath) : CreateStart(command.Options);
         if (headless)
         {
             Ff9Session session = start.Open(command.Resume, headless: true);

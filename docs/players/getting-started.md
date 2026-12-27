@@ -11,7 +11,7 @@ The release includes the .NET runtimes it needs. Remastered support is experimen
 
 ## Experimental FINAL FANTASY VII gameplay
 
-Switch to **FINAL FANTASY VII**, select your installed copy, then choose **Start FFVII debug**. You can play with FFVII alone. To switch worlds or load a save with FFVIII data, select your installation in the **FINAL FANTASY VIII** tab before launching FFVII. See [FFVII gameplay and setup](../developers/ff7-experiment.md) for the validated route and current limits.
+Switch to **FINAL FANTASY VII**, select your installed copy, then choose **Start FFVII debug**. You can play with FFVII alone. For [Cross-world play](../developers/cross-world.md), select the other installations in their own tabs before launching. See [FFVII gameplay and setup](../developers/ff7-experiment.md) for the validated route and current limits.
 
 ## Launcher language
 

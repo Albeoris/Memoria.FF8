@@ -1,3 +1,4 @@
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
@@ -14,6 +15,7 @@ internal sealed partial class RecreateGame
     private GameResourceHost? classicSaveStatsHost;
     private NativeStatDefinitions? classicSaveStats;
     private UiView? nativePartyWindowUi;
+    private CombinedSessionSave? partyWindowVisitors;
     private string? nativePartyWindowKey;
     private UiView? bottomNoticeWindowUi;
     private string? bottomNoticeWindowText;
@@ -132,10 +134,12 @@ internal sealed partial class RecreateGame
         {
             IReadOnlySet<int> visible = menu.TemporaryCombatParty!.Concat(menu.TemporaryReserveParty!).Where(row => row != 255).Select(row => (int)row).ToHashSet();
             string key = string.Join("|", WindowTextScale, uiPreferences.UiFontFamily, menu.Kind, menu.NativeEntrySelection, menu.Phase, menu.SelectedPartySlot, menu.LockedMask, partyMenuCandidate, string.Join(",", menu.TemporaryCombatParty!), string.Join(",", menu.TemporaryReserveParty!), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice, string.Join(";", visible.Select(row => session.State.CharacterVitals?.Records.ElementAtOrDefault(row)).Where(character => character is not null).Select(character => $"{character!.CharacterId}:{character.Experience}:{character.HitPoints}:{GameUi.LiveMenuData.CharacterName(session.State, character.CharacterId, events.Scene.Names, liveMenuCatalog)}")));
-            if (nativePartyWindowUi is null || nativePartyWindowKey != key)
+            if (nativePartyWindowUi is null || nativePartyWindowKey != key || !ReferenceEquals(partyWindowVisitors, crossover))
             {
                 GameUi.MenuData data = GameUi.LiveMenuData.Build(session.State, events.Scene.Names, liveMenuCatalog, visible, menuRules: resourceHost?.GameplayPolicy.MenuRules);
+                world?.ProjectFieldVisitors(data, liveMenuCatalog);
                 nativePartyWindowUi = GameUi.PartySelectionView.Build(menu, data, partyMenuCandidate, keyboard.BindingPrompt(ControlAction.Cancel), WindowTextScale, LocalizeUiText);
+                partyWindowVisitors = crossover;
                 nativePartyWindowKey = key;
             }
             DrawWindowView(nativePartyWindowUi, bounds);

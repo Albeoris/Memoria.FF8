@@ -624,6 +624,11 @@ public sealed partial class Ff7BattleSession
         return command;
     }
 
+    internal static int PlayerAttackAnimation(Ff7CharacterState? character, IReadOnlyList<KernelSection> kernel)
+    {
+        return character is { Id: 1 } ? 0x14 + (WeaponModelSelector(character, kernel) >> 4) : 0x14;
+    }
+
     private int Animation(Ff7BattleQueuedCommand command)
     {
         if (command.StatusCountdown)
@@ -637,7 +642,7 @@ public sealed partial class Ff7BattleSession
         }
         return command.CommandId switch
         {
-            (byte)Ff7BattleCommand.Attack => Actor(command.ActorSlot).Identity == 1 ? 0x14 + (WeaponModelSelector(command.ActorSlot) >> 4) : 0x14,
+            (byte)Ff7BattleCommand.Attack => PlayerAttackAnimation(command.ActorSlot < characters.Length ? characters[command.ActorSlot] : null, kernel),
             (byte)Ff7BattleCommand.SlashAll => 0x15,
             (byte)Ff7BattleCommand.DoubleCut => 0x16,
             (byte)Ff7BattleCommand.Flash => 0x1C,

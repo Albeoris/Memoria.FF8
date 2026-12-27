@@ -43,6 +43,15 @@ public sealed class CrossWorldSessionTests
     }
 
     [Fact]
+    public void CurrentEnvelopeRejectsDuplicateGuestsWithoutUpgradingAnUnknownVersion()
+    {
+        CombinedSessionSave one = new() { ActiveGame = SessionGame.Ff9, Ff9Payload = [9] };
+        CharacterAppearanceMapping first = CharacterMappingAssociations.Assign([], 0, 0).Single();
+        Assert.Throws<InvalidDataException>(() => RoundTrip(one with { Mappings = [first, first with { StoryCharacter = 1 }] }));
+        Assert.Throws<InvalidDataException>(() => RoundTrip(one with { Version = 3 }));
+    }
+
+    [Fact]
     public void OneSourceIsPreservedAcrossRemappingAndReload()
     {
         CombinedSessionSave home = new() { ActiveGame = SessionGame.Ff9, Ff9Payload = [9] };
@@ -112,6 +121,59 @@ public sealed class CrossWorldSessionTests
     }
 
     [Fact]
+    public void CrossWorldPickerCannotRemapAnOngoingBattleInsideAnEnvelope()
+    {
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(temp.FullName, "battle.ffsave");
+            byte[] header = """{"Version":2,"Language":"US"}"""u8.ToArray();
+            CombinedSessionCodec.Save(path, new() { ActiveGame = SessionGame.Ff9, Ff9Payload = header });
+            Assert.Throws<InvalidOperationException>(() => CrossWorldSession.ReadSource(path, new()));
+            Assert.Equal(header, CrossoverSaveAdapter.ReadEnvelope(path)!.Ff9Payload);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void MissingGuestInstallationKeepsTheOriginalTitleLanguageAndAllowsRetry()
+    {
+        LaunchOptions options = new();
+        Assert.SkipUnless(CrossWorldSession.Installed(options, SessionGame.Ff9), "Select an installed FFIX.");
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string path = Path.Combine(temp.FullName, "party.ffsave");
+            using Ff9GameStart original = new(options.Ff9GameDirectory!, "US", path);
+            CharacterAppearanceMapping[] roles = CharacterMappingAssociations.Assign([], SessionGame.Ff9, 0, SessionGame.Ff7, 0);
+            CombinedSessionSave save = new() { ActiveGame = SessionGame.Ff9, Mappings = roles, Ff7 = CrossoverSaveAdapterTests.Ff7Fixture(), Ff9Payload = original.Open(null, true).Capture() };
+            CombinedSessionCodec.Save(path, save);
+            using Ff9GameStart start = new(options.Ff9GameDirectory!, "FR", path);
+            var prior = start.Resources;
+            start.PrepareGuests = (_, envelope) =>
+            {
+                using CrossoverAppearance? appearance = CrossoverAppearance.Create(envelope, options with { Ff7GameDirectory = null });
+            };
+            Assert.Null(start.UpdateTitle(new() { MenuVertical = 1, Confirm = true }));
+            Assert.NotNull(start.Notice);
+            Assert.Null(start.Envelope);
+            Assert.Same(prior, start.Resources);
+            Assert.Equal("FR", start.Resources.Language);
+            start.PrepareGuests = null;
+            Assert.NotNull(start.UpdateTitle(new() { Confirm = true }));
+            Assert.Equal("US", start.Resources.Language);
+            Assert.NotNull(start.Envelope);
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    [Fact]
     public void InstalledThreeWorldSaveResumesEachNativeOwner()
     {
         LaunchOptions options = new();
@@ -140,7 +202,10 @@ public sealed class CrossWorldSessionTests
             Assert.Equal("start0", loaded.Ff8.FieldName);
             Assert.NotNull(loaded.Ff8.CharacterVitals);
             GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(eighth);
-            eighth = CrossoverSaveAdapter.WithFf8(eighth, document with { Economy = document.Economy with { Gil = 591 } });
+            NativeCharacterVitals before = loaded.Ff8.CharacterVitals!;
+            Assert.False(before.IsGuardianAvailable(2));
+            NativeCharacterVitals acquired = before.AcquireGuardianForce(2);
+            eighth = CrossoverSaveAdapter.WithFf8(eighth, document with { Characters = GameplaySaveCharacters.Capture(acquired), Economy = document.Economy with { Gil = 591 } });
             CombinedSessionSave seventh = CrossWorldSession.Prepare(RoundTrip(eighth), SessionGame.Ff7, roles, options);
             Assert.Equal(591u, Program.PrepareCombined(options, seventh).Ff8.Economy!.Gil);
             Assert.Equal(original.Ff7!.Vm.Tick, seventh.Ff7!.Vm.Tick);
@@ -151,6 +216,8 @@ public sealed class CrossWorldSessionTests
             resumed.Tick(default);
             Assert.True(resumed.Progress.Ticks > ninth.Progress.Ticks);
             Assert.Equal(591u, CrossoverSaveAdapter.ReadFf8(returned).Economy.Gil);
+            Assert.True(CrossoverSaveAdapter.ReadFf8(returned).RestoreCharacterVitals(before).IsGuardianAvailable(2));
+            Assert.False(CrossoverSaveAdapter.ReadFf8(original).RestoreCharacterVitals(before).IsGuardianAvailable(2));
         }
         finally
         {

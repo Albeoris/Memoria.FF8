@@ -413,6 +413,10 @@ public static partial class MenuCatalog
 
         bool CanTarget(MenuCharacter character)
         {
+            if (kind == "item-use" && character.IsVisitor && c.Item?.SupportsVisitorRecovery != true)
+            {
+                return false;
+            }
             if (kind == "junction-exchange")
             {
                 return character.Id != c.ExchangeId && (c.IsDemo || c.Data.SupportedActions.Contains(kind));

@@ -556,7 +556,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         Assert.Equal(startingVitals.Experience + (uint)converted, settledVitals.Experience);
         Assert.Equal(converted % 1, committed.GuestExperienceRemainders![characterId], 12);
         Assert.Equal(committed.GuestExperienceRemainders, scene.Capture().GuestExperienceRemainders);
-        CombinedSessionSave retained = scene.RetainDormantWorld(new() { ActiveGame = SessionGame.Ff7, Ff7 = committed.Ff7 });
+        CombinedSessionSave retained = scene.CaptureWorldState();
         Assert.Equal(committed.GuestExperienceRemainders, retained.GuestExperienceRemainders);
         if (withGuardian)
         {

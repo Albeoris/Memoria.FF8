@@ -63,6 +63,7 @@ internal sealed class Ff9Game : GamePresentationHost
             feedback = new ControllerFeedback(controller.SetVibration);
         }
         start.OpenCrossWorld += OpenCrossWorld;
+        start.PrepareGuests = PrepareGuests;
         scene = CreateScene(start.Resources);
         if (session != null)
         {
@@ -141,7 +142,15 @@ internal sealed class Ff9Game : GamePresentationHost
         }
         catch (Exception failure) when (WorldProcessHandoff.Current == null && transfer is { Committed: false } && failure is IOException or InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
-            scene.Notice("World transfer failed. " + failure.Message);
+            string message = "World transfer failed. " + failure.Message;
+            if (session == null)
+            {
+                start.ShowNotice(message);
+            }
+            else
+            {
+                scene.Notice(message);
+            }
         }
         transfer.Dispose();
         transfer = null;
@@ -155,13 +164,30 @@ internal sealed class Ff9Game : GamePresentationHost
         return GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
     }
 
+    private void PrepareGuests(Ff9Session candidate, CombinedSessionSave envelope)
+    {
+        CrossoverAppearance? prepared = CrossoverAppearance.Create(envelope, options);
+        try
+        {
+            guests = CrossoverFf9Host.Attach(candidate, envelope, options, prepared);
+            appearance = prepared;
+        }
+        catch
+        {
+            prepared?.Dispose();
+            throw;
+        }
+    }
+
     private void AttachSession(Ff9Session session)
     {
         this.session = session;
         if (start.Envelope is { } envelope)
         {
-            appearance = CrossoverAppearance.Create(envelope, options);
-            guests = CrossoverFf9Host.Attach(session, envelope, options, appearance);
+            if (guests == null)
+            {
+                PrepareGuests(session, envelope);
+            }
             scene.SetCrossoverAppearance(appearance);
             scene.GuestName = session.CharacterName;
         }
@@ -459,6 +485,7 @@ internal sealed class Ff9Game : GamePresentationHost
         feedback?.Stop();
         controller?.Dispose();
         start.OpenCrossWorld -= OpenCrossWorld;
+        start.PrepareGuests = null;
         crossWorld?.Dispose();
         transfer?.Dispose();
         scene?.Dispose();

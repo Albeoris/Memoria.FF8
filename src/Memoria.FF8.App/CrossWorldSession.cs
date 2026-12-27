@@ -48,7 +48,7 @@ internal static class CrossWorldSession
         return result with { ActiveGame = current.ActiveGame, ImportedSource = true };
     }
 
-    internal static CombinedSessionSave Prepare(CombinedSessionSave current, SessionGame destination, CharacterAppearanceMapping[] mappings, LaunchOptions options, bool fullCombat = true)
+    internal static CombinedSessionSave Prepare(CombinedSessionSave current, SessionGame destination, CharacterAppearanceMapping[] mappings, LaunchOptions options, bool fullCombat = true, GameplayPreferences? preferences = null)
     {
         CharacterMappingAssociations.Validate(mappings);
         WorldRoster.Validate(mappings);
@@ -61,7 +61,7 @@ internal static class CrossWorldSession
             }
             if (!next.HasWorld(game))
             {
-                next = CreateWorld(next, options, game, fullCombat);
+                next = CreateWorld(next, options, game, fullCombat, preferences);
             }
         }
         if (destination == SessionGame.Ff7)
@@ -77,7 +77,7 @@ internal static class CrossWorldSession
         });
     }
 
-    private static CombinedSessionSave CreateWorld(CombinedSessionSave current, LaunchOptions options, SessionGame game, bool fullCombat)
+    private static CombinedSessionSave CreateWorld(CombinedSessionSave current, LaunchOptions options, SessionGame game, bool fullCombat, GameplayPreferences? preferences)
     {
         switch (game)
         {
@@ -89,10 +89,14 @@ internal static class CrossWorldSession
                     return current with { Ff7 = session.Capture() };
                 }
             case SessionGame.Ff8:
-                using (GameResourceHost host = GameResourceHost.OpenForPlayerLoad(options))
+                using (GameResourceHost host = GameResourceHost.OpenForPlayerLoad(options, preferences?.Difficulty))
                 {
                     GameSession session = host.CreateColdSession();
-                    session.StartNewGame();
+                    session.StartNewGame(session.State.NativeBattleMemory);
+                    if (preferences != null)
+                    {
+                        session.SetGameplayPreferences(preferences);
+                    }
                     using GameWorld world = new(session, options.GameDirectory, resources: host.Resources, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
                     // A first visit starts the native entry script. No script is advanced to obtain a roster.
                     GameplaySaveResumeDescriptor start = new(1, GameplaySaveResumeKind.NewGame, session.State.FieldId, null, null, null);
@@ -123,6 +127,16 @@ internal static class CrossWorldSession
         using FileStream stream = File.OpenRead(path);
         if (CrossoverSaveAdapter.ReadEnvelope(stream) is { } combined)
         {
+            CharacterMappingAssociations.Validate(combined.Mappings);
+            if (combined.Ff9Payload is { } ninth)
+            {
+                using MemoryStream data = new(ninth, writable: false);
+                Ff9Session.ReadSaveLanguage(data, allowBattle: false);
+            }
+            if (combined.Ff7 is { Battle: not null } or { Process.GlobalCommand: Ff7GlobalCommand.Battle })
+            {
+                throw new InvalidOperationException("Choose a save outside battle.");
+            }
             return combined;
         }
         if (GameplaySaveCodec.HasSignature(stream))
@@ -144,7 +158,7 @@ internal static class CrossWorldSession
         if (bytes.AsSpan().TrimStart((byte)' ') is [(byte)'{', ..])
         {
             using MemoryStream data = new(bytes, writable: false);
-            string language = Ff9Session.ReadSaveLanguage(data);
+            string language = Ff9Session.ReadSaveLanguage(data, allowBattle: false);
             using Ff9Resources resources = new(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), language);
             Ff9Session session = Ff9Session.Restore(resources, bytes);
             if (session.Battle is not null)
@@ -155,8 +169,9 @@ internal static class CrossWorldSession
         }
         using GameResourceHost host = GameResourceHost.OpenForPlayerLoad(options);
         using GameAssets assets = new(options.GameDirectory, resources: host.Resources, modelOverrides: host);
-        GameSession original = new(NativePcSaveConverter.Import(bytes, assets, null));
-        using GameWorld world = new(original, options.GameDirectory, resources: host.Resources, validateWorldPresentation: false, resolveGameFile: host.ResolveGameFile, sharedAssets: assets, readSceneMods: () => host.SceneMods, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
+        GameSession original = OriginalPlayerSaveLoader.Import(bytes, assets);
+        using MovieClock clock = new(original, options.GameDirectory, options.MediaToolsDirectory, host.ResolveGameFile);
+        using GameWorld world = new(original, options.GameDirectory, clock, resources: host.Resources, resolveGameFile: host.ResolveGameFile, sharedAssets: assets, readSceneMods: () => host.SceneMods, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
         world.EnsureField();
         return CrossoverSaveAdapter.WithFf8(new(), world.CaptureGameplaySave());
     }

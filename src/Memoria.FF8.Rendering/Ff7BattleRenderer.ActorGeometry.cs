@@ -41,6 +41,25 @@ public sealed partial class Ff7BattleRenderer
         return CaptureActorPoseGeometry(actor).Materialize();
     }
 
+    internal Ff7BattleActorVisual[] ReadActionPoses(Ff7BattleActorVisual actor, int action)
+    {
+        BattleActionBank bank = BattleActionBank.Read(Read(archive, actor.ModelPrefix + "ab"));
+        BattleActionSequence sequence = BattleActionSequence.Read(bank, LoadActor(actor.ModelPrefix).Data, action);
+        BattleActionPoseState pose = new();
+        HashSet<BattleActionPoseState> visited = [];
+        List<Ff7BattleActorVisual> frames = [];
+        while (!pose.Completed && visited.Add(pose))
+        {
+            // Only project the body and weapon poses. The host already owns movement and contact timing.
+            pose = sequence.Advance(pose, effectReady: true).State;
+            if (!pose.Completed && pose.ClipIndex >= 0)
+            {
+                frames.Add(actor with { ClipIndex = pose.ClipIndex, ClipFrame = pose.ClipFrame });
+            }
+        }
+        return frames.Count > 0 ? frames.ToArray() : throw new InvalidDataException($"The FFVII action {action} has no body clip.");
+    }
+
     public Ff7BattleActorGeometry CaptureActorPoseGeometry(Ff7BattleActorVisual actor)
     {
         List<ActorPartPose> parts = [];

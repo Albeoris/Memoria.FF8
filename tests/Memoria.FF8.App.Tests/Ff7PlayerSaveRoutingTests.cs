@@ -90,7 +90,7 @@ public sealed class Ff7PlayerSaveRoutingTests
     }
 
     [Fact]
-    public void Native_load_keeps_dormant_world_and_identity_without_carrying_old_battle_state()
+    public void Capture_keeps_the_current_dormant_world_and_identity()
     {
         CombinedSessionSave current = new()
         {
@@ -101,8 +101,7 @@ public sealed class Ff7PlayerSaveRoutingTests
             Mappings = [new(SessionGame.Ff7, 0, SessionGame.Ff8, 0, "test")]
         };
         Ff7Scene scene = CreateTitle(current);
-        CombinedSessionSave incoming = new() { ActiveGame = SessionGame.Ff7 };
-        CombinedSessionSave retained = scene.RetainDormantWorld(incoming);
+        CombinedSessionSave retained = scene.CaptureWorldState();
         Assert.Equal(SessionGame.Ff7, retained.ActiveGame);
         Assert.Equal(current.Ff8Payload, retained.Ff8Payload);
         Assert.NotSame(current.Ff8Payload, retained.Ff8Payload);
@@ -111,12 +110,12 @@ public sealed class Ff7PlayerSaveRoutingTests
         Assert.Same(current.CharacterNameOverrides, retained.CharacterNameOverrides);
         Assert.Null(retained.MixedCombat);
         Assert.Null(retained.GuestBattleSettlements);
-        CombinedSessionSave combined = incoming with { Ff8Payload = [4], Ff8PayloadFormat = "other" };
-        Assert.Same(combined, scene.RetainDormantWorld(combined));
+        retained.Ff8Payload![0] = 4;
+        Assert.Equal(1, scene.CaptureWorldState().Ff8Payload![0]);
     }
 
     [Fact]
-    public void Native_slot_load_preserves_live_guest_edits_and_shared_settings_without_a_recent_save()
+    public void Capture_preserves_live_guest_edits_and_shared_settings_without_a_recent_save()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(root), "Select installed original FFVIII resources.");
@@ -136,8 +135,7 @@ public sealed class Ff7PlayerSaveRoutingTests
         owner.Commit(owner.Revision, document with { Economy = document.Economy with { Gil = 124 } });
         Set(scene, "envelope", stale with { CharacterNameOverrides = new() { [0] = "Leon" }, TurnBasedBattle = true, EnemyIntegration = new() { EnteredFromFf8 = true } });
 
-        CombinedSessionSave standalone = new() { ActiveGame = SessionGame.Ff7 };
-        CombinedSessionSave retained = scene.RetainDormantWorld(standalone);
+        CombinedSessionSave retained = scene.CaptureWorldState();
         GameplaySaveComponentDocument restored = CrossoverSaveAdapter.ReadFf8ForResume(retained);
         Assert.Equal(originalHp - 1, restored.Characters.Records[0].HitPoints.Minimum);
         Assert.Equal(124u, restored.Economy.Gil);
@@ -147,7 +145,7 @@ public sealed class Ff7PlayerSaveRoutingTests
         Assert.Null(retained.MixedCombat);
         Assert.Null(retained.MixedBattlePayload);
         Assert.Null(retained.GuestBattleSettlements);
-        Assert.Same(stale, scene.RetainDormantWorld(stale));
+        Assert.Equal(originalHp, CrossoverSaveAdapter.ReadFf8(stale).Characters.Records[0].HitPoints.Minimum);
     }
 
     [Fact]

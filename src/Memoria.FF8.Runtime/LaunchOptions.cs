@@ -16,6 +16,8 @@ public sealed record LaunchOptions
     }
     public string? Ff9GameDirectory { get; init; } = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
     public string? Ff9Language { get; init; }
+    public string? Ff9ResumePath { get; init; }
+    public string Ff9SavePath { get; init; } = ApplicationPaths.Current.Ff9QuickSave;
     public string? Ff7GameDirectory { get; init; } = ConfiguredFf7GameDirectory;
     public string? Ff7ResourceLanguage { get; init; }
     public bool Ff7Debug { get; init; }

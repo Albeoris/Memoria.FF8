@@ -215,6 +215,31 @@ public sealed class WorldProcessHandoffTests
     }
 
     [Fact]
+    public void ReturningToFf9KeepsTheOriginalOutputAndProtectsTheResumeFile()
+    {
+        Ff9Command command = Ff9Command.Parse(["--game-dir", ".", "--resume", "source.ffsave", "--output", "next.ffsave", "--achievements-local-only"], false);
+        CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7, Ff7 = CrossoverSaveAdapterTests.Ff7Fixture(), Ff9Payload = [9] };
+        LaunchOptions seventh = Prepare(command.Options, saved);
+        LaunchOptions returned = Prepare(seventh, saved with { ActiveGame = SessionGame.Ff9 });
+        Assert.True(returned.AchievementsLocalOnly);
+        Assert.Equal(Path.GetFullPath("source.ffsave"), returned.Ff9ResumePath);
+        using Ff9GameStart start = Ff9Command.CreateStart(returned);
+        Assert.Equal(Path.GetFullPath("next.ffsave"), start.SavePath);
+        Assert.Throws<ArgumentException>(() => Ff9Command.CreateStart(returned with { Ff9SavePath = Path.GetFullPath("source.ffsave") }));
+
+        static LaunchOptions Prepare(LaunchOptions options, CombinedSessionSave target)
+        {
+            LaunchOptions? next = null;
+            Assert.Throws<OperationCanceledException>(() => WorldProcessHandoff.Start(options, target, WindowState(), process =>
+            {
+                next = WorldProcessHandoff.ReadLaunchSpecification(process.ArgumentList[^1]).Options;
+                throw new OperationCanceledException();
+            }));
+            return Assert.IsType<LaunchOptions>(next);
+        }
+    }
+
+    [Fact]
     public void Launch_specification_roundtrip_preserves_options_defaults_and_window_placement()
     {
         LaunchOptions options = new()

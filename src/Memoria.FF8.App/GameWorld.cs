@@ -823,6 +823,12 @@ internal sealed partial class GameWorld : IDisposable
         {
             return new PlayerActionResult(false, NextTrigger, 0, insufficientStock) { PresentMenuRejection = true };
         }
+        using VisitorRecovery? visitors = BeginVisitorRecovery(action);
+        if (visitors is not null && action.Kind == PlayerActionKind.UseFieldItem && action.Quantity is int target &&
+            FieldItemCatalog.FieldItem(action.Value) is { SupportsRecovery: false } item && (item.SupportsBlueMagicUse || item.SupportsCharacterUse) && visitors.Read(target) is not null)
+        {
+            return new PlayerActionResult(false, NextTrigger, 0, "This item requires an FFVIII character.") { PresentMenuRejection = true };
+        }
         int acquiredBeforeItem = action.Kind == PlayerActionKind.UseFieldItem ? AcquiredGuardianForceMask() : 0;
         if (action.Kind is PlayerActionKind.TriadSelectCard or PlayerActionKind.TriadPlaceCard or PlayerActionKind.TriadAutoMove or PlayerActionKind.TriadTradeCard || Events.PendingTripleTriad is not null && action.Kind is PlayerActionKind.Confirm or PlayerActionKind.Cancel or PlayerActionKind.Wait)
         {
@@ -840,9 +846,11 @@ internal sealed partial class GameWorld : IDisposable
             {
                 QueueItemGuardianForceNames(action.Value, acquiredBeforeItem);
             }
+            visitors?.Commit(worldResult);
             return worldResult;
         }
         PlayerActionResult result = Events.Apply(action);
+        visitors?.Commit(result);
         if (result.Accepted && action.Kind == PlayerActionKind.UseFieldItem)
         {
             QueueItemGuardianForceNames(action.Value, acquiredBeforeItem);

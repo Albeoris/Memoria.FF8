@@ -211,6 +211,7 @@ internal sealed partial class RecreateGame
                 menuState = menuState with { GameplayPreferences = menuState.GameplayPreferences with { BattleAllyCount = currentWorld.ConfiguredBattleAllyCount } };
             }
             data = LiveMenuData.Build(menuState, events?.Scene.Names, liveMenuCatalog!, placeId: events?.Scene.PlaceId, menuRules: resourceHost?.GameplayPolicy.MenuRules);
+            world?.ProjectFieldVisitors(data, liveMenuCatalog);
             if (CanEditRenzokukenOptions)
             {
                 data.SupportedActions.Add("limit-setting");
@@ -574,11 +575,6 @@ internal sealed partial class RecreateGame
             session.SelectAngeloLearning(index);
             return;
         }
-        if (action.Kind == "new-game-crossworld")
-        {
-            OpenCrossoverSetup();
-            return;
-        }
         if (action.Kind == "new-game-start")
         {
             if (newGamePlusDraft is not null)
@@ -614,6 +610,7 @@ internal sealed partial class RecreateGame
             PlayerAction magicAction = NativeMagicMenuProjection.PlayerAction(action);
             (int Source, int Spell, int Target)? magicUse = action.Kind == "magic-use" ? NativeMagicMenuInput.Validate(magicAction) : null;
             NativeCharacterVital? targetBefore = magicUse is { } selection ? session.State.CharacterVitals!.Records[selection.Target] : null;
+            var beforeCast = crossover;
             PlayerActionResult result = world!.Apply(magicAction);
             if (!result.Accepted)
             {
@@ -622,7 +619,7 @@ internal sealed partial class RecreateGame
             if (magicUse is { } use)
             {
                 NativeCharacterVital targetAfter = session.State.CharacterVitals!.Records[use.Target];
-                bool changed = targetBefore!.HitPoints != targetAfter.HitPoints || targetBefore.Status != targetAfter.Status;
+                bool changed = !ReferenceEquals(beforeCast, crossover) || targetBefore!.HitPoints != targetAfter.HitPoints || targetBefore.Status != targetAfter.Status;
                 gameMenus!.SetActionSound(liveMenuCatalog!.FieldMagicUseSound(use.Spell, changed));
             }
             fieldSeconds = 0;

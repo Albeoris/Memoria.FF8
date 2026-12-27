@@ -17,7 +17,7 @@ public static class NativeMagicMenuInput
         return (source, spell, target);
     }
 
-    public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, BattleNativePlayerStatRules? sourceRules = null, NativeWorldControlState? controls = null, Func<int, BattleNativePlayerStatRules>? readRules = null, NativeInputConfiguration? input = null, Func<int, NativeCommandSeal, bool>? isFieldMagic = null)
+    public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, BattleNativePlayerStatRules? sourceRules = null, NativeWorldControlState? controls = null, Func<int, BattleNativePlayerStatRules>? readRules = null, NativeInputConfiguration? input = null, Func<int, NativeCommandSeal, bool>? isFieldMagic = null, IFieldRecoveryTargets? otherTargets = null)
     {
         var selection = Validate(action);
         if (action.Kind == PlayerActionKind.UseFieldMagic && (NativeFieldMenuSeals.Blocks(action.Kind, input) || isFieldMagic?.Invoke(selection.Spell, input?.CommandSeals ?? NativeCommandSeal.None) == false))
@@ -27,7 +27,12 @@ public static class NativeMagicMenuInput
         int source = selection.Source;
         if (action.Kind == PlayerActionKind.UseFieldMagic && vitals.MagicSystem.SharedMagicStock)
         {
-            source = vitals.ResolveFieldMagicCaster(source, selection.Spell, readRules ?? (_ => sourceRules ?? throw new NotSupportedException("Shared field casting requires current actor statistics.")), controls) ?? throw new InvalidOperationException("No eligible field caster can use this shared spell.");
+            int? caster = vitals.ResolveFieldMagicCaster(source, selection.Spell, readRules ?? (_ => sourceRules ?? throw new NotSupportedException("Shared field casting requires current actor statistics.")), controls, otherTargets);
+            if (caster is null && otherTargets is not null)
+            {
+                return vitals;
+            }
+            source = caster ?? throw new InvalidOperationException("No eligible field caster can use this shared spell.");
             if (readRules is not null)
             {
                 sourceRules = readRules(source);
@@ -46,7 +51,11 @@ public static class NativeMagicMenuInput
         {
             return vitals;
         }
-        return vitals.CastFieldMagic(source, selection.Spell, selection.Target, rules, out _);
+        if (otherTargets?.Read(source) is not null)
+        {
+            return vitals;
+        }
+        return vitals.CastFieldMagic(source, selection.Spell, selection.Target, rules, out _, otherTargets);
     }
 }
 
@@ -65,7 +74,7 @@ public sealed partial class EventEngine
         }
         NativeCharacterVitals source = services.CharacterVitals ?? throw new NotSupportedException("Magic input requires authentic saved characters.");
         BattleNativePlayerStatRules? rules = action.Kind == PlayerActionKind.UseFieldMagic ? ReadFieldMagicStatRules?.Invoke(source, NativeMagicMenuInput.Validate(action).Source) : null;
-        NativeCharacterVitals next = NativeMagicMenuInput.Apply(source, action, rules, services.WorldControls, ReadFieldMagicStatRules is null ? null : row => ReadFieldMagicStatRules(source, row), services.InputConfiguration, IsFieldMagicAvailable);
+        NativeCharacterVitals next = NativeMagicMenuInput.Apply(source, action, rules, services.WorldControls, ReadFieldMagicStatRules is null ? null : row => ReadFieldMagicStatRules(source, row), services.InputConfiguration, IsFieldMagicAvailable, OtherRecoveryTargets);
         if (activeMenu)
         {
             PublishPartyMenuCallback(next, services.Economy!, services.ShotAvailability!, services.SalaryPresentation!.Advance(1), advanceVibration: true);

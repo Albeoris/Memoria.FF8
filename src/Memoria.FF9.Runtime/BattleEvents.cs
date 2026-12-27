@@ -13,10 +13,6 @@ public sealed partial class Ff9Battle
     {
         string text = Resources.Messages.TryGetValue(id, out string? value) ? value : throw new InvalidDataException($"Missing battle message {id}.");
         SetBattleText(text, priority, title);
-        if (!title && BattleMessage == text && _currentCommand is { Kind: BattleActionKind.EnemyCommand } command && Resources.Scene.Attacks[command.Ability].Program == 64)
-        {
-            ReadGemRequest(text);
-        }
     }
 
     private void ShowCommandTitle(Command command)

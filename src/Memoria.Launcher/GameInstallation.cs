@@ -179,7 +179,7 @@ internal static class GameInstallationSelection
         return result;
     }
 
-    internal static ProcessStartInfo CreateFf9StartInfo(string packageDirectory, Ff9Launch launch, string? mediaToolsDirectory, GraphicsBackend? graphicsBackend, bool redirectOutput = true, string? ff7GameDirectory = null, string? ff7ResourceLanguage = null, string? ff8GameDirectory = null, string? resourceLanguage = null)
+    internal static ProcessStartInfo CreateFf9StartInfo(string packageDirectory, Ff9Launch launch, string? mediaToolsDirectory, GraphicsBackend? graphicsBackend, bool redirectOutput = true, string? ff7GameDirectory = null, string? ff7ResourceLanguage = null, string? ff8GameDirectory = null, string? resourceLanguage = null, bool achievementsLocalOnly = false)
     {
         ProcessStartInfo result = CreateHostStartInfo(packageDirectory, null, redirectOutput);
         result.ArgumentList.Add("--ff9");
@@ -189,10 +189,22 @@ internal static class GameInstallationSelection
         result.ArgumentList.Add(launch.Language);
         AddWorld(result, "ff7", ff7GameDirectory, ff7ResourceLanguage);
         AddWorld(result, "ff8", ff8GameDirectory, resourceLanguage);
+        if (achievementsLocalOnly)
+        {
+            result.ArgumentList.Add("--achievements-local-only");
+        }
         if (launch.ResumePath is not null)
         {
-            result.ArgumentList.Add("--resume");
-            result.ArgumentList.Add(Path.GetFullPath(launch.ResumePath));
+            string path = Path.GetFullPath(launch.ResumePath);
+            if (LauncherCapabilities.PathComparer.Equals(path, ApplicationPaths.Current.Ff9QuickSave))
+            {
+                result.ArgumentList.Add("--continue");
+            }
+            else
+            {
+                result.ArgumentList.Add("--resume");
+                result.ArgumentList.Add(path);
+            }
         }
         AddPresentationArguments(result, mediaToolsDirectory, graphicsBackend);
         return result;

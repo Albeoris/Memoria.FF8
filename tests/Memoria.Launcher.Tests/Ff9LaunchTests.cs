@@ -74,6 +74,18 @@ public sealed class Ff9LaunchTests(LauncherHeadlessFixture fixture) : IDisposabl
     }
 
     [Fact]
+    public void LauncherContinueReopensTheWritableQuickSlotAndPassesLocalAchievementsToOtherWorlds()
+    {
+        Ff9Launch continuation = new(root, "UK", ApplicationPaths.Current.Ff9QuickSave);
+        ProcessStartInfo start = GameInstallationSelection.CreateFf9StartInfo(root, continuation, root, GraphicsBackend.Auto, achievementsLocalOnly: true);
+        Assert.Contains("--continue", start.ArgumentList);
+        Assert.DoesNotContain("--resume", start.ArgumentList);
+        Assert.Contains("--achievements-local-only", start.ArgumentList);
+        ProcessStartInfo normal = GameInstallationSelection.CreateFf9StartInfo(root, continuation, root, GraphicsBackend.Auto);
+        Assert.DoesNotContain("--achievements-local-only", normal.ArgumentList);
+    }
+
+    [Fact]
     public void InvalidQuickSaveDoesNotStartANewGame()
     {
         string save = Path.Combine(root, "quick.ffsave");

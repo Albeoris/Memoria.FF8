@@ -12,6 +12,7 @@ namespace Memoria.FF8;
 internal sealed partial class BattleScenePresentation
 {
     private readonly BattleAssets? assets;
+    private readonly byte? attackSequence;
     private readonly NativeBattleEffectTextureSource? recordingEffectTextures;
     private readonly Func<NativeBattlePcUiIconResources>? recordingIcons;
     private BattleRenderer.NativeModelTexturePublication? modelTexturePublication;
@@ -67,6 +68,10 @@ internal sealed partial class BattleScenePresentation
             throw new NotSupportedException("A battle scene requires its installed stage identity.");
         }
         this.assets = assets;
+        if (!definition.NativeCommandSequences.IsDefaultOrEmpty)
+        {
+            attackSequence = NativeBattleActionGraphics.ResolvePlayerSequence(1, 0, 0, definition.NativeCommandSequences);
+        }
         definitions = definition.Combatants.ToDictionary(actor => actor.Id);
         try
         {
@@ -196,7 +201,11 @@ internal sealed partial class BattleScenePresentation
             if (actorModels.TryGet(new BattlePartyActorModel(new(actor.Id)), out NativeBattleGraphicsModel? model) && model.GeometryWorldMatrix is { } world && model.GeometryBounds52 is { } bounds && bounds.Maximum.Y > bounds.Minimum.Y)
             {
                 bool fallen = session.Combatants.Any(combatant => combatant.Id == actor.Id && !combatant.IsAlive);
-                CrossoverActorMesh mesh = provider.Sample(actor.ModelId, fallen ? CrossoverMotion.Knockout : CrossoverMotion.Battle, prepared.Frame);
+                CrossoverMotion motion = fallen || model.Sequence == BattleLoadoutModelPreview.KnockoutSequence ? CrossoverMotion.Knockout
+                    : model.Sequence == BattleLoadoutModelPreview.HitSequence ? CrossoverMotion.Hit
+                    : attackSequence.HasValue && model.Sequence == attackSequence ? CrossoverMotion.Attack
+                    : CrossoverMotion.Battle;
+                CrossoverActorMesh mesh = provider.Sample(actor.ModelId, motion, motion == CrossoverMotion.Battle ? prepared.Frame : model.SequenceFrame);
                 mapped.Add(actor.Id, CrossoverBattleBody.Capture(mesh, world, bounds));
             }
         }

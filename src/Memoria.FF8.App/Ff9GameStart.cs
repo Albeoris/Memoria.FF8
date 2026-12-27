@@ -17,7 +17,13 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
     internal bool ContinueSelected => selection == 1;
     internal bool CrossWorldSelected => selection == 2;
     internal event Action? OpenCrossWorld;
+    internal Action<Ff9Session, CombinedSessionSave>? PrepareGuests { get; set; }
     internal string? Notice { get; private set; }
+
+    internal void ShowNotice(string message)
+    {
+        Notice = message;
+    }
 
     internal Ff9Session Open(string? resume, bool headless)
     {
@@ -64,7 +70,7 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         {
             Notice = "No quick save found.";
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or NotSupportedException)
+        catch (Exception error) when (GameInstallationCheck.IsInstallationError(error) || error is JsonException or InvalidOperationException)
         {
             Notice = "Could not load the quick save.";
         }
@@ -93,18 +99,33 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
     {
         envelope.Validate();
         byte[] payload = envelope.Ff9Payload ?? throw new InvalidDataException("This save has no FFIX continuation.");
-        Ff9Session restored = RestorePayload(payload, null, headless);
-        Envelope = envelope with { ActiveGame = SessionGame.Ff9 };
+        CombinedSessionSave selected = CrossoverSaveAdapter.SelectWorld(envelope, SessionGame.Ff9);
+        CharacterMappingAssociations.Validate(selected.MappingsFor(SessionGame.Ff9));
+        Ff9Session restored = RestorePayload(payload, null, headless, selected);
+        Envelope = selected;
         return restored;
     }
 
-    private Ff9Session RestorePayload(byte[] saved, string? requiredLanguage, bool headless)
+    private Ff9Session RestorePayload(byte[] saved, string? requiredLanguage, bool headless, CombinedSessionSave? envelope = null)
     {
         using MemoryStream stream = new(saved, writable: false);
         string savedLanguage = requiredLanguage ?? Ff9Session.ReadSaveLanguage(stream);
+        Ff9Session Prepare(Ff9Resources candidate)
+        {
+            Ff9Session restored = Ff9Session.Restore(candidate, saved, retainEffectGraphics: !headless);
+            if (envelope != null)
+            {
+                if (restored.Battle is { } battle && envelope.MappingsFor(SessionGame.Ff9).Any(mapping => battle.Units.Any(unit => unit.Member?.Slot == mapping.StoryCharacter)))
+                {
+                    throw new InvalidDataException("A native FFIX battle cannot be resumed with a different party.");
+                }
+                PrepareGuests?.Invoke(restored, envelope);
+            }
+            return restored;
+        }
         if (resources != null && resources.Language == savedLanguage)
         {
-            return Ff9Session.Restore(resources, saved, retainEffectGraphics: !headless);
+            return Prepare(resources);
         }
 
         // A title-screen Continue uses the save's event scripts, even when New Game uses another language.
@@ -112,7 +133,7 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         Ff9Session session;
         try
         {
-            session = Ff9Session.Restore(selected, saved, retainEffectGraphics: !headless);
+            session = Prepare(selected);
         }
         catch
         {

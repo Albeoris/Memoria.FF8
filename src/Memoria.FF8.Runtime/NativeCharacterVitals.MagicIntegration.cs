@@ -33,9 +33,9 @@ public sealed partial record NativeCharacterVitals
         return Definitions.CharacterMaximum(character.CharacterId, CharacterLevel(character), EffectiveGrowth(character).HitPointBonus, spell, quantity, character.Junction.Abilities, weapon);
     }
 
-    public int? ResolveFieldMagicCaster(int selectedRow, int spellId, Func<int, BattleNativePlayerStatRules> readRules, NativeWorldControlState? controls = null)
+    public int? ResolveFieldMagicCaster(int selectedRow, int spellId, Func<int, BattleNativePlayerStatRules> readRules, NativeWorldControlState? controls = null, IFieldRecoveryTargets? otherTargets = null)
     {
-        bool Eligible(int row) => IsMenuCharacterAvailable(row, controls);
+        bool Eligible(int row) => IsMenuCharacterAvailable(row, controls) && otherTargets?.Read(row) is null;
         if (!MagicSystem.SharedMagicStock)
         {
             return Eligible(selectedRow) && MagicJunctionPolicy.CanAccess(this, selectedRow, spellId) ? selectedRow : null;

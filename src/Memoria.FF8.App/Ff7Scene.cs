@@ -236,15 +236,20 @@ internal sealed partial class Ff7Scene : IDisposable
         return saved;
     }
 
+    internal CombinedSessionSave CaptureWorldState()
+    {
+        return suspendedGuests.Capture(envelope);
+    }
+
     internal CombinedSessionSave CaptureTransferState()
     {
-        return IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) ? suspendedGuests.Capture(envelope) : Capture();
+        return IsTitle && CrossoverSaveAdapter.HasSettledFf7GameOver(envelope) ? CaptureWorldState() : Capture();
     }
 
     private CombinedSessionSave CaptureNativeSession()
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("The FFVII title has no gameplay continuation to save.");
-        return suspendedGuests.Capture(envelope with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } });
+        return CaptureWorldState() with { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture() with { AudioPresentation = CaptureAudioPresentation() } };
     }
 
     private long sliderInputFrame;

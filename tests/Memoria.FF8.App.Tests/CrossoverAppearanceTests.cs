@@ -12,6 +12,64 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverAppearanceTests
 {
     [Fact]
+    public void AttackPoseBelongsToContactAndExcludesMovementAndOperandBytes()
+    {
+        NativeBattleGraphicsResource attack = new([1, 0, 4, 0, 7, 0xA0, 11, 0xB9, 0xAA, 0xA0, 12, 0xAA, 13, 0xA2]);
+        Assert.Equal(12, NativeBattleSequenceDependencies.ReadPlayerAttackPose(attack, 1));
+        NativeBattleGraphicsResource unknown = new([1, 0, 4, 0, 0xAA, 0xA2]);
+        Assert.Throws<NotSupportedException>(() => NativeBattleSequenceDependencies.ReadPlayerAttackPose(unknown, 1));
+        NativeBattleGraphicsResource ambiguous = new([1, 0, 4, 0, 7, 0xAA, 9, 0xAA, 0xA2]);
+        Assert.Throws<NotSupportedException>(() => NativeBattleSequenceDependencies.ReadPlayerAttackPose(ambiguous, 1));
+    }
+
+    [Fact]
+    public void InstalledSeventhPartyUsesItsOwnActionTablesForAttackHitAndKnockout()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFVII resources.");
+        Ff7Installation installation = Ff7Installation.Discover(path!);
+        using Ff7Session session = Ff7Session.NewGame(installation);
+        CombinedSessionSave saved = new()
+        {
+            ActiveGame = SessionGame.Ff9,
+            Ff7 = session.Capture(),
+            Mappings = Enumerable.Range(0, CrossoverCharacterCatalog.StoryNames.Length).Select(character => new CharacterAppearanceMapping(SessionGame.Ff9, character, SessionGame.Ff7, character, "guest")).ToArray()
+        };
+        using CrossoverAppearance? appearance = CrossoverAppearance.Create(saved, new LaunchOptions { Ff7GameDirectory = path });
+        Assert.NotNull(appearance);
+        foreach (CharacterAppearanceMapping mapping in saved.Mappings)
+        {
+            int slot = mapping.StoryCharacter;
+            CrossoverActorMesh idle = appearance.Sample(slot, CrossoverMotion.Battle, 0);
+            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout })
+            {
+                AssertDistinctPose(idle, appearance.Sample(slot, motion, 2));
+            }
+        }
+    }
+
+    [Fact]
+    public void InstalledEighthPartyUsesTheWeaponBankForEachStrikeAndTheNativeReactionAndDownSequences()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFVIII resources.");
+        using GameAssets game = new(path!);
+        using BattleAssets assets = new(path!);
+        byte attack = NativeBattleActionGraphics.ResolvePlayerSequence(1, 0, 0, game.ReadNativeBattleCommandSequences());
+        foreach (FieldHumanoidRigProfile profile in FieldHumanoidRigProfile.Profiles)
+        {
+            int character = (int)profile.Character;
+            int weapon = assets.WeaponDefinitions.First(item => item.CharacterId == character).Id;
+            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Attack, CrossoverMotion.Hit, CrossoverMotion.Knockout })
+            {
+                var poses = BattleLoadoutModelPreview.PrepareMotion(assets, character, 0, weapon, motion, attack);
+                Assert.NotEmpty(poses);
+                Assert.NotEmpty(CrossoverFf8BattleActorRenderer.CaptureActorGeometry(poses[^1]).GuestFaces);
+            }
+        }
+    }
+
+    [Fact]
     public void DormantMappingsAndTheExistingFieldRetargeterDoNotOpenAppearanceResources()
     {
         CombinedSessionSave saved = new()
@@ -100,12 +158,16 @@ public sealed class CrossoverAppearanceTests
         Assert.False(appearance.HasCharacter(1));
         foreach (int slot in new[] { 0, 2 })
         {
-            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Standing, CrossoverMotion.Walking, CrossoverMotion.Running, CrossoverMotion.Battle })
+            foreach (CrossoverMotion motion in new[] { CrossoverMotion.Standing, CrossoverMotion.Walking, CrossoverMotion.Running, CrossoverMotion.Battle, CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Attack })
             {
                 CrossoverActorMesh mesh = appearance.Sample(slot, motion, 1);
                 Assert.True(mesh.Height > 0);
                 Assert.NotEmpty(mesh.Parts);
                 Assert.All(mesh.Parts, part => Assert.Equal(part.Positions.Length, part.Uvs.Length));
+                if (motion is CrossoverMotion.Hit or CrossoverMotion.Knockout or CrossoverMotion.Attack)
+                {
+                    AssertDistinctPose(appearance.Sample(slot, CrossoverMotion.Battle, 0), appearance.Sample(slot, motion, 2));
+                }
             }
         }
     }
@@ -140,8 +202,23 @@ public sealed class CrossoverAppearanceTests
                 Assert.True(mesh.Height > 0);
                 Assert.Contains(mesh.Parts, part => part.Material.Texture is not null && part.Indices.Length >= 3);
                 Assert.All(mesh.Parts, part => Assert.Equal(part.Positions.Length, part.Uvs.Length));
+                if (battle)
+                {
+                    Vector3[] idle = mesh.Parts.SelectMany(part => part.Positions).ToArray();
+                    foreach (CrossoverMotion motion in new[] { CrossoverMotion.Hit, CrossoverMotion.Knockout, CrossoverMotion.Attack })
+                    {
+                        CrossoverActorMesh action = source.Sample(motion, 2);
+                        Assert.False(idle.SequenceEqual(action.Parts.SelectMany(part => part.Positions)));
+                    }
+                }
             }
         }
+    }
+
+    private static void AssertDistinctPose(CrossoverActorMesh idle, CrossoverActorMesh action)
+    {
+        Assert.Equal(idle.Height, action.Height);
+        Assert.False(idle.Parts.SelectMany(part => part.Positions).SequenceEqual(action.Parts.SelectMany(part => part.Positions)));
     }
 
     private sealed class Capture : ITriangleRenderer

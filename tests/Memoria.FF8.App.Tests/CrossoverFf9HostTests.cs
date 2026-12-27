@@ -56,11 +56,11 @@ public sealed class CrossoverFf9HostTests
         using Ff9Resources resources = new(ix!);
         using Ff7Session source = Ff7Session.NewGame(Ff7Installation.Discover(vii!));
         Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
-        NativeCharacterVitals initial = game.ReadNewGameCharacterVitals().DeepCopy();
+        NativeCharacterVitals initial = game.ReadNewGameCharacterVitals().AcquireGuardianForce(2);
         int row = initial.FindPhysicalRow(0);
         NativeCharacterVital original = initial.Records[row];
         int magic = initial.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
-        initial.Records[row] = original with { Junction = original.Junction with { Commands = (uint)magic } };
+        initial.Records[row] = original with { Junction = original.Junction with { Commands = (uint)magic, GuardianForces = 1u << 2 } };
         initial = initial.ChangeMagicStock(row, 1, 4, MagicOperationReason.ScriptReward, out _);
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(initial) };
         CombinedSessionSave envelope = CrossoverSaveAdapter.WithFf8(new()
@@ -68,7 +68,7 @@ public sealed class CrossoverFf9HostTests
             ActiveGame = SessionGame.Ff9,
             Ff7 = source.Capture(),
             Ff9Payload = session.Capture(),
-            Mappings = [new(SessionGame.Ff9, 0, SessionGame.Ff8, 0, "source"), new(SessionGame.Ff9, 1, SessionGame.Ff7, 0, "source")]
+            Mappings = [new(SessionGame.Ff9, 0, SessionGame.Ff8, 0, CharacterMappingAssociations.GuestProfile), new(SessionGame.Ff9, 1, SessionGame.Ff7, 0, CharacterMappingAssociations.GuestProfile)]
         }, document);
         LaunchOptions options = new() { GameDirectory = viii!, Ff7GameDirectory = vii, Ff9GameDirectory = ix };
         using CrossoverAppearance? appearance = CrossoverAppearance.Create(envelope, options);
@@ -121,6 +121,8 @@ public sealed class CrossoverFf9HostTests
         Assert.Empty(result.MagicSystem.Reservations);
         Assert.True(settled.Ff7.Progress.Characters[0].Experience > envelope.Ff7!.Progress.Characters[0].Experience);
         Assert.True(result.Records[row].Experience > original.Experience);
+        Assert.True(result.IsGuardianAvailable(2));
+        Assert.True(result.GuardianForces[2].Experience > initial.GuardianForces[2].Experience);
         using MemoryStream payload = new();
         CombinedSessionCodec.Write(payload, settled with { Ff9Payload = session.Capture() });
         payload.Position = 0;

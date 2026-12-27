@@ -86,7 +86,7 @@ internal sealed partial class RecreateGame
                 {
                     if (appearance == "Original")
                     {
-                        mappings = [];
+                        mappings = (outgoing?.Mappings ?? crossover?.Mappings ?? []).Where(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.StoryCharacter != 0).ToArray();
                     }
                     else
                     {

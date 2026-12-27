@@ -6,9 +6,9 @@ The experimental FFIX runtime reads a Windows x64 Steam installation in place. S
 
 Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New game language** and start the game. The launcher can detect installed copies and set up the media tools used for movie playback.
 
-On the title screen, use up or down and **Confirm** to choose **New Game** or **Continue**. **New Game** starts the opening in the selected language. **Continue** restores the quick save in its own language. If the save is missing or unreadable, the title stays open. Use **Cancel** or move the cursor to dismiss the message. The launcher's **Continue from the FFIX quick save** checkbox skips the title and opens the save directly.
+On the title screen, use up or down and **Confirm** to choose **New Game**, **Continue** or **Cross-world**. **New Game** starts the opening in the selected language. **Continue** restores the quick save in its own language. If the save is missing or unreadable, the title stays open. Use **Cancel** or move the cursor to dismiss the message. The launcher's **Continue from the FFIX quick save** checkbox skips the title and opens the save directly.
 
-Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes a standalone engine save. The default destination is `ff9/quick.ffsave` under the application's saves directory. Keep backups before trying different routes. FFIX has a separate save format and no world travel to other titles.
+Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes the active journey, including any linked worlds. The default destination is `ff9/quick.ffsave` under the application's saves directory. Keep backups before trying different routes. Use **Cross-world** on the title screen or **F2** during exploration to [choose other worlds and visiting characters](cross-world.md).
 
 ### Battle controls
 

@@ -1,5 +1,14 @@
 using Memoria.FF9.Runtime.Tests;
 
+if (args is ["--battle-gifts"] or ["--battle-gifts", _])
+{
+    string directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR") ?? throw new InvalidOperationException("Select FFIX resources for the gift encounters.");
+    using Memoria.FF9.Resources.Ff9Resources resources = new(directory, args.ElementAtOrDefault(1) ?? "US");
+    BattleGiftTests.Run(resources);
+    Console.WriteLine($"FFIX {resources.Language} friendly dialogue, item selection and save continuations passed.");
+    return;
+}
+
 if (args is ["--battle-guests"])
 {
     BattleGuestTests.Run(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"));
@@ -17,7 +26,7 @@ string? root = args switch
 {
     [] => Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"),
     ["--synthetic"] => null,
-    _ => throw new ArgumentException("Expected no arguments, --synthetic, --party or --battle-guests.")
+    _ => throw new ArgumentException("Expected no arguments, --synthetic, --party, --battle-gifts or --battle-guests.")
 };
 if (string.IsNullOrWhiteSpace(root))
 {

@@ -23,7 +23,7 @@ public sealed partial record NativeCharacterVitals
     }
 
     /// <summary>Native4F02F0 case22 and4F66B0/4F6770: successful field effects consume one saved stock, without battle RNG.</summary>
-    public NativeCharacterVitals CastFieldMagic(int sourceRow, int magicId, int targetRow, BattleNativePlayerStatRules sourceRules, out bool used)
+    public NativeCharacterVitals CastFieldMagic(int sourceRow, int magicId, int targetRow, BattleNativePlayerStatRules sourceRules, out bool used, IFieldRecoveryTargets? otherTargets = null)
     {
         Validate();
         RequireFieldMagicRow(sourceRow);
@@ -43,7 +43,8 @@ public sealed partial record NativeCharacterVitals
         {
             return this;
         }
-        if (target.HitPoints.Minimum != target.HitPoints.Maximum)
+        FieldRecoveryVitals? alternate = otherTargets?.Read(targetRow);
+        if (alternate is null && target.HitPoints.Minimum != target.HitPoints.Maximum)
         {
             throw new NotSupportedException("Field magic requires an exact saved target HP WORD.");
         }
@@ -51,10 +52,10 @@ public sealed partial record NativeCharacterVitals
         int type = spell[7];
         int power = spell[8];
         int cure = spell[20];
-        int before = target.HitPoints.Minimum;
-        int maximum = GetMagicMaximumHitPoints(targetRow);
+        int before = alternate?.Hp ?? target.HitPoints.Minimum;
+        int maximum = alternate?.Maximum ?? GetMagicMaximumHitPoints(targetRow);
         int hp = before;
-        int status = target.Status;
+        int status = alternate?.Status ?? target.Status;
         switch (type)
         {
             case 3:
@@ -83,12 +84,22 @@ public sealed partial record NativeCharacterVitals
             default:
                 throw new NotSupportedException($"Native attack type {type} is not usable by the field Magic menu.");
         }
-        if (hp == before && status == target.Status)
+        if (hp == before && status == (alternate?.Status ?? target.Status))
         {
             return this;
         }
         NativeCharacterVital[] records = Records.ToArray();
-        records[targetRow] = target with { HitPoints = new((ushort)hp, (ushort)hp), Status = (ushort)status };
+        if (alternate.HasValue)
+        {
+            if (!otherTargets!.Stage(targetRow, checked((ushort)hp), checked((ushort)status)))
+            {
+                return this;
+            }
+        }
+        else
+        {
+            records[targetRow] = target with { HitPoints = new((ushort)hp, (ushort)hp), Status = (ushort)status };
+        }
         string actionId = Guid.NewGuid().ToString("N");
         NativeCharacterVitals reserved = MagicCastingService.Reserve(this, sourceRow, magicId, MagicCastContext.Field, actionId);
         NativeCharacterVitals result = reserved with { Records = records };

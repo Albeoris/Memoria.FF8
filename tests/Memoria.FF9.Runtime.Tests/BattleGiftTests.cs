@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
 
@@ -7,6 +8,7 @@ internal static class BattleGiftTests
 {
     internal static void Run(Ff9Resources resources)
     {
+        TestManualRequest(resources);
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 1, 2, 3];
@@ -75,5 +77,59 @@ internal static class BattleGiftTests
         {
             throw new InvalidOperationException("The final gift did not consume the diamond, award the accessory and unlock close attacks.");
         }
+    }
+
+    private static void TestManualRequest(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 251 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 1, 2, 3];
+        progress.AddItem(254, 1);
+        byte[] globals = new byte[2048];
+        Ff9Battle manual = new(resources.LoadBattle(progress.LastBattle), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        while (manual.Frame < 600 && !manual.Finished)
+        {
+            manual.Tick();
+            progress.Ticks++;
+            if (manual.BattleMessage == null || manual.BattleTitle || manual.CurrentTiming is not { Kind: BattleActionKind.EnemyCommand } timing || manual.Resources.Scene.Attacks[timing.Ability].Program != 64)
+            {
+                continue;
+            }
+
+            Ff9Battle.Snapshot saved = manual.Capture(false);
+            using JsonDocument document = JsonDocument.Parse(BattleSnapshotTests.Encode(saved));
+            if (saved.RequestedGem.HasValue || document.RootElement.TryGetProperty(nameof(saved.RequestedGem), out _))
+            {
+                throw new InvalidOperationException("Manual dialogue must not run or serialize the automatic gift planner.");
+            }
+            Ff9Battle automatic = BattleSnapshotTests.Resume(resources, manual, progress, globals, out GameProgress other, out byte[] variables);
+            ulong random = other.Random.State;
+            int stock = other.ItemCount(254);
+            automatic.AutoPlayInput();
+            if (automatic.Capture(false).RequestedGem != 254 || other.Random.State != random || other.ItemCount(254) != stock || !globals.SequenceEqual(variables))
+            {
+                throw new InvalidOperationException("Automatic play must read the restored request without applying a command.");
+            }
+
+            // A prior save may retain the first request after the gem's name has left the screen.
+            Ff9Battle.Snapshot legacy = saved with { RequestedGem = 254, Text = saved.Text with { Message = null } };
+            Ff9Battle restored = Ff9Battle.Restore(resources, progress, globals, legacy, retainEffectGraphics: false);
+            restored = BattleSnapshotTests.Resume(resources, restored, progress, globals, out progress, out globals);
+            if (restored.Capture(false).RequestedGem != 254)
+            {
+                throw new InvalidOperationException("Saving a restored encounter must retain its prior request.");
+            }
+            while (restored.Frame < 1200 && !restored.Finished)
+            {
+                restored.Tick(restored.AutoPlayInput());
+                progress.Ticks++;
+                if (restored.Actions.Any(action => action is { Kind: BattleActionKind.Item, Ability: 254, TargetMask: 16 }))
+                {
+                    return;
+                }
+            }
+            throw new InvalidOperationException("The legacy request did not reach its target through the item menu.");
+        }
+        throw new InvalidOperationException("The friendly encounter did not display its opening request.");
     }
 }

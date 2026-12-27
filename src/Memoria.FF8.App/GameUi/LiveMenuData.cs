@@ -103,6 +103,7 @@ public static class LiveMenuData
                     NativeFieldNameSubject = definition?.Type switch { 12 => 2, 13 => GameNames.BokoSubject, _ => null },
                     NativeFieldTargetsGuardianForce = definition is not null && (definition.SupportsGuardianForceUse || definition.Type == 11),
                     NativeFieldQuistisOnly = definition?.SupportsBlueMagicUse == true,
+                    SupportsVisitorRecovery = definition?.SupportsRecovery == true,
                     NativeItemSlot = definition?.SupportsBlueMagicUse == true ? slot : null,
                     NativeFieldForgetsAbility = definition?.Type == 18,
                     NativeFieldInventoryTarget = definition is not null && (definition.SupportsInventoryUse || definition.SupportsRestUse),

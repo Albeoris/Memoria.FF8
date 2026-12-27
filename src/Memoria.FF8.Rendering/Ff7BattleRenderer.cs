@@ -15,7 +15,8 @@ public sealed record Ff7BattleActorVisual(string ModelPrefix, Vector3 Position, 
     public Ff7BattlePoseBlend? PoseBlend { get; init; }
     public int? Slot { get; init; }
     internal int? PartyCharacter { get; init; }
-    internal bool KnockedOut { get; init; }
+    internal CrossoverMotion Motion { get; init; } = CrossoverMotion.Battle;
+    internal long MotionFrame { get; init; }
     public Ff7BattleActorModelModifiers? ModelModifiers { get; init; }
     public bool ShadowSuppressed { get; init; }
     public Matrix4x4? PresentationTransform { get; init; }
@@ -440,7 +441,7 @@ public sealed partial class Ff7BattleRenderer
         Ff7BattleScreenBounds bounds = default;
         if (actor.PartyCharacter is int character && AppearanceProvider?.HasCharacter(character) == true)
         {
-            CrossoverActorMesh mesh = AppearanceProvider.Sample(character, actor.KnockedOut ? CrossoverMotion.Knockout : CrossoverMotion.Battle, actor.ClipFrame);
+            CrossoverActorMesh mesh = AppearanceProvider.Sample(character, actor.Motion, actor.MotionFrame);
             if (!partyHeights.TryGetValue(actor.ModelPrefix, out float height))
             {
                 Ff7BattleActorVisual neutral = new(actor.ModelPrefix, Vector3.Zero, 0, 0, 0);

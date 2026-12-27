@@ -17,6 +17,7 @@ internal sealed class CrossWorldMenu : IDisposable
     private readonly Func<string, string, string> localize;
     private readonly HashSet<SessionGame> edited = [];
     private CharacterAppearanceMapping[]? beforeFile;
+    private SessionGame[]? editedBeforeFile;
     private CrossoverMappingMenu? details;
     private MonoGameUiCanvas? canvas;
     private SpriteBatch? detailBatch;
@@ -26,6 +27,7 @@ internal sealed class CrossWorldMenu : IDisposable
     private readonly CombinedSessionSave original;
     private readonly bool starting;
     private readonly bool fullCombat;
+    private readonly GameplayPreferences? preferences;
     private readonly SystemTextRenderer text;
     private readonly Texture2D pixel;
     private readonly Action<CombinedSessionSave> accept;
@@ -46,7 +48,7 @@ internal sealed class CrossWorldMenu : IDisposable
     private int ApplyRow => 3 + WorldRoster.Count(Host);
     private bool Busy => pending != null || picker != null;
 
-    internal CrossWorldMenu(GraphicsDevice device, LaunchOptions options, CombinedSessionSave current, MouseState mouse, Action<CombinedSessionSave> accept, Action cancel, bool starting = false, bool fullCombat = true, Func<string, string, string>? localize = null)
+    internal CrossWorldMenu(GraphicsDevice device, LaunchOptions options, CombinedSessionSave current, MouseState mouse, Action<CombinedSessionSave> accept, Action cancel, bool starting = false, bool fullCombat = true, Func<string, string, string>? localize = null, GameplayPreferences? preferences = null)
     {
         this.options = options;
         this.localize = localize ?? ((id, fallback) => SystemTextCatalog.Translate(null, id, fallback, options.ResourceLanguage ?? options.Ff7ResourceLanguage ?? options.Ff9Language));
@@ -54,6 +56,7 @@ internal sealed class CrossWorldMenu : IDisposable
         this.cancel = cancel;
         this.starting = starting;
         this.fullCombat = fullCombat;
+        this.preferences = preferences;
         original = draft = current;
         previous = mouse;
         mappings = current.Mappings;
@@ -201,6 +204,9 @@ internal sealed class CrossWorldMenu : IDisposable
                 draft = original;
                 mappings = beforeFile ?? original.Mappings;
                 beforeFile = null;
+                edited.Clear();
+                edited.UnionWith(editedBeforeFile ?? []);
+                editedBeforeFile = null;
                 extended = null;
             }
             else if (CrossWorldSession.CanImport(original))
@@ -224,7 +230,7 @@ internal sealed class CrossWorldMenu : IDisposable
         else if (cursor == ApplyRow && input == MenuInput.Confirm)
         {
             preparing = true;
-            pending = Task.Run(() => CrossWorldSession.Prepare(draft, Host, mappings, options, fullCombat));
+            pending = Task.Run(() => CrossWorldSession.Prepare(draft, Host, mappings, options, fullCombat, preferences));
         }
     }
 
@@ -271,11 +277,13 @@ internal sealed class CrossWorldMenu : IDisposable
             }
             else
             {
+                CharacterAppearanceMapping[] selected = CharacterMappingAssociations.Normalize(result.Mappings.Where(m => !edited.Contains(m.StoryGame)).Concat(mappings.Where(m => edited.Contains(m.StoryGame))));
                 beforeFile = mappings;
+                editedBeforeFile = edited.ToArray();
                 draft = result;
-                mappings = CharacterMappingAssociations.Normalize(result.Mappings.Where(m => !edited.Contains(m.StoryGame)).Concat(mappings.Where(m => edited.Contains(m.StoryGame))));
+                mappings = selected;
                 extended = null;
-                notice = "Selected " + string.Join(" + ", CrossWorldSession.Worlds.Where(result.HasWorld).Select(CrossWorldSession.Name));
+                notice = string.Join(" + ", CrossWorldSession.Worlds.Where(result.HasWorld).Select(CrossWorldSession.Name));
             }
         }
     }

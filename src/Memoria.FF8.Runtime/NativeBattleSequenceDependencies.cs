@@ -18,7 +18,7 @@ public static class NativeBattleSequenceDependencies
     public static ImmutableArray<NativeBattleSequenceReference> Read(NativeBattleGraphicsResource resource)
     {
         HashSet<NativeBattleSequenceReference> dependencies = [];
-        Scan(resource, null, (opcode, position, end) =>
+        Scan(resource, null, (opcode, position, end, _) =>
         {
             if (NativeBattleSequenceEncoding.ModelReference(opcode, position < end ? resource.SequenceSection[position] : (byte)0) is { } reference)
             {
@@ -30,7 +30,7 @@ public static class NativeBattleSequenceDependencies
 
     internal static void ReadSounds(NativeBattleGraphicsResource resource, byte sequence, byte model, ImmutableArray<uint> actorSounds, HashSet<uint> effects)
     {
-        Scan(resource, sequence, (opcode, position, _) =>
+        Scan(resource, sequence, (opcode, position, _, _) =>
         {
             if (opcode is not (0x97 or 0x98 or 0xB5 or 0xB6 or 0xB8))
             {
@@ -48,7 +48,37 @@ public static class NativeBattleSequenceDependencies
         });
     }
 
-    private static void Scan(NativeBattleGraphicsResource resource, byte? selected, Action<byte, int, int> visit)
+    /// <summary>Finds the body clip playing at a physical contact, or at projectile launch for a ranged attack.</summary>
+    public static byte ReadPlayerAttackPose(NativeBattleGraphicsResource resource, byte sequence) => ReadPlayerPose(resource, sequence, null);
+
+    /// <summary>A2 restores the previous stance after a hit. A3 makes the down pose the new stance.</summary>
+    public static byte ReadPlayerReactionPose(NativeBattleGraphicsResource resource, byte sequence, bool knockedOut) => ReadPlayerPose(resource, sequence, knockedOut ? (byte)0xA3 : (byte)0xA2);
+
+    private static byte ReadPlayerPose(NativeBattleGraphicsResource resource, byte sequence, byte? stanceOpcode)
+    {
+        HashSet<byte?> candidates = [];
+        HashSet<byte?> launches = [];
+        Scan(resource, sequence, (opcode, _, _, pose) =>
+        {
+            // An already active stance can restore its state without selecting a new clip.
+            if (stanceOpcode.HasValue ? opcode == stanceOpcode && pose.HasValue : opcode is 0xAA or 0xB2 or 0xB7)
+            {
+                candidates.Add(pose);
+            }
+            else if (stanceOpcode is null && opcode == 0xB0)
+            {
+                launches.Add(pose);
+            }
+        }, trackPose: true);
+        HashSet<byte?> poses = candidates.Count == 0 ? launches : candidates;
+        if (poses.Count != 1 || poses.Single() is not byte selected)
+        {
+            throw new NotSupportedException($"Player sequence {sequence} does not identify a unique body pose.");
+        }
+        return selected;
+    }
+
+    private static void Scan(NativeBattleGraphicsResource resource, byte? selected, Action<byte, int, int, byte?> visit, bool trackPose = false)
     {
         resource.Validate();
         int count = BinaryPrimitives.ReadUInt16LittleEndian(resource.SequenceSection.AsSpan());
@@ -57,8 +87,8 @@ public static class NativeBattleSequenceDependencies
             throw new InvalidDataException("Native sequence directory exceeds the BYTE sequence selector.");
         }
 
-        HashSet<(int Offset, int End)> visited = [];
-        Stack<(int Offset, int End)> pending = new();
+        HashSet<(int Offset, int End, byte? Pose)> visited = [];
+        Stack<(int Offset, int End, byte? Pose)> pending = new();
         if (selected is byte index)
         {
             PushSequence(index);
@@ -89,10 +119,20 @@ public static class NativeBattleSequenceDependencies
             {
                 throw new InvalidDataException("Native sequence operands exceed their original program.");
             }
-            visit(opcode, position, path.End);
+            byte? pose = path.Pose;
+            if (trackPose)
+            {
+                pose = opcode switch
+                {
+                    < 0x80 => opcode,
+                    0xA0 => resource.SequenceSection[position],
+                    _ => pose
+                };
+            }
+            visit(opcode, position, path.End, pose);
             if (selected.HasValue && opcode is 0xA7 or 0xAC)
             {
-                PushSequence(resource.SequenceSection[position]);
+                PushSequence(resource.SequenceSection[position], pose);
             }
             if (NativeBattleScriptExpressions.IsBranch(opcode))
             {
@@ -100,7 +140,7 @@ public static class NativeBattleSequenceDependencies
                 if (branch != path.End)
                 {
                     int branchEnd = FindProgramEnd(branch, path.End);
-                    pending.Push((branch, branchEnd));
+                    pending.Push((branch, branchEnd, pose));
                 }
                 if (NativeBattleScriptExpressions.IsUnconditionalBranch(opcode))
                 {
@@ -110,19 +150,19 @@ public static class NativeBattleSequenceDependencies
             if (opcode == 0xB4 && (resource.SequenceSection[position + 1] & 8) != 0)
             {
                 // A suppressed contact does not consume its optional bone operand.
-                pending.Push((next - 1, path.End));
+                pending.Push((next - 1, path.End, pose));
             }
             if (opcode is not (0xA2 or 0xA7 or 0xAC))
             {
-                pending.Push((next, path.End));
+                pending.Push((next, path.End, pose));
             }
         }
 
-        void PushSequence(byte sequence)
+        void PushSequence(byte sequence, byte? pose = null)
         {
             if (sequence != 0 && resource.Contains(sequence))
             {
-                pending.Push((resource.SequenceStart(sequence), resource.SequenceEnd(sequence)));
+                pending.Push((resource.SequenceStart(sequence), resource.SequenceEnd(sequence), pose));
             }
         }
 

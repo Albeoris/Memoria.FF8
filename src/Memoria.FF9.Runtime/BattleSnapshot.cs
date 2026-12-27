@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
 
@@ -12,7 +13,8 @@ public sealed partial class Ff9Battle
         bool Initialized, int Result, bool InResult, int? PendingResult, bool VictoryPose, int? NextMap,
         EventSnapshot Machine, BattleUnit.Snapshot[] Units, BattleRewards.Snapshot Rewards,
         Command[] Queue, Command? Current, BattleAction[] Actions, BattlePerformance.Snapshot? Performance,
-        Controls Input, Messages Text, Presentation Visuals, EscapeState Escape, int EidolonOwner, int EidolonAbility, int EidolonTime, bool AwaitingSummon = false, ushort? ReactionCommand = null, int? RequestedGem = null);
+        Controls Input, Messages Text, Presentation Visuals, EscapeState Escape, int EidolonOwner, int EidolonAbility, int EidolonTime, bool AwaitingSummon = false, ushort? ReactionCommand = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RequestedGem = null);
 
     internal sealed record Controls(int Buttons, int X, int? Ready, BattleActionKind Action, int Target, BattleChoice[] Choices,
         int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming, int[]? ReadyOrder = null);

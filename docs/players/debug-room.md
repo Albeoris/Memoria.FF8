@@ -14,7 +14,7 @@ Press **F2** to open Debug Room, or change its binding in [Controls](controls.md
 | Interface and translation | Try the menu gallery or open the translation workbench. Gallery changes stay in the example. |
 | Diagnostics | Record frame timings, control automated play and edit developer shortcuts. |
 
-**Switch world** opens world switching where the game allows it. **Quit** returns to the title screen in FFVIII. The main page also offers frame timing capture and outcome commands on hosts that support them. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
+**Cross-world** opens [world and party selection](../developers/cross-world.md) when the game can save safely. **Quit** returns to the title screen in FFVIII. The main page also offers frame timing capture and outcome commands on hosts that support them. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
 
 ## Battle Assist
 

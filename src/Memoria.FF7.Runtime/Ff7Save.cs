@@ -325,7 +325,7 @@ public sealed record CombinedSessionSave
         {
             throw new InvalidDataException("The active game or stored FFVIII codec is missing from the crossover save.");
         }
-        WorldRoster.Validate(Mappings, allowLegacyDuplicates: true);
+        WorldRoster.Validate(Mappings, allowLegacyDuplicates: Version == 1);
         ValidateCharacterNameOverrides();
         if (GuestExperienceRemainders?.Any(pair => pair.Key is < 0 or > 10 || pair.Value is <= 0 or >= 1) == true)
         {
@@ -508,12 +508,12 @@ public static class CombinedSessionCodec
     {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(save);
-        save.Validate();
-        if (save.Ff9Payload != null || save.ImportedSource || save.Mappings.Any(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.AppearanceGame != SessionGame.Ff8))
+        if (save.Version == 1 && (save.Ff9Payload != null || save.ImportedSource || save.Mappings?.Any(mapping => mapping != null && (mapping.StoryGame != SessionGame.Ff7 || mapping.AppearanceGame != SessionGame.Ff8)) == true))
         {
             // Older readers must not silently discard a world when they resave the active game.
             save = save with { Version = 2 };
         }
+        save.Validate();
         Ff7PackedAutoplayHistory? history = Ff7PackedAutoplayHistory.Capture(save.Ff7?.AutoPlay);
         byte[] payload = history is null ? JsonSerializer.SerializeToUtf8Bytes(save, Options) : JsonSerializer.SerializeToUtf8Bytes(new PackedSave(save, history), PackedOptions);
         if (payload.Length > MaximumPayloadBytes)

@@ -2,6 +2,8 @@ using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -10,6 +12,86 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverOutboundBattleTests
 {
+    [Fact]
+    public void FieldMenuProjectsBothVisitorsAndOnlySpendsOnTheirHomeRecords()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? viii = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(viii) && Directory.Exists(ix), "Select installed FFVII, FFVIII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session seven = Ff7Session.NewGame(installation);
+        using Ff9Resources resources = new(ix!);
+        Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        nine.Progress.Party.Members[1].Hp = 1;
+        using GameAssets game = new(viii!);
+        GameState bootstrap = ExpandedBattleEffectMatrixTests.PrepareField(viii!);
+        GameSession session = new(bootstrap with { FieldId = 132, FieldName = "field_132", GlobalRandom = new(917) });
+        session.RequestField(new FieldTransition(133, -105, -1751, 22, 128));
+        session.SetDepartingFieldState(bootstrap.DepartingFieldState);
+        using GameWorld world = new(session, viii!, sharedAssets: game);
+        world.EnsureField();
+        for (int callback = 0; callback < 60 && !world.Events.CanAcceptMovementInput; callback++)
+        {
+            Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
+        }
+        Assert.True(world.Events.CanAcceptMovementInput);
+        LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(game);
+        int cure = Enumerable.Range(1, 56).Single(id => catalog.MagicName(id) == "Cure");
+        int potion = Enumerable.Range(1, 255).Single(id => catalog.ItemName(id) == "Potion");
+        NativeCharacterVitals vitals = session.State.CharacterVitals!.ChangeMagicStock(0, cure, 3, MagicOperationReason.ScriptReward, out _);
+        vitals = vitals with { Records = vitals.Records.Select(record => record with { MemberFlags = 1 }).ToArray(), CombatParty = [0, 1, 2] };
+        session.SetCharacterVitals(vitals);
+        session.SetEconomy(session.State.Economy!.AddItem(potion, 2, out _));
+        int count = session.State.Economy!.Items.Single(stock => stock.ItemId == potion).Count;
+        Ff7SessionSave initial = seven.Capture();
+        CrossoverFf7Guest guest = new(installation, initial, 0);
+        CombinedSessionSave saved = CrossoverSaveAdapter.WithFf8(new()
+        {
+            ActiveGame = SessionGame.Ff8,
+            Ff7 = guest.Apply(initial, 1, guest.Stats.MagicPoints, 0, 0),
+            Ff9Payload = nine.Capture(),
+            Mappings = [new(SessionGame.Ff8, 1, SessionGame.Ff7, 0, CharacterMappingAssociations.GuestProfile), new(SessionGame.Ff8, 2, SessionGame.Ff9, 1, CharacterMappingAssociations.GuestProfile)]
+        }, GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(vitals) });
+        world.ConfigureCrossover(() => saved, updated => saved = updated, () => installation, ix);
+        MenuData Menu()
+        {
+            MenuData data = LiveMenuData.Build(session.State, catalog: catalog);
+            world.ProjectFieldVisitors(data, catalog);
+            return data;
+        }
+        MenuData before = Menu();
+        Assert.Equal(guest.Name, before.Characters.Single(character => character.NativeId == 1).Name);
+        Assert.Equal(nine.Progress.Party.Members[1].Level, before.Characters.Single(character => character.NativeId == 2).Level);
+        Assert.Equal(1, before.Characters.Single(character => character.NativeId == 2).CurrentHp);
+        Assert.True(world.Apply(new(PlayerActionKind.UseFieldItem, potion, Quantity: 1)).Accepted);
+        Assert.True(world.Apply(new(PlayerActionKind.UseFieldMagic, 1, $"0:{cure}:2")).Accepted);
+        MenuData after = Menu();
+        Ff9Session restored = Ff9Session.Restore(resources, saved.Ff9Payload!, retainEffectGraphics: false);
+        Assert.True(restored.Progress.Party.Members[1].Hp > 1);
+        Assert.Equal(restored.Progress.Party.Members[1].Hp, after.Characters.Single(character => character.NativeId == 2).CurrentHp);
+        Assert.True(saved.Ff7!.Progress.Characters[0].HitPoints > 1);
+        Assert.Equal(saved.Ff7.Progress.Characters[0].HitPoints, after.Characters.Single(character => character.NativeId == 1).CurrentHp);
+        Assert.Equal(count - 1, session.State.Economy!.Items.Single(stock => stock.ItemId == potion).Count);
+        Assert.Equal(vitals.GetMagicCount(0, cure) - 1, session.State.CharacterVitals!.GetMagicCount(0, cure));
+        Assert.Equal(vitals.Records[1].HitPoints, session.State.CharacterVitals.Records[1].HitPoints);
+        Assert.Equal(vitals.Records[2].HitPoints, session.State.CharacterVitals.Records[2].HitPoints);
+        Assert.Equal(vitals.Records[2].Junction.MagicJunctions, session.State.CharacterVitals.Records[2].Junction.MagicJunctions);
+        int growthItem = Enumerable.Range(1, 255).First(id => catalog.FieldItem(id) is { Type: 20, SupportsCharacterUse: true });
+        session.SetEconomy(session.State.Economy!.AddItem(growthItem, 1, out _));
+        NativeEconomy held = session.State.Economy!;
+        PlayerActionResult blocked = world.Apply(new(PlayerActionKind.UseFieldItem, growthItem, Quantity: 1));
+        Assert.False(blocked.Accepted);
+        Assert.True(blocked.PresentMenuRejection);
+        Assert.Same(held, session.State.Economy);
+        saved = saved with { Mappings = [new(SessionGame.Ff8, 1, SessionGame.Ff9, 1, CharacterMappingAssociations.GuestProfile)] };
+        MenuCharacter reassigned = Menu().Characters.Single(character => character.NativeId == 1);
+        Assert.Equal(restored.Progress.Party.Members[1].Hp, reassigned.CurrentHp);
+        Assert.Equal(nine.CharacterName(nine.Progress.Party.Members[1]), reassigned.Name);
+        saved = saved with { Mappings = [] };
+        Assert.DoesNotContain(Menu().Characters, character => character.IsVisitor);
+    }
+
     [Fact]
     public void VisitorsKeepTheirOwnMagicPointsStatusesAndEquipmentInBothHosts()
     {
@@ -78,7 +160,7 @@ public sealed class CrossoverOutboundBattleTests
             ActiveGame = SessionGame.Ff8,
             Ff7 = seven?.Capture(),
             Ff9Payload = nine?.Capture(),
-            Mappings = [new(SessionGame.Ff8, 0, source, seven is null ? 1 : 0, "source")]
+            Mappings = [new(SessionGame.Ff8, 0, source, seven is null ? 1 : 0, CharacterMappingAssociations.GuestProfile)]
         }, GameplaySaveSessionLoaderTests.Document(game, world: false));
         world.ConfigureCrossover(() => saved, updated => saved = updated, () => installation ?? throw new InvalidOperationException(), ix);
         BattleSession original = world.PrepareBattleEntry(512, 0, 0, BattleAtbMode.Normal).Battle;
@@ -150,7 +232,7 @@ public sealed class CrossoverOutboundBattleTests
         Assert.Equal(profile.Mp - spell.Cost, returned.Progress.Party.Members[1].Mp);
         Assert.Equal(nine.Progress.Party.Members[1].Experience + 1, returned.Progress.Party.Members[1].Experience);
         byte[] payload = visitors.Capture();
-        CrossoverFieldVisitors field = new([new(SessionGame.Ff7, 0, SessionGame.Ff9, 1, "source")], null, ix, () => payload, changed => payload = changed);
+        CrossoverFieldVisitors field = new([new(SessionGame.Ff7, 0, SessionGame.Ff9, 1, CharacterMappingAssociations.GuestProfile)], null, ix, () => payload, changed => payload = changed);
         Assert.False(field.CanEquipBracelet(0));
         Assert.Equal(profile.Hp, field.Read().Hp);
         field.SetFieldHitPoints(0, 1);
@@ -186,7 +268,7 @@ public sealed class CrossoverOutboundBattleTests
             ActiveGame = SessionGame.Ff8,
             Ff7 = seven.Capture(),
             Ff9Payload = nine.Capture(),
-            Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff7, 0, "source"), new(SessionGame.Ff8, 1, SessionGame.Ff9, 0, "source")]
+            Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff7, 0, CharacterMappingAssociations.GuestProfile), new(SessionGame.Ff8, 1, SessionGame.Ff9, 0, CharacterMappingAssociations.GuestProfile)]
         }, GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(source) });
         int commits = 0;
         world.ConfigureCrossover(() => saved, updated =>

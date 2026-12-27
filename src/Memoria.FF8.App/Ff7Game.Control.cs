@@ -75,12 +75,15 @@ internal sealed partial class Ff7Game
                     "Original" => [],
                     _ => throw new ArgumentException("Name must be Squall or Original.")
                 };
-                if (mappings.Length > 0)
+                CharacterAppearanceMapping[] existing = scene.CaptureWorldState().Mappings;
+                mappings = CharacterMappingAssociations.Normalize(existing.Where(mapping => mapping.StoryGame != SessionGame.Ff7 || mapping.StoryCharacter != 0).Concat(mappings));
+                CharacterAppearanceMapping[] eight = mappings.Where(mapping => mapping.StoryGame == SessionGame.Ff7 && mapping.AppearanceGame == SessionGame.Ff8).ToArray();
+                if (eight.Length > 0)
                 {
                     string directory = GameInstallationCheck.RequireFf8(launchOptions, "This character mapping requires Final Fantasy VIII.");
                     controlAppearanceAssets ??= new Memoria.FF8.Assets.GameAssets(directory);
                 }
-                scene.SetAppearance(mappings, Ff7AppearanceSelection.Create(mappings, installation, controlAppearanceAssets));
+                scene.SetAppearance(mappings, Ff7AppearanceSelection.Create(eight, installation, controlAppearanceAssets));
                 return new { Mappings = mappings };
             case "step":
                 if (!launchOptions.ControlStep)

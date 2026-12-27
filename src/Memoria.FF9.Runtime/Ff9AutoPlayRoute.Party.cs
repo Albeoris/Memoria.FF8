@@ -122,6 +122,9 @@ internal static partial class Ff9AutoPlayRoute
             return battle.AutoPlayInput(allowTent: false);
         }
 
+        // Keep listening while the route overrides the normal command planner.
+        battle.ObserveAutoPlayMessage();
+
         // Save supplies for the guardians. Hold both shoulder buttons and
         // choose Flee from Zidane's skill list on his first available turn.
         const int run = 0xc00;

@@ -1,3 +1,4 @@
+using Memoria.FF8.Platform;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 
@@ -5,6 +6,21 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff9CommandTests
 {
+    [Fact]
+    public void ExplicitResumeProtectsItsInputWhileContinueUsesTheQuickSlot()
+    {
+        string quick = ApplicationPaths.Current.Ff9QuickSave;
+        Assert.Throws<ArgumentException>(() => Ff9Command.Parse(["--game-dir", ".", "--resume", quick], false));
+        Assert.Throws<ArgumentException>(() => Ff9Command.Parse(["--game-dir", ".", "--resume", "original.ffsave", "--output", Path.Combine("sub", "..", "original.ffsave")], false));
+        Assert.Throws<ArgumentException>(() => Ff9Command.Parse(["--game-dir", ".", "--resume", "original.ffsave", "--continue"], false));
+        Ff9Command resume = Ff9Command.Parse(["--game-dir", ".", "--continue"], false);
+        Assert.False(resume.ShowTitle);
+        Assert.Equal(quick, resume.Resume);
+        Assert.Null(resume.Options.Ff9ResumePath);
+        using Ff9GameStart start = Ff9Command.CreateStart(resume.Options);
+        Assert.Equal(quick, start.SavePath);
+    }
+
     [Fact]
     public void InstalledStoryReachesTheEndingAndRemainsCompleteAfterResume()
     {

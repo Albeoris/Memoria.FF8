@@ -25,6 +25,7 @@ public sealed partial class Ff7Session
 
         public Ff7CharacterState Character { get; }
         public int WeaponModel => Ff7BattleSession.WeaponModelSelector(Character, kernel) & 15;
+        public int AttackAnimation => Ff7BattleSession.PlayerAttackAnimation(Character, kernel);
         public Ff7CharacterSheetStats Stats { get; }
         public IReadOnlyList<Ff7BattleSpell> Spells { get; }
 

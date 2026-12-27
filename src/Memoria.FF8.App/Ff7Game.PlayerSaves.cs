@@ -204,24 +204,6 @@ internal sealed partial class Ff7Game
 
 internal sealed partial class Ff7Scene
 {
-    internal CombinedSessionSave RetainDormantWorld(CombinedSessionSave saved)
-    {
-        if (saved.Ff8Payload is { Length: > 0 } || saved.Ff9Payload != null || !suspendedGuests.HasPayload)
-        {
-            return saved;
-        }
-        return suspendedGuests.Capture(saved with
-        {
-            Mappings = envelope.Mappings,
-            CharacterNameOverrides = envelope.CharacterNameOverrides,
-            GuestExperienceRemainders = envelope.GuestExperienceRemainders,
-            GuardianExperienceRemainders = envelope.GuardianExperienceRemainders,
-            AdditionalGuardianExperienceRemainders = envelope.AdditionalGuardianExperienceRemainders,
-            TurnBasedBattle = envelope.TurnBasedBattle,
-            EnemyIntegration = envelope.EnemyIntegration
-        });
-    }
-
     internal void DrawPlayerSaveView(UiView view, SpriteBatch batch, Rectangle bounds, GameTime gameTime)
     {
         ownedDialogueText?.BeginFrame();

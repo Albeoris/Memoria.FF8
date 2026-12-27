@@ -12,15 +12,15 @@ Older compact gameplay saves remain loadable when presentation or process fields
 
 Difficulty is stored in each Memoria save and standalone battle snapshot. Saves without a difficulty setting load as **Normal**. **Hard** and **Hardcore** are retained by Memoria saves. Exporting to an original bank discards the difficulty choice; the exported copy uses the original game's rules.
 
-## FFVII and FFVIII worlds
+## VII, VIII and IX worlds
 
-The active game selects its own player save bank. F5/F6 and F9/F10 have the same actions in both games. FFVII slots, quick saves and autosaves live in the `ff7` subdirectory of the player save directory; FFVIII retains its existing directory. Each browser shows only its own game. Loading stays in the current game. Use **Switch world** or **Return** explicitly to cross between games.
+The active game selects its own player save bank. F5/F6 and F9/F10 have the same actions in both games. FFVII slots, quick saves and autosaves live in the `ff7` subdirectory of the player save directory; FFVIII retains its existing directory. Opening a combined save selects the current game if it has a continuation. The IX quick slot uses `ff9/quick.ffsave`. Use the title screen's **Cross-world** file picker to select a journey saved in another bank.
 
-At any FFVII save point, choose **FFVIII world** in the party menu. You can edit appearance associations or continue with the current selection, including an empty selection. The switch resumes the suspended FFVIII game with its native party or opens the FFVIII title screen if you started in FFVII. Your FFVII progress is available when you travel back.
+Open **Cross-world** in the VII party menu or use F2. Choose a destination and assign visiting characters. The first visit starts the native opening and later visits resume that world. Read [Cross-world play](../developers/cross-world.md) before importing progress.
 
 Memoria preserves progress when opening older FFVII saves. When a combined save contains FFVII automatic exploration history for unavailable events, newly written saves store those records in a compact format. Earlier releases cannot open that format. Keep a save from the earlier release if you plan to switch back.
 
-In FFVII fields, use F5 for a Memoria quick save or F6 to select a Memoria slot, including during the opening before the first original save point. All FFVII battles disable saving, including quick saves, manual slots, update saves and durable session snapshots; saving resumes after the battle returns control. Diagnostic capture and older battle snapshot loading remain available. Direct saves to original slots and world switching still require the game's save permission.
+In FFVII fields, use F5 for a Memoria quick save or F6 to select a Memoria slot, including during the opening before the first original save point. All FFVII battles disable saving, including quick saves, manual slots, update saves and durable session snapshots; saving resumes after the battle returns control. Diagnostic capture and older battle snapshot loading remain available. Direct saves to original slots require native save permission. World switching requires a Memoria save boundary.
 
 In FFVII, the two Original tabs cover native PC banks `save00.ff7` through `save09.ff7`, with 15 slots per file. Choose an original save folder, then use **Transfer** (the configured Card action, S by default) to copy between Memoria and original banks. Import and export currently support native field saves. Native world-map saves can be copied between original slots but cannot yet be imported or exported as Memoria continuations. Native conversion restarts field initialization and omits exact VM positions, dormant FFVIII state and appearance mappings; keep a Memoria slot for those. This supports classic PC bank files; cloud account metadata and other edition formats are outside this conversion.
 

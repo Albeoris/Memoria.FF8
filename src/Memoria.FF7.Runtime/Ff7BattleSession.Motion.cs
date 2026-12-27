@@ -101,6 +101,23 @@ public sealed partial class Ff7BattleSession
         return home with { Position = position, Yaw = yaw };
     }
 
+    public const int PlayerKnockedOutClip = 6;
+
+    public bool IsPlayerHitPose(int slot, int clip)
+    {
+        if (slot is < 0 or >= 3)
+        {
+            return false;
+        }
+        if (FindActorModelState(slot) is { } model)
+        {
+            // A reaction runs an action script. Its display clip is not the action selector.
+            return model is { Reaction: true, LinkedAction: false, PendingSince: < 0, Action: >= 0 and <= byte.MaxValue }
+                && animations?.ActorResources?.PlayerHurtActions.Contains((byte)model.Action) == true;
+        }
+        return state.Reaction?.Slot == slot && clip == Actor(slot).Actor.HurtAction;
+    }
+
     public (int Clip, int Frame) VisualPose(int slot)
     {
         Ff7BattleActorState actor = Actor(slot);
@@ -125,8 +142,7 @@ public sealed partial class Ff7BattleSession
         }
         if (slot < 3 && knockedOut)
         {
-            const int knockedOutClip = 6;
-            return (knockedOutClip, 0);
+            return (PlayerKnockedOutClip, 0);
         }
         if (slot < 3 && Outcome == Ff7BattleOutcome.Victory && CelebrateVictory)
         {

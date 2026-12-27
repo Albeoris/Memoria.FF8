@@ -9,6 +9,8 @@ internal enum CrossoverMotion
     Walking,
     Running,
     Battle,
+    Attack,
+    Hit,
     Knockout
 }
 

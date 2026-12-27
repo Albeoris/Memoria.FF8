@@ -135,7 +135,7 @@ internal sealed partial class RecreateGame
                 BeginWorldTransfer(target);
             }
             CloseCrossoverSetup();
-        }, CloseCrossoverSetup, starting, session.State.FullBattlePlaythrough != false, LocalizeAuthored);
+        }, CloseCrossoverSetup, starting, session.State.FullBattlePlaythrough != false, LocalizeAuthored, starting && !InFf7 ? NewGamePreferences() : null);
         ff7Scene?.SetFocusPaused(true);
         keyboard.SuppressHeldUiInput();
     }
@@ -282,6 +282,8 @@ internal sealed partial class RecreateGame
         }
         crossWorldAppearance?.Dispose();
         crossWorldAppearance = incoming;
+        nativePartyWindowUi = null;
+        partyWindowVisitors = null;
         world?.SetCrossoverAppearance(incoming);
         ff7Scene?.Dispose();
         ff7Scene = prepared;

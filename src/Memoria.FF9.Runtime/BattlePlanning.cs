@@ -7,10 +7,37 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Battle
 {
     private int? _requestedGem;
+    private string? _observedMessage;
 
-    private void ReadGemRequest(string message)
+    public FieldInput AutoPlayInput(bool allowTent = true)
+    {
+        ObserveAutoPlayMessage();
+        if ((_previousButtons & Ff9Session.ConfirmButton) != 0)
+        {
+            return default;
+        }
+
+        if (Message != null)
+        {
+            return new FieldInput(Ff9Session.ConfirmButton);
+        }
+
+        return ReadySlot is int slot ? PlanCommand(Unit(slot), allowTent) : default;
+    }
+
+    internal void ObserveAutoPlayMessage()
     {
         if (_requestedGem.HasValue || !Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoVictoryPose))
+        {
+            return;
+        }
+        string? message = BattleTitle ? null : BattleMessage;
+        if (_observedMessage == message)
+        {
+            return;
+        }
+        _observedMessage = message;
+        if (message == null || _currentCommand is not { Kind: BattleActionKind.EnemyCommand } command || Resources.Scene.Attacks[command.Ability].Program != 64)
         {
             return;
         }

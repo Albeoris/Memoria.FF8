@@ -71,7 +71,7 @@ FINAL FANTASY VII is the current development focus. Experimental gameplay is ava
 
 The FINAL FANTASY VIII gameplay baseline is **English Steam 2013 on Windows x64**. Native Linux and macOS packages are available for testing. English Remastered has a verified opening route from New Game into the classroom. Further Remastered gameplay remains experimental, with an explicit error at unsupported boundaries.
 
-The experimental **FINAL FANTASY IX** tab uses the Windows x64 Steam installation. See [FFIX setup, saves and automatic play](docs/developers/ff9.md). World travel is limited to VII and VIII.
+The experimental **FINAL FANTASY IX** tab uses the Windows x64 Steam installation. See [FFIX setup, saves and automatic play](docs/developers/ff9.md). See [Cross-world play](docs/developers/cross-world.md) for mixed parties, shared saves and the current limits in VII, VIII and IX.
 
 Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 

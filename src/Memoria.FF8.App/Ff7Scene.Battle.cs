@@ -1011,11 +1011,27 @@ internal sealed partial class Ff7Scene
         string model = battle.ActorModelPrefix(slot);
         int? weapon = model == "rs" || actor.VincentForm is { PendingModel: false } ? null : slot < 3 ? battle.WeaponModel(slot) : actor.Identity == 16 ? 0 : null;
         (int clip, int frame) = battle.RenderActorPose(slot);
+        CrossoverMotion motion = CrossoverMotion.Battle;
+        long motionFrame = frame;
+        if (clip == Ff7BattleSession.PlayerKnockedOutClip)
+        {
+            motion = CrossoverMotion.Knockout;
+        }
+        else if (battle.IsPlayerHitPose(slot, clip))
+        {
+            motion = CrossoverMotion.Hit;
+        }
+        else if (battle.Action is { Command.CommandId: (byte)Ff7BattleCommand.Attack } attack && attack.Command.ActorSlot == slot)
+        {
+            motion = CrossoverMotion.Attack;
+            motionFrame = (battle.Tick - attack.StartedAt) / Ff7BattleSession.LogicUpdatesPerPresentation;
+        }
         return new(model, placement.Position, placement.Yaw * MathF.Tau / 4096, clip, frame, weapon, battle.RenderActorLimit(slot))
         {
             Slot = slot,
             PartyCharacter = slot < 3 ? actor.Identity : null,
-            KnockedOut = actor.Actor.HitPoints == 0,
+            Motion = motion,
+            MotionFrame = motionFrame,
             ModelModifiers = battle.ActorModelOutput(slot)
         };
     }

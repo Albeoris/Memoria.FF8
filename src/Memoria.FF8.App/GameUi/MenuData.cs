@@ -70,6 +70,33 @@ public sealed class MenuData
 
 public sealed class MenuCharacter
 {
+    internal bool IsVisitor { get; private set; }
+
+    internal void DisplayVisitor(string name, int level, FieldRecoveryVitals vitals, long experience, int mp, int maximumMp, LiveMenuCatalog? catalog)
+    {
+        IsVisitor = true;
+        Name = name;
+        Level = level;
+        CurrentHp = vitals.Hp;
+        MaximumHp = vitals.Maximum;
+        HpDisplay = vitals.Hp.ToString(CultureInfo.InvariantCulture);
+        Experience = experience;
+        NextLevelExperience = null;
+        Stats["HP"] = vitals.Maximum;
+        Stats["MP"] = mp;
+        Stats["Max MP"] = maximumMp;
+        SavedStatuses = vitals.Status;
+        Conditions.Clear();
+        foreach (NativeStatusId status in Enum.GetValues<NativeStatusId>())
+        {
+            if ((int)status <= (int)NativeStatusId.Zombie && (vitals.Status & (1 << (int)status)) != 0)
+            {
+                string label = status == NativeStatusId.Ko ? "KO" : status.ToString();
+                Conditions.Add(catalog?.SystemText("battle.status." + label.ToLowerInvariant(), label) ?? label);
+            }
+        }
+    }
+
     public int? JunctionRank { get; init; }
     public UiImageSource? Portrait { get; set; }
     public bool NativeFieldItemTargetAllowed { get; set; }
@@ -190,6 +217,7 @@ public sealed record MenuAbilityChoice(string Id, string Name, bool Learned = fa
 
 public sealed class MenuItem
 {
+    internal bool SupportsVisitorRecovery { get; init; }
     public UiColor? TextColor { get; init; }
     public int MaximumQuantity { get; set; } = 100;
     public bool CanSell { get; set; } = true;

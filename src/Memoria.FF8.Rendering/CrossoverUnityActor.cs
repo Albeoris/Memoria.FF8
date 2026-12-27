@@ -10,6 +10,24 @@ namespace Memoria.FF8.Rendering;
 /// <summary>Samples the installed rig directly. Neither field nor battle scripts are executed by an appearance.</summary>
 internal sealed class CrossoverUnityActor
 {
+    // PlayerMotionIndex selects a column of the installed btl_mot table, not a Unity clip ID.
+    private const int Idle = 0;
+    private const int Damage = 2;
+    private const int HeavyDamage = 3;
+    private const int Disabled = 4;
+    private const int Attack = 23;
+
+    internal static CrossoverMotion BattleMotion(int motion, bool alive)
+    {
+        return motion switch
+        {
+            Damage or HeavyDamage => CrossoverMotion.Hit,
+            Disabled => CrossoverMotion.Knockout,
+            Attack when alive => CrossoverMotion.Attack,
+            _ => alive ? CrossoverMotion.Battle : CrossoverMotion.Knockout
+        };
+    }
+
     private readonly Ff9ModelTextures textures;
     private readonly UnitySkinCache skins = new();
     private readonly UnityModel model;
@@ -64,14 +82,12 @@ internal sealed class CrossoverUnityActor
         }
         model = resources.ReadModel(catalog.Resolve(geometry));
         shortHair = resources.Party.Appearance.BattleHair(catalog, geometry, serial);
-        idle = field ? clips[CrossoverMotion.Standing] : resources.ReadAnimation(models.PlayerMotion(serial, 0));
+        idle = field ? clips[CrossoverMotion.Standing] : resources.ReadAnimation(models.PlayerMotion(serial, Idle));
         if (battle)
         {
-            int fallen = models.PlayerMotion(serial, 4);
-            if (resources.HasAnimation(fallen))
-            {
-                clips.Add(CrossoverMotion.Knockout, resources.ReadAnimation(fallen));
-            }
+            clips.Add(CrossoverMotion.Hit, resources.ReadAnimation(models.PlayerMotion(serial, Damage)));
+            clips.Add(CrossoverMotion.Attack, resources.ReadAnimation(models.PlayerMotion(serial, Attack)));
+            clips.Add(CrossoverMotion.Knockout, resources.ReadAnimation(models.PlayerMotion(serial, Disabled)));
             int item = member.Equipment[0];
             if ((uint)item < resources.Party.Weapons.Length && resources.Party.Weapons[item].Model is string name)
             {
@@ -90,7 +106,7 @@ internal sealed class CrossoverUnityActor
     internal CrossoverActorMesh Sample(CrossoverMotion motion, long frame)
     {
         UnityAnimationClip clip = clips.GetValueOrDefault(motion, idle);
-        float time = Ff9BattleEffectRig.SampleTime(clip, (int)Math.Min(int.MaxValue, frame), motion != CrossoverMotion.Knockout);
+        float time = Ff9BattleEffectRig.SampleTime(clip, (int)Math.Min(int.MaxValue, frame), motion is not (CrossoverMotion.Attack or CrossoverMotion.Hit or CrossoverMotion.Knockout));
         Matrix4x4[] transforms = model.Transforms(clip, time);
         List<CrossoverActorPart> parts = Body(transforms);
         foreach (UnityModelPart part in weapon)
