@@ -796,7 +796,7 @@ public sealed class NativeBattleContactFlagTests
         BattleSession restored = BattleSession.Restore(snapshot with { NativeActionScratch = snapshot.NativeActionScratch! with { Action = 1, FinisherPendingE03 = false } });
         BattleCombatant actor = restored.Combatants[0];
         NativeBattleTriggerReceipt receipt = new(new BattlePartyActorModel(new(actor.Id)), 1, contacts, 20, 32);
-        var (prepared, timing) = ((BattleNativeAction, short))typeof(BattleSession).GetMethod("PrepareNativeTriggerHit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [actor, restored.Combatants[1], (byte)1, receipt])!;
+        var (prepared, timing) = ((BattleNativeAction, short))typeof(BattleSession).GetMethod("PrepareNativeTriggerHit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [actor, restored.Combatants[1], (byte)1, receipt, false])!;
         Assert.Equal((command, expected, (short)20), (prepared.Command, prepared.Power, timing));
     }
 
@@ -1147,7 +1147,7 @@ public sealed class NativeBattleContactFlagTests
             NativeDamagePreparation = new() { MagicDispatch = new(3, 4, 0x10), DeathMagicWeapon = new(new(4, 22), 50, 5) }
         }, BattleAtbMode.Normal);
         var native = Action(2, 0) with { Statuses1 = battleStatuses, Statuses0 = savedStatuses, StatusAttack = chance };
-        var result = Assert.IsType<(int Power, BattleNativeAction Action, bool IgnoreSpirit)>(DetachedExpandedAiFixture.InvokeBattle(session, "PrepareSharedMagicDispatch", session.Combatants[0], native, 4));
+        var result = Assert.IsType<(int Power, BattleNativeAction Action, bool IgnoreSpirit)>(DetachedExpandedAiFixture.InvokeBattle(session, "PrepareSharedMagicDispatch", session.Combatants[0], native, 4, session.Combatants[1].CurrentHp, session.Combatants[1].MaximumHp));
         Assert.Equal((power, ignoreSpirit, finalChance, finalSaved, finalBattle), (result.Power, result.IgnoreSpirit, result.Action.StatusAttack, result.Action.Statuses0, result.Action.Statuses1));
     }
 

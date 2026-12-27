@@ -118,7 +118,6 @@ internal static class NativeStatusCounterpartClockTests
 
     private static void InstalledStatusTransitions(Func<Ff7BattleSnapshot?, Ff7BattleSession> create)
     {
-        const uint death = Ff7NativeBattleActionResolver.Death;
         const uint poison = Ff7NativeBattleActionResolver.Poison;
         const uint sleep = Ff7NativeBattleActionResolver.Sleep;
         const uint barrier = Ff7NativeBattleStatuses.Barrier;
@@ -138,12 +137,27 @@ internal static class NativeStatusCounterpartClockTests
         Ff7BattleActorState stone = petrifying.Actors.Single(actor => actor.Actor.Slot == 0);
         Check(stone.Actor.Statuses == (0x4000 | barrier) && stone.Timers is { Sleep: 0, Poison: 0, Regen: 0, Barrier: 70 }, "Slow-numb expiry must publish Petrify's removals and keep unrelated timers.");
 
-        Ff7BattleStatusTimers active = new(241, 40, 6) { Regen = 80, Barrier = 70 };
-        Ff7BattleSession battle = create(Prepare(removable | barrier | small, active));
+        CheckTransfer(create, Prepare(removable | barrier | small, new(241, 40, 6) { Regen = 80, Barrier = 70 }), alreadyAsleep: true);
+        CheckTransfer(create, Prepare((removable & ~sleep) | barrier | small, new(241, 0, 6) { Regen = 80, Barrier = 70 }), alreadyAsleep: false);
+    }
+
+    private static void CheckTransfer(Func<Ff7BattleSnapshot?, Ff7BattleSession> create, Ff7BattleSnapshot setup, bool alreadyAsleep)
+    {
+        const uint death = Ff7NativeBattleActionResolver.Death;
+        const uint sleep = Ff7NativeBattleActionResolver.Sleep;
+        const uint poison = Ff7NativeBattleActionResolver.Poison;
+        const uint barrier = Ff7NativeBattleStatuses.Barrier;
+        const uint small = Ff7NativeBattleStatuses.Small;
+        Ff7BattleSession battle = create(setup);
         Ff7BattleAiActor[] before = battle.Actors.Select(actor => actor.Actor).ToArray();
         Ff7BattleAiActor source = before.Single(actor => actor.Slot == 0);
         Ff7BattleAiActor enemy = before.Single(actor => actor.Slot == 4);
-        Ff7BattleAiResult result = new([], [], [enemy with { Statuses = sleep | Ff7NativeBattleStatuses.Manipulate }, source with { Statuses = source.Statuses | death }])
+        uint targetStatuses = sleep | poison;
+        if (!alreadyAsleep)
+        {
+            targetStatuses |= Ff7NativeBattleStatuses.Manipulate;
+        }
+        Ff7BattleAiResult result = new([], [], [enemy with { Statuses = targetStatuses }, source with { Statuses = source.Statuses | death }])
         {
             TransferUpdates = [new(0, 4)]
         };
@@ -152,7 +166,10 @@ internal static class NativeStatusCounterpartClockTests
         Ff7BattleActorState killed = battle.Actors.Single(actor => actor.Actor.Slot == 0);
         Ff7BattleActorState transferred = battle.Actors.Single(actor => actor.Actor.Slot == 4);
         Check(killed.Actor.Statuses == (death | small | barrier) && killed.Actor.HitPoints == 0 && killed.LimitGauge == 0 && killed.Timers is { Sleep: 0, Poison: 0, Regen: 0, Barrier: 0 }, "AI-applied KO must retain protected statuses and Small while clearing HP, Limit and all durations.");
-        Check(transferred.Actor.Statuses == sleep && transferred.Timers is { Remainder: 241, Sleep: 100 }, "A transfer must precede the KO reset, and Sleep must release Manipulate.");
+        Ff7BattleStatusTimers initial = setup.Actors.Single(actor => actor.Actor.Slot == 4).Timers;
+        Check(transferred.Actor.Statuses == (sleep | poison), "New Sleep must release Manipulate without removing transferred Poison.");
+        Check(transferred.Timers.Remainder == initial.Remainder && transferred.Timers.Poison == 6, "A transfer must preserve the recipient's clock phase and copy Poison before the source's KO reset.");
+        Check(transferred.Timers.Sleep == (alreadyAsleep ? 40 : 100), "Only newly applied Sleep starts at full duration.");
         Ff7BattleSession restored = create(battle.Capture());
         restored.Advance();
         Check(restored.Actors.Single(actor => actor.Actor.Slot == 0).Timers.Barrier == 0, "A KO-protected status must not restart its counter after restoration.");
