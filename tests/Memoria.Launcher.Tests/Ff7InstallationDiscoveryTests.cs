@@ -4,20 +4,56 @@ public sealed class Ff7InstallationDiscoveryTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "Memoria.Ff7Discovery.Tests", Guid.NewGuid().ToString("N"));
 
-    [Fact]
-    public void Ff9DiscoveryOnlyReturnsItsOwnInstalledSteamManifest()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ff9DiscoveryOnlyReturnsItsOwnInstalledSteamManifest(bool indexed)
     {
         string steam = Path.Combine(root, "Steam");
         string secondary = Path.Combine(root, "Secondary Library");
         WriteManifest(steam, 39150, "FF8");
         WriteManifest(steam, 39140, "FF7");
         string nine = WriteManifest(secondary, 377840, "FF9");
-        WriteLibraries(steam, (steam, [39150, 39140]), (secondary, [377840]));
+        WriteLibraries(steam, (steam, [39150, 39140]), (secondary, indexed ? [377840] : []));
         List<string> reports = [];
 
         IReadOnlyList<GameInstallation> found = GameInstallationDiscovery.FindSteamInstallations([steam, steam], reports.Add, TestContext.Current.CancellationToken, LauncherGame.Ff9);
 
         Assert.Equal(nine, Assert.Single(found).Directory);
+        Assert.Empty(reports);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ff9PrefersTheIndexedLibraryWhileItsInstallationExists(bool installed)
+    {
+        string steam = Path.Combine(root, "Steam");
+        string secondary = Path.Combine(root, "Secondary Library");
+        string unlisted = WriteManifest(steam, 377840, "FF9");
+        string listed = WriteManifest(secondary, 377840, "FF9", installed);
+        WriteLibraries(steam, (steam, []), (secondary, [377840]));
+        List<string> reports = [];
+
+        IReadOnlyList<GameInstallation> found = GameInstallationDiscovery.FindSteamInstallations([steam], reports.Add, TestContext.Current.CancellationToken, LauncherGame.Ff9);
+
+        Assert.Equal(installed ? listed : unlisted, Assert.Single(found).Directory);
+        Assert.Empty(reports);
+    }
+
+    [Fact]
+    public void UnindexedManifestForAnotherGameCannotIdentifyFf9()
+    {
+        string steam = Path.Combine(root, "Steam");
+        WriteManifest(steam, 39150, "FF8");
+        string steamApps = Path.Combine(steam, "steamapps");
+        File.Copy(Path.Combine(steamApps, "appmanifest_39150.acf"), Path.Combine(steamApps, "appmanifest_377840.acf"));
+        WriteLibraries(steam, (steam, [39150]));
+        List<string> reports = [];
+
+        IReadOnlyList<GameInstallation> found = GameInstallationDiscovery.FindSteamInstallations([steam], reports.Add, TestContext.Current.CancellationToken, LauncherGame.Ff9);
+
+        Assert.Empty(found);
         Assert.Empty(reports);
     }
 

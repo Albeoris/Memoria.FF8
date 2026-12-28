@@ -12,6 +12,28 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class ModCatalogUiTests
 {
+    [Theory]
+    [InlineData("mods-catalog")]
+    [InlineData("mods-downloads")]
+    public void PackageProgressReplacesTheCompletedTransfer(string screen)
+    {
+        Library service = new();
+        RemoteModEntry entry = service.View.Catalog.Entries[0];
+        ModLibraryJob job = Job(Guid.NewGuid(), entry, "Inspecting package", cancel: true) with
+        {
+            ReceivedBytes = 100,
+            TotalBytes = 100,
+            InspectionProgress = new(ModPackageInspectionStage.Extracting, 1_500_000_000, 6_000_000_000)
+        };
+        service.Publish(entries: [entry], jobs: [job]);
+        MenuController menu = new();
+        menu.ConnectModLibrary(service);
+        menu.Open(screen);
+        UiProgressBar bar = Assert.IsType<UiProgressBar>(Element(Arrange(menu), "library-progress"));
+        Assert.Equal(0.25f, bar.Value);
+        Assert.Contains(menu.CurrentScreen.Details(menu), line => line.Contains("25%", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void CatalogGroupsOfficialComponentsFirstAndOpensSharedSettings()
     {
@@ -884,6 +906,10 @@ public sealed class ModCatalogUiTests
         Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Title, worlds));
         Assert.Equal(ModCatalogGame.CrossWorld, RecreateGame.InGameModCatalog(SceneKind.Field, worlds));
         Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Field, worlds with { Ff7 = null }));
+        CombinedSessionSave withNinthWorld = worlds with { Ff7 = null, Ff9Payload = [2] };
+        Assert.Equal(ModCatalogGame.Ff8, RecreateGame.InGameModCatalog(SceneKind.Field, withNinthWorld));
+        Assert.Equal(ModCatalogGame.CrossWorld, RecreateGame.InGameModCatalog(SceneKind.Field, withNinthWorld with { Mappings = [new(SessionGame.Ff8, 0, SessionGame.Ff9, 1, "fixture")] }));
+        Assert.Equal(ModCatalogGame.CrossWorld, RecreateGame.InGameModCatalog(SceneKind.Field, worlds with { Mappings = [], MixedCombat = new(1) }));
     }
 
     [Fact]

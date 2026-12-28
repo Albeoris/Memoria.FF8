@@ -11,7 +11,13 @@ public static partial class Ff9ModMount
     internal const string AtlasRoot = "FF9_Data/EmbeddedAsset/UI/Atlas/";
     internal const string SpriteRoot = "FF9_Data/EmbeddedAsset/UI/Sprites/";
     internal const string StreamRoot = "StreamingAssets/";
+    internal const string MovieRoot = StreamRoot + "ma/";
     internal const string SoundRoot = StreamRoot + "Assets/Resources/Sounds/";
+
+    internal static bool IsMovie(string path)
+    {
+        return path.StartsWith(MovieRoot, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".bytes", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static Ff9Resources Open(string root, string language, string? modsDirectory = null, ModDirectories? locations = null)
     {
@@ -153,7 +159,7 @@ public static partial class Ff9ModMount
             if (path.StartsWith(StreamRoot, StringComparison.OrdinalIgnoreCase))
             {
                 string address = path[StreamRoot.Length..];
-                if (address.StartsWith("ma/", StringComparison.OrdinalIgnoreCase) && extension == ".bytes" ||
+                if (IsMovie(path) ||
                     address.StartsWith("p0data", StringComparison.OrdinalIgnoreCase) && extension == ".bin" && int.TryParse(address.AsSpan(6, address.Length - 10), out _))
                 {
                     target.SetStream(address, Segment(file).Path, tileSize);

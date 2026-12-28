@@ -174,7 +174,8 @@ public sealed class ModDownloadCoordinator : IDisposable
             {
                 throw new InvalidOperationException("The selected release has changed. Request installation of the current release from the catalog.");
             }
-            bool sameDownload = job.Entry.IsSameDownload(entry);
+            // FFIX archive identity comes from the catalog. A newer release may reuse the same URL.
+            bool sameDownload = job.Entry.IsSameDownload(entry) && (entry.SourceId != Ff9ModCatalog.SourceId || entry.CompareVersion(job.Entry.Version) == 0);
             jobs[id] = job with
             {
                 Entry = entry,
@@ -296,17 +297,18 @@ public sealed class ModDownloadCoordinator : IDisposable
             DownloadJobSnapshot job = jobs[id];
             Directory.CreateDirectory(JobDirectory(id));
             string cachedPath = Path.Combine(JobDirectory(id), "package.download");
-            if (job.ArchivePath == cachedPath && job.Sha256 != null && File.Exists(cachedPath))
+            if (job.ArchivePath == cachedPath && (job.Entry.SourceId != OfficialModCatalog.SourceId || job.Sha256 is not null) && File.Exists(cachedPath))
             {
                 Update(id, state => state with { Phase = ModDownloadPhase.Verifying, ReusedArchive = true }, token);
-                using FileStream cached = new(cachedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
-                string digest = Convert.ToHexString(await SHA256.HashDataAsync(cached, token)).ToLowerInvariant();
-                if (cached.Length != job.CompletedBytes || !string.Equals(digest, job.Sha256, StringComparison.Ordinal) || !MatchesPublisher(job.Entry, cached.Length, digest))
+                (bool recognized, string? digest) = await CheckDownloadAsync(job.Entry, cachedPath, job.CompletedBytes, token);
+                bool matchesSize = job.TotalBytes is null || job.TotalBytes == job.CompletedBytes;
+                bool matchesDigest = digest is null || string.Equals(digest, job.Sha256, StringComparison.Ordinal);
+                if (!recognized || !matchesSize || !matchesDigest || !MatchesPublisher(job.Entry, job.CompletedBytes, digest))
                 {
                     Update(id, state => state with { ArchivePath = null, Sha256 = null }, token);
                     throw new InvalidDataException("The downloaded cache changed. Retry to download a fresh copy.");
                 }
-                Update(id, state => state with { Phase = ModDownloadPhase.ReadyToInstall, Message = "Cached download verified. Package inspection is required before installation." }, token);
+                Update(id, state => state with { Phase = ModDownloadPhase.ReadyToInstall, Sha256 = digest, Message = "Cached download verified. Package inspection is required before installation." }, token);
                 return;
             }
             for (int mirror = 0; mirror < job.Entry.Links.Count; mirror++)
@@ -510,19 +512,13 @@ public sealed class ModDownloadCoordinator : IDisposable
                 throw new HttpRequestException("The response ended before its declared length.");
             }
             Update(id, state => state with { Phase = ModDownloadPhase.Verifying, CompletedBytes = written, BytesPerSecond = 0 }, token);
-            using FileStream check = new(partialPath, FileMode.Open, FileAccess.Read, FileShare.Read, 131072, true);
-            byte[] prefix = new byte[256];
-            int prefixLength = await check.ReadAtLeastAsync(prefix, prefix.Length, throwOnEndOfStream: false, token);
-            if (!ModDownloadTransport.MatchesPayload(entry, prefix.AsSpan(0, prefixLength)))
+            (bool recognized, string? digest) = await CheckDownloadAsync(entry, partialPath, written, token);
+            if (!recognized)
             {
-                check.Close();
                 File.Delete(metadataPath);
                 throw new InvalidDataException("The response is not a recognized mod archive.");
             }
-            check.Position = 0;
-            string digest = Convert.ToHexString(await SHA256.HashDataAsync(check, token)).ToLowerInvariant();
-            check.Close();
-            if (!MatchesPublisher(jobs[id].Entry, written, digest))
+            if (!MatchesPublisher(entry, written, digest))
             {
                 File.Delete(metadataPath);
                 File.Delete(partialPath);
@@ -546,9 +542,31 @@ public sealed class ModDownloadCoordinator : IDisposable
         return uri;
     }
 
-    private static bool MatchesPublisher(RemoteModEntry entry, long length, string hash)
+    private static async Task<(bool Recognized, string? Digest)> CheckDownloadAsync(RemoteModEntry entry, string path, long expectedLength, CancellationToken token)
     {
-        return entry.SourceId != OfficialModCatalog.SourceId || entry.Official?.Latest?.Artifact is { } artifact && length == artifact.Size && hash.Equals(artifact.Sha256, StringComparison.OrdinalIgnoreCase);
+        bool official = entry.SourceId == OfficialModCatalog.SourceId;
+        using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, official ? 131072 : 1, true);
+        if (input.Length != expectedLength)
+        {
+            return (false, null);
+        }
+        byte[] prefix = new byte[256];
+        int length = await input.ReadAtLeastAsync(prefix, prefix.Length, throwOnEndOfStream: false, token);
+        if (!ModDownloadTransport.MatchesPayload(entry, prefix.AsSpan(0, length)))
+        {
+            return (false, null);
+        }
+        if (!official)
+        {
+            return (true, null);
+        }
+        input.Position = 0;
+        return (true, Convert.ToHexString(await SHA256.HashDataAsync(input, token)).ToLowerInvariant());
+    }
+
+    private static bool MatchesPublisher(RemoteModEntry entry, long length, string? hash)
+    {
+        return entry.SourceId != OfficialModCatalog.SourceId || entry.Official?.Latest?.Artifact is { } artifact && length == artifact.Size && hash is not null && hash.Equals(artifact.Sha256, StringComparison.OrdinalIgnoreCase);
     }
 
     private void Update(Guid id, Func<DownloadJobSnapshot, DownloadJobSnapshot> update, CancellationToken token)

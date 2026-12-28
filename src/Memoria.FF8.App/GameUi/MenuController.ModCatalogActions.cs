@@ -453,6 +453,11 @@ public sealed partial class MenuController
                 SetSystemMessage(() => index.Exception?.GetBaseException().Message ?? CatalogWorkspaceText("nothing-to-compare", "No previewable changes in this package."));
             }
         }
+        else if (job is { CanInstall: true })
+        {
+            CancelPendingCatalogComparison();
+            SetSystemMessage(() => CatalogWorkspaceText("nothing-to-compare", "No previewable changes in this package."));
+        }
         else if (job is { Error: not null } or { CanOpenDownloadPage: true } or { IsHistory: true })
         {
             CancelPendingCatalogComparison();

@@ -77,8 +77,34 @@ public sealed record ModLibraryInstallation(string SourceId, Guid Id, string Ver
     }
 }
 
+public enum ModPackageInspectionStage
+{
+    Extracting,
+    Validating,
+    Hashing
+}
+
+public sealed record ModPackageInspectionProgress(ModPackageInspectionStage Stage, long ProcessedBytes, long? TotalBytes);
+
 public sealed record ModLibraryJob(Guid Id, RemoteModEntry Entry, string Phase, long ReceivedBytes, long? TotalBytes, double BytesPerSecond, string? Error, string? Details, bool CanPause, bool CanResume, bool CanCancel, bool CanInstall, bool CanRetry)
 {
+    public ModPackageInspectionProgress? InspectionProgress { get; init; }
+    public double? ProgressFraction
+    {
+        get
+        {
+            if (Phase is "Downloading" or "Paused" && TotalBytes is > 0)
+            {
+                return Math.Clamp((double)ReceivedBytes / TotalBytes.Value, 0, 1);
+            }
+            if (Phase == "Inspecting package" && InspectionProgress is { Stage: ModPackageInspectionStage.Extracting or ModPackageInspectionStage.Hashing, TotalBytes: > 0 } progress)
+            {
+                return Math.Clamp((double)progress.ProcessedBytes / progress.TotalBytes.Value, 0, 1);
+            }
+            return null;
+        }
+    }
+
     public string? VersionWarning { get; init; }
     public ModPackageReplacement? Replacement { get; init; }
     public bool CanOpenDownloadPage { get; init; }

@@ -1529,6 +1529,9 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Выбрать другую папку для установки модов</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Вычисление контрольной суммы</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Отмена</value>
   </data>
@@ -1697,6 +1700,9 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Развернуть сведения</value>
+  </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Распаковка пакета</value>
   </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Ошибка</value>

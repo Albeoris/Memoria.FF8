@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 
 namespace Memoria.Launcher.Tests;
 
@@ -20,33 +21,40 @@ public sealed class LauncherBrandingTests(LauncherHeadlessFixture fixture)
                 TabControl tabs = Assert.Single(shell.Children.OfType<TabControl>());
                 TabItem play = Assert.IsType<TabItem>(tabs.Items[0]);
                 StackPanel home = Assert.IsType<StackPanel>(Assert.IsType<Border>(Assert.IsType<ScrollViewer>(play.Content).Content).Child);
-                Image ff8Emblem = HeroEmblem(home.Children[0]);
-                Image ff7Emblem = HeroEmblem(home.Children[1]);
+                Bitmap ff8Emblem = HeroEmblem(home.Children[(int)LauncherGame.Ff8]);
+                Bitmap ff7Emblem = HeroEmblem(home.Children[(int)LauncherGame.Ff7]);
+                Bitmap ff9Emblem = HeroEmblem(home.Children[(int)LauncherGame.Ff9]);
                 WindowIcon lion = Assert.IsType<WindowIcon>(window.Icon);
 
-                Assert.NotSame(ff7Emblem.Source, ff8Emblem.Source);
-                Assert.Same(ff8Emblem.Source, brand.Source);
+                Assert.NotSame(ff7Emblem, ff8Emblem);
+                Assert.NotSame(ff9Emblem, ff8Emblem);
+                Assert.NotSame(ff9Emblem, ff7Emblem);
+                Assert.Same(ff8Emblem, brand.Source);
 
-                game.SelectedIndex = 1;
-                Assert.Same(ff7Emblem.Source, brand.Source);
-                Assert.NotSame(lion, Assert.IsType<WindowIcon>(window.Icon));
+                game.SelectedIndex = (int)LauncherGame.Ff7;
+                Assert.Same(ff7Emblem, brand.Source);
+                WindowIcon meteor = Assert.IsType<WindowIcon>(window.Icon);
+                Assert.NotSame(lion, meteor);
                 Assert.True(home.Children[1].IsVisible);
                 Assert.False(home.Children[0].IsVisible);
 
                 tabs.SelectedIndex = 1;
                 game.SelectedIndex = (int)LauncherGame.Ff9;
                 Assert.Contains("FINAL FANTASY IX", window.Title);
-                Assert.Same(HeroEmblem(home.Children[2]).Source, brand.Source);
+                Assert.Same(ff9Emblem, brand.Source);
+                WindowIcon crystal = Assert.IsType<WindowIcon>(window.Icon);
+                Assert.NotSame(lion, crystal);
+                Assert.NotSame(meteor, crystal);
                 Assert.False(home.Children[0].IsVisible);
                 Assert.False(home.Children[1].IsVisible);
                 Assert.True(home.Children[2].IsVisible);
                 Assert.Equal(1, tabs.SelectedIndex);
                 Assert.True(Assert.IsType<TabItem>(tabs.Items[1]).IsVisible);
 
-                game.SelectedIndex = 0;
+                game.SelectedIndex = (int)LauncherGame.Ff8;
                 Assert.False(home.Children[2].IsVisible);
                 Assert.True(Assert.IsType<TabItem>(tabs.Items[1]).IsVisible);
-                Assert.Same(ff8Emblem.Source, brand.Source);
+                Assert.Same(ff8Emblem, brand.Source);
                 Assert.Same(lion, window.Icon);
                 Assert.True(home.Children[0].IsVisible);
                 Assert.False(home.Children[1].IsVisible);
@@ -58,10 +66,10 @@ public sealed class LauncherBrandingTests(LauncherHeadlessFixture fixture)
         }, CancellationToken.None);
     }
 
-    private static Image HeroEmblem(Control page)
+    private static Bitmap HeroEmblem(Control page)
     {
         StackPanel content = Assert.IsType<StackPanel>(page);
         Grid hero = Assert.IsType<Grid>(Assert.IsType<Border>(content.Children[0]).Child);
-        return Assert.Single(hero.Children.OfType<Image>());
+        return Assert.IsType<Bitmap>(Assert.Single(hero.Children.OfType<Image>()).Source);
     }
 }

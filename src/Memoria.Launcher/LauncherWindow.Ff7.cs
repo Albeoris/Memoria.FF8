@@ -36,7 +36,7 @@ internal sealed partial class LauncherWindow
     private Control CreateFf7Selection()
     {
         StackPanel panel = new() { Spacing = 18 };
-        panel.Children.Add(CreateGameHero("FINAL FANTASY VII", Ui.Get("Ff7.ExperimentalField"), Ui.Get("Ff7.NewWorld"), ff7: true));
+        panel.Children.Add(CreateGameHero(LauncherGame.Ff7, "FINAL FANTASY VII", Ui.Get("Ff7.ExperimentalField"), Ui.Get("Ff7.NewWorld")));
         StackPanel resources = new() { Spacing = 12 };
         resources.Children.Add(ff7Installations);
         WrapPanel actions = new();

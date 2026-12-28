@@ -71,7 +71,12 @@ public static partial class JunctionModImporter
 
     internal static (XElement Root, IReadOnlyList<JunctionReplacement> Files) ReadSource(string sourcePath)
     {
-        IReadOnlyList<JunctionReplacement> sourceFiles = Directory.Exists(sourcePath) ? ReadFolder(sourcePath) : ReadArchive(sourcePath);
+        return ReadSource(sourcePath, Directory.Exists(sourcePath) ? ReadFolder(sourcePath) : null);
+    }
+
+    internal static (XElement Root, IReadOnlyList<JunctionReplacement> Files) ReadSource(string sourcePath, IReadOnlyList<JunctionReplacement>? files)
+    {
+        IReadOnlyList<JunctionReplacement> sourceFiles = files ?? ReadArchive(sourcePath);
         JunctionReplacement manifest = sourceFiles.SingleOrDefault(file => file.SourcePath.Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Expected mod.xml at the package root.");
         using Stream manifestStream = manifest.OpenRead();
         byte[] bytes = ReadBounded(manifestStream, ManifestLimit);
@@ -257,6 +262,20 @@ public static partial class JunctionModImporter
     {
         string sourcePath = Path.GetFullPath(path);
         (XElement root, IReadOnlyList<JunctionReplacement> sourceFiles) = ReadSource(sourcePath);
+        return Open(sourcePath, root, sourceFiles, optionOverrides, mode);
+    }
+
+    internal static JunctionModPackage OpenDownload(string sourcePath, IReadOnlyList<JunctionReplacement>? files)
+    {
+        sourcePath = Path.GetFullPath(sourcePath);
+        (XElement root, IReadOnlyList<JunctionReplacement> sourceFiles) = ReadSource(sourcePath, files);
+        // Match OpenForDiscovery after installation: only a standalone IROJ permits inert native directives.
+        ManifestMode mode = files is null ? ManifestMode.JunctionDiscovery : ManifestMode.Junction;
+        return Open(sourcePath, root, sourceFiles, null, mode);
+    }
+
+    private static JunctionModPackage Open(string sourcePath, XElement root, IReadOnlyList<JunctionReplacement> sourceFiles, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode)
+    {
         string name = root.Element("Name")?.Value.Trim() ?? Path.GetFileNameWithoutExtension(sourcePath);
         ManifestSelection selection = SelectManifest(root, sourceFiles, optionOverrides, mode);
         JunctionManifestMetadata metadata = selection.Metadata;

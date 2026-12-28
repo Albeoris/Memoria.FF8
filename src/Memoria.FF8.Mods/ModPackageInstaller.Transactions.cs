@@ -46,7 +46,7 @@ public sealed partial class ModPackageInstaller
                     throw new InvalidOperationException(plan.VersionWarning);
                 }
                 RemoteModEntry accepted = plan.Entry with { Version = plan.Version };
-                if (Fingerprint(item.Payload, false, cancellationToken) != item.Hash)
+                if (!PayloadMatches(item.Payload, item.Hash, cancellationToken))
                 {
                     throw new InvalidDataException("The prepared payload changed; inspect again.");
                 }
@@ -285,7 +285,7 @@ public sealed partial class ModPackageInstaller
                         {
                             ValidateJournal(journal, path);
                             string backup = StatePath("transactions", Path.Combine(journal.TransactionId.ToString("N"), "previous"));
-                            if (Exists(backup) && Fingerprint(backup, false) == journal.PreviousPayloadHash)
+                            if (Exists(backup) && PayloadMatches(backup, journal.PreviousPayloadHash))
                             {
                                 WriteAtomic(path, journal with { Phase = "RollingBack" });
                                 Rollback(journal, path);
@@ -400,7 +400,7 @@ public sealed partial class ModPackageInstaller
         RemoteModEntry pinned = new(next.SourceId, next.ModId, "", next.Version);
         if (journal.Phase == "PendingRestart")
         {
-            bool oldMoveInterrupted = journal.Previous is not null && !Exists(destination) && Exists(backup) && Fingerprint(backup, false) == journal.PreviousPayloadHash;
+            bool oldMoveInterrupted = journal.Previous is not null && !Exists(destination) && Exists(backup) && PayloadMatches(backup, journal.PreviousPayloadHash);
             string settingsToCheck = oldMoveInterrupted && next.Folder ? Configuration(backup, true) : settingsPath;
             if (SettingsHash(settingsToCheck) != journal.ExpectedSettingsHash)
             {
@@ -416,10 +416,10 @@ public sealed partial class ModPackageInstaller
             }
         }
         bool liveAddition = additionsOnly || journal.LiveAddition;
-        bool finalIsNew = journal.Phase != "PendingRestart" && Exists(destination) && !Exists(payload) && Fingerprint(destination, false) == next.PayloadHash;
+        bool finalIsNew = journal.Phase != "PendingRestart" && Exists(destination) && !Exists(payload) && PayloadMatches(destination, next.PayloadHash);
         if (!finalIsNew)
         {
-            if (!Exists(payload) || Fingerprint(payload, false) != next.PayloadHash)
+            if (!Exists(payload) || !PayloadMatches(payload, next.PayloadHash))
             {
                 throw new InvalidDataException("The staged payload is missing or changed. Recovery data has been retained.");
             }
@@ -450,7 +450,7 @@ public sealed partial class ModPackageInstaller
                 }
                 Move(destination, backup);
             }
-            else if (journal.Previous is not null && (!Exists(backup) || Fingerprint(backup, false) != journal.PreviousPayloadHash))
+            else if (journal.Previous is not null && (!Exists(backup) || !PayloadMatches(backup, journal.PreviousPayloadHash)))
             {
                 throw new InvalidDataException("The previous installation or its verified backup is missing.");
             }
@@ -530,7 +530,7 @@ public sealed partial class ModPackageInstaller
                     throw new InvalidDataException("The folder contains unowned files. Move those files somewhere safe before repairing the component.");
                 }
             }
-            if (!Exists(destination) ? !allowMissing : Fingerprint(destination, false) != (repairSourceHash ?? previous.PayloadHash))
+            if (!Exists(destination) ? !allowMissing : !PayloadMatches(destination, repairSourceHash ?? previous.PayloadHash))
             {
                 throw new InvalidDataException("This managed installation is missing or contains local changes.");
             }
@@ -623,7 +623,7 @@ public sealed partial class ModPackageInstaller
 
     private void VerifyFinal(Receipt receipt, string destination)
     {
-        if (!Exists(destination) || Fingerprint(destination, false) != receipt.PayloadHash)
+        if (!Exists(destination) || !PayloadMatches(destination, receipt.PayloadHash))
         {
             throw new InvalidDataException("The installed payload failed verification. Recovery data has been retained.");
         }

@@ -170,13 +170,14 @@ public sealed class ModLibraryServiceTests
         Assert.Equal("Ready to install", job.Phase);
         Assert.Null(job.Error);
         Assert.False(Directory.Exists(Path.Combine(root, "Mods", "Junction")));
-        string blockedTransactions = Path.Combine(root, "state", "transactions");
+        Assert.False(Directory.Exists(Path.Combine(root, "state", "prepared")));
+        string blockedTransactions = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "state")).FullName, "transactions");
         await File.WriteAllTextAsync(blockedTransactions, "blocked", TestContext.Current.CancellationToken);
         library.Install(job.Id);
         await Until(() => library.View.Jobs.Single().CanRetry);
         library.Retry(job.Id);
         await Until(() => library.View.Jobs.Single().CanInstall);
-        await Until(() => Directory.GetDirectories(Path.Combine(root, "state", "prepared")).Length == 1);
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "state", "prepared")));
         File.Delete(blockedTransactions);
         library.Install(job.Id);
         await Until(() => library.View.Jobs.Single().Phase == "Waiting to apply");

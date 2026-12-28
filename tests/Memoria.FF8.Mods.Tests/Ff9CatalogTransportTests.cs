@@ -40,7 +40,8 @@ public sealed class Ff9CatalogTransportTests
             using Provider provider = new(singleFile);
             using HttpClient client = new(provider);
             using ModRuntime runtime = new(modsDirectory: mods, watch: false, edition: ModLibraryProfile.Ff9Edition, language: "US");
-            ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(mods), mods, profile, junctionSupported: false);
+            string state = ModPackageInstaller.StateDirectoryFor(mods);
+            ModPackageInstaller installer = new(state, mods, profile, junctionSupported: false);
             await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, runtime, profile, false, client, officialCacheDirectory: Path.Combine(root, "official"), officialSupported: false, refreshCatalogOnStartup: true, downloadsDirectory: Path.Combine(root, "transfers"));
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -56,7 +57,39 @@ public sealed class Ff9CatalogTransportTests
             ModLibraryJob job = Assert.Single(library.View.Jobs);
             Assert.True(job.CanInstall && job.CanPreview, job.Details ?? job.Error ?? job.Phase);
             Assert.Equal(provider.Package.Length, job.ReceivedBytes);
+            AssertDownloadOnly();
+
+            using (ModPreviewDocument preview = await library.OpenPreviewAsync(entry, null, timeout.Token))
+            {
+                Assert.Equal(Provider.Resource, Assert.Single(preview.Entries).Id);
+                ModFile file = Assert.Single(preview.PackageCatalog.Files);
+                Assert.Equal(Provider.Resource, file.RelativePath);
+                Assert.Equal(Provider.Payload, file.ReadBytes());
+                AssertDownloadOnly();
+            }
+            AssertDownloadOnly();
+
+            library.Install(job.Id);
+            await WaitFor(view => view.Jobs.Any(item => item.Phase == "Waiting to apply" || item.Error != null || item.CanRetry));
+            ModLibraryJob pending = Assert.Single(library.View.Jobs);
+            Assert.Null(pending.Error);
+            Assert.Equal("Waiting to apply", pending.Phase);
+            ModPackageInstallResult result = Assert.Single(installer.RecoverAndApply());
+            Assert.True(result.Installed, result.Error);
+            string installed = Path.Combine(mods, result.PackageId, singleFile ? Provider.Resource : "Table/" + Provider.Resource);
+            Assert.Equal(Provider.Payload, await File.ReadAllBytesAsync(installed, timeout.Token));
+            Assert.Null(Assert.Single(installer.CompleteStartupApplications([result.PackageId])).Error);
             Assert.Equal([Ff9ModCatalog.Feed, Ff9ModCatalog.Feed, provider.Source, provider.Download], provider.Requests);
+
+            void AssertDownloadOnly()
+            {
+                Assert.Null(installer.GetStatus(entry));
+                string prepared = Path.Combine(state, "prepared");
+                if (Directory.Exists(prepared))
+                {
+                    Assert.Empty(Directory.EnumerateFileSystemEntries(prepared));
+                }
+            }
 
             async Task WaitFor(Func<ModLibrarySnapshot, bool> condition)
             {
@@ -76,7 +109,7 @@ public sealed class Ff9CatalogTransportTests
 
     private sealed class Provider(bool singleFile) : HttpMessageHandler
     {
-        private const string Resource = "StreamingAssets/Data/Characters/Abilities/AbilityGems.csv";
+        internal const string Resource = "StreamingAssets/Data/Characters/Abilities/AbilityGems.csv";
         internal readonly Uri Source = new(singleFile ? "https://drive.usercontent.google.com/download?id=fixture&export=download" : "https://example.invalid/table.zip");
         internal readonly Uri Download = new(singleFile ? "https://drive.usercontent.google.com/download?id=fixture&confirm=token" : "https://cdn.example.invalid/table.zip");
         internal static readonly byte[] Payload = "First;0;1\n"u8.ToArray();

@@ -8,6 +8,8 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
     private sealed class Inspection
     {
         public Task<ModPackageInstallPlan>? Preparation;
+        public volatile ModPackageInspectionProgress? Progress;
+        public (bool Enable, string? ApprovedVersion)? PendingInstall;
         public ModPackageInstallPlan? Plan;
         public Task<ModPackageInstallResult>? Installation;
         public ModPackageInstallResult? Result;
@@ -486,6 +488,18 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("The installation location changed. Retry to check the download again.");
         }
+        if (state.Plan.DownloadPath is { } path)
+        {
+            if (state.Plan.VersionWarning is not null && !allowVersionMismatch)
+            {
+                return;
+            }
+            state.PendingInstall = (enable, allowVersionMismatch ? state.Plan.Version : null);
+            state.Cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            state.Preparation = owner.InspectAsync(path, state.Plan.Entry, state.Cancellation.Token, progress => state.Progress = progress);
+            state.Plan = null;
+            return;
+        }
         if (job.CatalogInstall is { } intent)
         {
             ValidateInstallRelease(state.Plan.Entry);
@@ -882,7 +896,9 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                             else if (job.ArchivePath is not null)
                             {
                                 state.Cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                                state.Preparation = owner.InspectAsync(job.ArchivePath, job.Entry, state.Cancellation.Token);
+                                state.Preparation = job.InstallAfterDownload
+                                    ? owner.InspectAsync(job.ArchivePath, job.Entry, state.Cancellation.Token, progress => state.Progress = progress)
+                                    : owner.ReviewDownloadAsync(job.ArchivePath, job.Entry, state.Cancellation.Token);
                             }
                         }
                         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -904,16 +920,20 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                         state.Cancellation?.Dispose();
                         state.Cancellation = null;
                     }
-                    if (job.InstallAfterDownload && (job.CatalogInstall is null || refresh is null && !catalogRefreshRequested) &&
-                        state is { Plan: { VersionWarning: null }, Error: null, Result: null, Installation: null })
+                    bool autoInstall = job.InstallAfterDownload && (job.CatalogInstall is null || refresh is null && !catalogRefreshRequested);
+                    bool approved = state.PendingInstall?.ApprovedVersion is { } approvedVersion && state.Plan?.Version == approvedVersion;
+                    if ((state.PendingInstall.HasValue || autoInstall) && state is { Plan: not null, Error: null, Result: null, Installation: null } &&
+                        (state.Plan.VersionWarning is null || approved))
                     {
+                        bool enable = state.PendingInstall?.Enable ?? job.CatalogInstall?.Enable ?? true;
+                        state.PendingInstall = null;
                         try
                         {
                             if (job.CatalogInstall is not null)
                             {
                                 await QueueForJob(job.JobId).EnsurePersistedAsync(job.JobId).ConfigureAwait(false);
                             }
-                            InstallCore(job.JobId, job.CatalogInstall?.Enable ?? true);
+                            InstallCore(job.JobId, enable, allowVersionMismatch: approved);
                         }
                         catch (Exception exception) when (exception is not OperationCanceledException)
                         {
@@ -1088,10 +1108,14 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             phase = awaitingValidation ? "Awaiting validation" : "Waiting to apply";
         }
-        string? details = job.Details ?? job.Message;
+        string? details = phase == "Inspecting package" ? null : job.Details ?? job.Message;
         if (state?.Plan is { } plan)
         {
-            details = $"Version {plan.Version} · {plan.PackageId}. New installations follow your enablement preferences. Existing choices are preserved. Integrity: {(job.Entry.Official is null ? "local SHA-256" : "verified publisher SHA-256")}.";
+            details = $"Version {plan.Version} · {plan.PackageId}. New installations follow your enablement preferences. Existing choices are preserved.";
+            if (job.Entry.Official is not null)
+            {
+                details += " Verified publisher SHA-256.";
+            }
             if (plan.RequiresProfileAdmission)
             {
                 details = JunctionManifestMetadata.ProfileAdmissionMessage + " " + details;
@@ -1132,8 +1156,9 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             !retrying && state?.Cached != true && (inspectionProblem is not null || job.Phase is ModDownloadPhase.Failed or ModDownloadPhase.NeedsUserAction || !pendingInstall && !installedCache && versionWarning is not null && state is { Installation: null, Result: null }))
         {
             Replacement = replacement,
+            InspectionProgress = phase == "Inspecting package" ? state?.Progress : null,
             VersionWarning = pendingInstall || installedCache || state?.Result is not null ? null : versionWarning,
-            PreviewPlan = state is { Error: null, Installation: null, Result: null } ? state.Plan : null,
+            PreviewPlan = state is { Error: null, Installation: null, Result: null, Plan.CanPreview: true } ? state.Plan : null,
             HasActivePackageWork = continuingToInstall || state is { Preparation: not null } or { Installation: not null },
             CanDeleteDownload = !pendingInstall && state?.Installation is null && (job.Phase is ModDownloadPhase.ReadyToInstall or ModDownloadPhase.Paused) && job.ArchivePath is not null,
             CanOpenDownloadPage = job.Phase == ModDownloadPhase.NeedsUserAction && openDownloadPage is not null

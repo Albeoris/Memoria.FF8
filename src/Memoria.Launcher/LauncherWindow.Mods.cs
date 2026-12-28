@@ -31,6 +31,7 @@ internal sealed partial class LauncherWindow
     private readonly Button launcherModRefresh = LauncherModButton(Ui.Get("Mods.Refresh"));
     private string? launcherModInitializationError;
     private (LauncherModRow Row, ModLibraryInstallation? Managed, bool Busy, bool TargetSupported, bool OfficialSupported, string? Language)? launcherModRenderedCard;
+    private Action<ModLibraryJob>? updateLauncherModInspection;
     private string launcherModIssueText = "";
     private string launcherModDetailText = "";
     private RemoteModEntry[] launcherModMissing = [];
@@ -772,7 +773,7 @@ internal sealed partial class LauncherWindow
             toggle.VerticalAlignment = VerticalAlignment.Center;
             toggle.Click += (_, _) => ToggleLauncherMemoriaGroup();
             header.Children.Add(toggle);
-            Image crest = new() { Source = GameEmblem(ff7: false), Width = 30, Height = 32, Stretch = Stretch.Uniform };
+            Image crest = new() { Source = gameBranding[LauncherGame.Ff8].Emblem, Width = 30, Height = 32, Stretch = Stretch.Uniform };
             Grid.SetColumn(crest, 1);
             header.Children.Add(crest);
             StackPanel title = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
@@ -812,7 +813,8 @@ internal sealed partial class LauncherWindow
 
     private static string LauncherModJobStatus(ModLibraryJob job)
     {
-        string progress = job.TotalBytes is > 0 ? $" | {job.ReceivedBytes * 100 / job.TotalBytes}%" : job.ReceivedBytes > 0 ? $" | {job.ReceivedBytes / (1024 * 1024)} MB" : "";
+        string progress = job.ProgressFraction is { } fraction ? $" | {(int)(100 * fraction)}%"
+            : job.Phase is "Downloading" or "Paused" && job.ReceivedBytes > 0 ? $" | {job.ReceivedBytes / (1024 * 1024)} MB" : "";
         string phase = job.Phase switch
         {
             "Queued" => Ui.Get("Mods.Queued"),
@@ -827,7 +829,12 @@ internal sealed partial class LauncherWindow
             "Awaiting validation" => Ui.Get("Mods.AwaitingValidation"),
             "Preparing installation" => Ui.Get("Mods.PreparingInstallation"),
             "Ready to install" => Ui.Get("Mods.ReadyToInstall"),
-            "Inspecting package" => Ui.Get("Mods.InspectingPackage"),
+            "Inspecting package" => job.InspectionProgress?.Stage switch
+            {
+                ModPackageInspectionStage.Extracting => Ui.Get("Mods.ExtractingPackage"),
+                ModPackageInspectionStage.Hashing => Ui.Get("Mods.CalculatingChecksum"),
+                _ => Ui.Get("Mods.InspectingPackage")
+            },
             "Downloaded" => Ui.Get("Mods.Downloaded"),
             "Download cached" => Ui.Get("Mods.DownloadCached"),
             "Checking download" => Ui.Get("Mods.CheckingDownload"),
@@ -904,13 +911,20 @@ internal sealed partial class LauncherWindow
         LauncherModRow? selected = launcherModVisible.FirstOrDefault(row => row.Key == launcherModSelectedKey);
         ModLibrarySnapshot? snapshot = launcherModLibrary?.View;
         var previousCard = launcherModRenderedCard;
-        launcherModRenderedCard = selected is not null && selected.Key != LauncherMemoriaGroupKey && snapshot is not null
-            ? (selected, LauncherManagedMod(selected.Entry, snapshot), !LauncherModCommandsAvailable, snapshot.TargetSupported, snapshot.OfficialSupported, SelectedModLanguage)
+        // Keep the cancel button and progress bar attached while inspection advances.
+        LauncherModRow? card = selected?.Job is { InspectionProgress: not null } inspecting ? selected with { Job = inspecting with { InspectionProgress = null } } : selected;
+        launcherModRenderedCard = card is not null && card.Key != LauncherMemoriaGroupKey && snapshot is not null
+            ? (card, LauncherManagedMod(card.Entry, snapshot), !LauncherModCommandsAvailable, snapshot.TargetSupported, snapshot.OfficialSupported, SelectedModLanguage)
             : null;
         if (launcherModRenderedCard.HasValue && launcherModRenderedCard.Equals(previousCard))
         {
+            if (selected?.Job is { } current)
+            {
+                updateLauncherModInspection?.Invoke(current);
+            }
             return;
         }
+        updateLauncherModInspection = null;
         ContentControl? focused = FocusManager?.GetFocusedElement() as ContentControl;
         bool restoreFocus = focused is not null && selected?.Key == previousCard?.Row.Key && focused.GetLogicalAncestors().Contains(launcherModDetails);
         Vector offset = launcherModDetailScroll.Offset;
@@ -1048,16 +1062,37 @@ internal sealed partial class LauncherWindow
         TextBlock badge = LauncherDescription(state);
         badge.Foreground = installed?.Package.RequestedEnabled == true && installed.NeedsAttention == false && job is null ? LauncherSuccess : LauncherMuted;
         body.Children.Add(badge);
-        if (job is { CanPause: true })
-        {
-            body.Children.Add(new ProgressBar { Minimum = 0, Maximum = 100, Value = job.TotalBytes is > 0 ? job.ReceivedBytes * 100d / job.TotalBytes.Value : 0, IsIndeterminate = job.TotalBytes is null or <= 0, Height = 6 });
-        }
         List<string> details = [title];
         if (!string.IsNullOrWhiteSpace(entry?.Author))
         {
             details.Add(entry.Author);
         }
+        int stateIndex = details.Count;
         details.Add(state);
+        if (job is { CanPause: true } or { Phase: "Inspecting package" })
+        {
+            ProgressBar bar = new() { Minimum = 0, Maximum = 100, Height = 6 };
+            body.Children.Add(bar);
+            UpdateProgress(job);
+            if (job.Phase == "Inspecting package")
+            {
+                updateLauncherModInspection = UpdateProgress;
+            }
+
+            void UpdateProgress(ModLibraryJob current)
+            {
+                double? percent = current.ProgressFraction * 100;
+                bar.IsIndeterminate = !percent.HasValue;
+                bar.Value = percent ?? 0;
+                string status = LauncherModStatusText(installed, entry, current, managed, snapshot);
+                if (badge.Text != status)
+                {
+                    badge.Text = status;
+                    details[stateIndex] = status;
+                    launcherModDetailText = string.Join("\n\n", details);
+                }
+            }
+        }
         if (job?.VersionWarning is { } versionWarning)
         {
             TextBlock warning = LauncherDescription(versionWarning);

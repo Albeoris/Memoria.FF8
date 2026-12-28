@@ -72,7 +72,7 @@ internal sealed class CatalogMediaAsset
             }
             MovieFileVersion? sourceVersion = MovieFileVersion.Capture(path);
             ProcessStartInfo probe = CreateStart(ffprobe, path);
-            Add(probe, "-show_entries", "stream=codec_type,codec_name,start_time,duration,width,height,avg_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:stream_tags=DURATION:format=start_time,duration", "-of", "json", "-i", path);
+            Add(probe, "-show_entries", "stream=codec_type,codec_name,start_time,duration,width,height,avg_frame_rate,r_frame_rate,sample_rate,channels,bit_rate:stream_disposition=attached_pic:stream_tags=DURATION:format=start_time,duration", "-of", "json", "-i", path);
             byte[] json = await AudioDecodeProcess.RunAsync(probe, null, token, TimeSpan.FromSeconds(20)).ConfigureAwait(false);
             using JsonDocument result = JsonDocument.Parse(json);
             JsonElement root = result.RootElement;
@@ -93,7 +93,8 @@ internal sealed class CatalogMediaAsset
                 {
                     foundVideo = true;
                     videoDuration = ReadStreamEnd(stream, origin);
-                    framesPerSecond = ReadFrameRate(stream);
+                    // Ogg Theora can report an unknown average (0/0) with a valid stream rate.
+                    framesPerSecond = ReadFrameRate(stream, "avg_frame_rate") ?? ReadFrameRate(stream, "r_frame_rate");
                     int? width = ReadPositiveInt(stream, "width");
                     int? height = ReadPositiveInt(stream, "height");
                     string? resolution = null;
@@ -201,9 +202,9 @@ internal sealed class CatalogMediaAsset
         return framesPerSecond is double rate ? FormattableString.Invariant($"{rate:0.##} FPS") : null;
     }
 
-    private static double? ReadFrameRate(JsonElement stream)
+    private static double? ReadFrameRate(JsonElement stream, string property)
     {
-        if (stream.TryGetProperty("avg_frame_rate", out JsonElement value) && value.GetString() is { } text)
+        if (stream.TryGetProperty(property, out JsonElement value) && value.GetString() is { } text)
         {
             string[] parts = text.Split('/');
             if (parts.Length == 2 && int.TryParse(parts[0], CultureInfo.InvariantCulture, out int numerator) && numerator > 0 &&

@@ -1529,6 +1529,9 @@ Wenn die Update-Wiederherstellung fehlgeschlagen ist, behalte den Ordner .memori
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Benutzerdefinierten Mod-Installationsordner auswählen</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Prüfsumme wird berechnet</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Abbrechen</value>
   </data>
@@ -1697,6 +1700,9 @@ Quelle: {4}</value>
   </data>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Details vergrößern</value>
+  </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Paket wird entpackt</value>
   </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Fehlgeschlagen</value>

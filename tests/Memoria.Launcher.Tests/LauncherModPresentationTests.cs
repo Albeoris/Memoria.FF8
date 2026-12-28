@@ -477,6 +477,83 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
         }, TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task Ff9CatalogAndDownloadsShowInspectionProgressIndependentlyOfTransfer(int tab)
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "launcher-inspection-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                const string profile = "FFIX/US/test";
+                RemoteModEntry entry = new(Ff9ModCatalog.SourceId, Guid.NewGuid(), "Fixture", "1") { Links = ["https://example.invalid/mod.zip"] };
+                using ModRuntime mods = new(root, watch: false, edition: ModLibraryProfile.Ff9Edition, language: "US");
+                ModPackageInstaller installer = new(Path.Combine(root, "state"), Path.Combine(root, "Mods"), profile, junctionSupported: false);
+                using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, profile, false);
+                await library.StopAsync();
+                LauncherWindow window = new();
+                try
+                {
+                    Get<ComboBox>(window, "selectedGame").SelectedIndex = (int)LauncherGame.Ff9;
+                    Set(window, "launcherMods", mods);
+                    Set(window, "launcherModLibrary", library);
+                    Get<TabControl>(window, "launcherModTabs").SelectedIndex = tab;
+                    StackPanel details = Get<StackPanel>(window, "launcherModDetails");
+                    ModLibraryJob inspecting = new(Guid.NewGuid(), entry, "Inspecting package", 100, 100, 0, null, null, false, false, true, false, false);
+                    Show(inspecting with { Phase = "Downloading", CanPause = true, ReceivedBytes = 75 }, "Downloading | 75%");
+                    AssertProgress(75);
+                    Show(inspecting with { Phase = "Checking download" }, "Checking download");
+                    Show(inspecting, "Inspecting package");
+                    AssertProgress(null);
+                    Button cancel = Assert.Single(details.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel"));
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Extracting, 1, null) }, "Extracting package");
+                    AssertProgress(null);
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Extracting, 2, 8) }, "Extracting package | 25%");
+                    AssertProgress(25);
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Validating, 8, 8) }, "Inspecting package");
+                    AssertProgress(null);
+                    Show(inspecting with { InspectionProgress = new(ModPackageInspectionStage.Hashing, 3, 8) }, "Calculating checksum | 37%");
+                    AssertProgress(37.5);
+                    Assert.Same(cancel, Assert.Single(details.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Cancel")));
+                    Assert.True(cancel.IsEnabled);
+                    Show(inspecting with { Phase = "Ready to install", CanInstall = true }, "Ready to install");
+                    Assert.Empty(details.GetLogicalDescendants().OfType<ProgressBar>());
+                    Assert.Contains(details.GetLogicalDescendants().OfType<Button>(), button => Equals(button.Content, "Install"));
+
+                    void Show(ModLibraryJob job, string expected)
+                    {
+                        ModLibrarySnapshot snapshot = new(library.View.Revision + 1, new([entry], null, false, false, null), [job], profile, false);
+                        typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
+                        Render(window);
+                        ListBoxItem row = Assert.IsType<ListBoxItem>(Get<ListBox>(window, "launcherModRows").SelectedItem);
+                        Assert.Contains(Assert.IsType<StackPanel>(row.Content).Children.OfType<TextBlock>(), block => block.Text == expected);
+                        Assert.Contains(details.GetLogicalDescendants().OfType<TextBlock>(), block => block.Text == expected);
+                        Assert.Contains(expected, Get<string>(window, "launcherModDetailText").Split("\n\n"));
+                    }
+
+                    void AssertProgress(double? value)
+                    {
+                        ProgressBar bar = Assert.Single(details.GetLogicalDescendants().OfType<ProgressBar>());
+                        Assert.Equal(!value.HasValue, bar.IsIndeterminate);
+                        Assert.Equal(value ?? 0, bar.Value);
+                    }
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task CheckedVersionMismatchKeepsItsPreviewAndExplicitInstallAfterCatalogRefresh()
     {

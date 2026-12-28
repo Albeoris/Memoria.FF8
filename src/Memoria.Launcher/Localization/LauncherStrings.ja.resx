@@ -1529,6 +1529,9 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>MODのカスタムインストール先を参照</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>チェックサムを計算中</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>キャンセル</value>
   </data>
@@ -1697,6 +1700,9 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   </data>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>詳細を拡大</value>
+  </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>パッケージを展開中</value>
   </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>失敗</value>

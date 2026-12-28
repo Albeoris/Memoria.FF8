@@ -36,11 +36,111 @@ public sealed class Ff9ModTests : IDisposable
     }
 
     [Fact]
+    public async Task MovieComparisonPairsOnlyMatchingStreamingMoviesAndStreamsArchiveMembers()
+    {
+        const string movie = "StreamingAssets/ma/FMV000.bytes";
+        const string other = "StreamingAssets/Assets/Resources/table.bytes";
+        string original = Path.GetFullPath(Path.Combine(root, movie));
+        Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+        File.WriteAllText(original, "original");
+        string archive = Package((movie, "replacement"), ("StreamingAssets/ma/FMV001.bytes", "added"), (other, "table"));
+        ModPackageInstaller installer = Installer;
+        ModPackageInstallPlan plan = await installer.ReviewDownloadAsync(archive, Entry(), Token);
+        using ModPreviewDocument preview = await installer.OpenPreviewAsync(plan, Token);
+        ModPreviewEntry item = Assert.Single(preview.Entries, item => item.Id == movie);
+        Assert.True(item.IsMedia);
+        Assert.False(Assert.Single(preview.Entries, item => item.Id == other).IsMedia);
+        using ModPreviewMediaSources media = await preview.OpenMediaAsync(item, new(root), Token);
+        Assert.True(media.Video);
+        Assert.Equal(original, media.Before?.Path);
+        Assert.Null(media.After.Path);
+        using MemoryStream target = new();
+        Assert.NotNull(media.After.CopyTo);
+        media.After.CopyTo(target);
+        Assert.Equal("replacement", Encoding.UTF8.GetString(target.ToArray()));
+        ModPreviewEntry added = Assert.Single(preview.Entries, item => item.Name == "FMV001.bytes");
+        using ModPreviewMediaSources missing = await preview.OpenMediaAsync(added, new(root), Token);
+        Assert.Null(missing.Before);
+        Assert.False(Directory.Exists(ModPackageInstaller.StateDirectoryFor(Mods)));
+    }
+
+    [Fact]
     public async Task ScriptLibrariesDoNotPublish()
     {
         string zip = Package(("StreamingAssets/p0data7.bin", "test"), ("StreamingAssets/Scripts/Code.dll", "rejected"));
+        await Assert.ThrowsAsync<NotSupportedException>(() => Installer.ReviewDownloadAsync(zip, Entry(), Token));
+        Assert.False(Directory.Exists(ModPackageInstaller.StateDirectoryFor(Mods)));
         await Assert.ThrowsAsync<NotSupportedException>(() => Installer.InspectAsync(zip, Entry(), Token));
         Assert.False(Directory.Exists(Path.Combine(Mods, nameof(ModFormat.MemoriaIX))));
+    }
+
+    [Fact]
+    public async Task InstallationReportsExpandedBytesWithoutReopeningExtractedFiles()
+    {
+        byte[] bytes = new byte[384 * 1024];
+        new Random(42).NextBytes(bytes);
+        string payload = Convert.ToBase64String(bytes);
+        string archive = Package(("StreamingAssets/p0data7.bin", payload), ("StreamingAssets/p0data2.bin", "data"));
+        long expanded = payload.Length + 4;
+        ModPackageInstaller installer = Installer;
+        List<ModPackageInspectionProgress> progress = [];
+        FileStream? extracted = null;
+        ModPackageInstallPlan plan;
+        try
+        {
+            plan = await installer.InspectAsync(archive, Entry(), Token, update =>
+            {
+                progress.Add(update);
+                if (update.Stage == ModPackageInspectionStage.Validating && extracted is null)
+                {
+                    // Validation can inspect the tree without reopening the large file.
+                    string path = Assert.Single(Directory.EnumerateFiles(root, "p0data7.bin", SearchOption.AllDirectories));
+                    extracted = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                }
+            });
+        }
+        finally
+        {
+            extracted?.Dispose();
+        }
+
+        ModPackageInspectionProgress[] extraction = progress.Where(update => update.Stage == ModPackageInspectionStage.Extracting).ToArray();
+        Assert.All(extraction, update => Assert.Equal(expanded, update.TotalBytes));
+        Assert.Equal(0, extraction.First().ProcessedBytes);
+        Assert.Contains(extraction, update => update.ProcessedBytes > 0 && update.ProcessedBytes < payload.Length);
+        Assert.Equal(expanded, extraction.Last().ProcessedBytes);
+        Assert.Equal(ModPackageInspectionStage.Validating, progress.Last().Stage);
+        await installer.RequestInstallAsync(plan, cancellationToken: Token);
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+    }
+
+    [Fact]
+    public async Task InstallRechecksExtractedFilesAfterInspection()
+    {
+        string archive = Package(("StreamingAssets/p0data7.bin", "before"));
+        ModPackageInstaller installer = Installer;
+        ModPackageInstallPlan plan = await installer.InspectAsync(archive, Entry(), Token);
+        string path = Assert.Single(Directory.EnumerateFiles(root, "p0data7.bin", SearchOption.AllDirectories));
+        File.AppendAllText(path, "edited");
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => installer.RequestInstallAsync(plan, cancellationToken: Token));
+        Assert.False(Directory.Exists(plan.Destination));
+        await installer.DiscardAsync(plan, Token);
+    }
+
+    [Fact]
+    public async Task CancellingDuringExtractionDiscardsUnfinishedFiles()
+    {
+        string archive = Package(("StreamingAssets/p0data7.bin", new string('a', 256 * 1024)));
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Installer.InspectAsync(archive, Entry(), cancellation.Token, update =>
+        {
+            if (update is { Stage: ModPackageInspectionStage.Extracting, ProcessedBytes: > 0 })
+            {
+                cancellation.Cancel();
+            }
+        }));
+        Assert.Empty(Directory.EnumerateFiles(root, "p0data7.bin", SearchOption.AllDirectories));
     }
 
     [Fact]

@@ -135,7 +135,7 @@ internal static class GameInstallationDiscovery
             try
             {
                 var application = steam.FindApplicationById(appId);
-                if (application is not null && Directory.Exists(application.InstallationDirectoryPath))
+                if (application is not null)
                 {
                     result.Add(new GameInstallation(application.InstallationDirectoryPath, release));
                 }

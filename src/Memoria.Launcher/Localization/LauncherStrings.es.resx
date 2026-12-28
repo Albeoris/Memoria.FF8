@@ -1529,6 +1529,9 @@ Si falló la recuperación de la actualización, conserva la carpeta .memoria-up
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Buscar una carpeta personalizada para instalar mods</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Calculando la suma de comprobación</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Cancelar</value>
   </data>
@@ -1697,6 +1700,9 @@ Fuente: {4}</value>
   </data>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Ampliar detalles</value>
+  </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Extrayendo el paquete</value>
   </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Error</value>

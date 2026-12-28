@@ -283,7 +283,7 @@ public sealed partial class ModPackageInstaller
                             MarkPublication();
                             Move(destination, discarded);
                         }
-                        if (!PathMissing(discarded) && (Fingerprint(discarded, false) != receipt.PayloadHash || SettingsHash(receipt.Folder ? Configuration(discarded, true) : settings) != removal.SettingsHash))
+                        if (!PathMissing(discarded) && (!PayloadMatches(discarded, receipt.PayloadHash) || SettingsHash(receipt.Folder ? Configuration(discarded, true) : settings) != removal.SettingsHash))
                         {
                             throw new InvalidDataException("The removal payload or settings changed. Recovery data has been retained.");
                         }

@@ -105,7 +105,7 @@ public sealed partial class ModPackageInstaller
                     }
                     string transaction = StatePath("transactions", journal.TransactionId.ToString("N"));
                     string backup = Path.Combine(transaction, "previous");
-                    if (journal.Previous is not null && (!Exists(backup) || Fingerprint(backup, false) != journal.PreviousPayloadHash))
+                    if (journal.Previous is not null && (!Exists(backup) || !PayloadMatches(backup, journal.PreviousPayloadHash)))
                     {
                         throw new InvalidDataException("The verified previous backup is unavailable; recovery data has been retained.");
                     }
@@ -141,8 +141,8 @@ public sealed partial class ModPackageInstaller
         string rejected = Path.Combine(transaction, "rejected");
         string backup = Path.Combine(transaction, "previous");
         bool previousAlreadyRestored = journal.Previous is not null && Exists(rejected) && !Exists(backup) &&
-            Exists(destination) && Fingerprint(destination, false) == journal.PreviousPayloadHash;
-        if (!previousAlreadyRestored && Exists(destination) && Fingerprint(destination, false) == journal.Next.PayloadHash)
+            Exists(destination) && PayloadMatches(destination, journal.PreviousPayloadHash);
+        if (!previousAlreadyRestored && Exists(destination) && PayloadMatches(destination, journal.Next.PayloadHash))
         {
             if (Exists(rejected))
             {
@@ -154,7 +154,7 @@ public sealed partial class ModPackageInstaller
         {
             if (!Exists(destination))
             {
-                if (!Exists(backup) || Fingerprint(backup, false) != journal.PreviousPayloadHash)
+                if (!Exists(backup) || !PayloadMatches(backup, journal.PreviousPayloadHash))
                 {
                     throw new InvalidDataException("Previous backup changed during rollback.");
                 }
@@ -180,7 +180,7 @@ public sealed partial class ModPackageInstaller
                 }
                 Move(backup, destination);
             }
-            if (Fingerprint(destination, false) != journal.PreviousPayloadHash)
+            if (!PayloadMatches(destination, journal.PreviousPayloadHash))
             {
                 throw new InvalidDataException("Restored installation failed verification.");
             }

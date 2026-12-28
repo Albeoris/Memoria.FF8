@@ -19,24 +19,25 @@ internal static class Ff9AtlasAdapter
     internal static UnityUiAtlas Apply(UnityUiAtlas basis, ModFile picture, ModFile? descriptor)
     {
         var layer = Read(picture, descriptor);
+        UnityTexture2D texture = layer.Append ? basis.Texture : layer.Texture;
         if (layer.Sprites.Count == 0)
         {
-            return basis with { Texture = layer.Texture ?? basis.Texture };
+            return basis with { Texture = texture };
         }
         Dictionary<string, UnityUiSprite> sprites = new(basis.Sprites, StringComparer.Ordinal);
         foreach (var sprite in layer.Sprites)
         {
             sprites[sprite.Key] = sprite.Value;
         }
-        return basis with { Texture = layer.Texture ?? basis.Texture, Sprites = sprites };
+        return basis with { Texture = texture, Sprites = sprites };
     }
 
-    internal static (UnityTexture2D? Texture, Dictionary<string, UnityUiSprite> Sprites) Read(ModFile picture, ModFile? descriptor)
+    internal static (UnityTexture2D Texture, bool Append, Dictionary<string, UnityUiSprite> Sprites) Read(ModFile picture, ModFile? descriptor)
     {
         UnityTexture2D image = Texture(picture);
         if (descriptor == null)
         {
-            return (image, []);
+            return (image, false, []);
         }
         string[] lines = Encoding.UTF8.GetString(descriptor.ReadBytes()).TrimStart('\uFEFF').Split(['\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         bool append = lines.Any(line => line.Equals(":append=true", StringComparison.OrdinalIgnoreCase));
@@ -82,6 +83,6 @@ internal static class Ff9AtlasAdapter
             UnityInsets Insets(int index) => parts.Length >= index + 4 ? new(Integer(index), Integer(index + 1), Integer(index + 2), Integer(index + 3)) : default;
             sprites[name] = new UnityUiSprite(x, y, w, h, Insets(11), Insets(7)) { Texture = append ? image : null };
         }
-        return (append ? null : image, sprites);
+        return (image, append, sprites);
     }
 }

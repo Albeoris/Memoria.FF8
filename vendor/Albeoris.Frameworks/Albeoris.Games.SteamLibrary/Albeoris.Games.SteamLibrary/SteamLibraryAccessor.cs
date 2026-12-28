@@ -85,15 +85,21 @@ public sealed class SteamLibraryAccessor : ISteamLibraryAccessor
     /// <inheritdoc />
     public SteamApplication? FindApplicationById(UInt32 appId)
     {
-        foreach (SteamLibraryFolder folder in ReadLibraryFolders())
+        // Steam's per-library apps index can lag behind the installed manifests.
+        foreach (SteamLibraryFolder folder in ReadLibraryFolders().OrderByDescending(folder => folder.Applications.ContainsKey(appId)))
         {
-            if (!folder.Applications.ContainsKey(appId))
-                continue;
-
             String steamAppsDirectoryPath = Path.Combine(folder.Path, "steamapps");
             String manifestPath = GetManifestPath(steamAppsDirectoryPath, appId);
-            if (File.Exists(manifestPath))
-                return CreateApplication(manifestPath, steamAppsDirectoryPath);
+            if (!File.Exists(manifestPath))
+            {
+                continue;
+            }
+
+            SteamApplication application = CreateApplication(manifestPath, steamAppsDirectoryPath);
+            if (application.AppId == appId && Directory.Exists(application.InstallationDirectoryPath))
+            {
+                return application;
+            }
         }
 
         return null;

@@ -116,7 +116,7 @@ public sealed partial class MenuController
             }
             AddButton("library-prev", Caption("previous", "← Previous"), () => Move(-1, true));
             AddButton("library-next", Caption("next", "Next →"), () => Move(1, true));
-            progress = new() { Id = "library-progress", Min = 0, Max = 1, Value = Job?.TotalBytes is > 0 ? (float)((double)Job.ReceivedBytes / Job.TotalBytes.Value) : 0 };
+            progress = new() { Id = "library-progress", Min = 0, Max = 1, Value = (float)(Job?.ProgressFraction ?? 0) };
             Add(progress, trackFocus: false);
         }
 
@@ -309,7 +309,7 @@ public sealed partial class MenuController
             Place("library-primary", new(inner.X, y, primary, height), showCard && hasSelection);
             Place("library-preview", new(inner.X + primary + gap, y, compare, height), showCard && hasComparison);
             Place("library-actions", new(inner.Right - actions, y, actions, height), showCard);
-            bool showProgress = showCard && Job is { Phase: "Downloading", TotalBytes: > 0 };
+            bool showProgress = showCard && Job is { Phase: "Downloading" or "Inspecting package", ProgressFraction: not null };
             Place("library-progress", new(inner.X, y - 10 * scale, inner.Width, 4 * scale), showProgress);
             body = new(inner.X, inner.Y, inner.Width, Math.Max(0, y - inner.Y - gap - (showProgress ? 10 * scale : 0)));
             ReadArea(body, showCard);

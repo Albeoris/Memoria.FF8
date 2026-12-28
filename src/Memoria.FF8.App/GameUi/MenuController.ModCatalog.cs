@@ -527,6 +527,12 @@ public sealed partial class MenuController
     private string DownloadProgress(ModLibraryJob job)
     {
         static string Bytes(double value) => value >= 1073741824 ? $"{value / 1073741824:0.00} GiB" : $"{value / 1048576:0.0} MiB";
+        if (job.Phase == "Inspecting package")
+        {
+            return job.ProgressFraction is { } fraction && job.InspectionProgress is { TotalBytes: > 0 } inspection
+                ? $"{(int)(fraction * 100)}% · {Bytes(inspection.ProcessedBytes)} / {Bytes(inspection.TotalBytes.Value)}"
+                : "…";
+        }
         string progress = job.TotalBytes is > 0 ? $"{Bytes(job.ReceivedBytes)} / {Bytes(job.TotalBytes.Value)}"
             : FormatSystemText("mods.library.received-unknown", "{0} received · total unknown", Bytes(job.ReceivedBytes));
         if (job.BytesPerSecond > 0)

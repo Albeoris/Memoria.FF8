@@ -134,6 +134,10 @@ public sealed partial class ModPreviewDocument : IDisposable
                 {
                     entries.Add(new(file.RelativePath, "Audio", "Voices", file.RelativePath[Ff9VoiceRoot.Length..]));
                 }
+                else if (Ff9ModMount.IsMovie(file.RelativePath))
+                {
+                    entries.Add(new(file.RelativePath, "Video", "Movies", Path.GetFileName(file.RelativePath)));
+                }
                 else if (!file.RelativePath.EndsWith(".tpsheet", StringComparison.OrdinalIgnoreCase))
                 {
                     entries.Add(new(file.RelativePath, "FFIX", Path.GetDirectoryName(file.RelativePath)?.Replace('\\', '/') ?? "Settings", Path.GetFileName(file.RelativePath)));
@@ -240,15 +244,26 @@ public sealed partial class ModPreviewDocument : IDisposable
 
     public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.MemoriaIX or ModFormat.Junction or ModFormat.SeventhHeaven or ModFormat.Demaster, IsSettingsGroup: false };
 
-    internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null)
+    internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null, JunctionModPackage? catalogDownload = null, IReadOnlyList<JunctionReplacement>? nativeDownload = null)
     {
         List<ModFile> files = [];
         JunctionManifestMetadata? junction = null;
         IReadOnlyList<JunctionReplacement>? ff7Replacements = null;
-        if (package.Format.IsCatalogPackage())
+        if (nativeDownload is not null)
+        {
+            foreach (JunctionReplacement file in nativeDownload)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsPackageMetadata(file.RelativePath))
+                {
+                    files.Add(PreviewReplacement(package, file, files.Count, null));
+                }
+            }
+        }
+        else if (package.Format.IsCatalogPackage())
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
-            JunctionModPackage imported = package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
+            JunctionModPackage imported = catalogDownload ?? package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
             junction = imported.Manifest;
             if (package.Format == ModFormat.SeventhHeaven)
             {
@@ -259,13 +274,8 @@ public sealed partial class ModPreviewDocument : IDisposable
             foreach (JunctionReplacement file in imported.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                byte[] Read()
-                {
-                    using Stream stream = file.OpenRead();
-                    return ReadSample(stream, file.Length);
-                }
                 string? absolute = folder ? Path.Combine(package.ResourceRoot, file.SourcePath) : null;
-                files.Add(new(package.Id, package.Format, file.RelativePath, files.Count, Read, false, file.CopyTo, () => file.FileSegment) { AbsolutePath = absolute, Ff7Condition = file.Ff7Condition });
+                files.Add(PreviewReplacement(package, file, files.Count, absolute));
             }
         }
         else if (package.Format == ModFormat.Memoria)
@@ -301,6 +311,21 @@ public sealed partial class ModPreviewDocument : IDisposable
             throw new NotSupportedException("This package format does not support comparison.");
         }
         return new(package, files, junction, preferences, ff7Replacements);
+    }
+
+    private static ModFile PreviewReplacement(ModPackage package, JunctionReplacement file, int revision, string? absolute)
+    {
+        byte[] Read()
+        {
+            using Stream stream = file.OpenRead();
+            return ReadSample(stream, file.Length);
+        }
+        return new(package.Id, package.Format, file.RelativePath, revision, Read, false, file.CopyTo, () => file.FileSegment)
+        {
+            AbsolutePath = absolute,
+            ContentStamp = absolute is null && file.Length is long length ? (length, 0) : null,
+            Ff7Condition = file.Ff7Condition
+        };
     }
 
     private static ModFile CreatePreviewFile(ModPackage package, string path, string relative, long revision, TextureLayoutMetadata? textureLayout = null)
@@ -501,9 +526,9 @@ public sealed partial class ModPreviewDocument : IDisposable
     {
         token.ThrowIfCancellationRequested();
         string name = Path.GetFileName(file.RelativePath);
-        if (file.Format == ModFormat.MemoriaIX && IsFf9Voice(file))
+        if (file.Format == ModFormat.MemoriaIX)
         {
-            return ResolveFf9Voice(file);
+            return video ? ResolveFf9Movie(file, profile) : ResolveFf9Voice(file);
         }
         if (file.Format == ModFormat.SeventhHeaven)
         {

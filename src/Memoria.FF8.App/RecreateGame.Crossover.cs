@@ -25,8 +25,13 @@ internal sealed partial class RecreateGame
 
     internal static ModCatalogGame InGameModCatalog(SceneKind scene, CombinedSessionSave? worlds)
     {
-        return scene != SceneKind.Title && worlds is not null && (worlds.Mappings.Length != 0 || worlds.GetMixedCombatBindings().Count != 0)
-            ? ModCatalogGame.CrossWorld : ModCatalogGame.Ff8;
+        if (scene == SceneKind.Title || worlds is null)
+        {
+            return ModCatalogGame.Ff8;
+        }
+        bool hasGuests = worlds.Mappings.Any(mapping => worlds.HasWorld(mapping.StoryGame) && worlds.HasWorld(mapping.AppearanceGame));
+        bool hasMixedCombat = worlds.HasWorld(SessionGame.Ff7) && worlds.HasWorld(SessionGame.Ff8) && worlds.GetMixedCombatBindings().Count != 0;
+        return hasGuests || hasMixedCombat ? ModCatalogGame.CrossWorld : ModCatalogGame.Ff8;
     }
 
     protected override string WindowIconResource => InFf7 ? ApplicationWindowIcon.Meteor : base.WindowIconResource;

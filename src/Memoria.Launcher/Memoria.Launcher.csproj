@@ -23,6 +23,8 @@
     <EmbeddedResource Include="../../Artwork/Application/application-512.png" LogicalName="Memoria.Launcher.Crest.png" />
     <EmbeddedResource Include="../../Artwork/Application/meteor.png" LogicalName="Memoria.Launcher.Meteor.png" />
     <EmbeddedResource Include="../../Artwork/Application/meteor.ico" LogicalName="Memoria.Application.Meteor.ico" />
+    <EmbeddedResource Include="../Memoria.FF8.TitleScene/Artwork/Crystal.png" LogicalName="Memoria.Launcher.Crystal.png" />
+    <EmbeddedResource Include="../../Artwork/Application/crystal.ico" LogicalName="Memoria.Application.Crystal.ico" />
     <PackageReference Include="Tmds.DBus.Protocol" />
     <PackageReference Include="SharpCompress" />
     <PackageReference Include="Avalonia" />

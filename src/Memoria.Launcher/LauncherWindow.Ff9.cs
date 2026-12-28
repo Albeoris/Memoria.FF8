@@ -26,7 +26,7 @@ internal sealed partial class LauncherWindow
     private Control CreateFf9Selection()
     {
         StackPanel panel = new() { Spacing = 18 };
-        panel.Children.Add(CreateGameHero("FINAL FANTASY IX", Ui.Get("Ff9.Scope"), Ui.Get("Ff9.Experimental")));
+        panel.Children.Add(CreateGameHero(LauncherGame.Ff9, "FINAL FANTASY IX", Ui.Get("Ff9.Scope"), Ui.Get("Ff9.Experimental")));
         Grid selection = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         selection.Children.Add(ff9Installations);
         Grid.SetColumn(selectFf9, 1);

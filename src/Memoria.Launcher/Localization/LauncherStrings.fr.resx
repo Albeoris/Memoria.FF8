@@ -1529,6 +1529,9 @@ Si la récupération de la mise à jour a échoué, conservez le dossier .memori
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Rechercher un dossier d’installation pour les mods</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Calcul de la somme de contrôle</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Annuler</value>
   </data>
@@ -1697,6 +1700,9 @@ Source : {4}</value>
   </data>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Agrandir les détails</value>
+  </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Extraction du paquet</value>
   </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Échec</value>

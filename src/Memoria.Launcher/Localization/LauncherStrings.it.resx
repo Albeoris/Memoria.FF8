@@ -1529,6 +1529,9 @@ Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .mem
   <data name="Mods.BrowseCustomLocation" xml:space="preserve">
     <value>Cerca una cartella personalizzata per le mod</value>
   </data>
+  <data name="Mods.CalculatingChecksum" xml:space="preserve">
+    <value>Calcolo della somma di controllo</value>
+  </data>
   <data name="Mods.Cancel" xml:space="preserve">
     <value>Annulla</value>
   </data>
@@ -1697,6 +1700,9 @@ Origine: {4}</value>
   </data>
   <data name="Mods.ExpandDetails" xml:space="preserve">
     <value>Espandi dettagli</value>
+  </data>
+  <data name="Mods.ExtractingPackage" xml:space="preserve">
+    <value>Estrazione del pacchetto</value>
   </data>
   <data name="Mods.Failed" xml:space="preserve">
     <value>Non riuscito</value>

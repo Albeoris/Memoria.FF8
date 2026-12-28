@@ -66,7 +66,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task DownloadDeduplicatesAndComputesLocalDigest()
+    public async Task ThirdPartyDownloadDeduplicatesWithoutComputingALocalDigest()
     {
         int requests = 0;
         using HttpClient client = new(new Handler(_ =>
@@ -82,7 +82,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         DownloadJobSnapshot result = await Finish(id);
         Assert.Equal(ModDownloadPhase.ReadyToInstall, result.Phase);
         Assert.Equal(Package.Length, result.CompletedBytes);
-        Assert.Equal(64, result.Sha256?.Length);
+        Assert.Null(result.Sha256);
         Assert.Equal(Package, await File.ReadAllBytesAsync(result.ArchivePath!, TestContext.Current.CancellationToken));
         Assert.Equal(1, requests);
     }
@@ -135,6 +135,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         coordinator.Resume(id);
         DownloadJobSnapshot result = await Finish(id);
         Assert.Equal(ModDownloadPhase.ReadyToInstall, result.Phase);
+        Assert.Null(result.Sha256);
         Assert.Equal(Package, await File.ReadAllBytesAsync(result.ArchivePath!, TestContext.Current.CancellationToken));
         Assert.Equal(changedIdentity ? 2 : 1, requestCount);
     }
@@ -148,8 +149,7 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         DownloadJobSnapshot saved = new(id, Entry(), "profile", false, ModDownloadPhase.ReadyToInstall)
         {
             ArchivePath = Path.Combine(directory, "package.download"),
-            CompletedBytes = Package.Length,
-            Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Package)).ToLowerInvariant()
+            CompletedBytes = Package.Length
         };
         string record = Path.Combine(directory, "job.json");
         await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(saved), TestContext.Current.CancellationToken);
@@ -160,17 +160,42 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         Assert.True(File.Exists(record));
     }
 
-    [Fact]
-    public async Task RecoveredCompleteDownloadValidatesLocallyWithoutNetwork()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveredThirdPartyDownloadIgnoresLegacyLocalDigestWithoutNetwork(bool legacy)
+    {
+        DownloadJobSnapshot recovered = await RecoverCachedAsync(Package, legacy ? new string('0', 64) : null);
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, recovered.Phase);
+        Assert.False(recovered.InstallAfterDownload);
+        Assert.Null(recovered.Sha256);
+        Assert.Equal(Package, await File.ReadAllBytesAsync(recovered.ArchivePath!, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RecoveredThirdPartyDownloadRejectsInvalidHeaderOrLength(bool truncated)
+    {
+        byte[] bytes = truncated ? Package[..^1] : new byte[Package.Length];
+        DownloadJobSnapshot recovered = await RecoverCachedAsync(bytes, null);
+        Assert.Equal(ModDownloadPhase.Failed, recovered.Phase);
+        Assert.Equal("invalid-response", recovered.ErrorCode);
+        Assert.Null(recovered.ArchivePath);
+    }
+
+    private async Task<DownloadJobSnapshot> RecoverCachedAsync(byte[] bytes, string? digest)
     {
         Guid id = Guid.NewGuid();
         string directory = Path.Combine(root, id.ToString("N"));
         Directory.CreateDirectory(directory);
         string archive = Path.Combine(directory, "package.download");
-        await File.WriteAllBytesAsync(archive, Package, TestContext.Current.CancellationToken);
+        await File.WriteAllBytesAsync(archive, bytes, TestContext.Current.CancellationToken);
         DownloadJobSnapshot saved = new(id, Entry(), "profile", true, ModDownloadPhase.ReadyToInstall)
         {
-            ArchivePath = archive, CompletedBytes = Package.Length, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Package)).ToLowerInvariant()
+            ArchivePath = archive,
+            CompletedBytes = Package.Length,
+            Sha256 = digest
         };
         await File.WriteAllTextAsync(Path.Combine(directory, "job.json"), System.Text.Json.JsonSerializer.Serialize(saved), TestContext.Current.CancellationToken);
         using HttpClient client = new(new Handler(_ => throw new InvalidOperationException("Recovery must not use the network.")));
@@ -178,9 +203,33 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
         await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
         Assert.Equal(ModDownloadPhase.Paused, Assert.Single(coordinator.Snapshot).Phase);
         coordinator.Resume(id);
-        DownloadJobSnapshot recovered = await Finish(id);
-        Assert.Equal(ModDownloadPhase.ReadyToInstall, recovered.Phase);
-        Assert.False(recovered.InstallAfterDownload);
+        return await Finish(id);
+    }
+
+    [Fact]
+    public async Task Ff9ReleaseAtTheSameUrlMustDownloadTheNewVersion()
+    {
+        int requests = 0;
+        using HttpClient client = new(new Handler(_ => Response(Interlocked.Increment(ref requests) == 1 ? "original"u8.ToArray() : "updated"u8.ToArray())));
+        coordinator = new(root, client);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        RemoteModEntry entry = new(Ff9ModCatalog.SourceId, Guid.NewGuid(), "Table", "1.0")
+        {
+            SingleFileDestination = "StreamingAssets/table.csv",
+            Links = ["Url/https://example.invalid/table.csv"]
+        };
+        Guid id = coordinator.Enqueue(entry, "profile");
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, (await Finish(id)).Phase);
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while (!coordinator.TryRetry(id, entry with { Version = "2.0" }, recheckCompleted: true))
+        {
+            await Task.Delay(20, timeout.Token);
+        }
+        DownloadJobSnapshot updated = await Finish(id);
+        Assert.Equal(ModDownloadPhase.ReadyToInstall, updated.Phase);
+        Assert.False(updated.ReusedArchive);
+        Assert.Equal("updated", await File.ReadAllTextAsync(updated.ArchivePath!, TestContext.Current.CancellationToken));
     }
 
     [Fact]

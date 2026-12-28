@@ -24,6 +24,18 @@ public static class SeventhHeavenModImporter
             throw new NotSupportedException("7th Heaven requires a mod folder or a standalone .iro archive.");
         }
         (XElement root, IReadOnlyList<JunctionReplacement> files) = JunctionModImporter.ReadSource(sourcePath);
+        return Open(sourcePath, root, files, optionOverrides, requireReplacements);
+    }
+
+    internal static JunctionModPackage OpenDownload(string sourcePath, IReadOnlyList<JunctionReplacement>? files)
+    {
+        sourcePath = Path.GetFullPath(sourcePath);
+        (XElement root, IReadOnlyList<JunctionReplacement> sourceFiles) = JunctionModImporter.ReadSource(sourcePath, files);
+        return Open(sourcePath, root, sourceFiles, null, requireReplacements: true);
+    }
+
+    private static JunctionModPackage Open(string sourcePath, XElement root, IReadOnlyList<JunctionReplacement> files, IReadOnlyDictionary<string, int>? optionOverrides, bool requireReplacements)
+    {
         Dictionary<string, SeventhHeavenMarker> markers = new(StringComparer.OrdinalIgnoreCase);
         foreach (JunctionReplacement file in files)
         {
