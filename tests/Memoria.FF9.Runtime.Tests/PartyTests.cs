@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -15,6 +16,9 @@ public static class PartyTests
             TestInstalled(resources.Party);
             PartyStateTests.Run(resources);
             TestMenu(resources);
+            TestArrange(resources);
+            TestGearCommands(resources);
+            TestSavedSelections(resources);
             TestFieldMagic(resources);
             TestSupport(resources);
             TestSupportEquipment(resources);
@@ -147,8 +151,8 @@ public static class PartyTests
 
         void Equip(int id)
         {
-            PartyMenu menu = new() { Page = PartyPage.Equipment, Action = PartyAction.Equipment, Slot = 4 };
-            menu.Cursor = Array.IndexOf(menu.Choices(catalog, game.Progress), id);
+            PartyMenu menu = new() { Page = id == 255 ? PartyPage.Gear : PartyPage.Equipment, Action = PartyAction.Equipment, Slot = 4, Subcommand = id == 255 ? 2 : 0 };
+            menu.Cursor = id == 255 ? 0 : Array.IndexOf(menu.Choices(catalog, game.Progress), id);
             Require(menu.Cursor >= 0, "valid accessory selection");
             game.State.Menu = menu;
             game.Tick(default);
@@ -244,6 +248,8 @@ public static class PartyTests
         Press(0x40);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu is { Page: PartyPage.EquipCommands, Subcommand: 0 }, "equipment opens its command strip");
+        Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
         Require(game.State.Menu is { Page: PartyPage.Equipment } selection && selection.Choices(resources.Party, game.Progress).SequenceEqual([2]), "filter weapon list by character in a sparse party");
         game = Ff9Session.Restore(resources, game.Capture());
@@ -253,9 +259,12 @@ public static class PartyTests
         Require(game.State.Frame == frame && game.Progress.ItemCount(17) == 1, "equipment keeps scripts suspended");
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
         Press(0x10);
         Press(0x10);
         game.Progress.AddItem(236, 2);
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu is { Page: PartyPage.ItemCommands, Subcommand: 0 }, "inventory opens its command strip");
         Press(Ff9Session.ConfirmButton);
         int potion = Array.IndexOf(game.State.Menu!.Choices(resources.Party, game.Progress), 236);
         for (int i = 0; i < potion; i++)
@@ -274,11 +283,139 @@ public static class PartyTests
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
         Require(game.State.Menu == null && game.State.Frame > frame, "return to script execution");
 
         void Press(int mask)
         {
             game.Tick(new FieldInput(mask));
+            game.Tick();
+        }
+    }
+
+    private static void TestArrange(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.Progress.Party.Slots = [0, -1, -1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        game.State.Menu = new PartyMenu();
+        game.Progress.Inventory.Clear();
+        game.Progress.AddItem(238, 3);
+        game.Progress.AddItem(240, 1);
+        game.Progress.AddItem(236, 4);
+        game.Progress.AddItem(237, 2);
+        game.Progress.RemoveItem(240, 1);
+        Press(Ff9Session.ConfirmButton);
+        Press(0x20);
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu.Page == PartyPage.Arrange, "Arrange opens the Auto and Manual dialog");
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Press(0x40);
+        Require(game.State.Menu is { Page: PartyPage.ArrangeTarget, Cursor: 0, Target: 2 }, "Manual selects two occupied stacks in the same column");
+        game = Ff9Session.Restore(resources, game.Capture());
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu is { Page: PartyPage.ArrangeSource, Cursor: 2 } && game.Progress.Inventory.Keys.SequenceEqual([237, 240, 236, 238]), "Manual exchanges whole stacks across a vacancy after restore");
+        Require(game.Progress.ItemCount(238) == 3 && game.Progress.ItemCount(237) == 2, "exchanged stacks retain their quantities");
+        game.Progress.AddItem(242, 1);
+        Require(game.Progress.Inventory.Keys.SequenceEqual([237, 242, 236, 238]), "a new pickup still fills the first vacancy");
+        game.Progress.RemoveItem(242, 1);
+        Press(Ff9Session.ConfirmButton);
+        Press(0x80);
+        Press(Ff9Session.CancelButton);
+        Require(game.State.Menu!.Cursor == 2 && game.State.Menu.Choices(resources.Party, game.Progress).SequenceEqual([237, 236, 238]), "cancel keeps the source and does not swap");
+        Press(Ff9Session.CancelButton);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu.Page == PartyPage.ItemCommands && game.Progress.Inventory.Keys.SequenceEqual([236, 237, 238]), "Auto compacts and sorts the stored stacks");
+        Press(0x80);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        game.Progress.Party.Members[0].Hp = 1;
+        Press(Ff9Session.ConfirmButton);
+        Require(game.Progress.ItemCount(236) == 3 && game.Progress.Party.Members[0].Hp > 1, "Use consumes the first sorted item");
+
+        void Press(int mask)
+        {
+            game.Tick(new FieldInput(mask));
+            game.Tick();
+        }
+    }
+
+    private static void TestGearCommands(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.Progress.Party.Slots = [0, -1, 1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        game.State.Menu = new PartyMenu { Action = PartyAction.Equipment };
+        game.Progress.Inventory.Clear();
+        foreach (int id in new[] { 17, 7, 4, 116, 132, 90, 154, 194, 192 })
+        {
+            game.Progress.AddItem(id, 1);
+        }
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.SpecialButton);
+        Require(game.State.Menu.Page == PartyPage.Ability, "equipment shortcut opens abilities");
+        Press(Ff9Session.SpecialButton);
+        Press(0x20);
+        Press(Ff9Session.ConfirmButton);
+        PartyMember hero = game.Progress.Party.Members[0];
+        Require(game.State.Menu is { Page: PartyPage.EquipCommands, Subcommand: 1 } && hero.Equipment.SequenceEqual([4, 132, 90, 154, 194]), "Optimize uses compatible equipment levels and the first stack on ties");
+        Require(hero.Attack == resources.Party.Weapons[4].Power && game.Progress.ItemCount(1) == 1 && game.Progress.ItemCount(4) == 0 && game.Progress.ItemCount(192) == 1, "Optimize updates stats and returns worn items once");
+        Press(Ff9Session.ConfirmButton);
+        Require(hero.Equipment[4] == 194 && game.Progress.ItemCount(194) == 0, "Optimize retains an equally strong item");
+        Press(0x20);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Require(hero.Equipment[0] == 4 && game.Progress.ItemCount(4) == 0, "Off cannot remove a weapon");
+        Press(0x40);
+        game = Ff9Session.Restore(resources, game.Capture());
+        Press(Ff9Session.ConfirmButton);
+        hero = game.Progress.Party.Members[0];
+        Require(game.State.Menu is { Page: PartyPage.Gear, Subcommand: 2 } && hero.Equipment[1] == 255 && game.Progress.ItemCount(132) == 1, "Off continues on the chosen part after restore");
+        Press(Ff9Session.ConfirmButton);
+        Require(game.Progress.ItemCount(132) == 1, "an empty slot yields no item");
+        game.Progress.AddItem(90, 99);
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Require(hero.Equipment[2] == 90 && game.Progress.ItemCount(90) == 99, "Off preserves the equipped item when the stack is full");
+
+        void Press(int mask)
+        {
+            game.Tick(new FieldInput(mask));
+            game.Tick();
+        }
+    }
+
+    private static void TestSavedSelections(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.Progress.Party.Slots = [0, -1, -1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        game.Progress.Inventory.Clear();
+        game.Progress.AddItem(238, 2);
+        game.Progress.AddItem(236, 1);
+        game.Progress.Party.Members[0].Hp = 1;
+        game.State.Menu = new PartyMenu { Page = PartyPage.Target };
+        Resume();
+        Require(game.Progress.ItemCount(236) == 0 && game.Progress.ItemCount(238) == 2 && game.Progress.Party.Members[0].Hp > 1, "restored sorted cursor still selects the original potion");
+        game.Progress.AddItem(4, 1);
+        game.Progress.AddItem(7, 1);
+        game.State.Menu = new PartyMenu { Page = PartyPage.Equipment, Action = PartyAction.Equipment };
+        Resume();
+        Require(game.Progress.Party.Members[0].Equipment[0] == 4, "restored equipment selection keeps its item when level order differs");
+        game.State.Menu = new PartyMenu { Page = PartyPage.Equipment, Action = PartyAction.Equipment, Slot = 1 };
+        Resume();
+        Require(game.Progress.Party.Members[0].Equipment[1] == 255 && game.Progress.ItemCount(112) == 1, "a saved Off list entry resumes as the Off command");
+
+        void Resume()
+        {
+            JsonNode save = JsonNode.Parse(game.Capture())!;
+            Require(save["Field"]!["Menu"]!.AsObject().Remove("Subcommand"), "remove the new command selection from the prior save");
+            game = Ff9Session.Restore(resources, JsonSerializer.SerializeToUtf8Bytes(save));
+            game.Tick(new FieldInput(Ff9Session.ConfirmButton));
             game.Tick();
         }
     }

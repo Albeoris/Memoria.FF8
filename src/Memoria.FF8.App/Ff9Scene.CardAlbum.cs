@@ -1,5 +1,3 @@
-using System.Collections.ObjectModel;
-using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
@@ -21,7 +19,7 @@ internal sealed partial class Ff9Scene
         PartyWidget player = info["Player Info Panel"];
         PartyWidget collector = player["Collector LV Panel"];
         HudLabel rank = collector["Label"].Label;
-        DrawCardMessage(view, progress, keyboard, rank.Bounds, rank.FontSize, rank.Caption!);
+        DrawPartyMessage(view, progress, keyboard, rank.Bounds, rank.FontSize, rank.Caption!);
         DrawPartyLabel(view, collector["Colon"], ":");
         DrawPartyLabel(view, collector["Value"], $"{points}p");
         DrawPartyLabel(view, player["Class"], resources.CardLevelNames[level]);
@@ -85,14 +83,14 @@ internal sealed partial class Ff9Scene
                 controls = labels[key].Replace("[CBTN=CROSS]", "[CBTN=CIRCLE]", StringComparison.Ordinal);
             }
         }
-        DrawCardMessage(view, progress, keyboard, footer["Body"].Sprite.Bounds, screen["Control Panel"]["Help Descption"].Label.FontSize, controls);
+        DrawPartyMessage(view, progress, keyboard, footer["Body"].Sprite.Bounds, screen["Control Panel"]["Help Descption"].Label.FontSize, controls);
         if (menu.ConfirmCardDiscard)
         {
             PartyWidget prompt = screen["Delete Card Notice Dialog"];
             DrawPartyFrame(view, prompt["Frame Background"]);
             PartyWidget options = prompt["Text Panel"];
             HudLabel question = options["Label"].Label;
-            DrawCardMessage(view, progress, keyboard, question.Bounds, question.FontSize, question.Caption!);
+            DrawPartyMessage(view, progress, keyboard, question.Bounds, question.FontSize, question.Caption!);
             DrawPartyLabel(view, options["Confirm"]);
             DrawPartyLabel(view, options["Cancel"]);
             DrawBattleHand(view.Area(options[menu.DiscardCard ? "Confirm" : "Cancel"].Label.Bounds));
@@ -153,25 +151,5 @@ internal sealed partial class Ff9Scene
             DrawHudLabel(view, control with { Bounds = number["Previous Button"].Sprite.Bounds }, default, ButtonLabel(keyboard, "L1"), Accent);
             DrawHudLabel(view, control with { Bounds = number["Next Button"].Sprite.Bounds }, default, ButtonLabel(keyboard, "R1"), Accent);
         }
-    }
-
-    private void DrawCardMessage(HudViewport view, GameProgress progress, KeyboardInput keyboard, HudBox box, int font, string source)
-    {
-        Rectangle area = view.Area(box);
-        if (area.Width < 1 || area.Height < 1)
-        {
-            return;
-        }
-        string message = source.Replace("\\n", "\n", StringComparison.Ordinal);
-        IReadOnlyList<MessagePart> parts = progress.MessageParts(resources, null, message, ReadOnlyDictionary<int, int>.Empty, code => ButtonLabel(keyboard, code));
-        float size = Math.Max(1, font * view.Scale);
-        Ff9MessageLayout layout = MeasureMessage(parts, null, area.Width, size);
-        if (layout.Height > area.Height)
-        {
-            size *= area.Height / layout.Height;
-            layout = MeasureMessage(parts, null, area.Width, size);
-        }
-        int height = Math.Min(area.Height, (int)Math.Ceiling(layout.Height));
-        PaintMessage(layout, new Rectangle(area.X, area.Center.Y - height / 2, area.Width, height), size, ticks: progress.Ticks);
     }
 }

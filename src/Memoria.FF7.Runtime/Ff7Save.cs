@@ -287,6 +287,10 @@ public sealed record CombinedSessionSave
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<int, string>? CharacterNameOverrides { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, string>? Ff8CharacterNameOverrides { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<int, string>? Ff9CharacterNameOverrides { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Ff7GuestBattleSettlementReceipt[]? GuestBattleSettlements { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableDictionary<int, decimal>? GuestExperienceRemainders { get; init; }
@@ -303,9 +307,21 @@ public sealed record CombinedSessionSave
 
     public IReadOnlyList<Ff7MixedCombatBinding> GetMixedCombatBindings() => MixedCombatBindings ?? (MixedCombat is { } binding ? [binding] : []);
 
+    public string? CharacterNameOverride(SessionGame host, int storyCharacter) => host switch
+    {
+        SessionGame.Ff7 => CharacterNameOverrides?.GetValueOrDefault(storyCharacter),
+        SessionGame.Ff8 => Ff8CharacterNameOverrides?.GetValueOrDefault(storyCharacter),
+        SessionGame.Ff9 => Ff9CharacterNameOverrides?.GetValueOrDefault(storyCharacter),
+        _ => throw new ArgumentOutOfRangeException(nameof(host))
+    };
+
     public void ValidateCharacterNameOverrides()
     {
-        if (CharacterNameOverrides?.Any(pair => pair.Key is < 0 or > 8 || string.IsNullOrWhiteSpace(pair.Value) || pair.Value != pair.Value.Trim() || pair.Value.Any(char.IsControl) || System.Globalization.StringInfo.ParseCombiningCharacters(pair.Value).Length > 20) == true)
+        static bool Invalid(Dictionary<int, string>? names, SessionGame host)
+        {
+            return names?.Any(pair => (uint)pair.Key >= WorldRoster.Count(host) || string.IsNullOrWhiteSpace(pair.Value) || pair.Value != pair.Value.Trim() || pair.Value.Any(char.IsControl) || System.Globalization.StringInfo.ParseCombiningCharacters(pair.Value).Length > 20) == true;
+        }
+        if (Invalid(CharacterNameOverrides, SessionGame.Ff7) || Invalid(Ff8CharacterNameOverrides, SessionGame.Ff8) || Invalid(Ff9CharacterNameOverrides, SessionGame.Ff9))
         {
             throw new InvalidDataException("Crossover character presentation names require supported story identities and one through twenty text elements.");
         }

@@ -18,7 +18,13 @@ public enum PartyPage
     Ability,
     Card,
     Order,
-    KeyItems
+    KeyItems,
+    KeyItemDetails,
+    ItemCommands,
+    Arrange,
+    ArrangeSource,
+    ArrangeTarget,
+    EquipCommands
 }
 
 public enum PartyAction
@@ -56,7 +62,7 @@ internal readonly record struct MenuInput(int Buttons)
     }
 }
 
-public sealed partial class PartyMenu
+public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDeserializing
 {
     // Keep serialized enum values independent of the order of the installed command buttons.
     private static readonly PartyAction[] CommandOrder = [PartyAction.Item, PartyAction.Magic, PartyAction.Equipment, PartyAction.Status, PartyAction.Row, PartyAction.Card];
@@ -69,6 +75,8 @@ public sealed partial class PartyMenu
     public int Target { get; set; }
     public bool AllTargets { get; set; }
     public int StatusSheet { get; set; }
+    public bool HelpVisible { get; set; }
+    public int Subcommand { get; set; }
 
     public int CommandIndex => Array.IndexOf(CommandOrder, Action == PartyAction.Support ? PartyAction.Magic : Action);
 
@@ -89,7 +97,7 @@ public sealed partial class PartyMenu
 
     internal void RefreshMember(GameProgress progress)
     {
-        if (Page is PartyPage.Gear or PartyPage.Equipment or PartyPage.Ability or PartyPage.Magic or PartyPage.MagicTarget or PartyPage.Support && !CanSelect(Members(progress)[Character]))
+        if (Page is PartyPage.EquipCommands or PartyPage.Gear or PartyPage.Equipment or PartyPage.Ability or PartyPage.Magic or PartyPage.MagicTarget or PartyPage.Support && !CanSelect(Members(progress)[Character]))
         {
             Page = PartyPage.Character;
             Cursor = 0;
@@ -99,12 +107,16 @@ public sealed partial class PartyMenu
 
     public int[] Choices(PartyCatalog catalog, GameProgress progress)
     {
-        if (Page == PartyPage.KeyItems)
+        if (Page is PartyPage.KeyItems or PartyPage.KeyItemDetails || Page == PartyPage.ItemCommands && Subcommand == 2)
         {
             return progress.ImportantItems.Order().ToArray();
         }
         PartyMember? member = Action == PartyAction.Item ? null : Members(progress)[Character];
         int[] choices = ChoicesFor(catalog, progress, member);
+        if (Action == PartyAction.Equipment)
+        {
+            return choices.Where(id => id != 255).OrderBy(id => catalog.Items[id].Level).ThenBy(id => id).ToArray();
+        }
         if (Action == PartyAction.Magic && member is { IsGuest: false })
         {
             // Keep the indices of existing field spells when restoring a saved target selection.
@@ -118,7 +130,7 @@ public sealed partial class PartyMenu
         IEnumerable<int> owned = progress.Inventory.Keys.Where(id => id is >= 0 and < 255 && progress.ItemCount(id) > 0);
         if (Action == PartyAction.Item)
         {
-            return owned.OrderBy(id => catalog.Items[id].Sort).ThenBy(id => id).ToArray();
+            return owned.ToArray();
         }
 
         PartyMember member = selected ?? throw new InvalidOperationException("Select a party member.");
@@ -134,14 +146,12 @@ public sealed partial class PartyMenu
         {
             return member.Abilities.Where(id => id >= catalog.Abilities.Length).Select(id => id - catalog.Abilities.Length).ToArray();
         }
-        int type = PartyMember.EquipmentTypes[Slot];
-        int equip = 0x800 >> member.CharacterId;
         int previous = member.Equipment[Slot];
-        if (previous != 255 && progress.ItemCount(previous) >= 99)
+        if (!CanReturn(progress, previous))
         {
             return [];
         }
-        IEnumerable<int> candidates = owned.Where(id => id != previous && (catalog.Items[id].Type & type) != 0 && (catalog.Items[id].EquipMask & equip) != 0).Order();
+        IEnumerable<int> candidates = owned.Where(id => id != previous && CanEquip(catalog.Items[id], member, Slot)).Order();
         if (previous != 255 && Slot != 0)
         {
             candidates = candidates.Append(255);
@@ -173,9 +183,19 @@ public sealed partial class PartyMenu
         {
             throw new InvalidDataException("Invalid party menu selection.");
         }
+        if (Subcommand == -1)
+        {
+            RestoreListSelection(catalog, progress);
+        }
         bool valid = Page switch
         {
-            PartyPage.Gear or PartyPage.Equipment => Action == PartyAction.Equipment,
+            PartyPage.EquipCommands => Action == PartyAction.Equipment,
+            PartyPage.Gear => Action == PartyAction.Equipment && Subcommand != 1,
+            PartyPage.Equipment => Action == PartyAction.Equipment && Subcommand == 0,
+            PartyPage.ItemCommands => Action == PartyAction.Item,
+            PartyPage.Arrange => Action == PartyAction.Item && Subcommand == 1 && Cursor <= 1,
+            PartyPage.ArrangeSource => Action == PartyAction.Item && Subcommand == 1 && Cursor < Choices(catalog, progress).Length,
+            PartyPage.ArrangeTarget => Action == PartyAction.Item && Subcommand == 1 && Target >= 0 && Math.Max(Cursor, Target) < Choices(catalog, progress).Length,
             PartyPage.Inventory or PartyPage.Target => Action == PartyAction.Item,
             PartyPage.Status => Action == PartyAction.Status && (uint)StatusSheet <= 6,
             PartyPage.Support => Action == PartyAction.Support,
@@ -184,11 +204,11 @@ public sealed partial class PartyMenu
             PartyPage.Ability => Action is PartyAction.Magic or PartyAction.Support,
             PartyPage.Card => Action == PartyAction.Card && ValidateCard(progress),
             PartyPage.Order => Action == PartyAction.Row && (uint)Target < progress.Party.Slots.Length,
-            PartyPage.KeyItems => Action == PartyAction.Item && Cursor < progress.ImportantItems.Count,
+            PartyPage.KeyItems or PartyPage.KeyItemDetails => Action == PartyAction.Item && Cursor < progress.ImportantItems.Count,
             PartyPage.Character => Action is not (PartyAction.Item or PartyAction.Card),
             _ => true
         };
-        if (!valid || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget && Cursor >= Choices(catalog, progress).Length))
+        if (!valid || (uint)Subcommand > 2 || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget && Cursor >= Choices(catalog, progress).Length))
         {
             throw new InvalidDataException("Invalid party menu page.");
         }
@@ -202,6 +222,21 @@ public sealed partial class PartyMenu
             return true;
         }
         PartyCatalog catalog = resources.Party;
+        if (Page == PartyPage.KeyItemDetails)
+        {
+            if (input.Confirm || input.Cancel)
+            {
+                Page = PartyPage.KeyItems;
+                PlayMenuSound(sound, 101);
+            }
+            return true;
+        }
+        if ((input.Buttons & Ff9Session.SelectButton) != 0 && Page is PartyPage.Main or PartyPage.Character or PartyPage.Order or PartyPage.ItemCommands or PartyPage.Arrange or PartyPage.EquipCommands or PartyPage.Ability)
+        {
+            HelpVisible = !HelpVisible;
+            PlayMenuSound(sound, HelpVisible ? 682 : 101);
+            return true;
+        }
         if (input.Cancel)
         {
             if (Page == PartyPage.Status && StatusSheet > 0)
@@ -215,25 +250,27 @@ public sealed partial class PartyMenu
             {
                 return false;
             }
-            if (Page == PartyPage.KeyItems)
+            if (Page is PartyPage.KeyItems or PartyPage.Inventory or PartyPage.Arrange or PartyPage.ArrangeSource)
             {
                 Cursor = 0;
             }
             Page = Page switch
             {
-                PartyPage.Gear or PartyPage.Status or PartyPage.Ability or PartyPage.Order => PartyPage.Character,
+                PartyPage.EquipCommands or PartyPage.Status or PartyPage.Ability or PartyPage.Order => PartyPage.Character,
+                PartyPage.Gear => PartyPage.EquipCommands,
                 PartyPage.Support or PartyPage.Magic => PartyPage.Ability,
                 PartyPage.MagicTarget => PartyPage.Magic,
                 PartyPage.Equipment => PartyPage.Gear,
                 PartyPage.Target => PartyPage.Inventory,
-                PartyPage.KeyItems when progress.Inventory.Values.Any(count => count > 0) => PartyPage.Inventory,
+                PartyPage.ArrangeTarget => PartyPage.ArrangeSource,
+                PartyPage.Inventory or PartyPage.KeyItems or PartyPage.Arrange or PartyPage.ArrangeSource => PartyPage.ItemCommands,
                 _ => PartyPage.Main
             };
             return true;
         }
 
         PartyMember[] members = Members(progress);
-        if (Page is PartyPage.Status or PartyPage.Ability or PartyPage.Gear && StatusSheet == 0 && (input.Buttons & 0xc00) != 0)
+        if (Page is PartyPage.Status or PartyPage.Ability or PartyPage.EquipCommands or PartyPage.Gear && StatusSheet == 0 && (input.Buttons & 0xc00) != 0)
         {
             int direction = (input.Buttons & 0x400) != 0 ? -1 : 1;
             for (int step = 1; step < members.Length; step++)
@@ -249,7 +286,17 @@ public sealed partial class PartyMenu
             }
             return true;
         }
-        var previous = (Page, Action, Character, Slot, Cursor, Target, AllTargets);
+        if (Page is PartyPage.Ability or PartyPage.EquipCommands && (input.Buttons & Ff9Session.SpecialButton) != 0)
+        {
+            Action = Page == PartyPage.Ability ? PartyAction.Equipment : PartyAction.Magic;
+            Page = Action == PartyAction.Equipment ? PartyPage.EquipCommands : PartyPage.Ability;
+            Subcommand = 0;
+            Cursor = 0;
+            Slot = 0;
+            PlayMenuSound(sound, 103);
+            return true;
+        }
+        var previous = (Page, Action, Character, Slot, Cursor, Target, AllTargets, Subcommand);
         int cue = 0;
         switch (Page)
         {
@@ -262,12 +309,11 @@ public sealed partial class PartyMenu
                 {
                     Character = 0;
                     Cursor = 0;
+                    Subcommand = 0;
                     Page = Action switch
                     {
                         PartyAction.Card => PartyPage.Card,
-                        PartyAction.Item when Choices(catalog, progress).Length != 0 => PartyPage.Inventory,
-                        PartyAction.Item when progress.ImportantItems.Count != 0 => PartyPage.KeyItems,
-                        PartyAction.Item => PartyPage.Main,
+                        PartyAction.Item => PartyPage.ItemCommands,
                         _ => PartyPage.Character
                     };
                     if (Page == PartyPage.Card)
@@ -294,8 +340,9 @@ public sealed partial class PartyMenu
                         break;
                     }
                     Slot = 0;
+                    Subcommand = 0;
                     StatusSheet = 0;
-                    Page = Action == PartyAction.Status ? PartyPage.Status : PartyPage.Gear;
+                    Page = Action == PartyAction.Status ? PartyPage.Status : PartyPage.EquipCommands;
                 }
                 break;
             case PartyPage.Order:
@@ -387,9 +434,32 @@ public sealed partial class PartyMenu
                 }
                 break;
             }
+            case PartyPage.EquipCommands:
+                Subcommand = (Subcommand + 3 + input.Horizontal) % 3;
+                if (input.Confirm)
+                {
+                    if (Subcommand == 1)
+                    {
+                        Optimize(catalog, progress, members[Character], scenario);
+                        cue = 107;
+                    }
+                    else
+                    {
+                        Page = PartyPage.Gear;
+                    }
+                }
+                break;
             case PartyPage.Gear:
                 Slot = input.Move(Slot, PartyMember.EquipmentTypes.Length);
-                if (input.Confirm && Choices(catalog, progress).Length > 0)
+                if (input.Confirm && Subcommand == 2)
+                {
+                    if (CanRemove(progress, members[Character]))
+                    {
+                        Equip(catalog, progress, members[Character], 255, scenario);
+                        cue = 107;
+                    }
+                }
+                else if (input.Confirm && Choices(catalog, progress).Length > 0)
                 {
                     Cursor = 0;
                     Page = PartyPage.Equipment;
@@ -407,12 +477,19 @@ public sealed partial class PartyMenu
                 }
                 break;
             }
+            case PartyPage.ItemCommands:
+            case PartyPage.Arrange:
+            case PartyPage.ArrangeSource:
+            case PartyPage.ArrangeTarget:
+                HandleItemCommands(input, catalog, progress);
+                break;
             case PartyPage.Inventory:
             {
                 int[] options = Choices(catalog, progress);
                 Cursor = input.MoveGrid(Cursor, options.Length);
                 if ((input.Buttons & Ff9Session.SpecialButton) != 0 && progress.ImportantItems.Count > 0)
                 {
+                    Subcommand = 2;
                     Page = PartyPage.KeyItems;
                     Cursor = 0;
                 }
@@ -424,8 +501,13 @@ public sealed partial class PartyMenu
             }
             case PartyPage.KeyItems:
                 Cursor = input.MoveGrid(Cursor, progress.ImportantItems.Count);
-                if ((input.Buttons & Ff9Session.SpecialButton) != 0 && progress.Inventory.Values.Any(count => count > 0))
+                if (input.Confirm)
                 {
+                    Page = PartyPage.KeyItemDetails;
+                }
+                else if ((input.Buttons & Ff9Session.SpecialButton) != 0 && progress.Inventory.Values.Any(count => count > 0))
+                {
+                    Subcommand = 0;
                     Cursor = 0;
                     Page = PartyPage.Inventory;
                 }
@@ -442,7 +524,7 @@ public sealed partial class PartyMenu
                         {
                             int count = Choices(catalog, progress).Length;
                             Cursor = Math.Max(0, Math.Min(Cursor, count - 1));
-                            Page = count == 0 ? PartyPage.Main : PartyPage.Inventory;
+                            Page = count == 0 ? PartyPage.ItemCommands : PartyPage.Inventory;
                         }
                     }
                 }
@@ -456,7 +538,7 @@ public sealed partial class PartyMenu
         {
             PlayMenuSound(sound, previous.Page != Page ? 103 : 102);
         }
-        else if (previous != (Page, Action, Character, Slot, Cursor, Target, AllTargets))
+        else if (previous != (Page, Action, Character, Slot, Cursor, Target, AllTargets, Subcommand))
         {
             PlayMenuSound(sound, 103);
         }

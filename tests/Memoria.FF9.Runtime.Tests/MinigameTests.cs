@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using Memoria.FF9.Events;
 using Memoria.FF9.Resources;
 
@@ -16,6 +17,7 @@ internal static class MinigameTests
         }
 
         using Ff9Resources resources = new(gameRoot);
+        TestCardChallenges(resources);
         SessionTests.TestFrogCount(resources);
         TestSwordFight(resources);
         TestHippaul(resources);
@@ -24,6 +26,61 @@ internal static class MinigameTests
         TestJumpRopeLoss(resources, 103, 6, 37, 0);
         TestJumpRopeLoss(resources, 2456, 3, 53, 10300);
         TestChocobo(resources);
+    }
+
+    private static void TestCardChallenges(Ff9Resources resources)
+    {
+        foreach (var (field, id, dialogue) in new[] { (110, 1, 210), (111, 5, 282), (2902, 6, 76) })
+        {
+            Ff9Session game = Enter(resources, field);
+            FieldActor player = game.State.Actors[game.Machine.ControlId];
+            FieldActor target = game.State.Actors[id];
+            if (game.Machine.Find(id)!.Kind == EventObjectKind.Region)
+            {
+                Vector2 center = target.Region.Aggregate(Vector2.Zero, (sum, point) => sum + point) / target.Region.Length;
+                player.Position = new Vector3(center.X, player.Position.Y, center.Y);
+                if (field == 111)
+                {
+                    player.Direction = 0;
+                    Require(game.CurrentPrompt() != InteractionPrompt.Cards, "facing away from the inn counter");
+                    player.Direction = 128;
+                }
+            }
+            else
+            {
+                player.Position = target.Position + new Vector3(0, 0, 50);
+                player.Direction = 0;
+            }
+            Require(game.CurrentPrompt() == InteractionPrompt.Cards, $"challenge prompt on field {field}");
+            byte[] ready = game.Capture();
+            foreach (int action in new[] { Ff9Session.ConfirmButton, Ff9Session.ConfirmButton | Ff9Session.SpecialButton, Ff9Session.SpecialButton })
+            {
+                game = Ff9Session.Restore(resources, ready, false);
+                List<(int, int)> calls = [];
+                game.Interaction += (owner, tag) => calls.Add((owner, tag));
+                game.Tick(new FieldInput(action));
+                bool challenge = action == Ff9Session.SpecialButton;
+                Require(calls.Contains((id, challenge ? 8 : 3)), $"card or talk request on field {field}");
+                if (challenge)
+                {
+                    for (int tick = 0; tick < 15 && game.State.Dialogs.Count == 0; tick++)
+                    {
+                        game.Tick();
+                    }
+                    Require(game.State.Dialogs.Values.Any(dialog => dialog.TextId == dialogue), $"installed challenge dialogue on field {field}");
+                }
+            }
+        }
+
+        Ff9Session inn = Enter(resources, 111);
+        FieldActor visitor = inn.State.Actors[inn.Machine.ControlId];
+        visitor.Position = inn.State.Actors[8].Position + new Vector3(0, 0, 50);
+        visitor.Direction = 0;
+        Require(inn.CurrentPrompt() == InteractionPrompt.Exclamation, "ordinary inn conversation");
+        bool talked = false;
+        inn.Interaction += (id, tag) => talked |= id == 8 && tag == 3;
+        inn.Tick(new FieldInput(Ff9Session.SpecialButton));
+        Require(talked, "challenge button starts normal dialogue when the NPC lacks a card script");
     }
 
     private static void TestSwordFight(Ff9Resources resources)

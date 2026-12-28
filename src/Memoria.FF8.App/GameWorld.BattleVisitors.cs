@@ -45,6 +45,10 @@ internal sealed partial class GameWorld
                 SessionGame.Ff9 => ReadVisitor(nine!, mapping.AppearanceCharacter),
                 _ => throw new InvalidDataException("Unknown source of the visiting party member.")
             };
+            if (state.CharacterNameOverride(SessionGame.Ff8, mapping.StoryCharacter) is string name)
+            {
+                guest = guest with { Name = name };
+            }
             party[index] = BindVisitor(party[index], guest, BattleResources.ActionDefinitions, BattleResources.ReadNativeCommand, BattleResources.NativeCommandVariants);
         }
         return party;

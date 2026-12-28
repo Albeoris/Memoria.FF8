@@ -9,9 +9,22 @@ public sealed partial class Ff9FieldRenderer
 {
     internal ICrossoverAppearance? AppearanceProvider { get; set; }
     private readonly FieldActorPoses poses = new();
+    private readonly Dictionary<int, CrossoverActorMesh> guests = [];
     private readonly List<(int Id, FieldActorPose Pose, FieldActorLight Light)> shadows = [];
     private readonly UnitySkinCache skins = new();
     private FieldVertex[] fieldVertices = [];
+
+    private void PrepareAppearance(int id, FieldActor actor, FieldActorPose pose, bool moving)
+    {
+        var geometry = resources.Catalog.Geometry;
+        int slot = geometry.FieldPartySlot(actor.Model, resources.Party);
+        if (AppearanceProvider is { } provider && provider.HasCharacter(slot))
+        {
+            string model = geometry.Names[geometry.Resolve(actor.Model)];
+            CrossoverPose sample = new(Locomotion(actor, moving), actor.Animation.Frame) { Field = new(model, pose) };
+            guests.Add(id, provider.Sample(slot, sample));
+        }
+    }
 
     internal static CrossoverMotion Locomotion(FieldActor actor, bool moving)
     {
@@ -75,30 +88,24 @@ public sealed partial class Ff9FieldRenderer
             }
             float depthOffset = !masked && blend < 0 ? resources.FieldActors.DepthOffset(state.Map, id) : 0;
             Vector4 mirrorTint = actor.Effects.TryGetValue(11, out ModelEffect mirror) ? ActorTint(new Vector3((byte)mirror.A, (byte)mirror.B, (byte)mirror.C)) : Vector4.One;
-            if (AppearanceProvider is { } provider)
+            if (guests.TryGetValue(id, out CrossoverActorMesh? mesh))
             {
-                int slot = resources.Catalog.Geometry.FieldPartySlot(actor.Model, resources.Party);
-                if (provider.HasCharacter(slot))
+                if (actor.HiddenMeshes.Count == 0 || pose.Model.Nodes.Any(node => Ff9ModelVisibility.FieldVisible(node.Path, actor) && Ff9ModelVisibility.MeshIndex(node.Name) >= 0))
                 {
-                    if (actor.HiddenMeshes.Count == 0 || pose.Model.Nodes.Any(node => Ff9ModelVisibility.FieldVisible(node.Path, actor) && Ff9ModelVisibility.MeshIndex(node.Name) >= 0))
+                    Matrix4x4 scale = mesh.Fit(CrossoverUnityActor.HostHeight(pose.Model));
+                    foreach (CrossoverActorPart part in mesh.Parts)
                     {
-                        CrossoverMotion motion = Locomotion(actor, moving.Contains(id));
-                        CrossoverActorMesh mesh = provider.Sample(slot, motion, state.Frame);
-                        Matrix4x4 scale = mesh.Fit(CrossoverUnityActor.HostHeight(pose.Model));
-                        foreach (CrossoverActorPart part in mesh.Parts)
+                        if (drawActor)
                         {
-                            if (drawActor)
-                            {
-                                DrawPart(part, scale * pose.World, color, pass, slice, depthOffset);
-                            }
-                            if (reflection is { } reflectedWorld)
-                            {
-                                DrawPart(part, scale * reflectedWorld, mirrorTint, passes.Actor[0], null, 0);
-                            }
+                            DrawPart(part, scale * pose.World, color, pass, slice, depthOffset);
+                        }
+                        if (reflection is { } reflectedWorld)
+                        {
+                            DrawPart(part, scale * reflectedWorld, mirrorTint, passes.Actor[0], null, 0);
                         }
                     }
-                    continue;
                 }
+                continue;
             }
             textures.Animate(id, actor.Model, pose.Model, state.Frame, actor.TextureAnimations, (actor.Attributes & 4096) == 0);
             // Field space already reflects X. An odd number of negative
@@ -137,7 +144,7 @@ public sealed partial class Ff9FieldRenderer
     // Field materials receive normalized Color32 and double the premultiplied RGB.
     private static Vector4 ActorTint(Vector3 rgb) => new(rgb * 2 / 255, 1);
 
-    private FieldActorPose ResolvePose(FieldState state, int id)
+    internal FieldActorPose ResolvePose(FieldState state, int id)
     {
         return poses.Resolve(resources, loaded!, state, id, state.Frame, moving);
     }

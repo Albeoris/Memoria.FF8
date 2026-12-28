@@ -32,7 +32,7 @@ internal sealed partial class CrossoverAppearance
         };
     }
 
-    internal IReadOnlyDictionary<int, string> DialogueNames(string encoded, IReadOnlyDictionary<int, string> original)
+    internal IReadOnlyDictionary<int, string> DialogueNames(string encoded, IReadOnlyDictionary<int, string> original, IReadOnlyDictionary<int, string>? aliases = null, Func<int, string>? nativeDefault = null)
     {
         if (!encoded.Contains("{Char ", StringComparison.Ordinal) && !encoded.Contains("{Name ", StringComparison.Ordinal))
         {
@@ -42,11 +42,12 @@ internal sealed partial class CrossoverAppearance
         foreach (int character in mappings.Keys)
         {
             int subject = GameNames.CharacterSubject(character);
-            if (original.TryGetValue(subject, out string? chosen) && chosen != GameNames.DefaultName(subject))
+            string? alias = aliases?.GetValueOrDefault(character);
+            if (alias == null && original.TryGetValue(subject, out string? chosen) && chosen != GameNames.DefaultName(subject) && chosen != nativeDefault?.Invoke(subject))
             {
                 continue;
             }
-            if (GuestName(character) is { } name && GameNames.IsValidDraft(name) && !name.Contains('{') && !name.Contains('}'))
+            if ((alias ?? GuestName(character)) is { } name && GameNames.IsValidDraft(name))
             {
                 names ??= new(original);
                 names[subject] = name;
@@ -99,11 +100,15 @@ internal sealed partial class CrossoverAppearance
         ninthFaces ??= ff9!.Resources.ReadUiAtlas("Face Atlas");
         ninthPixels ??= UnityTextureCache.Decode(ninthFaces.Texture);
         string name = ff9!.Resources.Catalog.Portraits[ff9.Member(character).SerialId];
-        UnityUiSprite sprite = ninthFaces.Sprites[name];
+        return DecodePortrait(ninthPixels, ninthFaces.Sprites[name]);
+    }
+
+    internal static PixelImage DecodePortrait(PixelImage pixels, UnityUiSprite sprite)
+    {
         PixelImage image = new(sprite.Width, sprite.Height);
         for (int y = 0; y < sprite.Height; y++)
         {
-            Array.Copy(ninthPixels.Pixels, (sprite.Y + y) * ninthPixels.Width + sprite.X, image.Pixels, y * sprite.Width, sprite.Width);
+            Array.Copy(pixels.Pixels, (sprite.Y + y) * pixels.Width + sprite.X, image.Pixels, y * sprite.Width, sprite.Width);
         }
         return image;
     }

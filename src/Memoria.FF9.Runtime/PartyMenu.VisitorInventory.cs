@@ -53,17 +53,22 @@ public sealed partial class PartyMenu
         {
             throw new InvalidOperationException("This item cannot be equipped by the selected party member.");
         }
-        int previous = member.Equipment[Slot];
-        if (next != 255)
-        {
-            progress.RemoveItem(next, 1);
-        }
+        ChangeEquipment(progress, member, Slot, next);
+        member.Update(catalog, initialize: false, rebuild: false, scenario);
+    }
+
+    private static void ChangeEquipment(GameProgress progress, PartyMember member, int slot, int next)
+    {
+        int previous = member.Equipment[slot];
         if (previous != 255)
         {
             progress.AddItem(previous, 1);
         }
-        member.Equipment[Slot] = next;
-        member.Update(catalog, initialize: false, rebuild: false, scenario);
+        if (next != 255)
+        {
+            progress.RemoveItem(next, 1);
+        }
+        member.Equipment[slot] = next;
     }
 }
 

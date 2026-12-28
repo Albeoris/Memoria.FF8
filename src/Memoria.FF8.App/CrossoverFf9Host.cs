@@ -61,7 +61,14 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         }
     }
 
-    public string? Name(int storySlot) => names.GetValueOrDefault(storySlot);
+    public string? DefaultName(int storySlot) => names.GetValueOrDefault(storySlot);
+
+    public string? Name(int storySlot) => names.TryGetValue(storySlot, out string? original) ? Current.CharacterNameOverride(SessionGame.Ff9, storySlot) ?? original : null;
+
+    public void Rename(int storySlot, string name)
+    {
+        Current = CrossoverSaveAdapter.WithPresentationName(Current, SessionGame.Ff9, storySlot, name, names[storySlot]);
+    }
 
     public BattleGuest? Enter(PartyMember story) => Enter(story, null, null);
 
@@ -76,7 +83,7 @@ internal sealed partial class CrossoverFf9Host : IBattleGuestProvider
         {
             CrossoverFf7Guest member = new(appearance!.Ff7!, Current.Ff7!, identity);
             seven.Add(story.Slot, member);
-            return FromSeven(member);
+            return FromSeven(story.Slot, member);
         }
 
         GameAssets game = appearance!.Ff8!;

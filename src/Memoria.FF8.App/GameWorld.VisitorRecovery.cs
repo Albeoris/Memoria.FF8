@@ -68,7 +68,8 @@ internal sealed partial class GameWorld
             foreach (MenuCharacter character in data.Characters.Where(character => character.NativeId == mapping.StoryCharacter))
             {
                 FieldVisitor visitor = ReadFieldVisitor(state, mapping);
-                character.DisplayVisitor(visitor.Profile.Name, visitor.Profile.Level, visitor.Vitals, visitor.Experience, visitor.Profile.Mp, visitor.Profile.MaxMp, catalog);
+                string name = state.CharacterNameOverride(SessionGame.Ff8, mapping.StoryCharacter) ?? visitor.Profile.Name;
+                character.DisplayVisitor(name, visitor.Profile.Level, visitor.Vitals, visitor.Experience, visitor.Profile.Mp, visitor.Profile.MaxMp, catalog);
                 bool shared = session.State.CharacterVitals?.MagicSystem.SharedMagicStock == true;
                 foreach (MenuMagic magic in data.Magic)
                 {

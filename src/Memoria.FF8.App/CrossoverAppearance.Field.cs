@@ -8,7 +8,7 @@ internal sealed partial class CrossoverAppearance
 {
     private Func<CrossoverPose, CrossoverActorMesh> Ff8FieldCharacter(int character)
     {
-        var (_, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character, ff8Save?.Progression?.FieldContinuation?.Actors);
+        var (anatomy, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character, ff8Save?.Progression?.FieldContinuation?.Actors);
         FieldModel model = target with { Animations = Ff8!.ResolveNativeFieldClips(entry, target) };
         var surfaces = model.Faces.GroupBy(face => (face.Texture, face.SemiTransparent)).Select(group =>
         {
@@ -33,8 +33,22 @@ internal sealed partial class CrossoverAppearance
         Matrix4x4 basis = Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateRotationX(MathF.PI / 2);
         float height = CrossoverActorMesh.Measure(model.Pose(0, 0).Select(vertex => Vector3.Transform(vertex, basis)));
         CrossoverActorMesh mesh = new(surfaces.Select(surface => surface.Part).ToArray(), height);
+        Ff9FieldRetargeter? retargeter = null;
         return pose =>
         {
+            if (pose.Field is { } field)
+            {
+                retargeter ??= Ff9FieldRetargeter.Eighth(model, anatomy, basis, height);
+                Vector3[] positions = model.PosePresentationBones(retargeter.Pose(field), null);
+                // Multiple instances of the role can be cached in a single field pass.
+                CrossoverActorPart[] parts = new CrossoverActorPart[surfaces.Length];
+                for (int i = 0; i < surfaces.Length; i++)
+                {
+                    var (part, vertices) = surfaces[i];
+                    parts[i] = part with { Positions = Array.ConvertAll(vertices, index => positions[index]) };
+                }
+                return new(parts, height);
+            }
             int clip = pose.Motion switch
             {
                 CrossoverMotion.Running when model.Animations.Count > 2 => 2,

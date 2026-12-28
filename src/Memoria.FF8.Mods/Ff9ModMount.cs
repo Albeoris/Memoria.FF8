@@ -8,6 +8,7 @@ namespace Memoria.FF8.Mods;
 /// <summary>Converts the active package generation to typed, lazily read FFIX resources.</summary>
 public static partial class Ff9ModMount
 {
+    private static readonly Lock discovery = new();
     internal const string AtlasRoot = "FF9_Data/EmbeddedAsset/UI/Atlas/";
     internal const string SpriteRoot = "FF9_Data/EmbeddedAsset/UI/Sprites/";
     internal const string StreamRoot = "StreamingAssets/";
@@ -39,9 +40,14 @@ public static partial class Ff9ModMount
         ModRuntime runtime = new(ApplicationInstallation.DataDirectory, format => format == ModFormat.MemoriaIX, prepare: snapshot => Validate(snapshot, root), watch: false, edition: ModLibraryProfile.Ff9Edition, language: language, modsDirectory: modsDirectory, modLocations: locations, useReadGenerations: true);
         try
         {
-            if (!runtime.PreparePending(true) || !runtime.CommitPending())
+            // A roster preview and a world transfer can both request this installation. Discovery
+            // takes an exclusive generation lease, but each published reader owns an independent pin.
+            lock (discovery)
             {
-                throw new InvalidDataException("Failed to prepare FFIX packages. " + string.Join(" ", runtime.PresentationDiagnostics.Select(issue => issue.Message)));
+                if (!runtime.PreparePending(true) || !runtime.CommitPending())
+                {
+                    throw new InvalidDataException("Failed to prepare FFIX packages. " + string.Join(" ", runtime.PresentationDiagnostics.Select(issue => issue.Message)));
+                }
             }
             return new Ff9Resources(root, language, Prepare(runtime.Catalog, runtime));
         }

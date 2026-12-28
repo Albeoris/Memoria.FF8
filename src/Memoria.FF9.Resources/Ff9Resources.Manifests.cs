@@ -8,6 +8,19 @@ public sealed partial class Ff9Resources
 {
     private IReadOnlyDictionary<string, string[]>? animationFolders;
     private IReadOnlyDictionary<string, string>? interfaceText;
+    private IReadOnlyDictionary<string, string>? defaultInterfaceText;
+
+    private string LocalizedWidgetText(string key)
+    {
+        if (InterfaceText.TryGetValue(key, out string? value))
+        {
+            return value;
+        }
+
+        // The installed localization table has sparse rows with only the default column.
+        defaultInterfaceText ??= GameManifest.LocalizedStrings(Manifest("text/localization"), "US");
+        return defaultInterfaceText[key];
+    }
 
     public IReadOnlyDictionary<string, string[]> AnimationFolders => animationFolders ??= GameManifest.AnimationFolders(Manifest("animations/animationfoldermapping"));
     public IReadOnlyDictionary<string, string> InterfaceText => interfaceText ??= GameManifest.LocalizedStrings(Manifest("text/localization"), Language);

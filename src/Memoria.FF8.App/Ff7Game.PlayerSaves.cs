@@ -185,17 +185,7 @@ internal sealed partial class Ff7Game
             return;
         }
         UiPreferences preferences = scene.PresentationPreferences;
-        float scale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
-        PlayerSaveView.ConfigureTextScale(saveMenu, scale);
-        string key = string.Join("|", scale, preferences.UiFontFamily, preferences.MenuPresentation, saveMenu.Mode, saveMenu.Bank, saveMenu.Page, saveMenu.SelectedSlot, saveMenu.ConfirmOverwrite, saveMenu.TransferSource, saveMenu.Message, string.Join(";", saveMenu.VisibleEntries), keyboard.Profile.GetHashCode(), keyboard.ControllerPresentation, keyboard.LastInputDevice);
-        if (playerSaveView is null || playerSaveViewKey != key)
-        {
-            string transfer = $"{keyboard.BindingPrompt(ControlAction.Card)}: Transfer";
-            string navigation = $"{keyboard.BindingPrompt(ControlAction.MoveLeft)} / {keyboard.BindingPrompt(ControlAction.MoveRight)}: Bank    {keyboard.BindingPrompt(ControlAction.UiPageUp)} / {keyboard.BindingPrompt(ControlAction.UiPageDown)}: Page";
-            playerSaveView = PlayerSaveView.Build(saveMenu, transfer, navigation, keyboard.BindingPrompt(ControlAction.Confirm), keyboard.BindingPrompt(ControlAction.Cancel), scale);
-            playerSaveView.ViewportMode = preferences.MenuPresentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit;
-            playerSaveViewKey = key;
-        }
+        playerSaveView = PlayerSaveView.ForHost(saveMenu, preferences, keyboard, playerSaveView, ref playerSaveViewKey);
         scene.DrawPlayerSaveView(playerSaveView, batch, bounds, gameTime);
     }
 

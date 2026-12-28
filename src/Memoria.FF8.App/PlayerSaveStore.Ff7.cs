@@ -10,19 +10,19 @@ internal sealed partial class PlayerSaveStore
     private readonly string? ff7ResourceLanguage;
     private readonly string? legacyDirectory;
     internal SessionGame Game { get; }
-    internal int MaximumSlot => Game == SessionGame.Ff7 ? MemoriaSlotCount + 150 : TotalSlotCount;
+    internal int MaximumSlot => Game is SessionGame.Ff7 or SessionGame.Ff9 ? MemoriaSlotCount + 150 : TotalSlotCount;
     internal bool IsOriginalSlot(int slot) => slot > MemoriaSlotCount && slot <= MaximumSlot;
 
     internal int BankSize(int bank)
     {
         ValidateBank(bank);
-        return Game == SessionGame.Ff7 && bank > 0 ? 75 : GetBankSlotCount(bank);
+        return Game is SessionGame.Ff7 or SessionGame.Ff9 && bank > 0 ? 75 : GetBankSlotCount(bank);
     }
 
     internal int FirstSlot(int bank)
     {
         ValidateBank(bank);
-        return Game == SessionGame.Ff7 && bank > 0 ? MemoriaSlotCount + (bank - 1) * 75 + 1 : GetFirstSlot(bank);
+        return Game is SessionGame.Ff7 or SessionGame.Ff9 && bank > 0 ? MemoriaSlotCount + (bank - 1) * 75 + 1 : GetFirstSlot(bank);
     }
 
     internal string SlotLabel(int slot)
@@ -30,6 +30,10 @@ internal sealed partial class PlayerSaveStore
         if (GetAutoSaveKind(slot) is { } kind)
         {
             return AutoSaveLabel(kind);
+        }
+        if (Game == SessionGame.Ff9)
+        {
+            return slot <= 0 ? "FFIX Quick Save" : slot <= MemoriaSlotCount ? $"FFIX Memoria, Slot {slot:00}" : $"ORIGINAL FFIX {Ff9Address(slot).Bank + 1:00}, Slot {Ff9Address(slot).Index + 1:00}";
         }
         if (Game != SessionGame.Ff7)
         {

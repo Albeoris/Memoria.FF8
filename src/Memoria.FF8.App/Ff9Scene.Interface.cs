@@ -59,10 +59,6 @@ internal sealed partial class Ff9Scene
             DrawBackdrop(bounds, "Party Setting Container");
             DrawSelection(selection, session.Progress, bounds, size, margin, confirm, cancel);
         }
-        else if (session.State.SavePrompt)
-        {
-            DrawPanel($"{confirm}  {resources.InterfaceText["Save"]}    {cancel}  {resources.InterfaceText["Cancel"]}", bounds, bounds.Center.Y + margin * 2, margin, size, Color.White, dialog: true);
-        }
         else if (session.State.Naming.HasValue && namingMenu?.IsOpen == true)
         {
             DrawNaming(bounds);
@@ -76,8 +72,8 @@ internal sealed partial class Ff9Scene
         {
             DrawBackdrop(bounds, menu.Page switch
             {
-                PartyPage.Gear or PartyPage.Equipment => "Equip Container",
-                PartyPage.Inventory or PartyPage.Target or PartyPage.KeyItems => "Item Container",
+                PartyPage.EquipCommands or PartyPage.Gear or PartyPage.Equipment => "Equip Container",
+                PartyPage.ItemCommands or PartyPage.Arrange or PartyPage.ArrangeSource or PartyPage.ArrangeTarget or PartyPage.Inventory or PartyPage.Target or PartyPage.KeyItems or PartyPage.KeyItemDetails => "Item Container",
                 PartyPage.Ability or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget => "Ability Container",
                 PartyPage.Status => "Status Container",
                 PartyPage.Card => "Card Container",

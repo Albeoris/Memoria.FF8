@@ -14,6 +14,12 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverWorldSwitchMenuTests
 {
+    internal static LaunchOptions InstalledOptions()
+    {
+        string root = TestResources.ArtifactFile("mods-" + Guid.NewGuid().ToString("N"));
+        return new LaunchOptions { IsolatedMods = true, ModsDirectory = root, ModLocations = new(root, [root], root, root) };
+    }
+
     [Theory]
     [InlineData(MenuPresentation.Vector)]
     [InlineData(MenuPresentation.Classic)]
@@ -78,7 +84,7 @@ public sealed class CrossoverWorldSwitchMenuTests
     [Fact]
     public void RosterPreviewShowsSavedGuestNamesWithoutAssigningThem()
     {
-        LaunchOptions options = new();
+        LaunchOptions options = InstalledOptions();
         Assert.SkipUnless(Directory.Exists(options.GameDirectory) && Directory.Exists(options.Ff9GameDirectory), "Select installed FFVIII and FFIX resources.");
         using GameAssets assets = new(options.GameDirectory);
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false);
@@ -104,11 +110,11 @@ public sealed class CrossoverWorldSwitchMenuTests
     [InlineData(false)]
     public void OnlyTheEditedGuestWorldSurvivesRosterPreview(bool previewFirst)
     {
-        LaunchOptions options = new();
+        LaunchOptions options = InstalledOptions();
         Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
         CharacterAppearanceMapping[] roles = CharacterMappingAssociations.Assign([], SessionGame.Ff7, 0, SessionGame.Ff9, 0);
         CombinedSessionSave source = CrossWorldSession.Prepare(new() { ActiveGame = SessionGame.Ff7 }, SessionGame.Ff7, roles, options);
-        using CrossoverFf9Guest original = new(options.Ff9GameDirectory, source.Ff9Payload!);
+        using CrossoverFf9Guest original = new(options.Ff9GameDirectory, source.Ff9Payload!, options);
         using GpuTestDevice device = new();
         CombinedSessionSave? accepted = null;
         using CrossWorldMenu menu = new(device.Device, options, source, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: true);
@@ -143,7 +149,7 @@ public sealed class CrossoverWorldSwitchMenuTests
         menu.Apply(MenuInput.Confirm);
         WaitForPreparation(menu, bounds);
         Assert.NotNull(accepted);
-        using CrossoverFf9Guest edited = new(options.Ff9GameDirectory, accepted.Ff9Payload!);
+        using CrossoverFf9Guest edited = new(options.Ff9GameDirectory, accepted.Ff9Payload!, options);
         Assert.NotEqual(original.Member(0).Row, edited.Member(0).Row);
         Assert.Equal(roles, accepted.Mappings);
         Assert.Null(accepted.Ff8Payload);
@@ -159,10 +165,12 @@ public sealed class CrossoverWorldSwitchMenuTests
         }, TimeSpan.FromSeconds(30)));
     }
 
-    [Fact]
-    public void PreviewingInventoryBeforeFirstVisitDoesNotLinkAnUnusedWorld()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PreviewingInventoryBeforeFirstVisitDoesNotLinkAnUnusedWorld(bool isolated)
     {
-        LaunchOptions options = new();
+        LaunchOptions options = isolated ? InstalledOptions() : new();
         Assert.SkipUnless(Directory.Exists(options.Ff7GameDirectory) && Directory.Exists(options.Ff9GameDirectory), "Select installed FFVII and FFIX resources.");
         using GpuTestDevice device = new();
         using SpriteBatch batch = new(device.Device);
@@ -190,6 +198,7 @@ public sealed class CrossoverWorldSwitchMenuTests
         menu.Apply(MenuInput.PageDown);
         menu.Apply(MenuInput.Confirm);
         WaitForPreparation(menu, bounds);
+        Assert.Null(menu.Notice);
         Assert.NotNull(accepted);
         Assert.Empty(accepted.Mappings);
         Assert.Null(accepted.Ff7);
@@ -199,7 +208,7 @@ public sealed class CrossoverWorldSwitchMenuTests
     [Fact]
     public void FreshSevenLoadsBothOriginsAndRetainsEightNewGameRules()
     {
-        LaunchOptions options = new();
+        LaunchOptions options = InstalledOptions();
         Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
         CharacterAppearanceMapping[] roles = CharacterMappingAssociations.Assign([], SessionGame.Ff7, 0, SessionGame.Ff8, 0);
         roles = CharacterMappingAssociations.Assign(roles, SessionGame.Ff7, 1, SessionGame.Ff9, 1);
@@ -239,9 +248,43 @@ public sealed class CrossoverWorldSwitchMenuTests
     }
 
     [Fact]
+    public void PortraitPickerSelectsBarretForSteinerAndCancelsWithoutChangingOtherRoles()
+    {
+        LaunchOptions options = InstalledOptions();
+        Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        using RenderTarget2D target = device.CreateTarget(1280, 720);
+        CombinedSessionSave? accepted = null;
+        using CrossWorldMenu menu = new(device.Device, options, new() { ActiveGame = SessionGame.Ff9 }, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: true);
+        for (int i = 0; i < 6; i++)
+        {
+            menu.Apply(MenuInput.Down);
+        }
+        menu.Apply(MenuInput.Confirm);
+        Assert.True(SpinWait.SpinUntil(() => menu.PortraitsReady, TimeSpan.FromSeconds(30)));
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Right);
+        device.Device.SetRenderTarget(target);
+        menu.Draw(batch, target.Bounds, "Arial");
+        Assert.Null(menu.Notice);
+        Assert.True(GpuTestDevice.Read(target).Distinct().Count() > 1000);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Down);
+        menu.Apply(MenuInput.Confirm);
+        menu.Apply(MenuInput.Left);
+        menu.Apply(MenuInput.Cancel);
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Confirm);
+        WaitForPreparation(menu, target.Bounds);
+        Assert.NotNull(accepted);
+        Assert.Equal(new CharacterAppearanceMapping(SessionGame.Ff9, 3, SessionGame.Ff7, 1, CharacterMappingAssociations.GuestProfile), Assert.Single(accepted.Mappings));
+    }
+
+    [Fact]
     public void OneEditorAcceptsMixedOriginsAndPreservesThemWhileInspectingAnotherWorld()
     {
-        LaunchOptions options = new();
+        LaunchOptions options = InstalledOptions();
         Assert.SkipUnless(CrossWorldSession.Worlds.All(game => CrossWorldSession.Installed(options, game)), "Select all three installed games.");
         using GpuTestDevice device = new();
         using SpriteBatch batch = new(device.Device);

@@ -13,6 +13,7 @@ public sealed partial class Ff9Session : IEventHost
     public const int BattleTicksPerSecond = 15;
     internal const int FieldTicksPerBattleTick = FieldTicksPerSecond / BattleTicksPerSecond;
     public const int NameLimit = 8;
+    public const int GuestNameLimit = 20;
     private const int OpeningField = 70;
     private static readonly JsonSerializerOptions SaveOptions = new() { IncludeFields = true, IgnoreReadOnlyProperties = true };
 
@@ -42,6 +43,16 @@ public sealed partial class Ff9Session : IEventHost
         set
         {
             Progress.Party.Guests = value;
+            if (State.Naming is int slot && !State.NamingGuest && value?.Name(slot) is string guest)
+            {
+                // Older prompts were initialized from the story character before a visitor was attached.
+                PartyMember member = Progress.Party.Members[slot];
+                if (State.NameDraft == null || State.NameDraft == resources.Catalog.CharacterNames[State.NamingCharacter ?? member.MenuType])
+                {
+                    State.NameDraft = guest;
+                }
+                State.NamingGuest = true;
+            }
             State.Menu?.RefreshMember(Progress);
         }
     }
@@ -336,7 +347,9 @@ public sealed partial class Ff9Session : IEventHost
         PartyMember member = Progress.Party.Members[entry.Slot];
         State.Naming = entry.Slot;
         State.NamingCharacter = entry.Character;
-        State.NameDraft = index < entries.Length ? resources.Catalog.CharacterNames[entry.Character] : Progress.CharacterName(resources, member);
+        string? guest = BattleGuests?.Name(entry.Slot);
+        State.NamingGuest = guest != null;
+        State.NameDraft = guest ?? (index < entries.Length ? resources.Catalog.CharacterNames[entry.Character] : Progress.CharacterName(resources, member));
     }
 
     public void AcceptName(string? name)
@@ -345,20 +358,41 @@ public sealed partial class Ff9Session : IEventHost
         if (name != null)
         {
             string value = name.Trim();
-            if (value.Length == 0 || !ValidNameDraft(value))
+            if (value.Length == 0 || !ValidNameDraft(value, State.NamingGuest))
             {
-                throw new ArgumentException($"Choose a name of up to {NameLimit} characters.", nameof(name));
+                throw new ArgumentException($"Choose a name of up to {(State.NamingGuest ? GuestNameLimit : NameLimit)} characters.", nameof(name));
             }
-            Progress.Names[slot] = value;
+            if (State.NamingGuest)
+            {
+                if (BattleGuests?.Name(slot) is not string current)
+                {
+                    throw new InvalidOperationException("The visiting character is missing from this naming prompt.");
+                }
+                if (current != value)
+                {
+                    BattleGuests.Rename(slot, value);
+                }
+            }
+            else
+            {
+                Progress.Names[slot] = value;
+            }
         }
         State.Naming = null;
         State.NamingCharacter = null;
         State.NameDraft = null;
+        State.NamingGuest = false;
     }
 
     public static bool ValidNameDraft(string value)
     {
-        return value.Length <= NameLimit && !value.Any(char.IsControl) && value.EnumerateRunes().All(rune => rune != System.Text.Rune.ReplacementChar);
+        return ValidNameDraft(value, false);
+    }
+
+    public static bool ValidNameDraft(string value, bool guest)
+    {
+        bool fits = guest ? System.Globalization.StringInfo.ParseCombiningCharacters(value).Length <= GuestNameLimit : value.Length <= NameLimit;
+        return fits && !value.Any(char.IsControl) && value.EnumerateRunes().All(rune => rune != System.Text.Rune.ReplacementChar);
     }
 
     private bool CanOpenMenu()
@@ -455,7 +489,8 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Field.Selection?.Validate(snapshot.Progress.Party);
         if (snapshot.Field.Naming is int slot && (uint)slot >= snapshot.Progress.Party.Members.Length ||
             snapshot.Field.NamingCharacter is int character && !resources.Party.NamingEntries.Any(entry => entry.Character == character && entry.Slot == snapshot.Field.Naming) ||
-            snapshot.Field.NameDraft is string draft && (!snapshot.Field.Naming.HasValue || !ValidNameDraft(draft)))
+            snapshot.Field.NamingGuest && !snapshot.Field.Naming.HasValue ||
+            snapshot.Field.NameDraft is string draft && (!snapshot.Field.Naming.HasValue || !ValidNameDraft(draft, snapshot.Field.NamingGuest)))
         {
             throw new InvalidDataException("Invalid character name prompt.");
         }

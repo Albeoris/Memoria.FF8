@@ -544,7 +544,7 @@ internal static class SessionTests
         Require(!PartySelection.Open(party, 4, 1).CanAccept(party), "a full party still needs a fit member");
     }
 
-    private static void TestNamePrompts(Ff9Resources resources)
+    internal static void TestNamePrompts(Ff9Resources resources)
     {
         Ff9Session session = Ff9Session.NewGame(resources);
         Require(resources.Party.NamingEntries.Length == 12, "event name table");
@@ -564,7 +564,7 @@ internal static class SessionTests
         Require(session.State.Naming == 6 && session.State.NameDraft == "Mira", "rename retains a custom name across restoration");
     }
 
-    private static void TestScriptMenus(Ff9Resources resources)
+    internal static void TestScriptMenus(Ff9Resources resources)
     {
         Ff9Session session = Ff9Session.NewGame(resources);
         session.State.Naming = 0;

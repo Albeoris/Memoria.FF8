@@ -233,6 +233,8 @@ public sealed partial class FieldState
     public int? Naming { get; set; }
     public int? NamingCharacter { get; set; }
     public string? NameDraft { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NamingGuest { get; set; }
     public bool SavePrompt { get; set; }
     public PartySelection? Selection { get; set; }
     public CameraScroll? Scroll { get; set; }

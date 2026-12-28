@@ -4,12 +4,20 @@ Select each installed game in the launcher before starting. Open **Cross-world**
 
 1. Choose a destination with Left or Right. A check mark identifies a world with saved state. Choose the current world to edit its party without leaving the story.
 2. Optionally select **Choose one save**. Supported sources include a combined session, a Memoria VIII gameplay save, a Memoria IX save, a supported VIII PC save or a supported VII PC bank. Select one of the 15 slots for a VII bank. Original IX platform saves are outside this importer.
-3. Move to a story role and use Left or Right to select a guest. Assigning a guest to another role releases the old assignment in that world. Characters from both other games can join the same party. With VII selected, Tab prepares the VIII roster and opens the detailed portrait and animation review.
+3. Pick a story role. Left and Right cycle through guests. **Confirm** or a click opens a gallery of portraits from the installed worlds. Move with the arrows and switch between games with Tab or Page Up and Page Down. Confirm a portrait or click it to assign the guest. Choose **Original** to restore a single role. Cancel returns to the list without changing that role.
 4. Open **Guest inventory** to edit the owner’s loadout or use a field item or spell. Select a visiting character, then the native action. Cross-party recovery also lets you select another guest. A group action shows its eligible recipients. Confirm once. Changes stay in the draft until you apply the party.
 5. Choose **Apply**. The first visit starts the native opening. Later visits resume that world's own event and map state. **Cancel** discards the draft. **Reset this party** only clears the destination's substitutions.
 6. Save with the active game's Memoria save action. The resulting file contains the whole journey. Continue with the most recently written file. Older slots remain independent snapshots. To open another world's file, use **Choose one save** on the title screen.
 
+The list shows each story role on the left and its visitor on the right. The small second portrait in the gallery shows the role the visitor already occupies. Reassigning a visitor releases that role in the destination world. Characters from both other games can join the same party. With VII selected, press Tab **from the list** to prepare the VIII roster and open its detailed portrait and animation review.
+
 For example, use Squall and Cloud in IX. Choose VIII in the editor, acquire a Guardian Force and junction it in VIII, then return to IX and save. Squall uses the updated source record. A new Guardian Force contributes through supported junctions and growth. Compatible summons in IX use the Guardian Force’s own HP, charge and growth. In VIII, the Card binding switches single and group targeting for a compatible guest spell. A finite All counter is spent only on a group cast.
+
+## Naming a visitor
+
+When Barret takes Steiner’s role in IX, the introduction offers Barret’s saved name. Confirm it to keep that name, or type another name to use in IX. **Default** restores the visitor’s name from VII. Character tags in dialogue, party menus and combat show the chosen name. Literal names embedded in authored text stay as written.
+
+The combined save keeps a visitor’s chosen name with the destination role and its specific visitor. Changing that assignment clears the name for that role. A visit to another world leaves this choice intact. The visitor’s home record keeps its own name. Visitor names can contain up to 20 text elements. Native characters retain their game’s naming rules, including the eight-character input limit in IX.
 
 ## State ownership
 
@@ -31,7 +39,7 @@ The shared application owns selection, the directed roster, preparation, saved-w
 
 Memoria.Battle defines the common elements, condition identities and masks, target scopes, spell tiers, contact operations, gauges, field recovery, timing and damage helpers. Runtime providers decode their own records. For example, VIII and VII send a CombatContact directly to the IX provider. An operation can be unavailable even when the host has a similar animation. The host owns the roster, target selection, contact execution, RNG, reaction order, and presentation timing. The source owns loadouts, costs and growth. A story slot does not grant its junctions or weapon mechanics to the replacement. An internal simulation fork preserves remaining charges and actor identities.
 
-Rendering uses the host scene and the source provider’s meshes, textures, attachments and motions. A visiting character does not run a second event interpreter in the host.
+Rendering uses the host scene and the visitor’s meshes and textures. In IX field scenes, VII and VIII visitors follow the current pose of the story actor. The renderer maps the sampled joints onto the visitor’s skeleton, preserving its limb lengths and the host’s attachment axes. This keeps scripted gestures and held props in step with the event animation, including a held frame. The host runs the event script.
 
 ## Compatibility register
 

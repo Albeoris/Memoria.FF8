@@ -14,6 +14,7 @@ internal sealed partial class Ff9Scene
     private MenuController? namingMenu;
     private NameHud? namingHud;
     private PartyMember? namingMember;
+    private string? namingGuestProfile;
     private Texture2D? uiPixel;
     private Texture2D UiPixel
     {
@@ -63,13 +64,12 @@ internal sealed partial class Ff9Scene
         if (!namingMenu.IsOpen)
         {
             PartyMember member = session.Progress.Party.Members[slot];
-            string current = session.Progress.CharacterName(resources, member);
             int character = session.State.NamingCharacter ?? member.MenuType;
-            string standard = resources.Catalog.CharacterNames[character];
             namingHud = resources.ReadNameHud(character);
             namingMember = member;
+            namingGuestProfile = session.BattleGuests?.Name(slot);
             namingMenu.NamingControllerConnected = controllerConnected;
-            namingMenu.OpenNamePrompt(slot, session.State.NameDraft ?? current, session.AcceptName, new NamePromptOptions(Ff9Session.NameLimit, standard, AcceptsDraft: Ff9Session.ValidNameDraft, JapanesePages: resources.Language == "JP"));
+            OpenNamingMenu(namingMenu, session, resources);
             return true;
         }
 
@@ -105,6 +105,16 @@ internal sealed partial class Ff9Scene
         return true;
     }
 
+    internal static void OpenNamingMenu(MenuController menu, Ff9Session session, Ff9Resources resources)
+    {
+        int slot = session.State.Naming ?? throw new InvalidOperationException("No character is being named.");
+        PartyMember member = session.Progress.Party.Members[slot];
+        string standard = session.BattleGuests?.DefaultName(slot) ?? resources.Catalog.CharacterNames[session.State.NamingCharacter ?? member.MenuType];
+        bool guest = session.State.NamingGuest;
+        int limit = guest ? Ff9Session.GuestNameLimit : Ff9Session.NameLimit;
+        menu.OpenNamePrompt(slot, session.State.NameDraft ?? session.CharacterName(member), session.AcceptName, new NamePromptOptions(limit, standard, AcceptsDraft: value => Ff9Session.ValidNameDraft(value, guest), JapanesePages: resources.Language == "JP"));
+    }
+
     private void DrawNaming(Rectangle bounds)
     {
         HudViewport viewport = new(bounds);
@@ -112,7 +122,7 @@ internal sealed partial class Ff9Scene
         MenuController menu = namingMenu!;
         PartyMember member = namingMember!;
         batch.Draw(UiPixel, bounds, Color.Black);
-        if (hud.Background is { } image && GuestPortrait(member) is null)
+        if (hud.Background is { } image && namingGuestProfile == null)
         {
             batch.Draw(UiTexture(image.Texture), viewport.Area(image.Bounds), Color.White);
         }
@@ -124,7 +134,7 @@ internal sealed partial class Ff9Scene
             int height = page.Height / 2;
             DrawPortrait(member, page.Left + page.Width / 8, page.Center.Y - height / 2, height);
         }
-        DrawNameLabel(viewport, hud.Profile, hud.Profile.Caption!);
+        DrawNameLabel(viewport, hud.Profile, namingGuestProfile ?? hud.Profile.Caption!);
         general.DrawPadded(batch, hud.Header.Sprite, viewport.Area(hud.Header.Bounds));
         general.DrawPadded(batch, hud.Line.Sprite, viewport.Area(hud.Line.Bounds));
         general.DrawPadded(batch, hud.Reset.Sprite, viewport.Area(hud.Reset.Bounds));
@@ -136,7 +146,8 @@ internal sealed partial class Ff9Scene
         if (menu.IsTypingName)
         {
             DrawBattleHand(viewport.Area(hud.Input.Bounds));
-            DrawNameLabel(viewport, hud.Limit, $"{hud.Limit.Caption}\n\nTab   ·   {resources.InterfaceText["Keyboard"]}");
+            string limit = namingGuestProfile != null ? $"{System.Globalization.StringInfo.ParseCombiningCharacters(menu.NameDraft).Length} / {Ff9Session.GuestNameLimit}" : hud.Limit.Caption!;
+            DrawNameLabel(viewport, hud.Limit, $"{limit}\n\nTab   ·   {resources.InterfaceText["Keyboard"]}");
             general.DrawPadded(batch, hud.Confirm.Sprite, viewport.Area(hud.Confirm.Bounds));
             DrawNameLabel(viewport, hud.ConfirmLabel, hud.ConfirmLabel.Caption!);
             return;

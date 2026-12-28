@@ -41,7 +41,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
     private string? file;
     private Task<string?>? picker;
     private Task<CombinedSessionSave>? pending;
-    private Task<string[]>? pendingRoster;
+    private Task<Roster>? pendingRoster;
     private WorldPreview? preview;
     private CombinedSessionSave Campaign => preview?.ApplyChanges(draft) ?? draft;
     private enum PendingAction { Import, Roster, Inventory, Apply }
@@ -85,6 +85,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
         this.starting = starting;
         this.fullCombat = fullCombat;
         this.preferences = preferences;
+        initialFf9 = new(() => ReadRoster(new(), SessionGame.Ff9, options, story: false, portraits: true));
         original = draft = current;
         previous = mouse;
         mappings = current.Mappings;
@@ -135,7 +136,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
         details = null;
     }
 
-    private void CycleRole(int role, int direction)
+    private List<(SessionGame Game, int Slot)> RoleChoices(int role)
     {
         List<(SessionGame Game, int Slot)> choices = [(Host, role)];
         foreach (SessionGame game in worlds)
@@ -153,10 +154,12 @@ internal sealed partial class CrossWorldMenu : IDisposable
                 choices.Add((game, slot));
             }
         }
+        return choices;
+    }
+
+    private void ChooseRole(int role, SessionGame origin, int id)
+    {
         edited.Add(Host);
-        CharacterAppearanceMapping? current = Mapping(role);
-        int index = current == null ? 0 : choices.IndexOf((current.AppearanceGame, current.AppearanceCharacter));
-        (SessionGame origin, int id) = choices[Wrap(index + direction, choices.Count)];
         mappings = origin == Host ? mappings.Where(m => m.StoryGame != Host || m.StoryCharacter != role).ToArray()
             : CharacterMappingAssociations.Assign(mappings, Host, role, origin, id);
     }
@@ -182,6 +185,11 @@ internal sealed partial class CrossWorldMenu : IDisposable
             return;
         }
         notice = null;
+        if (portraitChoices != null)
+        {
+            ApplyPortraitChoice(input);
+            return;
+        }
         if (bank != null)
         {
             if (input == MenuInput.Cancel)
@@ -268,7 +276,20 @@ internal sealed partial class CrossWorldMenu : IDisposable
         }
         else if (cursor >= 3 && cursor < InventoryRow)
         {
-            CycleRole(cursor - 3, direction);
+            int role = cursor - 3;
+            List<(SessionGame Game, int Slot)> choices = RoleChoices(role);
+            CharacterAppearanceMapping? current = Mapping(role);
+            int index = current == null ? 0 : Math.Max(0, choices.IndexOf((current.AppearanceGame, current.AppearanceCharacter)));
+            if (input == MenuInput.Confirm)
+            {
+                portraitChoices = choices;
+                portraitCursor = index;
+            }
+            else
+            {
+                (SessionGame origin, int id) = choices[Wrap(index + direction, choices.Count)];
+                ChooseRole(role, origin, id);
+            }
         }
         else if (cursor == InventoryRow && input == MenuInput.Confirm)
         {
@@ -280,13 +301,13 @@ internal sealed partial class CrossWorldMenu : IDisposable
             else
             {
                 pendingAction = PendingAction.Inventory;
-                pending = Task.Run(() => CrossWorldSession.PrepareWorlds(draft, missing, options, fullCombat, preferences));
+                pending = Task.Run(() => CrossWorldSession.PrepareWorlds(draft, missing, options, fullCombat, preferences, StartFf9));
             }
         }
         else if (cursor == ApplyRow && input == MenuInput.Confirm)
         {
             pendingAction = PendingAction.Apply;
-            pending = Task.Run(() => CrossWorldSession.Prepare(Campaign, Host, mappings, options, fullCombat, preferences));
+            pending = Task.Run(() => CrossWorldSession.Prepare(Campaign, Host, mappings, options, fullCombat, preferences, StartFf9));
         }
     }
 
@@ -310,7 +331,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
         if (pendingRoster is { IsCompleted: true } lookup)
         {
             pendingRoster = null;
-            notice = string.Join(" · ", lookup.GetAwaiter().GetResult().Where((_, slot) => ExtendedRoster || !NativeCharacterVitals.IsExtendedRosterCharacter(slot)));
+            notice = string.Join(" · ", lookup.GetAwaiter().GetResult().Names.Where((_, slot) => ExtendedRoster || !NativeCharacterVitals.IsExtendedRosterCharacter(slot)));
             return;
         }
         if (picker is { IsCompleted: true } dialog)
@@ -412,11 +433,16 @@ internal sealed partial class CrossWorldMenu : IDisposable
                     return;
                 }
                 Rectangle panel = Panel(bounds);
+                if (portraitChoices != null)
+                {
+                    ClickPortrait(mouse.Position, panel);
+                    return;
+                }
                 int row = (int)Math.Floor((mouse.Y - panel.Top) / RowHeight(panel)) - 2;
                 if (panel.Contains(mouse.Position) && row >= 0 && row <= ApplyRow)
                 {
                     cursor = row;
-                    Apply(mouse.X < panel.Center.X && (row == 0 || row >= 3 && row < InventoryRow) ? MenuInput.Left : MenuInput.Confirm);
+                    Apply(mouse.X < panel.Center.X && row == 0 ? MenuInput.Left : MenuInput.Confirm);
                 }
             }
         }
@@ -463,20 +489,44 @@ internal sealed partial class CrossWorldMenu : IDisposable
         batch.Begin(samplerState: SamplerState.LinearClamp);
         batch.Draw(pixel, bounds, Color.Black * 0.82f);
         batch.Draw(pixel, panel, new Color(17, 29, 49));
+        if (portraitChoices != null)
+        {
+            DrawPortraitChoices(batch, panel, family, font, gold);
+            batch.End();
+            return;
+        }
         text.DrawLine(batch, Label("menu", "Cross-world"), font * 1.3f, new(panel.X + row, panel.Y + row * 0.35f), gold, family);
         string title = string.Join("   ·   ", worlds.Select(game => CrossWorldSession.Name(game) + (Campaign.HasWorld(game) ? " ✓" : "")));
         text.DrawLine(batch, title, font * 0.8f, new(panel.Center.X, panel.Y + row * 0.6f), Color.LightBlue, family);
-        void Row(int index, string left, string right)
+        void Row(int index, string left, string right, int? role = null, CharacterAppearanceMapping? visitor = null)
         {
             int y = panel.Top + (int)((2 + index) * row);
             Rectangle strip = new(panel.X + 8, y, panel.Width - 16, (int)row);
             if (cursor == index)
             {
                 batch.Draw(pixel, strip, new Color(43, 74, 109));
+                batch.Draw(pixel, new Rectangle(strip.X, strip.Y, Math.Max(1, (int)row / 10), strip.Height), gold);
+            }
+            else if (role != null && role % 2 == 0)
+            {
+                batch.Draw(pixel, strip, new Color(24, 39, 61));
             }
             Color color = cursor == index ? gold : Color.White;
-            text.DrawLineClipped(batch, left, font, new(panel.X + row, y + row * 0.09f), color, strip, family);
-            text.DrawLineClipped(batch, right, font, new(panel.Center.X, y + row * 0.09f), color, strip, family);
+            float leftX = panel.Left + row;
+            float rightX = panel.Center.X;
+            if (role is int slot)
+            {
+                DrawPortrait(batch, Host, slot, new((int)leftX, y + 1, strip.Height - 2, strip.Height - 2));
+                leftX += row * 1.25f;
+                if (visitor != null)
+                {
+                    DrawPortrait(batch, visitor.AppearanceGame, visitor.AppearanceCharacter, new((int)rightX, y + 1, strip.Height - 2, strip.Height - 2));
+                }
+                rightX += row * 1.25f;
+            }
+            Rectangle leftClip = new(strip.X, strip.Y, panel.Center.X - strip.X, strip.Height);
+            text.DrawLineClipped(batch, left, font, new(leftX, y + row * 0.09f), color, leftClip, family);
+            text.DrawLineClipped(batch, right, font, new(rightX, y + row * 0.09f), cursor != index && role != null && visitor == null ? Color.LightSteelBlue : color, strip, family);
         }
         CombinedSessionSave campaign = Campaign;
         Row(0, Label("destination", "Destination"), $"‹  {CrossWorldSession.Name(Host)}   ·   {(campaign.HasWorld(Host) ? Label("continue", "Continue") : Label("new", "New Game"))}  ›");
@@ -485,7 +535,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
         for (int i = 0; i < WorldRoster.Count(Host); i++)
         {
             CharacterAppearanceMapping? m = Mapping(i);
-            Row(3 + i, Names(Host)[i], m == null ? Label("original", "Original") : $"‹  {CrossWorldSession.Name(m.AppearanceGame)}   ·   {Names(m.AppearanceGame)[m.AppearanceCharacter]}  ›");
+            Row(3 + i, Names(Host)[i], m == null ? Label("original", "Original") : $"{CrossWorldSession.Name(m.AppearanceGame)}   ·   {VisitorName(m)}", i, m);
         }
         Row(InventoryRow, Label("inventory", "Guest inventory"), HasInventoryChanges ? "✓  ›" : CanOpenInventory ? "›" : "—");
         Row(ApplyRow, Label("apply", "Apply"), Busy ? Label("busy", "Preparing…") : $"{(!campaign.HasWorld(Host) ? Label("new", "New Game") : Label("continue", "Continue"))}  {CrossWorldSession.Name(Host)}");
@@ -498,6 +548,10 @@ internal sealed partial class CrossWorldMenu : IDisposable
     {
         CloseInventory();
         CloseDetails();
+        foreach (RosterNames roster in rosterNames.Values)
+        {
+            roster.Dispose();
+        }
         canvas?.Dispose();
         detailBatch?.Dispose();
         mount?.Dispose();

@@ -64,6 +64,8 @@ public sealed partial class Ff9FieldRenderer
     private void DrawLayers(ITriangleRenderer target, FieldState state, FieldBackground scene, View view, bool movie = false, bool masked = false)
     {
         poses.Clear();
+        guests.Clear();
+        poses.PrepareAppearance = AppearanceProvider is null ? null : PrepareAppearance;
         shadows.Clear();
         int tile = 0;
         foreach (FieldPasses.Layer layer in passes.Layers)

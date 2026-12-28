@@ -276,6 +276,86 @@ public sealed class Ff9WindowRenderingTests
         }
     }
 
+    [Fact]
+    public void CardImpactAndPointCountdownResumeAtTheDisplayedFrame()
+    {
+        using Ff9Resources resources = Installed("US");
+        Ff9Session session = Ff9Session.NewGame(resources);
+        var deck = resources.CardRules.Decks.Cards;
+        int strong = Enumerable.Range(0, deck.Count).MaxBy(index => deck[index].Attack);
+        session.Progress.AddItem(512 + strong, 5);
+        QuadMistMatch match = QuadMistMatch.Open(session.Progress, resources.CardRules, 124);
+        session.State.QuadMist = match;
+        Ff9AutoPlayController auto = new(session);
+        for (int tick = 0; tick < 300 && match.Phase != QuadMistPhase.Coin; tick++)
+        {
+            session.Tick(auto.NextInput());
+        }
+        Assert.Equal(QuadMistPhase.Coin, match.Phase);
+        Array.Fill(match.Board, QuadMistMatch.Empty);
+        match.Phase = QuadMistPhase.Place;
+        match.PlayerTurn = true;
+        match.Delay = 0;
+        match.Cursor = 5;
+        match.HandSlot = 0;
+        match.Pieces[0] = match.Pieces[0] with { Attack = deck[strong].Attack, Arrows = 4, Type = 0 };
+        match.Pieces[5] = match.Pieces[5] with { Arrows = 64 };
+        match.Board[6] = 5;
+        match.Handle(Ff9Session.ConfirmButton, session.Progress, resources.CardRules);
+        Assert.Equal(QuadMistPhase.Battle, match.Phase);
+        Assert.Equal(6, match.Defender);
+        using Frame frame = new(resources);
+        Color[] opening = frame.Draw(session);
+        Color[] impact = AdvanceTo(42);
+        Assert.False(opening.AsSpan().SequenceEqual(impact));
+        Color[] numbers = AdvanceTo(78);
+        Assert.InRange(match.CardPoints(true), match.AttackRoll, match.AttackStart);
+        Ff9Session restored = Ff9Session.Restore(resources, session.Capture());
+        Assert.True(numbers.AsSpan().SequenceEqual(frame.Draw(restored)));
+        Color[] result = AdvanceTo(93);
+        Assert.Equal(match.AttackRoll, match.CardPoints(true));
+        Assert.False(numbers.AsSpan().SequenceEqual(result));
+
+        Color[] AdvanceTo(int tick)
+        {
+            while (match.DuelTick < tick && match.Phase == QuadMistPhase.Battle)
+            {
+                match.Handle(0, session.Progress, resources.CardRules);
+            }
+            Assert.Equal(QuadMistPhase.Battle, match.Phase);
+            return frame.Draw(session);
+        }
+    }
+
+    [Fact]
+    public void TheFirstUnscriptedStreetFrameIsBlackThenTheFieldFillsTheAvailableWidth()
+    {
+        using Ff9Resources resources = Installed("US");
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.ChangeField(101);
+        using GpuTestDevice device = new();
+        using RenderTarget2D target = device.CreateTarget(1720, 720);
+        using PcmAudioOutput output = new(new PcmMixer());
+        using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences { BlurFieldSideBars = false }, false);
+        KeyboardInput keyboard = new();
+        Assert.DoesNotContain(Draw(), pixel => pixel.R + pixel.G + pixel.B > 0);
+        session.State.Frame = 1;
+        session.Progress.Ticks++;
+        Color[] street = Draw();
+        foreach (int x in new[] { 1, target.Width / 2, target.Width - 2 })
+        {
+            int pixels = Enumerable.Range(0, target.Height).Count(y => street[y * target.Width + x].R > 10);
+            Assert.True(pixels > 100, $"Visible pixels at x={x}: {pixels}");
+        }
+
+        Color[] Draw()
+        {
+            device.Device.SetRenderTarget(target);
+            scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
+            return GpuTestDevice.Read(target);
+        }
+    }
+
     private static Ff9Resources Installed(string language)
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

@@ -152,6 +152,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         atlas = null;
         lighting = new FieldLighting();
         poses.Clear();
+        guests.Clear();
         shadows.Clear();
         tiles.Clear();
         borders.Clear();

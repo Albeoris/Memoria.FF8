@@ -612,12 +612,20 @@ public sealed partial class EventEngine
                 }
             }
         }
+        string? selectedName = null;
         if (dialogue.IsNamePrompt)
         {
-            string selectedName = GameNames.Normalize(string.IsNullOrWhiteSpace(name) ? NativeCharacterName(nameEntity) : name);
-            SetNativeEntityName(nameEntity, selectedName);
+            selectedName = GameNames.Normalize(string.IsNullOrWhiteSpace(name) ? NativeCharacterName(nameEntity) : name);
+            if (ResolveNamePresentation?.Invoke(nameEntity) is { } presentation)
+            {
+                presentation.Accept(selectedName);
+            }
+            else
+            {
+                SetNativeEntityName(nameEntity, selectedName);
+            }
         }
-        RecordDialogueOutcome(dialogue, dialogue.FirstChoice is null ? null : choice ?? dialogue.InitialChoice ?? dialogue.FirstChoice, dialogue.IsNamePrompt ? Scene.Names[nameEntity] : null);
+        RecordDialogueOutcome(dialogue, dialogue.FirstChoice is null ? null : choice ?? dialogue.InitialChoice ?? dialogue.FirstChoice, selectedName);
         int? relativeSelection = dialogue.FirstChoice is int firstChoice ? (choice ?? dialogue.InitialChoice ?? firstChoice) - firstChoice : null;
         if (!TryConfirmNativeBlockingDialogue(dialogue, relativeSelection))
         {

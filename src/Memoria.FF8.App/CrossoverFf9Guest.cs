@@ -1,4 +1,5 @@
 using Memoria.Battle;
+using Memoria.FF8.Runtime;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -10,14 +11,14 @@ internal sealed class CrossoverFf9Guest : IDisposable
     private readonly Ff9Resources resources;
     private readonly Ff9Session session;
 
-    internal CrossoverFf9Guest(string? gameDirectory, byte[] payload)
+    internal CrossoverFf9Guest(string? gameDirectory, byte[] payload, LaunchOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(gameDirectory))
         {
             throw new InvalidOperationException("Select the FFIX installation before using its party in another world.");
         }
         using MemoryStream stream = new(payload, writable: false);
-        resources = Mods.Ff9ModMount.Open(gameDirectory, Ff9Session.ReadSaveLanguage(stream));
+        resources = CrossWorldSession.OpenFf9((options ?? new LaunchOptions()) with { Ff9GameDirectory = gameDirectory }, Ff9Session.ReadSaveLanguage(stream));
         try
         {
             session = Ff9Session.Restore(resources, payload, retainEffectGraphics: false);

@@ -70,6 +70,10 @@ public sealed partial class Ff9Session
                 return target.HasTag(8) ? InteractionPrompt.Cards : InteractionPrompt.Exclamation;
             }
         }
+        if (TalkRegion(player) is { Level: > 1 } region && region.HasTag(8))
+        {
+            return InteractionPrompt.Cards;
+        }
         return State.HereIcon is > 0 and < HereDuration - 2 ? InteractionPrompt.Here : null;
     }
 }

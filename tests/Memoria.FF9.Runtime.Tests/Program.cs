@@ -1,5 +1,11 @@
 using Memoria.FF9.Runtime.Tests;
 
+if (args is ["--native-saves"])
+{
+    NativeSaveTests.Run(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"));
+    return;
+}
+
 if (args is ["--battle-gifts"] or ["--battle-gifts", _])
 {
     string directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR") ?? throw new InvalidOperationException("Select FFIX resources for the gift encounters.");
@@ -32,6 +38,18 @@ if (args is ["--minigames"])
     return;
 }
 
+if (args is ["--menus"])
+{
+    string directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR") ?? throw new InvalidOperationException("Select FFIX resources for the menu checks.");
+    using Memoria.FF9.Resources.Ff9Resources resources = new(directory);
+    SessionTests.TestNamePrompts(resources);
+    SessionTests.TestScriptMenus(resources);
+    ShopTests.Run(directory);
+    PartyTests.Run(directory);
+    Console.WriteLine("FFIX naming, save prompts, shop and party menus passed.");
+    return;
+}
+
 if (args is ["--party"])
 {
     PartyTests.Run(Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"));
@@ -43,7 +61,7 @@ string? root = args switch
 {
     [] => Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR"),
     ["--synthetic"] => null,
-    _ => throw new ArgumentException("Expected no arguments, --synthetic, --party, --minigames, --battle-gifts, --battle-effects or --battle-guests.")
+    _ => throw new ArgumentException("Expected no arguments, --synthetic, --native-saves, --menus, --party, --minigames, --battle-gifts, --battle-effects or --battle-guests.")
 };
 if (string.IsNullOrWhiteSpace(root))
 {
@@ -58,6 +76,7 @@ ModelTests.Run(root);
 PartyTests.Run(root);
 MinigameTests.Run(root);
 ShopTests.Run(root);
+NativeSaveTests.Run(root);
 BattleTests.Run(root);
 BattleGuestTests.Run(root);
 BattleRuntimeTests.Run(root);

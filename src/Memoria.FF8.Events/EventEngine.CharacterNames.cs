@@ -2,9 +2,13 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Events;
 
+public sealed record CharacterNamePresentation(string Name, string DefaultName, Action<string> Accept);
+
 public sealed partial class EventEngine
 {
     public Func<int, string>? ResolveNameDefault { get; set; }
+    public Func<int, CharacterNamePresentation?>? ResolveNamePresentation { get; set; }
+    public string? PendingNameReset => PendingNameSubject is int subject ? ResolveNamePresentation?.Invoke(subject)?.DefaultName ?? NameDefault(subject) : null;
 
     private static int NativeNamingSubject(int argument) => argument switch
     {
@@ -31,7 +35,7 @@ public sealed partial class EventEngine
 
     private string NativeCharacterName(int entity)
     {
-        return Scene.Names.GetValueOrDefault(entity) ?? NameDefault(entity);
+        return ResolveNamePresentation?.Invoke(entity)?.Name ?? Scene.Names.GetValueOrDefault(entity) ?? NameDefault(entity);
     }
 
     private string NameDefault(int entity) => ResolveNameDefault?.Invoke(entity) ?? GameNames.DefaultName(entity);

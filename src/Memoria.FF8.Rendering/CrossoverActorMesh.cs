@@ -2,6 +2,7 @@ using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.Battle;
 using Memoria.FF8.Runtime;
+using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
@@ -46,6 +47,8 @@ internal static class CrossoverMotions
 /// <summary>One host motion, with optional timing for a finite sequence and its delivery callback.</summary>
 internal readonly record struct CrossoverPose(CrossoverMotion Motion, long Frame, int FrameCount = 0, int? Contact = null, bool Trance = false)
 {
+    internal Ff9FieldSource? Field { get; init; }
+
     internal int Index(int count, int? delivery = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
@@ -73,6 +76,8 @@ internal readonly record struct CrossoverPose(CrossoverMotion Motion, long Frame
         static int Scale(int tick, int end, int target) => (int)(((long)tick * target + end / 2) / end);
     }
 }
+
+internal sealed record Ff9FieldSource(string Geometry, FieldActorPose Pose);
 
 internal interface ICrossoverAppearance
 {

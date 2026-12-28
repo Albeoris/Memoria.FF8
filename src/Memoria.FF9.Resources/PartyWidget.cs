@@ -6,8 +6,10 @@ public sealed partial class Ff9Resources
 {
     private readonly Dictionary<string, PartyWidget> partyPanels = new(StringComparer.Ordinal);
     private string[]? importantItemHelp;
+    private string[]? importantItemDescriptions;
 
     public IReadOnlyList<string> ImportantItemHelp => importantItemHelp ??= ReadMenuText("keyitem/imp_help");
+    public IReadOnlyList<string> ImportantItemDescriptions => importantItemDescriptions ??= ReadMenuText("keyitem/imp_skin");
 
     public PartyWidget PartyHud(string container)
     {
@@ -25,7 +27,7 @@ public sealed partial class Ff9Resources
     {
         HudSprite sprite = HudSpriteAt(node, origin);
         string? key = node.Optional("UILocalize")?["key"].String();
-        return string.IsNullOrEmpty(key) ? sprite : sprite with { Sprite = InterfaceText[key] };
+        return string.IsNullOrEmpty(key) ? sprite : sprite with { Sprite = LocalizedWidgetText(key) };
     }
 }
 

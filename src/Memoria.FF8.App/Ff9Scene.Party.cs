@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Memoria.FF8.GameUi;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
@@ -134,12 +135,18 @@ internal sealed partial class Ff9Scene
                 DrawCardAlbum(menu, session.Progress, bounds, keyboard);
                 break;
             case PartyPage.Status:
+            case PartyPage.EquipCommands:
             case PartyPage.Gear:
             case PartyPage.Equipment:
                 DrawPartyEquipment(view, menu, session, keyboard);
                 break;
+            case PartyPage.ItemCommands:
+            case PartyPage.Arrange:
+            case PartyPage.ArrangeSource:
+            case PartyPage.ArrangeTarget:
             case PartyPage.Inventory:
             case PartyPage.KeyItems:
+            case PartyPage.KeyItemDetails:
             case PartyPage.Target:
             case PartyPage.Ability:
             case PartyPage.Magic:
@@ -153,7 +160,7 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void DrawPartyFrame(HudViewport view, PartyWidget frame, string? firstCaption = null)
+    private void DrawPartyFrame(HudViewport view, PartyWidget frame, bool showCaptions = true)
     {
         if (frame.Find("Shadow") is { } shadow)
         {
@@ -176,13 +183,16 @@ internal sealed partial class Ff9Scene
         {
             general.DrawSliced(batch, header.Sprite, view.Area(header.Bounds), view.Scale);
         }
+        if (!showCaptions)
+        {
+            return;
+        }
         PartyWidget captions = frame.Find("Panel") ?? frame.Find("Caption Panel") ?? frame;
         foreach (PartyWidget caption in captions.Children)
         {
             if (caption.Name == "Caption")
             {
-                DrawPartyLabel(view, caption, firstCaption);
-                firstCaption = null;
+                DrawPartyLabel(view, caption);
             }
         }
     }
@@ -212,9 +222,16 @@ internal sealed partial class Ff9Scene
         windows.Draw(batch, sprite.Sprite, area);
         if (cursor)
         {
-            int height = Math.Min(area.Height, (int)MathF.Round(78 * view.Scale));
-            DrawBattleHand(new Rectangle(area.Left + (int)MathF.Round(14 * view.Scale), area.Center.Y - height / 2, 0, height));
+            DrawPartyPointer(view, area);
         }
+    }
+
+    private void DrawPartyPointer(HudViewport view, Rectangle area)
+    {
+        int height = Math.Max(1, (int)MathF.Round(36 * view.Scale));
+        int width = general.WidthForHeight("cursor_hand_choice", height);
+        int left = Math.Max(view.Bounds.Left, area.Left - width + (int)MathF.Round(18 * view.Scale));
+        general.Draw(batch, "cursor_hand_choice", new Rectangle(left, area.Center.Y - height / 2, width, height));
     }
 
     private void DrawPartyTitle(HudViewport view, PartyWidget root)
@@ -224,24 +241,77 @@ internal sealed partial class Ff9Scene
         DrawPartyLabel(view, title["Label"]);
     }
 
-    private void DrawPartyControls(HudViewport view, PartyWidget root, KeyboardInput keyboard, string? help = null)
+    private void DrawPartyCommands(HudViewport view, PartyWidget root, PartyMenu menu, GameProgress progress, KeyboardInput keyboard, string help)
+    {
+        PartyWidget controls = root["Control Panel"];
+        DrawPartyFrame(view, controls["Caption Background"]);
+        int active = menu.Subcommand;
+        if (menu.Page == PartyPage.Ability)
+        {
+            active = menu.Action == PartyAction.Magic ? 0 : 1;
+        }
+        bool items = menu.Page is PartyPage.ItemCommands or PartyPage.Arrange;
+        if (!items)
+        {
+            DrawPartyArrows(view, root["SubMenu Panel"]);
+        }
+        int index = 0;
+        foreach (PartyWidget button in controls.Children)
+        {
+            if (button.Name is "Back Button" or "Help Button" || !button.Name.EndsWith(" Button", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            DrawPartyFrame(view, button["Thin Background"]);
+            if (index == active)
+            {
+                DrawPartyHighlight(view, button, menu.Page != PartyPage.Arrange);
+            }
+            bool enabled = button.Name switch
+            {
+                "Key Button" => progress.ImportantItems.Count > 0,
+                _ when items => progress.Inventory.Values.Any(count => count > 0),
+                _ when menu.Page == PartyPage.Ability && index == active => menu.Choices(resources.Party, progress).Length > 0,
+                _ => true
+            };
+            DrawPartyLabel(view, button.Find("Name") ?? button["Label"], color: enabled ? null : Color.Gray);
+            index++;
+        }
+        var labels = resources.InterfaceText;
+        string actions = $"[CENT][DBTN=CIRCLE]  {labels["Select"]}    [DBTN=CROSS]  {labels["Cancel"]}";
+        DrawPartyMessage(view, progress, keyboard, controls["Back Button"].Bounds, 30, actions);
+        HudLabel hint = controls["Help Descption"].Label;
+        DrawPartyMessage(view, progress, keyboard, hint.Bounds, 32, $"[CENT]{hint.Caption}");
+        if (menu.HelpVisible)
+        {
+            HudBox title = root["SubMenu Panel"]["Frame Background"]["Border"].Sprite.Bounds;
+            Point2 center = new(-title.Size.X / 2, title.Center.Y);
+            Point2 size = new(2 * title.Center.X - 30, title.Size.Y);
+            Panel(view.Area(new HudBox(center, size)));
+            string message = help.Replace("\\n", " ", StringComparison.Ordinal).Replace('\n', ' ').Replace('\r', ' ');
+            DrawPartyMessage(view, progress, keyboard, new HudBox(center, size - new Point2(48, 24)), 32, $"[CENT]{message}", reflow: true);
+        }
+    }
+
+    private void DrawPartyControls(HudViewport view, PartyWidget root, KeyboardInput keyboard, GameProgress progress, string? help = null)
     {
         PartyWidget controls = root["Control Panel"];
         DrawPartyFrame(view, controls["Caption Background"]);
         HudLabel line = controls["Help Descption"].Label;
         IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
-        string actions = $"{ButtonLabel(keyboard, "CIRCLE")}  {labels["Select"]}     {ButtonLabel(keyboard, "CROSS")}  {labels["Cancel"]}";
+        string actions = $"[CENT][DBTN=CIRCLE]  {labels["Select"]}     [DBTN=CROSS]  {labels["Cancel"]}";
         HudBox area = controls["Caption Background"]["Body"].Sprite.Bounds;
         if (string.IsNullOrEmpty(help))
         {
-            DrawHudLabel(view, line with { Bounds = area, Alignment = 0 }, default, actions, Color.White);
+            DrawPartyMessage(view, progress, keyboard, area, line.FontSize, actions);
             return;
         }
         float width = area.Size.X / 3;
         HudBox buttons = new(area.Center - new Point2(width, 0), new Point2(width - 32, area.Size.Y));
         HudBox instructions = new(area.Center + new Point2(width / 2, 0), new Point2(2 * width - 32, area.Size.Y));
-        DrawHudLabel(view, line with { Bounds = buttons, Alignment = 0, FontSize = 32 }, default, actions, Color.White);
-        DrawHudLabel(view, line with { Bounds = instructions, Alignment = 0, FontSize = 32 }, default, help.Replace('\n', ' ').Replace('\r', ' '), Color.White);
+        DrawPartyMessage(view, progress, keyboard, buttons, 32, actions);
+        string message = help.Replace("\\n", " ", StringComparison.Ordinal).Replace('\n', ' ').Replace('\r', ' ');
+        DrawHudLabel(view, line with { Bounds = instructions, Alignment = 0, FontSize = 32 }, default, message, Color.White);
     }
 
     internal static string PartyRowLabel(string language, int row)
@@ -273,5 +343,31 @@ internal sealed partial class Ff9Scene
         Vector2 origin = new(x, y);
         text.DrawLineClipped(batch, value, font, origin + new Vector2(Math.Max(1, font / 20)), Color.Black, box);
         text.DrawLineClipped(batch, value, font, origin, color, box);
+    }
+
+    private void DrawPartyMessage(HudViewport view, GameProgress progress, KeyboardInput keyboard, HudBox box, int font, string source, bool reflow = false)
+    {
+        Rectangle area = view.Area(box);
+        if (area.Width < 1 || area.Height < 1)
+        {
+            return;
+        }
+        string message = source.Replace("\\n", "\n", StringComparison.Ordinal);
+        IReadOnlyList<MessagePart> parts = progress.MessageParts(resources, null, message, ReadOnlyDictionary<int, int>.Empty, code => ButtonLabel(keyboard, code));
+        if (reflow)
+        {
+            // The localized help uses fixed offsets and dark colors for its original narrow dialog.
+            parts = parts.Where(part => part.Kind is not (MessagePartKind.Vertical or MessagePartKind.Color))
+                .Select(part => part.Kind is MessagePartKind.Feed or MessagePartKind.Tab ? new MessagePart(MessagePartKind.Text, " ") : part).ToArray();
+        }
+        float size = Math.Max(1, font * view.Scale);
+        Ff9MessageLayout layout = MeasureMessage(parts, null, area.Width, size);
+        if (layout.Height > area.Height)
+        {
+            size *= area.Height / layout.Height;
+            layout = MeasureMessage(parts, null, area.Width, size);
+        }
+        int height = Math.Min(area.Height, (int)Math.Ceiling(layout.Height));
+        PaintMessage(layout, new Rectangle(area.X, area.Center.Y - height / 2, area.Width, height), size, ticks: progress.Ticks);
     }
 }

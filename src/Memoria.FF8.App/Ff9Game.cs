@@ -10,7 +10,7 @@ using SceneKind = Memoria.FF8.Runtime.SceneKind;
 
 namespace Memoria.FF8;
 
-internal sealed class Ff9Game : GamePresentationHost
+internal sealed partial class Ff9Game : GamePresentationHost
 {
     private readonly Ff9GameStart start;
     private readonly Ff9DebugRoom debugRoom;
@@ -67,6 +67,15 @@ internal sealed class Ff9Game : GamePresentationHost
             feedback = new ControllerFeedback(controller.SetVibration);
         }
         start.OpenCrossWorld += OpenCrossWorld;
+        start.OpenContinue += OpenContinue;
+        InitializePlayerSaves();
+        Window.TextInput += (_, input) =>
+        {
+            if (session != null && automatic == null && !paused && !saveMenu.IsOpen && physicalInput.CanRead && keyboard.AllowsNameText(input.Key))
+            {
+                scene.EnterNameCharacter(session, input.Character);
+            }
+        };
         start.PrepareGuests = PrepareGuests;
         scene = CreateScene(start.Resources);
         if (session != null)
@@ -218,14 +227,6 @@ internal sealed class Ff9Game : GamePresentationHost
             scene.SetCrossoverAppearance(appearance);
             scene.GuestName = session.CharacterName;
         }
-        session.SaveRequested += QuickSave;
-        Window.TextInput += (_, input) =>
-        {
-            if (automatic == null && !paused && physicalInput.CanRead && keyboard.AllowsNameText(input.Key))
-            {
-                scene.EnterNameCharacter(session, input.Character);
-            }
-        };
         if (!options.AudioEnabled)
         {
             return;
@@ -291,7 +292,7 @@ internal sealed class Ff9Game : GamePresentationHost
         int wheelDelta = physicalInput.CanRead && previousScroll.HasValue ? mouse.ScrollWheelValue - previousScroll.Value : 0;
         previousScroll = physicalInput.CanRead ? mouse.ScrollWheelValue : null;
         HostMenuInput frame = new(keyboard, input, keys, pad, mouse, physicalInput.CanRead, ++menuInputFrame, wheelDelta);
-        if (UpdateOverlay(gameTime, frame))
+        if (UpdatePlayerSaves(frame, gameTime) || UpdateOverlay(gameTime, frame))
         {
             scene.MovieSkip.Reset();
             ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
@@ -449,6 +450,11 @@ internal sealed class Ff9Game : GamePresentationHost
             Ff9Battle? previous = session.Battle;
             FieldInput input = automatic?.NextInput() ?? (previous != null ? controls.TakeBattle() : controls.Take(session.World == null ? session.State : null));
             session.Tick(input);
+            if (automatic == null && session.State.SavePrompt)
+            {
+                OpenPlayerSaveMenu(PlayerSaveMenuMode.Save);
+                break;
+            }
             if (session.Finished && previous == null)
             {
                 controls.Clear();
@@ -510,7 +516,11 @@ internal sealed class Ff9Game : GamePresentationHost
 
     protected override void Draw(GameTime gameTime)
     {
-        if (debugRoom.Menu is { } menu)
+        if (saveMenu.IsOpen)
+        {
+            DrawPlayerSaves(gameTime);
+        }
+        else if (debugRoom.Menu is { } menu)
         {
             scene.DrawDebugRoom(menu, BackBufferBounds, gameTime.TotalGameTime);
         }
@@ -543,7 +553,6 @@ internal sealed class Ff9Game : GamePresentationHost
     {
         if (session != null)
         {
-            session.SaveRequested -= QuickSave;
             if (fieldAudio != null)
             {
                 session.Sound -= fieldAudio.Dispatch;
@@ -554,6 +563,7 @@ internal sealed class Ff9Game : GamePresentationHost
         feedback?.Stop();
         controller?.Dispose();
         start.OpenCrossWorld -= OpenCrossWorld;
+        start.OpenContinue -= OpenContinue;
         start.PrepareGuests = null;
         crossWorld?.Dispose();
         transfer?.Dispose();

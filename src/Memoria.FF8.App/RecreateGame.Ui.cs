@@ -1311,7 +1311,7 @@ internal sealed partial class RecreateGame
             nativeNamePrompt = null;
             fieldSeconds = 0;
             drainUiButtons = true;
-        }, new NamePromptOptions(DefaultName: world!.ReadNameDefault(subject)));
+        }, new NamePromptOptions(DefaultName: events.PendingNameReset));
         fieldSeconds = 0;
         return true;
     }

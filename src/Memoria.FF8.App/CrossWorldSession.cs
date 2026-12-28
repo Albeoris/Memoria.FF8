@@ -31,6 +31,11 @@ internal static class CrossWorldSession
 
     internal static bool CanImport(CombinedSessionSave save) => !save.ImportedSource && Worlds.All(game => game == save.ActiveGame || !save.HasWorld(game));
 
+    internal static Ff9Resources OpenFf9(LaunchOptions options, string language)
+    {
+        return Ff9ModMount.Open(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), language, options.ModsDirectory, options.IsolatedMods ? options.ModLocations : null);
+    }
+
     internal static CombinedSessionSave AttachSource(CombinedSessionSave current, CombinedSessionSave source)
     {
         source.Validate();
@@ -48,13 +53,13 @@ internal static class CrossWorldSession
         return result with { ActiveGame = current.ActiveGame, ImportedSource = true };
     }
 
-    internal static CombinedSessionSave Prepare(CombinedSessionSave current, SessionGame destination, CharacterAppearanceMapping[] mappings, LaunchOptions options, bool fullCombat = true, GameplayPreferences? preferences = null)
+    internal static CombinedSessionSave Prepare(CombinedSessionSave current, SessionGame destination, CharacterAppearanceMapping[] mappings, LaunchOptions options, bool fullCombat = true, GameplayPreferences? preferences = null, Func<byte[]>? startFf9 = null)
     {
         CharacterMappingAssociations.Validate(mappings);
         WorldRoster.Validate(mappings);
         CombinedSessionSave next = CrossoverSaveAdapter.WithMappings(current, mappings);
         IEnumerable<SessionGame> required = mappings.Where(m => m.StoryGame == destination || !current.HasWorld(m.AppearanceGame)).Select(m => m.AppearanceGame).Append(destination);
-        next = PrepareWorlds(next, required, options, fullCombat, preferences);
+        next = PrepareWorlds(next, required, options, fullCombat, preferences, startFf9);
         GameplaySaveCharacters? characters = null;
         foreach (CharacterAppearanceMapping mapping in mappings.Where(m => m.StoryGame == destination && m.AppearanceGame == SessionGame.Ff8))
         {
@@ -77,7 +82,7 @@ internal static class CrossWorldSession
         });
     }
 
-    internal static CombinedSessionSave PrepareWorlds(CombinedSessionSave current, IEnumerable<SessionGame> required, LaunchOptions options, bool fullCombat, GameplayPreferences? preferences)
+    internal static CombinedSessionSave PrepareWorlds(CombinedSessionSave current, IEnumerable<SessionGame> required, LaunchOptions options, bool fullCombat, GameplayPreferences? preferences, Func<byte[]>? startFf9 = null)
     {
         foreach (SessionGame game in required.Distinct())
         {
@@ -87,7 +92,9 @@ internal static class CrossWorldSession
             }
             if (!current.HasWorld(game))
             {
-                current = CreateWorld(current, options, game, fullCombat, preferences);
+                current = game == SessionGame.Ff9 && startFf9 != null
+                    ? current with { Ff9Payload = startFf9() }
+                    : CreateWorld(current, options, game, fullCombat, preferences);
             }
         }
         return current;
@@ -119,7 +126,7 @@ internal static class CrossWorldSession
                     return CrossoverSaveAdapter.WithFf8(current, GameplaySaveComponentDocument.CaptureProgression(session.State, start));
                 }
             case SessionGame.Ff9:
-                using (Ff9Resources resources = Mods.Ff9ModMount.Open(options.Ff9GameDirectory!, options.Ff9Language ?? "US"))
+                using (Ff9Resources resources = OpenFf9(options, options.Ff9Language ?? "US"))
                 {
                     return current with { Ff9Payload = Ff9Session.NewGame(resources).Capture() };
                 }
@@ -175,7 +182,7 @@ internal static class CrossWorldSession
         {
             using MemoryStream data = new(bytes, writable: false);
             string language = Ff9Session.ReadSaveLanguage(data, allowBattle: false);
-            using Ff9Resources resources = Mods.Ff9ModMount.Open(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), language);
+            using Ff9Resources resources = OpenFf9(options, language);
             Ff9Session session = Ff9Session.Restore(resources, bytes);
             if (session.Battle is not null)
             {

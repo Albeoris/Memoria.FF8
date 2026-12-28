@@ -18,7 +18,7 @@ internal sealed class Ff9GuestInventory(CombinedSessionSave source, CharacterApp
 
     protected override void Load(LaunchOptions options)
     {
-        guest = new(options.Ff9GameDirectory, Source.Ff9Payload!);
+        guest = new(options.Ff9GameDirectory, Source.Ff9Payload!, options);
     }
 
     protected override void Release()

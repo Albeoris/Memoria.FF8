@@ -8,6 +8,8 @@ namespace Memoria.FF9.Runtime;
 public interface IBattleGuestProvider
 {
     string? Name(int storySlot);
+    string? DefaultName(int storySlot) => Name(storySlot);
+    void Rename(int storySlot, string name) => throw new NotSupportedException("This guest provider does not support renaming.");
     PartyMember? FieldMember(int storySlot);
     void SetFieldVitals(int storySlot, int hp, int mp, int status);
     BattleGuest? Enter(PartyMember story);

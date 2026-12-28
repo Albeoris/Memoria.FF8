@@ -19,7 +19,7 @@ internal sealed partial class GameWorld : IDisposable
     public ITextTermSource TextTerms => assets.ReadNativeTextTerms();
     internal IReadOnlyDictionary<int, string> FieldDialogueNames(string encoded)
     {
-        IReadOnlyDictionary<int, string> names = crossoverAppearance is CrossoverAppearance guests ? guests.DialogueNames(encoded, Events.Scene.Names) : Events.Scene.Names;
+        IReadOnlyDictionary<int, string> names = crossoverAppearance is CrossoverAppearance guests ? guests.DialogueNames(encoded, Events.Scene.Names, visitingWorlds?.Read()?.Ff8CharacterNameOverrides, ReadNameDefault) : Events.Scene.Names;
         return DialogueTextFormatter.LocalizedCharacterNames(encoded, names, assets.Resources);
     }
     private readonly bool ownsAssets;
@@ -208,6 +208,7 @@ internal sealed partial class GameWorld : IDisposable
         Events = new EventEngine(session);
         Events.ResolveNativeMenuRules = () => GameplayPolicy.MenuRules;
         Events.ResolveNameDefault = ReadNameDefault;
+        Events.ResolveNamePresentation = VisitorNamePresentation;
         Events.ReadBattlePartyCapacity = () => EffectiveBattleAllyCount;
         Events.PreparingCheckpoint += CaptureNativeTutorialPlayback;
         Events.IsInspectionScriptEnabled = (objectId, scriptId) => !inspectionDisabledScripts.Contains((objectId, scriptId));

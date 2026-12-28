@@ -60,7 +60,7 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
                         break;
                     case SessionGame.Ff9:
                         byte[] ninthSave = save.Ff9Payload ?? throw new InvalidDataException("A mapped FFIX character requires an FFIX party.");
-                        ff9 = new CrossoverFf9Guest(options.Ff9GameDirectory, ninthSave);
+                        ff9 = new CrossoverFf9Guest(options.Ff9GameDirectory, ninthSave, options);
                         break;
                     default:
                         throw new NotSupportedException($"Unsupported character source {origin}.");

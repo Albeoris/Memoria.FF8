@@ -88,11 +88,6 @@ internal sealed class Ff7CharacterPresentationIdentity
         {
             return save;
         }
-        string normalized = GameNames.Normalize(name);
-        Dictionary<int, string> overrides = save.CharacterNameOverrides?.ToDictionary() ?? [];
-        overrides[storyCharacter] = normalized;
-        CombinedSessionSave result = save with { CharacterNameOverrides = overrides };
-        result.ValidateCharacterNameOverrides();
-        return result;
+        return CrossoverSaveAdapter.WithPresentationName(save, SessionGame.Ff7, storyCharacter, name);
     }
 }

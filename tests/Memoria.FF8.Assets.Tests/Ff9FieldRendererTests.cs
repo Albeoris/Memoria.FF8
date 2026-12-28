@@ -168,7 +168,14 @@ public sealed class Ff9FieldRendererTests
             Assert.NotEmpty(capture.Triangles);
             var camera = session.Field.Background!.Cameras[session.State.Camera];
             Assert.True(camera.TryProject(Eye(owner), out Vector3 projected));
-            Vector2 expected = new Vector2(400, 240) + (new Vector2(projected.X, projected.Y) - session.CurrentView().Center) * (480f / 224);
+            Vector2 center = session.CurrentView().Center;
+            // Keep the speaker over the same point on the visible field when a movie ends near an image edge.
+            CameraBounds limits = session.State.Viewports.GetValueOrDefault(session.State.Camera, new CameraBounds(camera.MinX, camera.MaxX, camera.MinY, camera.MaxY));
+            float left = Math.Max(0, limits.MinX - 160);
+            float right = Math.Min(camera.Width, limits.MaxX + 160);
+            float half = 400 * 224f / 480;
+            center.X = right - left < half * 2 ? (left + right) / 2 : Math.Clamp(center.X, left + half, right - half);
+            Vector2 expected = new Vector2(400, 240) + (new Vector2(projected.X, projected.Y) - center) * (480f / 224);
             Vector2 actual = Assert.IsType<Vector2>(renderer.ActorAnchor(session, owner, 800, 480));
             Assert.InRange(Vector2.Distance(actual, expected), 0, 0.001f);
         }
@@ -1495,6 +1502,67 @@ public sealed class Ff9FieldRendererTests
         capture.Triangles.Clear();
         renderer.DrawScene(capture, field, state, view);
         Assert.DoesNotContain(capture.Triangles, t => t.Material.Sampler == TriangleSampler.LinearWrap);
+    }
+
+    [Fact]
+    public void AlexandriaStreetWidensToTheDisplayAndTheCameraStopsAtBothImageEdges()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        FieldResources field = resources.LoadField(101);
+        FieldState state = new() { Map = field.Id, Frame = 1 };
+        Capture capture = new();
+        state.Actors[1] = new FieldActor { Flags = 1, Model = 98, Idle = 2715 };
+        float left = Draw(160);
+        Assert.Equal(0, renderer.ContentBounds.X);
+        Assert.Equal(3440, renderer.ContentBounds.Width);
+        Assert.Equal(left, Draw(240), 2);
+        float middle = Draw(320);
+        float right = Draw(480);
+        Assert.Equal(right, Draw(400), 2);
+        Assert.InRange(left - middle, 337f, 338f);
+        Assert.InRange(middle - right, 337f, 338f);
+        state.Viewports[0] = new CameraBounds(160, 160, 112, 112);
+        Draw(160);
+        Assert.Equal(691, renderer.ContentBounds.X);
+        Assert.Equal(2058, renderer.ContentBounds.Width);
+
+        float Draw(float x)
+        {
+            capture.Triangles.Clear();
+            renderer.DrawScene(capture, field, state, new FieldCameraView(new Vector2(x, 112), default, default), 3440, 1440);
+            // The first visible tile changes as the camera scrolls. Track one fixed vertex of a stationary actor.
+            return capture.Triangles.First(t => t.Material.Sampler == TriangleSampler.LinearWrap).Vertex.Position.X;
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 177, 3086)]
+    [InlineData(1, 691, 2058)]
+    public void NarrowCameraClipsActorsToExactlyTheVisibleFieldOnUltrawide(int camera, int x, int width)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9FieldRenderer renderer = new(resources);
+        FieldResources field = resources.LoadField(50);
+        FieldState state = new() { Map = field.Id, Frame = 8, Camera = camera };
+        FieldActor actor = new() { Flags = 1, Model = 98, Idle = 2715 };
+        state.Actors[1] = actor;
+        Capture capture = new();
+        renderer.DrawScene(capture, field, state, FieldCameraView.Resolve(field.Background!.Cameras[camera], state, actor), 3440, 1440);
+        Assert.Equal(x, renderer.ContentBounds.X);
+        Assert.Equal(width, renderer.ContentBounds.Width);
+        var actors = capture.Triangles.Where(item => item.Material.Sampler == TriangleSampler.LinearWrap).ToArray();
+        Assert.NotEmpty(actors);
+        Assert.All(actors, item =>
+        {
+            Vector4 clip = Assert.IsType<Vector4>(item.Material.ClipRectangle);
+            Assert.InRange(clip.X, x - 0.5f, x + 0.5f);
+            Assert.InRange(clip.Z, x + width - 0.5f, x + width + 0.5f);
+        });
     }
 
     private sealed class Capture : ITriangleRenderer

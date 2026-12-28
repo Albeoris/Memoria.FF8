@@ -101,23 +101,61 @@ internal static class CrossoverSaveAdapter
         return receipts.Any(receipt => receipt.Outcome == Ff7BattleOutcome.Defeat && receipt.EncounterId == guest.EncounterId && receipt.FieldGeneration == host.FieldGeneration && receipt.RequestId == battle.RequestId && receipt.FormationId == battle.FormationId && receipt.SourceFf8Hash == guest.SourcePayloadSha256);
     }
 
+    internal static CombinedSessionSave WithPresentationName(CombinedSessionSave save, SessionGame host, int story, string name, string? defaultName = null)
+    {
+        string value = GameNames.Normalize(name);
+        if ((save.CharacterNameOverride(host, story) ?? defaultName) == value)
+        {
+            return save;
+        }
+        Dictionary<int, string>? Update(Dictionary<int, string>? previous)
+        {
+            Dictionary<int, string> aliases = previous?.ToDictionary() ?? [];
+            if (value == defaultName)
+            {
+                aliases.Remove(story);
+            }
+            else
+            {
+                aliases[story] = value;
+            }
+            return aliases.Count == 0 ? null : aliases;
+        }
+        CombinedSessionSave next = host switch
+        {
+            SessionGame.Ff7 => save with { CharacterNameOverrides = Update(save.CharacterNameOverrides) },
+            SessionGame.Ff8 => save with { Ff8CharacterNameOverrides = Update(save.Ff8CharacterNameOverrides) },
+            SessionGame.Ff9 => save with { Ff9CharacterNameOverrides = Update(save.Ff9CharacterNameOverrides) },
+            _ => throw new ArgumentOutOfRangeException(nameof(host))
+        };
+        next.ValidateCharacterNameOverrides();
+        return next;
+    }
+
     internal static CombinedSessionSave WithMappings(CombinedSessionSave save, CharacterAppearanceMapping[] mappings)
     {
-        Dictionary<int, string>? names = save.CharacterNameOverrides;
-        bool KeepName(int story)
+        Dictionary<int, string>? KeepNames(SessionGame host, Dictionary<int, string>? names)
         {
-            CharacterAppearanceMapping? previous = save.Ff8GuestsInFf7.SingleOrDefault(mapping => mapping.StoryCharacter == story);
-            return previous is not null && mappings.Any(mapping => mapping.StoryGame == SessionGame.Ff7 && mapping.AppearanceGame == SessionGame.Ff8 && mapping.StoryCharacter == story && mapping.AppearanceCharacter == previous.AppearanceCharacter);
-        }
-        if (names?.Keys.Any(story => !KeepName(story)) == true)
-        {
-            names = names.Where(pair => KeepName(pair.Key)).ToDictionary();
-            if (names.Count == 0)
+            bool KeepName(int story)
             {
-                names = null;
+                CharacterAppearanceMapping? previous = save.Mappings.SingleOrDefault(mapping => mapping.StoryGame == host && mapping.StoryCharacter == story);
+                return previous != null && mappings.Any(mapping => mapping.StoryGame == host && mapping.StoryCharacter == story && mapping.AppearanceGame == previous.AppearanceGame && mapping.AppearanceCharacter == previous.AppearanceCharacter);
             }
+            if (names == null || names.Keys.All(KeepName))
+            {
+                return names;
+            }
+            Dictionary<int, string> retained = names.Where(pair => KeepName(pair.Key)).ToDictionary();
+            return retained.Count == 0 ? null : retained;
         }
-        return save.Mappings.SequenceEqual(mappings) && ReferenceEquals(save.CharacterNameOverrides, names) ? save : save with { Mappings = mappings, CharacterNameOverrides = names };
+        Dictionary<int, string>? seven = KeepNames(SessionGame.Ff7, save.CharacterNameOverrides);
+        Dictionary<int, string>? eight = KeepNames(SessionGame.Ff8, save.Ff8CharacterNameOverrides);
+        Dictionary<int, string>? nine = KeepNames(SessionGame.Ff9, save.Ff9CharacterNameOverrides);
+        if (save.Mappings.SequenceEqual(mappings) && ReferenceEquals(save.CharacterNameOverrides, seven) && ReferenceEquals(save.Ff8CharacterNameOverrides, eight) && ReferenceEquals(save.Ff9CharacterNameOverrides, nine))
+        {
+            return save;
+        }
+        return save with { Mappings = mappings, CharacterNameOverrides = seven, Ff8CharacterNameOverrides = eight, Ff9CharacterNameOverrides = nine };
     }
 
     internal static CombinedSessionSave NormalizeMappings(CombinedSessionSave save)

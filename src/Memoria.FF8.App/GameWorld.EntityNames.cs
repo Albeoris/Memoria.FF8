@@ -1,3 +1,4 @@
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
@@ -11,6 +12,23 @@ internal sealed partial class GameWorld
     public PendingEntityName? PendingEntityName => session.State.PendingEntityNames?.FirstOrDefault();
 
     internal string ReadNameDefault(int subject) => assets.ReadNameDefault(subject);
+
+    private CharacterNamePresentation? VisitorNamePresentation(int subject)
+    {
+        if (visitingWorlds is not { } worlds || worlds.Read() is not { ActiveGame: SessionGame.Ff8 } state)
+        {
+            return null;
+        }
+        CharacterAppearanceMapping? mapping = state.Mappings.FirstOrDefault(entry => entry.StoryGame == SessionGame.Ff8 && GameNames.CharacterSubject(entry.StoryCharacter) == subject);
+        if (mapping == null)
+        {
+            return null;
+        }
+        int story = mapping.StoryCharacter;
+        string standard = (crossoverAppearance as CrossoverAppearance)?.GuestName(story) ?? ReadFieldVisitor(state, mapping).Profile.Name;
+        string current = state.CharacterNameOverride(SessionGame.Ff8, story) ?? standard;
+        return new(current, standard, name => worlds.Commit(CrossoverSaveAdapter.WithPresentationName(state, SessionGame.Ff8, story, name, standard)));
+    }
 
     internal void OpenEntityNamePrompt(MenuController menus, LiveMenuCatalog? catalog, Action accepted)
     {

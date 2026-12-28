@@ -189,7 +189,7 @@ internal static partial class Ff9AutoPlayRoute
 
     private static (int Slot, int Item)? EquipmentUpgrade(Ff9Session session, PartyMember member, int index, int scenario)
     {
-        PartyMenu gear = new() { Character = index };
+        PartyMenu gear = new() { Action = PartyAction.Equipment, Character = index };
         if (session.State.Map == 1017 && scenario == 4660)
         {
             // Supply the unarmoured party member before the group splits up in town.
@@ -598,7 +598,11 @@ internal static partial class Ff9AutoPlayRoute
                 {
                     return Press(menu.Action == PartyAction.Item ? Ff9Session.ConfirmButton : 0x40);
                 }
-                if (menu.Action == PartyAction.Item)
+                if (menu.Page == PartyPage.ItemCommands)
+                {
+                    return Press(menu.Subcommand == 0 ? Ff9Session.ConfirmButton : 0x20);
+                }
+                if (menu.Page is PartyPage.Inventory or PartyPage.Target)
                 {
                     int selected = menu.Choices(session.Catalog, progress)[menu.Cursor];
                     if (menu.Page == PartyPage.Inventory)
@@ -650,7 +654,11 @@ internal static partial class Ff9AutoPlayRoute
                     {
                         return Press(menu.Character == i ? Ff9Session.ConfirmButton : 0x40);
                     }
-                    if (menu.Character == i && menu.Page == PartyPage.Gear)
+                    if (menu.Character == i && menu.Page == PartyPage.EquipCommands)
+                    {
+                        return Press(menu.Subcommand == 0 ? Ff9Session.ConfirmButton : 0x20);
+                    }
+                    if (menu.Character == i && menu.Page == PartyPage.Gear && menu.Subcommand == 0)
                     {
                         return Press(menu.Slot == target.Slot ? Ff9Session.ConfirmButton : 0x40);
                     }

@@ -38,20 +38,22 @@ internal sealed partial class Ff9Scene
         if (status)
         {
             DrawPartyStats(view, panel["Stats Info Panel"], hero, null);
-            DrawPartyStatus(view, root, hero, session.Machine.Globals[16] != 0 && (hero.Category & 16) == 0);
+            DrawPartyStatus(view, root, hero, session, keyboard);
             if (menu.StatusSheet > 0 && !hero.IsGuest)
             {
                 DrawStatusAbilities(view, root, hero, menu.StatusSheet);
             }
-            DrawPartyControls(view, root, keyboard);
+            DrawPartyControls(view, root, keyboard, progress);
             return;
         }
 
         PartyCatalog catalog = resources.Party;
         bool choosing = menu.Page == PartyPage.Equipment;
+        bool removing = menu.Subcommand == 2;
+        bool previewRemoval = removing && menu.Page == PartyPage.Gear && menu.CanRemove(progress, hero);
         int[] options = choosing ? menu.Choices(catalog, progress) : [];
         int selected = choosing ? options[menu.Cursor] : hero.Equipment[menu.Slot];
-        PartyMember? preview = choosing ? hero.PreviewEquipment(catalog, menu.Slot, selected, BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals)) : null;
+        PartyMember? preview = choosing || previewRemoval ? hero.PreviewEquipment(catalog, menu.Slot, previewRemoval ? 255 : selected, BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals)) : null;
         DrawPartyStats(view, panel["Stats Info Panel"], hero, preview);
         PartyWidget gear = root["Equipment Part Panel"];
         if (choosing)
@@ -60,13 +62,9 @@ internal sealed partial class Ff9Scene
             DrawPartyCells(view, root["Equipment Selection List"], options.Length, menu.Cursor, true, (cell, index, offset) =>
             {
                 int item = options[index];
-                if (item != 255)
-                {
-                    DrawItemIcon(item, view.Area(cell["Equipment Icon"].Sprite.Bounds, offset));
-                    DrawPartyLabel(view, cell["Value"], progress.ItemCount(item).ToString(), offset: offset);
-                }
-                string label = item == 255 ? resources.InterfaceText["OffEquipment"] : ItemName(item);
-                DrawPartyLabel(view, cell["Equipment Name"], label, offset: offset);
+                DrawItemIcon(item, view.Area(cell["Equipment Icon"].Sprite.Bounds, offset));
+                DrawPartyLabel(view, cell["Value"], progress.ItemCount(item).ToString(), offset: offset);
+                DrawPartyLabel(view, cell["Equipment Name"], ItemName(item), offset: offset);
             }, resources.InterfaceText[captions[menu.Slot]]);
         }
         else
@@ -75,7 +73,7 @@ internal sealed partial class Ff9Scene
             for (int i = 0; i < hero.Equipment.Length; i++)
             {
                 PartyWidget row = gear["Content"].Children[i];
-                if (i == menu.Slot)
+                if (menu.Page == PartyPage.Gear && i == menu.Slot)
                 {
                     DrawPartyHighlight(view, row, true);
                 }
@@ -83,12 +81,23 @@ internal sealed partial class Ff9Scene
                 {
                     DrawPartyBorder(view, divider);
                 }
-                DrawPartyGear(view, row, hero.Equipment[i], i);
+                DrawPartyGear(view, row, hero.Equipment[i], i, removing && i == 0 ? Color.Gray : null);
             }
         }
 
         PartyWidget ability = root["Ability Panel"];
         DrawPartyFrame(view, ability["Caption Background"]);
+        if (menu.Page == PartyPage.EquipCommands)
+        {
+            string key = menu.Subcommand switch
+            {
+                0 => "EquipDetailHelp",
+                1 => "OptimizeHelp",
+                _ => "OffEquipmentHelp"
+            };
+            DrawPartyCommands(view, root, menu, progress, keyboard, resources.InterfaceText[key]);
+            return;
+        }
         DrawPartyBorder(view, ability["Spliter"]);
         DrawPartyGear(view, ability["Equipment Part Panel"], selected, menu.Slot);
         PartyLearning[] learning = PartyMenu.EquipmentAbilities(catalog, hero, selected);
@@ -97,17 +106,17 @@ internal sealed partial class Ff9Scene
             DrawPartyLearning(view, ability["Ability List Panel"].Children[i], hero, learning[i]);
         }
         string help = selected == 255 ? resources.InterfaceText["OffEquipment"] : resources.ItemHelp[selected];
-        DrawPartyControls(view, root, keyboard, FieldMessages.PlainText(help));
+        DrawPartyControls(view, root, keyboard, progress, FieldMessages.PlainText(help));
     }
 
-    private void DrawPartyGear(HudViewport view, PartyWidget row, int item, int slot)
+    private void DrawPartyGear(HudViewport view, PartyWidget row, int item, int slot, Color? color = null)
     {
         DrawPartyIcon(view, row["Part Icon"], $"icon_equip_{slot}");
-        DrawPartyLabel(view, row["Colon"], ":");
+        DrawPartyLabel(view, row["Colon"], ":", color);
         if (item != 255)
         {
             DrawItemIcon(item, view.Area(row["Equipment Icon"].Sprite.Bounds));
-            DrawPartyLabel(view, row["Equipment Text"], ItemName(item));
+            DrawPartyLabel(view, row["Equipment Text"], ItemName(item), color);
         }
     }
 
@@ -155,12 +164,12 @@ internal sealed partial class Ff9Scene
         };
     }
 
-    private void DrawPartyStatus(HudViewport view, PartyWidget root, PartyMember hero, bool tranceEnabled)
+    private void DrawPartyStatus(HudViewport view, PartyWidget root, PartyMember hero, Ff9Session session, KeyboardInput keyboard)
     {
         PartyWidget panel = root["Status Panel"];
         PartyWidget info = panel["EXP and Trance Info Panel"];
         DrawPartyFrame(view, info["Thin Background"]);
-        if (tranceEnabled && !hero.IsGuest)
+        if (session.Machine.Globals[16] != 0 && (hero.Category & 16) == 0 && !hero.IsGuest)
         {
             PartyWidget trance = info["Trance Panel"];
             DrawPartyLabel(view, trance["Label"]);
@@ -177,9 +186,8 @@ internal sealed partial class Ff9Scene
         if (!hero.IsGuest)
         {
             PartyWidget next = info["Next LV Panel"];
-            string label = FieldMessages.PlainText(resources.InterfaceText["NextLevel"]);
-            DrawPartyLabel(view, next["Label"], label);
-            DrawPartyIcon(view, next["Label"]["Controller Sprite(Clone)"], resources.InterfaceText["LvIcon"]);
+            HudLabel label = next["Label"].Label;
+            DrawPartyMessage(view, session.Progress, keyboard, label.Bounds, label.FontSize, resources.InterfaceText["NextLevel"]);
             DrawPartyLabel(view, next["Colon"], ":");
             int[] levels = resources.Party.Experience;
             int remaining = hero.Level < levels.Length ? Math.Max(0, levels[hero.Level] - hero.Experience) : 0;

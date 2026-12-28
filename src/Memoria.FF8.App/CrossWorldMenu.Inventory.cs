@@ -263,7 +263,7 @@ internal sealed partial class CrossWorldMenu
             {
                 CharacterAppearanceMapping member = inventoryRoster![i];
                 Line(Names(Host)[member.StoryCharacter], y + 0.07f, color);
-                Line($"{CrossWorldSession.Name(member.AppearanceGame)}   ·   {Names(member.AppearanceGame)[member.AppearanceCharacter]}   ›", y + 0.07f, color, right: true);
+                Line($"{CrossWorldSession.Name(member.AppearanceGame)}   ·   {VisitorName(member)}   ›", y + 0.07f, color, right: true);
             }
         }
         if (confirmation is not null)

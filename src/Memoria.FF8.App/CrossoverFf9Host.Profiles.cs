@@ -34,7 +34,7 @@ internal sealed partial class CrossoverFf9Host
         };
     }
 
-    private BattleGuest FromSeven(CrossoverFf7Guest member)
+    private BattleGuest FromSeven(int slot, CrossoverFf7Guest member)
     {
         Ff7CharacterSheetStats sheet = member.Stats;
         Ff7EquipmentEffects equipment = sheet.Equipment;
@@ -59,7 +59,7 @@ internal sealed partial class CrossoverFf9Host
         }
         Ff7BattleCommand primary = sheet.AttackReplacement ?? Ff7BattleCommand.Attack;
         Ff7LinkedCommandEffect link = Ff7NativeLinkedCommandEffects.ActionEntry(player.LinkedCommandEffects, (byte)primary, 0);
-        return new BattleGuest(member.Name, stats, commands)
+        return new BattleGuest(Name(slot)!, stats, commands)
         {
             WeaponCommand = primary == Ff7BattleCommand.Attack && link.Effects == 0 ? null : SevenCommand(member, player, primary),
             Modifiers = member.Modifiers,
@@ -141,7 +141,7 @@ internal sealed partial class CrossoverFf9Host
                 resistances[condition] = Math.Max(resistances.GetValueOrDefault(condition), resistance);
             }
         }
-        return new BattleGuest(names[slot], stats, commands)
+        return new BattleGuest(Name(slot)!, stats, commands)
         {
             CanGainExperience = kit.Level < working!.MaximumCharacterLevel,
             SeparateAbilityPointRecipients = true,

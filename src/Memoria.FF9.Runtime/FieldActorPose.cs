@@ -47,6 +47,10 @@ public sealed class FieldActorPoses
 {
     private readonly Dictionary<int, FieldActorPose?> current = [];
 
+    // A renderer can move attachment points to its displayed skeleton. Resolve this
+    // before caching the carrier, including when a child is drawn before its parent.
+    internal Action<int, FieldActor, FieldActorPose, bool>? PrepareAppearance { get; set; }
+
     public void Clear() => current.Clear();
 
     public FieldActorPose Resolve(Ff9Resources resources, FieldResources field, FieldState state, int id, int frame, IReadOnlySet<int>? moving = null)
@@ -127,6 +131,7 @@ public sealed class FieldActorPoses
             TranslateBranch(model, transforms, root, world, offset * fraction);
         }
         FieldActorPose pose = new(model, transforms, world);
+        PrepareAppearance?.Invoke(id, actor, pose, walking);
         current[id] = pose;
         return pose;
     }

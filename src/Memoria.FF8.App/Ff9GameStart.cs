@@ -26,6 +26,7 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
     internal bool ContinueSelected => selection == 1;
     internal bool CrossWorldSelected => selection == 2;
     internal event Action? OpenCrossWorld;
+    internal event Action? OpenContinue;
     internal Action<Ff9Session, CombinedSessionSave>? PrepareGuests { get; set; }
     internal string? Notice { get; private set; }
 
@@ -97,6 +98,12 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
             return Open(null, headless: false);
         }
 
+        if (OpenContinue != null)
+        {
+            sound = Ff9TitleSound.Continue;
+            OpenContinue();
+            return null;
+        }
         try
         {
             Ff9Session restored = Restore(savePath, requiredLanguage: null, headless: false);
@@ -113,6 +120,17 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         }
         sound = Ff9TitleSound.Unavailable;
         return null;
+    }
+
+    internal Ff9Session LoadSlot(PlayerSaveStore store, int slot)
+    {
+        if (!store.IsOriginalSlot(slot))
+        {
+            return Restore(store.GetPath(slot), null, headless: false);
+        }
+        Ff9Session restored = store.LoadFf9Native(slot, Resources);
+        Envelope = null;
+        return restored;
     }
 
     private Ff9Session Restore(string path, string? requiredLanguage, bool headless)

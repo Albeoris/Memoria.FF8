@@ -6,9 +6,15 @@ The experimental FFIX runtime reads a Windows x64 Steam installation in place. S
 
 Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New game language** and start the game. The launcher can detect installed copies and set up the media tools used for movie playback.
 
-On the title screen, use up or down and **Confirm** to choose **New Game**, **Continue** or **Cross-world**. **New Game** starts the opening in the selected language. **Continue** restores the quick save in its own language. If the save is missing or unreadable, the title stays open. Use **Cancel** or move the cursor to dismiss the message. The launcher's **Continue from the FFIX quick save** checkbox skips the title and opens the save directly.
+On the title screen, use up or down and **Confirm** to choose **New Game**, **Continue** or **Cross-world**. **New Game** starts the opening in the selected language. **Continue** opens the save browser. Choose a quick save, a numbered Memoria slot or an original Steam record. **Cancel** returns to the title. The launcher's **Continue from the FFIX quick save** checkbox skips the title and opens the save directly.
 
 Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes the active journey, including any linked worlds. The default destination is `ff9/quick.ffsave` under the application's saves directory. Keep backups before trying different routes. Use **Cross-world** on the title screen or **F2** → **Cross-world** in the Debug Room during exploration to [choose other worlds and visiting characters](cross-world.md).
+
+At a moogle, choose **Save** to open the same browser in save mode. The **Save Menu** and **Load Menu** bindings open it during play. Use left and right to switch between 100 Memoria slots and two groups of five original banks with 15 slots each. Confirm again to overwrite an occupied slot. Use **Transfer** to copy a standalone game between formats.
+
+- Memoria slots retain the exact event position, random state, battles and any linked worlds. The quick save remains separate.
+- Original Steam records resume at map entry. Use a regular field save point or the world map. Save linked worlds to Memoria. To bring an original game into Cross-world, transfer it to a Memoria slot first.
+- Native access requires the original save API in a recognized Steam player assembly. The browser uses the Steam save file under the current Windows profile. Replacing a bank retains the previous file with a `.bak` suffix. Slots with extra mod data cannot be overwritten.
 
 During story movies, press **Confirm** to show the skip prompt. Hold **Cancel** for one second to skip the movie.
 
@@ -36,7 +42,7 @@ These PowerShell commands run from the distribution root. Set `MEMORIA_FF9_GAME_
 .\Data\Memoria.FF8.exe --ff9 --title --capture-frame "$HOME/title.png" --capture-after 2 --exit-after 3
 ```
 
-An interactive launch opens the title. Use `--new-game` to skip straight to the opening or `--resume` to load a specific save. For interactive play, `--output` sets the quick save path used by both **Continue** and **Save**. Timed runs, frame captures and automatic play start directly. Add `--title` to capture the title instead.
+An interactive launch opens the title. Use `--new-game` to skip straight to the opening or `--resume` to load a specific save. For interactive play, `--output` sets the quick save path available in **Continue** and used by **Save**. Timed runs, frame captures and automatic play start directly. Add `--title` to capture the title instead.
 
 With a new game, `--language` selects US English (`US`, the default), British English (`UK`), French (`FR`), German (`GR`), Italian (`IT`), Spanish (`ES`) or Japanese (`JP`). With `--resume`, an explicitly specified language must match the save.
 
@@ -59,7 +65,7 @@ To watch a run, place `--auto-play` **after** `--ff9`. This opens the graphical 
 
 ## Compatibility
 
-The automated story route targets the US resource set. Other languages have their own message banks and script offsets. Optional events and alternative party builds can lead to different encounters. The runtime can load its own field and battle saves. Importing the original game's saves is outside the current FFIX interface.
+The automated story route targets the US resource set. Other languages have their own message banks and script offsets. Optional events and alternative party builds can lead to different encounters. The command line accepts Memoria saves. To use an original Steam record, first copy it to a Memoria slot through the save browser.
 
 The engine reads Unity assets in `Memoria.Unity.Formats`, game-specific records in `Memoria.FF9.Formats` and installation catalogs in `Memoria.FF9.Resources`. `Memoria.FF9.Events` and `Memoria.FF9.Runtime` run the scripts and game state. Presentation uses the shared host and renderer. The original effect plugin is loaded from the selected installation for battle effects and camera commands.
 

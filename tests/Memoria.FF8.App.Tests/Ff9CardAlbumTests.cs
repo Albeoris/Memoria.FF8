@@ -29,8 +29,11 @@ public sealed class Ff9CardAlbumTests
     {
         using Ff9Resources resources = Installed("US");
         Ff9Session session = OpenMenu(resources);
+        List<FieldSound> sounds = [];
+        session.Sound += sounds.Add;
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
+        Assert.Equal([103, 102], sounds.Select(sound => sound.Id));
         Assert.False(session.State.Menu!.ConfirmCardDiscard);
         Assert.Empty(session.Progress.Cards);
         Press(Ff9Session.CancelButton);
@@ -41,6 +44,7 @@ public sealed class Ff9CardAlbumTests
         session.Progress.AddItem(512, 1);
         session.Progress.AddItem(513, 1);
         session = Ff9Session.Restore(resources, session.Capture());
+        session.Sound += sounds.Add;
         Press(Ff9Session.ConfirmButton);
         PartyMenu menu = session.State.Menu!;
         Assert.Equal(PartyPage.Card, menu.Page);
@@ -48,6 +52,7 @@ public sealed class Ff9CardAlbumTests
         ulong random = session.Progress.CardCollection.Random.State;
         QuadMistPiece[] original = session.Progress.CardCollection.Pieces.ToArray();
         Press(0x800);
+        Assert.Equal(new FieldSound(0xd000, 1047, 0x800000, 128, 127), sounds[^1]);
         Assert.Equal(2, menu.CardIndex(session.Progress));
         Press(0x20);
         Assert.Equal(10, menu.Cursor);
@@ -63,6 +68,7 @@ public sealed class Ff9CardAlbumTests
         Assert.False(menu.DiscardCard);
         Press(Ff9Session.ConfirmButton);
         Assert.False(menu.ConfirmCardDiscard);
+        Assert.Equal(101, sounds[^1].Id);
         Press(Ff9Session.ConfirmButton);
         Press(0x40);
         Press(Ff9Session.CancelButton);
@@ -71,8 +77,10 @@ public sealed class Ff9CardAlbumTests
         Press(Ff9Session.ConfirmButton);
         Press(0x10);
         session = Ff9Session.Restore(resources, session.Capture());
+        session.Sound += sounds.Add;
         Assert.True(session.State.Menu!.DiscardCard);
         Press(Ff9Session.ConfirmButton);
+        Assert.Equal(103, sounds[^1].Id);
         Assert.Equal([0, 10, 1], session.Progress.Cards);
         Assert.Equal([original[0], original[1], original[3]], session.Progress.CardCollection.Pieces);
         Assert.Equal(0, session.State.Menu.CardIndex(session.Progress));

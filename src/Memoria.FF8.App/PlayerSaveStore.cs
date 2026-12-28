@@ -133,6 +133,10 @@ internal sealed partial class PlayerSaveStore
 
     public string GetPath(int slot)
     {
+        if (Game == SessionGame.Ff9)
+        {
+            return GetFf9Path(slot);
+        }
         if (GetAutoSaveKind(slot) is { } kind)
         {
             string autoSavePath = AutoSavePath(kind, slot);
@@ -325,6 +329,10 @@ internal sealed partial class PlayerSaveStore
 
     public IReadOnlyList<PlayerSaveEntry> ReadEntries(int bank, bool includeQuick, bool recoverOriginals = true)
     {
+        if (Game == SessionGame.Ff9)
+        {
+            return ReadFf9Entries(bank, includeQuick);
+        }
         var entries = new List<PlayerSaveEntry>();
         int firstSlot = FirstSlot(bank);
         if (Game == SessionGame.Ff7 && bank != 0 && OriginalDirectory is not null)

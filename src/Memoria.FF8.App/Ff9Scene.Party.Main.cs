@@ -47,10 +47,14 @@ internal sealed partial class Ff9Scene
             bool target = menu.Page == PartyPage.Order && menu.Target == i;
             if (source || target)
             {
-                DrawPartyHighlight(view, card, menu.Page == PartyPage.Character || target);
+                DrawPartyHighlight(view, card, false);
             }
             if (slot < 0)
             {
+                if (target)
+                {
+                    DrawPartyPointer(view, view.Area(card["Highlight"].Sprite.Bounds));
+                }
                 continue;
             }
 
@@ -58,6 +62,10 @@ internal sealed partial class Ff9Scene
             PartyWidget avatar = cards[hero.Row == 1 ? 0 : 1]["Content"]["Avatar"];
             float portraitX = avatar.Origin.X;
             DrawPartyCharacter(view, card["Content"], progress, hero, menu.Page == PartyPage.Main || menu.CanSelect(hero), portraitX);
+            if (source && menu.Page == PartyPage.Character || target)
+            {
+                DrawPartyPointer(view, view.Area(card["Highlight"].Sprite.Bounds));
+            }
         }
 
         PartyWidget location = main["Location Panel"];
@@ -82,17 +90,36 @@ internal sealed partial class Ff9Scene
         DrawPartyIcon(view, gil["Icon"]);
         DrawPartyLabel(view, gil["Text"], $"{progress.Gil} G");
 
-        string? hint = null;
-        if (menu.Page != PartyPage.Main)
+        PartyWidget controls = main["Control Panel"];
+        DrawPartyFrame(view, controls["Caption Background"]);
+        HudBox area = controls["Caption Background"]["Body"].Sprite.Bounds;
+        int size = controls["Help Descption"].Label.FontSize;
+        IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
+        string hint;
+        if (menu.HelpVisible)
         {
-            hint = resources.InterfaceText["TargetHelp"];
-            if (menu.Action == PartyAction.Row)
+            string key = menu.Page == PartyPage.Main ? menu.Action switch
+            {
+                PartyAction.Item => "ItemHelp",
+                PartyAction.Equipment => "EquipHelp",
+                PartyAction.Status => "StatusHelp",
+                PartyAction.Row => "OrderHelp",
+                PartyAction.Card => "CardHelp",
+                _ => "AbilityHelp"
+            } : menu.Action == PartyAction.Row ? "OrderTargetHelp" : "TargetHelp";
+            hint = FieldMessages.PlainText(labels[key]).Replace("\\n", " ", StringComparison.Ordinal);
+        }
+        else
+        {
+            hint = $"[DBTN=CIRCLE]  {labels["Select"]}       [DBTN=CROSS]  {labels["Cancel"]}       {labels["HelpDesp"]}";
+            if (menu.Page != PartyPage.Main && menu.Action == PartyAction.Row)
             {
                 int slot = menu.Page == PartyPage.Order ? progress.Party.Slots[menu.Target] : selected;
-                hint = slot == selected ? PartyRowLabel(resources.Language, progress.Party.FieldMember(slot).Row) : resources.InterfaceText["Order"];
+                string action = slot == selected ? PartyRowLabel(resources.Language, progress.Party.FieldMember(slot).Row) : labels["Order"];
+                hint += $"       {action}";
             }
         }
-        DrawPartyControls(view, main, keyboard, hint == null ? null : FieldMessages.PlainText(hint));
+        DrawPartyMessage(view, progress, keyboard, area, size, $"[CENT]{hint}");
     }
 
     private void DrawPartyCharacter(HudViewport view, PartyWidget content, GameProgress progress, PartyMember hero, bool available = true, float? portraitX = null, bool? targetStatuses = null)
@@ -124,7 +151,7 @@ internal sealed partial class Ff9Scene
                 DrawValue("MP", hero.Mp, hero.MaxMp, hero.Mp <= hero.MaxMp / 6 ? new Color(200, 176, 64) : null);
             }
         }
-        if (!hero.IsGuest && content.Find("Magic Stone Panel") != null)
+        if (targetStatuses == null && !hero.IsGuest && content.Find("Magic Stone Panel") != null)
         {
             DrawValue("Magic Stone", hero.Capacity, hero.MaxCapacity, hero.Capacity == 0 ? new Color(200, 176, 64) : null);
         }

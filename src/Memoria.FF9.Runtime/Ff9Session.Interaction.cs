@@ -40,14 +40,13 @@ public sealed partial class Ff9Session
         State.Contact = contact;
         float distance = Vector3.Distance(start, player.Position);
 
-        bool confirmed = (input.Buttons & ~State.LastButtons & ConfirmButton) != 0;
+        int action = input.Buttons & ~State.LastButtons & (ConfirmButton | SpecialButton);
         FieldActor? talk = FindContact(player, player.Position, 3, out int talkId);
         if (talk != null)
         {
             int angle = TalkAngle(player, talk);
             State.CollisionAngle = angle;
-            bool challenge = (input.Buttons & ~State.LastButtons & SpecialButton) != 0 && Machine.Find(talkId)?.HasTag(8) == true;
-            if ((confirmed || challenge) && Math.Abs(angle) < 1024 && Interact(talkId, challenge ? 8 : 3))
+            if (action != 0 && Math.Abs(angle) < 1024 && Talk(talkId, action))
             {
                 return distance;
             }
@@ -58,11 +57,32 @@ public sealed partial class Ff9Session
         }
 
         Vector2 position = MovementGeometry.Horizontal(player.Position);
-        if (!confirmed || !TriggerRegion(position, 3))
+        if (action != 0 && TalkRegion(player) is { } region && Talk(region.Id, action))
         {
-            TriggerRegion(position, 2);
+            return distance;
+        }
+        if (FindRegion(position, 2) is { } contactRegion)
+        {
+            Interact(contactRegion.Id, 2);
         }
         return distance;
+    }
+
+    private bool Talk(int id, int action)
+    {
+        return action == SpecialButton && Interact(id, 8) || Interact(id, 3);
+    }
+
+    private EventObject? TalkRegion(FieldActor player)
+    {
+        EventObject? region = FindRegion(MovementGeometry.Horizontal(player.Position), 3);
+        // A card player behind a counter may be addressed through a polygon. Unbound opponents have no facing test.
+        if (region != null && region.HasTag(8) && resources.Catalog.RegionSpeakers.TryGetValue(Field.Id * 1000 + region.Id, out int id) &&
+            State.Actors.TryGetValue(id, out FieldActor? speaker) && Math.Abs(TalkAngle(player, speaker)) >= 880)
+        {
+            return null;
+        }
+        return region;
     }
 
     private int TalkAngle(FieldActor player, FieldActor talk)
@@ -188,16 +208,16 @@ public sealed partial class Ff9Session
         return tag == 0 ? distance : distance + other.Speed + 60;
     }
 
-    private bool TriggerRegion(Vector2 position, int tag)
+    private EventObject? FindRegion(Vector2 position, int tag)
     {
         foreach (EventObject item in Machine.Objects)
         {
             if (item.Kind == EventObjectKind.Region && item.HasTag(tag) && InRegion(Actor(item.Id).Region, position))
             {
-                return Interact(item.Id, tag);
+                return item;
             }
         }
-        return false;
+        return null;
     }
 
     private bool Interact(int id, int tag)

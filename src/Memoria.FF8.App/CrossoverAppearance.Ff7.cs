@@ -24,18 +24,33 @@ internal sealed partial class CrossoverAppearance
         PcFieldAnimation idle = model.ReadAppearanceReference(descriptor);
         PcFieldAnimation walk = model.Animations[descriptor.Animations[^2]];
         PcFieldAnimation run = model.Animations[descriptor.Animations[^1]];
-        CrossoverActorMesh neutral = Sample(idle, 0, null);
-        return pose => pose.Motion switch
+        Ff7FieldPose reference = Ff7FieldPoseSampler.Sample(model, idle, default);
+        CrossoverActorMesh neutral = Capture(reference, null);
+        Ff9FieldRetargeter? retargeter = null;
+        return pose =>
         {
-            CrossoverMotion.Walking => Sample(walk, pose.Frame, neutral.Height),
-            CrossoverMotion.Running => Sample(run, pose.Frame, neutral.Height),
-            _ => idle.Frames.Count == 1 || descriptor.Animations.Count == 2 ? neutral : Sample(idle, pose.Frame, neutral.Height)
+            if (pose.Field is { } field)
+            {
+                retargeter ??= Ff9FieldRetargeter.Seventh(model, reference, neutral.Height);
+                return Capture(reference with { Bones = retargeter.Pose(field) }, neutral.Height);
+            }
+            return pose.Motion switch
+            {
+                CrossoverMotion.Walking => Sample(walk, pose.Frame),
+                CrossoverMotion.Running => Sample(run, pose.Frame),
+                _ => idle.Frames.Count == 1 || descriptor.Animations.Count == 2 ? neutral : Sample(idle, pose.Frame)
+            };
         };
 
-        CrossoverActorMesh Sample(PcFieldAnimation animation, long frame, float? height)
+        CrossoverActorMesh Sample(PcFieldAnimation animation, long frame)
         {
             int index = (int)(frame % animation.Frames.Count);
             Ff7FieldPose pose = Ff7FieldPoseSampler.Sample(model, animation, new(index * 16));
+            return Capture(pose, neutral.Height);
+        }
+
+        CrossoverActorMesh Capture(Ff7FieldPose pose, float? height)
+        {
             Ff7BattleActorGeometry geometry = Ff7BattleRenderer.CaptureFieldGeometry(model, pose, textures);
             return CrossoverActorMesh.FromGeometry(geometry, Matrix4x4.Identity, height);
         }
