@@ -1575,6 +1575,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         session.StateChanged -= LogSessionState;
         session.CaptureAchievementOwner = null;
         session = replacement;
+        nextOriginalAchievementObservation = DateTime.MinValue;
         completedTransfer = null;
         autoSave.Reset(ReadAutoSaveLocation(session.State));
         session.StateChanged += LogSessionState;

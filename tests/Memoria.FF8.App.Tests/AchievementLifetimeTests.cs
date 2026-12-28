@@ -5,6 +5,7 @@ using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("GPU rendering")]
 public sealed class AchievementLifetimeTests
 {
     [Fact]

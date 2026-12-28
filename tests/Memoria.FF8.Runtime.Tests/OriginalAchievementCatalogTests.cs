@@ -86,6 +86,49 @@ public sealed class OriginalAchievementCatalogTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompletedObelLakeSaveUnlocksOnceInANewLocalProfile(bool restore)
+    {
+        NativeSavedWorldState world = NativeSavedWorldState.CreateNewGame() with { WorldEventFlags116 = new NativeWorldEventFlags(3UL << 32, ulong.MaxValue) };
+        GameSession original = new(new GameState { Scene = SceneKind.Field, SavedWorld = world, WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame() });
+        original.CaptureAchievementOwner = () => new AchievementOwner("test", "original", "player", "profile");
+        original.ObserveOriginalAchievements();
+        original.AcknowledgeOriginalAchievementObservations(original.State.PendingOriginalAchievementObservations);
+        GameState portable = SaveAccountPrivacy.Detach(original.State);
+        Assert.Null(portable.LastOriginalAchievementObservation!.Value.Owner);
+        Assert.Empty(portable.PendingOriginalAchievementObservations);
+
+        GameSession session = restore ? original : new GameSession(portable);
+        if (restore)
+        {
+            session.Restore(portable);
+        }
+        using AchievementService service = Create();
+        session.CaptureAchievementOwner = service.CaptureOwner;
+        AchievementId id = OriginalAchievementCatalog.Id("obel_lake");
+        List<AchievementChange> changes = [];
+        service.Committed += changes.Add;
+        Assert.False(service.Get(id).Unlocked);
+        session.ObserveOriginalAchievements();
+        OriginalAchievementObservedEvent fact = Assert.Single(session.State.PendingOriginalAchievementObservations);
+        Assert.Equal(portable.LastOriginalAchievementObservation, fact);
+        session.Restore(session.State);
+        session.ObserveOriginalAchievements();
+        Assert.Equal(fact, Assert.Single(session.State.PendingOriginalAchievementObservations));
+        service.Record(fact);
+        session.AcknowledgeOriginalAchievementObservations([fact]);
+        Assert.True(service.Get(id).Unlocked);
+        session.ObserveOriginalAchievements();
+        Assert.Empty(session.State.PendingOriginalAchievementObservations);
+
+        session.Restore(portable);
+        session.ObserveOriginalAchievements();
+        service.RecordBatch(session.State.PendingOriginalAchievementObservations);
+        Assert.Single(changes, change => change.Current.Id == id && change.NewlyUnlocked);
+    }
+
+    [Theory]
     [InlineData(6999u, true)]
     [InlineData(7000u, false)]
     public void EndingObservesSelectedNativeMovieAndExactExperienceGate(uint experience, bool initialLevel)

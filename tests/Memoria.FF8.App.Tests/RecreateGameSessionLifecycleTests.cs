@@ -4,6 +4,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
+[Collection("GPU rendering")]
 public sealed class RecreateGameSessionLifecycleTests
 {
     [Fact]
@@ -61,6 +62,25 @@ public sealed class RecreateGameSessionLifecycleTests
         Assert.Same(selected, Get<GameSession>(replacementMovieClock, "session"));
         Assert.Null(replacementMovieClock.AdvanceFrame);
         Assert.Same(selected, Get<GameSession>(autoPlay, "session"));
+    }
+
+    [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void ReplacingPlayerSessionSamplesTheSelectedSaveOnTheFirstAchievementUpdate()
+    {
+        using RecreateGame game = new(new LaunchOptions { MuteAudio = true, AchievementsLocalOnly = true }, GameSession.CreateColdProcess());
+        Set(game, "nextOriginalAchievementObservation", DateTime.MaxValue);
+        Set(game, "nextAchievementWrite", DateTime.MaxValue);
+        NativeSavedWorldState world = NativeSavedWorldState.CreateNewGame() with { WorldEventFlags116 = new NativeWorldEventFlags(3UL << 32, ulong.MaxValue) };
+        GameSession selected = new(new GameState { Scene = SceneKind.Field, SavedWorld = world, WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame() });
+        selected.ObserveOriginalAchievements(nativeLanguage12: false);
+        selected.AcknowledgeOriginalAchievementObservations(selected.State.PendingOriginalAchievementObservations);
+
+        Replace(game, new GameSession(selected.State));
+        typeof(RecreateGame).GetMethod("UpdateAchievements", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(game, [false]);
+
+        GameSession active = Get<GameSession>(game, "session");
+        Assert.True(Assert.Single(active.State.PendingOriginalAchievementObservations).Progress.ObelLake);
     }
 
     [Fact]

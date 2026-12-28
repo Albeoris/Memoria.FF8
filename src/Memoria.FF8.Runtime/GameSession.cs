@@ -254,6 +254,7 @@ public sealed partial class GameSession : IEventServices
         Dialog = null;
         movieReturnScene = SceneKind.Field;
         acceleratingMovie = false;
+        originalAchievementStateObserved = false;
         originalAchievementActionBranch = Guid.NewGuid().ToString("N");
     }
 

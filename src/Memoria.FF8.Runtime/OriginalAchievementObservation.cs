@@ -34,6 +34,8 @@ public readonly record struct OriginalAchievementObservedEvent(AchievementEventI
 
 public sealed partial class GameSession
 {
+    private bool originalAchievementStateObserved;
+
     /// <summary>Called by the player host after accepted gameplay; an active battle retains separate transaction ownership.</summary>
     public void ObserveOriginalAchievements(bool? nativeLanguage12 = null)
     {
@@ -42,10 +44,11 @@ public sealed partial class GameSession
             return;
         }
         OriginalAchievementProgress progress = OriginalAchievementState.Observe(State, nativeLanguage12);
-        State = StageOriginalAchievementStateObservation(State, progress);
+        State = StageOriginalAchievementStateObservation(State, progress, reconcileUnbound: !originalAchievementStateObserved);
+        originalAchievementStateObserved = true;
     }
 
-    private GameState StageOriginalAchievementStateObservation(GameState candidate, OriginalAchievementProgress progress)
+    private GameState StageOriginalAchievementStateObservation(GameState candidate, OriginalAchievementProgress progress, bool reconcileUnbound = false)
     {
         if (progress == default)
         {
@@ -54,7 +57,12 @@ public sealed partial class GameSession
         AchievementOwner? owner = CaptureAchievementOwner?.Invoke();
         if (candidate.LastOriginalAchievementObservation is { } last && last.Progress == progress && last.Owner == owner)
         {
-            return candidate;
+            // Portable saves strip account identity. Only the local profile can confirm an unbound receipt after loading.
+            if (!reconcileUnbound || owner is not null || candidate.PendingOriginalAchievementObservations.Contains(last))
+            {
+                return candidate;
+            }
+            return candidate with { PendingOriginalAchievementObservations = candidate.PendingOriginalAchievementObservations.Add(last) };
         }
         OriginalAchievementObservedEvent fact = OriginalAchievementObservedEvent.Create(progress, owner);
         return candidate with

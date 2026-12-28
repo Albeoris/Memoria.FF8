@@ -131,6 +131,19 @@ public sealed class OriginalAchievementStateTests
         Assert.False(OriginalAchievementState.Observe(new GameState { EventMemory = memory }).TimberManiacs);
     }
 
+    [Theory]
+    [InlineData(0UL, 3UL, false)]
+    [InlineData(1UL, 3UL, false)]
+    [InlineData(2UL, 3UL, false)]
+    [InlineData(3UL, 3UL, true)]
+    [InlineData(1UL, 1UL, null)]
+    [InlineData(2UL, 2UL, null)]
+    public void ObelLakeRequiresBothKnownRewardFlags(ulong rewards, ulong known, bool? completed)
+    {
+        NativeSavedWorldState world = NativeSavedWorldState.CreateNewGame() with { WorldEventFlags116 = new NativeWorldEventFlags(rewards << 32, known << 32) };
+        Assert.Equal(completed, OriginalAchievementState.Observe(new GameState { SavedWorld = world }).ObelLake);
+    }
+
     [Fact]
     public void WinHistoryAndSeedThresholdDoNotUseUiVisibility()
     {
