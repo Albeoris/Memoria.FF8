@@ -139,7 +139,7 @@ internal sealed class CatalogMediaSide : IDisposable
         }
         double endPreroll = Math.Max(0.08, asset!.VideoFrameSeconds * 2);
         videoOffset = Math.Min(startSeconds, Math.Max(0, asset.VideoDuration - endPreroll));
-        ProcessStartInfo start = asset.Decode(videoOffset);
+        ProcessStartInfo start = asset.DecodeVideo(videoOffset);
         CatalogMediaAsset.Add(start, "-loglevel", "info", "-nostats", "-hide_banner", "-map", "0:V:0", "-an", "-vf",
             $"scale={Width}:{Height}:force_original_aspect_ratio=decrease,pad={Width}:{Height}:(ow-iw)/2:(oh-ih)/2,setsar=1,showinfo=checksum=0",
             "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
@@ -211,7 +211,7 @@ internal sealed class CatalogMediaSide : IDisposable
         }
         try
         {
-            ProcessStartInfo start = asset.Decode(startSeconds);
+            ProcessStartInfo start = asset.DecodeAudio(startSeconds);
             CatalogMediaAsset.Add(start, "-map", "0:a:0", "-vn", "-af", "aresample=44100:async=1:first_pts=0", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1");
             audioPipe = new(start, lifetime.Token);
             audioPcm = await PcmStreamSource.CreateAsync(audioPipe.Output, 0, token).ConfigureAwait(false);

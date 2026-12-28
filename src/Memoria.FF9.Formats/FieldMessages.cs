@@ -6,6 +6,8 @@ namespace Memoria.FF9.Formats;
 /// <summary>Message numbers advance at each STRT marker. TXID selects a new base in sparse banks.</summary>
 public static class FieldMessages
 {
+    public const int NewIconId = 400;
+
     public static bool TryCharacter(ReadOnlySpan<char> tag, out int index, out bool partySlot)
     {
         partySlot = tag is "PTY1" or "PTY2" or "PTY3" or "PTY4";

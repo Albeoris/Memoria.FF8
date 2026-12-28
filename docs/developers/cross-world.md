@@ -1,6 +1,6 @@
 # Cross-world play in VII, VIII and IX
 
-Select each installed game in the launcher before starting. Open **Cross-world** in the VIII New Game settings or on the VII or IX title screen. During play use **F2** and choose **Cross-world** in the VII or VIII Debug Room. In IX the same binding opens the editor directly. VII also offers this action in the party menu.
+Select each installed game in the launcher before starting. Open **Cross-world** in the VIII New Game settings or on the VII or IX title screen. During play use **F2** and choose **Cross-world** in the Debug Room in any of the three games. VII also offers this action in the party menu.
 
 1. Choose a destination with Left or Right. A check mark identifies a world with saved state. Choose the current world to edit its party without leaving the story.
 2. Optionally select **Choose one save**. Supported sources include a combined session, a Memoria VIII gameplay save, a Memoria IX save, a supported VIII PC save or a supported VII PC bank. Select one of the 15 slots for a VII bank. Original IX platform saves are outside this importer.

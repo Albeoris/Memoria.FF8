@@ -42,6 +42,29 @@ public sealed class Ff9FieldAudioTests
     }
 
     [Fact]
+    public void UnmappedOpeningCueStopsTheCurrentTrackWithoutAMissingFileNotice()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? tools = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
+        Assert.SkipUnless(Directory.Exists(path) && Directory.Exists(tools), "Select installed FFIX resources and FFmpeg tools.");
+        using Ff9Resources resources = new(path);
+        Assert.False(resources.HasMusicEntry(136));
+        using PcmAudioOutput output = new(new PcmMixer());
+        List<Exception> errors = [];
+        using Ff9FieldAudio audio = new(output, resources, tools, errors.Add);
+        audio.Dispatch(new FieldSound(0, 0, 0, 0, 0));
+        Assert.Equal(0, audio.MusicId);
+        audio.Dispatch(new FieldSound(0, 136, 0, 0, 0));
+        Assert.Null(audio.MusicId);
+        audio.RestoreMusic(new FieldMusicState(new FieldTrack(136), null));
+        Assert.Null(audio.MusicId);
+        Assert.Empty(errors);
+        audio.Dispatch(new FieldSound(0, 1, 0, 0, 0));
+        Assert.Equal(1, audio.MusicId);
+        Assert.NotNull(resources.MovieAudio("FMV001"));
+    }
+
+    [Fact]
     public async Task ContinuingTheSameTrackSuspendsEffectsWithoutRestartingTheMusic()
     {
         PcmMixer mixer = new();

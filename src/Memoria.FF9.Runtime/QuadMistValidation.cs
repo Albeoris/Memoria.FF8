@@ -7,9 +7,10 @@ public sealed partial class QuadMistMatch
     internal void Validate(GameProgress progress, QuadMistRules rules)
     {
         int count = progress.Cards.Count;
-        if ((uint)Stage >= rules.Decks.Stages.Count || !Enum.IsDefined(Phase) || (uint)Delay > 30 ||
+        if ((uint)Stage >= rules.Decks.Stages.Count || !Enum.IsDefined(Phase) || (uint)Delay > (Phase == QuadMistPhase.Battle ? BattleSteps : 30) ||
             (uint)Tutorial > 3 || Tutorial == 1 && Phase != QuadMistPhase.Select || Tutorial > 1 && Phase != QuadMistPhase.Hand ||
             Selection == null || Board == null || Pieces == null || Red == null || Transferred == null ||
+            (uint)TransferIndex >= Math.Max(1, Transferred.Length) ||
             count != progress.CardCollection.Pieces.Count || Selection.Count > 5 || Selection.Any(i => (uint)i >= count) || Selection.Distinct().Count() != Selection.Count)
         {
             throw new InvalidDataException("Invalid Tetra Master selection.");
@@ -74,7 +75,7 @@ public sealed partial class QuadMistMatch
             QuadMistPhase.Hand => PlayerTurn && blue.Length >= red.Length && blue.Contains(HandSlot),
             QuadMistPhase.Place => PlayerTurn && blue.Length >= red.Length && blue.Contains(HandSlot) && (uint)Cursor < 16,
             QuadMistPhase.Opponent => !PlayerTurn && red.Length >= blue.Length && red.Length != 0,
-            QuadMistPhase.Target => PlayerTurn && blue.Length <= red.Length && (uint)Origin < 16 && Board[Origin] is >= 0 and < 5 && Targets(Origin, Pieces[Board[Origin]], true).Duels.Contains(Cursor),
+            QuadMistPhase.Target => (PlayerTurn ? blue.Length <= red.Length : red.Length <= blue.Length) && (uint)Origin < 16 && Board[Origin] >= 0 && PlayerTurn == (Board[Origin] < 5) && Targets(Origin, Pieces[Board[Origin]], PlayerTurn).Duels.Contains(Cursor),
             QuadMistPhase.Battle => (PlayerTurn ? blue.Length <= red.Length : red.Length <= blue.Length) && ValidDuel(),
             QuadMistPhase.Prize => Result == QuadMistResult.Win && !Perfect && Prizes().Contains(Cursor),
             QuadMistPhase.Insufficient => count < 5,
@@ -102,7 +103,8 @@ public sealed partial class QuadMistMatch
             return false;
         }
         // A winning promotion can already have changed the attack type, so the current duel range need not match the recorded roll.
-        return (uint)AttackRoll < byte.MaxValue && (uint)DefenseRoll < byte.MaxValue && Red[Board[Origin]] == Red[Board[Defender]] &&
+        return (uint)AttackStart <= byte.MaxValue && (uint)DefenseStart <= byte.MaxValue &&
+            (uint)AttackRoll < byte.MaxValue && (uint)DefenseRoll < byte.MaxValue && Red[Board[Origin]] == Red[Board[Defender]] &&
             Red[Board[Origin]] == (PlayerTurn != (AttackRoll > DefenseRoll));
     }
 }

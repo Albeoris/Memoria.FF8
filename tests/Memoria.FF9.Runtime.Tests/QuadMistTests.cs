@@ -5,7 +5,7 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
 
-public static class QuadMistTests
+public static partial class QuadMistTests
 {
     private const int Confirm = Ff9Session.ConfirmButton;
     private const int Cancel = Ff9Session.CancelButton;
@@ -17,12 +17,14 @@ public static class QuadMistTests
         CheckDuels(rules);
         CheckCollection(rules);
         CheckPrizes(rules);
+        CheckAudio(rules);
         if (gameRoot == null)
         {
             return;
         }
         using Ff9Resources resources = new(gameRoot);
         CheckInstalled(resources);
+        CheckAudioResources(resources);
         CheckSession(resources);
         CheckTournament(resources);
     }
@@ -45,6 +47,19 @@ public static class QuadMistTests
         match.Board[1] = 7;
         match.Handle(Confirm, progress, rules);
         Require(match.BlueScore == 4 && match.Combo == 1 << 2 && !match.Red[7], "direct capture and one-hop combo");
+        Require(match.DisplayRed(6) && match.DisplayRed(2) && match.DisplayRed(1), "duel starts with the defending colors");
+        Require(match.CardPoints(true) == 255 && match.CardPoints(false) == 1, "duel starts with card values");
+        while (match.DuelTick < 78)
+        {
+            match.Handle(0, progress, rules);
+        }
+        Require(match.CardPoints(true) < 255 && match.CardPoints(true) > match.AttackRoll, "attack counter interpolates to the result");
+        while (match.DuelTick < 129)
+        {
+            match.Handle(0, progress, rules);
+        }
+        Require(!match.DisplayRed(6) && match.DisplayRed(2) && match.DisplayRed(1), "duel flips before combo and direct captures");
+        Require(match.CardPoints(true) == match.AttackRoll && match.CardPoints(false) == match.DefenseRoll, "final card values match the recorded rolls");
         match.Handle(Confirm, progress, rules);
         Require(match.Phase == QuadMistPhase.Opponent, "turn passes after all duels");
 
@@ -122,17 +137,25 @@ public static class QuadMistTests
         }
         Require(match.Phase == QuadMistPhase.Coin, "first hand confirmed");
         match.Board = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -1, -1, -1, -1, -1];
+        match.Pieces[0] = match.Pieces[0] with { Type = 2 };
+        int promoted = match.Selection[0];
         match.Phase = QuadMistPhase.Battle;
         match.Handle(Confirm, progress, rules);
         Require(match.Result == QuadMistResult.Draw && progress.CardCollection.Draws == 1, "draw statistics");
         match.Handle(Confirm, progress, rules);
         Require(match.Phase == QuadMistPhase.Rematch && progress.Cards.Count == 100, "draw has no prize");
+        Require(progress.CardCollection.Pieces[promoted].Type == 2, "draw retains the duel promotion");
         match.Phase = QuadMistPhase.Battle;
         Array.Clear(match.Red);
         match.Handle(Confirm, progress, rules);
         match.Handle(Confirm, progress, rules);
         Require(match.Phase == QuadMistPhase.Transfer && progress.Cards.Count == 105 && match.Transferred.Length == 5, "perfect transfers the whole hand");
-        match.Handle(Confirm, progress, rules);
+        Require(progress.CardCollection.Pieces[promoted] == match.Pieces[0], "perfect does not improve the winning hand");
+        for (int i = 0; i < 5; i++)
+        {
+            Require(match.TransferIndex == i, "each perfect prize is presented once");
+            match.Handle(Confirm, progress, rules);
+        }
         for (int i = 0; i < 30 && match.Discarding; i++)
         {
             match.Handle(match.NextButton(progress), progress, rules);
@@ -236,18 +259,26 @@ public static class QuadMistTests
         Ff9Session game = Ff9Session.NewGame(resources);
         Host host = new(game);
         EventMachine eventMachine = Machine(host, commands);
-        FieldSound? sound = null;
-        game.Sound += value => sound = value;
+        FieldMusicState fieldMusic = new(new FieldTrack(12, 72, -1), null);
+        game.Progress.Music = fieldMusic;
+        List<FieldSound> sounds = [];
+        game.Sound += sounds.Add;
         eventMachine.Tick();
-        Require(game.State.QuadMist?.Stage == 124 && sound == null, "stadium script waits for player");
+        Require(game.State.QuadMist?.Stage == 124 && host.Result == null && sounds.All(cue => cue.Parameter != 24), "stadium script waits for player");
+        Require(game.Progress.Music is { Current.Id: 66, Suspended: { Id: 12, Held: true } }, "Tetra Master suspends field music");
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Sound += sounds.Add;
+        host.Session = game;
         Ff9AutoPlayController auto = new(game);
         for (int tick = 0; game.State.QuadMist != null && tick < 4096; tick++)
         {
             game.Tick(auto.NextInput());
         }
-        Require(game.State.QuadMist == null && sound == null, "stadium challenge ends");
+        Require(game.State.QuadMist == null && host.Result == null && sounds.All(cue => cue.Parameter != 24), "stadium challenge ends before the script resumes");
+        Require(sounds.Count(cue => cue.Command == 0 && cue.Id == 66) == 1 && sounds.Count(cue => cue.Command == 0x0100 && cue.Id == 66) == 1 && game.Progress.Music == fieldMusic, "one song across restore and rematches, then resume the field");
+        Require(sounds.Any(cue => cue == new FieldSound(0xd000, 1857, 0, 128, 127)) && sounds.Any(cue => cue.Id is 2331 or 2332 or 1852), "card placement and final score reach field audio");
         eventMachine.Tick();
-        Require(sound?.Parameter == 24 && host.Result == (int)game.Progress.CardCollection.Result, "stadium resumes with sound command and reads outcome");
+        Require(sounds[^1].Parameter == 24 && host.Result == (int)game.Progress.CardCollection.Result, "stadium resumes with sound command and reads outcome");
     }
 
     private static EventMachine Machine(Host host, ReadOnlySpan<byte> commands)

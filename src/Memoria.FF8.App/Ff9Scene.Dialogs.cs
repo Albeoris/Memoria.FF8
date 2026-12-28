@@ -80,7 +80,7 @@ internal sealed partial class Ff9Scene
 
         Rectangle content = panel;
         content.Inflate(-margin, -margin);
-        PaintMessage(layout, content, size, dialog.Selection, session.VisibleCharacters(dialog, page));
+        PaintMessage(layout, content, size, dialog.Selection, session.VisibleCharacters(dialog, page), session.Progress.PlayTicks);
         return speaker == null && !page.Position.HasValue && page.Tail == DialogTail.Auto ? panel.Top - margin : edge;
     }
 

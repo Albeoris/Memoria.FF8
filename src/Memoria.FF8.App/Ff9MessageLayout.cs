@@ -4,11 +4,41 @@ using Microsoft.Xna.Framework;
 
 namespace Memoria.FF8;
 
-internal readonly record struct Ff9MessageLine(DialogueVisualLine Line, Vector2 Position, bool Centered);
+internal readonly record struct Ff9MessageLine(DialogueVisualLine Line, Vector2 Position, bool Centered)
+{
+    public float Left(float contentWidth)
+    {
+        if (!Centered)
+        {
+            return Position.X;
+        }
+        float cursor = Line.IsChoice ? Line.Runs[0].X : 0;
+        return Position.X + (contentWidth - Line.Width - cursor) / 2;
+    }
+}
 
 internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, float Width, float Height, float LineHeight)
 {
-    public static Ff9MessageLayout Create(IReadOnlyList<MessagePart> parts, DialogState? dialog, float maximumWidth, float scale, float lineHeight, Func<string, float> measure, Func<int, float> iconWidth, Func<int, float>? iconHeight = null)
+    public Ff9MessageLayout WithWindow((int Width, int Lines) window, DialogState? dialog, float maximumWidth, float interfaceScale)
+    {
+        // STRT counts even the choices removed by PCHM. Preserve any extra space reserved for illustrations.
+        int lines = window.Lines;
+        if (dialog is { ChoiceMask: not -1 })
+        {
+            for (int i = 0; i < dialog.ChoiceCount; i++)
+            {
+                if (!dialog.Available(i))
+                {
+                    lines--;
+                }
+            }
+        }
+        float body = Math.Max(29, window.Width + 3) * interfaceScale * 1080 / 224;
+        float content = Math.Min(maximumWidth, body - 32 * interfaceScale);
+        return this with { Width = Math.Max(Width, content), Height = Math.Max(Height, Math.Max(1, lines) * LineHeight) };
+    }
+
+    public static Ff9MessageLayout Create(IReadOnlyList<MessagePart> parts, DialogState? dialog, float maximumWidth, float scale, float lineHeight, Func<string, float> measure, Func<int, float> iconWidth, Func<int, float>? iconHeight = null, bool centerChoices = false)
     {
         List<Ff9MessageLine> lines = [];
         List<DialogueRun> pending = [];
@@ -32,6 +62,10 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
                         if (i > 0)
                         {
                             NewLine();
+                        }
+                        if (centerChoices && choice >= 0 && !lineStarted && pending.Count == 0)
+                        {
+                            rows[i] = rows[i].TrimStart();
                         }
                         if (rows[i].Length > 0)
                         {
@@ -67,7 +101,7 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
                     {
                         offset += distance;
                     }
-                    else
+                    else if (!centerChoices || choice < 0 || lineStarted)
                     {
                         x = part.Kind == MessagePartKind.Tab ? distance : x + distance;
                     }
@@ -115,9 +149,10 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
                         y += lineHeight;
                         offset = 0;
                     }
-                    lines.Add(new Ff9MessageLine(line, new Vector2(x, y + offset), centered));
+                    bool centerChoice = centerChoices && line.IsChoice;
+                    lines.Add(new Ff9MessageLine(line, new Vector2(x, y + offset), centered || centerChoice));
                     x += line.Width;
-                    width = Math.Max(width, x);
+                    width = Math.Max(width, centerChoice ? x + line.Runs[0].X : x);
                     height = Math.Max(height, y + offset + lineHeight);
                     if (iconHeight != null)
                     {

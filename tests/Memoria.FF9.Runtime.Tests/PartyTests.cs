@@ -41,13 +41,16 @@ public static class PartyTests
         PartyMember first = game.Progress.Party.Members[0];
         first.Status = 1;
         Press(Ff9Session.MenuButton);
-        Press(0x10);
+        Press(0x40);
         Press(Ff9Session.ConfirmButton);
         Press(0x40);
         Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu is { Page: PartyPage.Ability, Action: PartyAction.Magic }, "the ability menu selects use or equip");
+        Press(Ff9Session.ConfirmButton);
         PartyMenu menu = game.State.Menu!;
         Require(menu.Page == PartyPage.Magic && menu.Character == 1, "caster selection in a sparse party");
-        Require(menu.Choices(resources.Party, game.Progress).SequenceEqual([1, 2, 3, 5, 6, 8, 9, 10]), "field-enabled abilities");
+        Require(menu.ChoicesFor(resources.Party, game.Progress, caster).SequenceEqual([1, 2, 3, 5, 6, 8, 9, 10]), "field-enabled abilities");
+        Require(menu.Choices(resources.Party, game.Progress).SequenceEqual([1, 2, 3, 5, 6, 8, 9, 10, 11]), "inactive abilities follow the saved field selection range");
         caster.Status = 8;
         Press(Ff9Session.ConfirmButton);
         Require(menu.Page == PartyPage.Magic, "silence prevents casting");
@@ -107,7 +110,7 @@ public static class PartyTests
             int[] options = menu.Choices(resources.Party, game.Progress);
             for (int i = 0; i < options.Length && options[menu.Cursor] != ability; i++)
             {
-                Press(0x40);
+                Press(0x20);
             }
             Require(options[menu.Cursor] == ability, "known field spell");
             Press(Ff9Session.ConfirmButton);
@@ -237,6 +240,8 @@ public static class PartyTests
         game.Progress.AddItem(17, 1);
         int frame = game.State.Frame;
         Press(Ff9Session.MenuButton);
+        Press(0x40);
+        Press(0x40);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
@@ -248,13 +253,14 @@ public static class PartyTests
         Require(game.State.Frame == frame && game.Progress.ItemCount(17) == 1, "equipment keeps scripts suspended");
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
-        Press(0x40);
+        Press(0x10);
+        Press(0x10);
         game.Progress.AddItem(236, 2);
         Press(Ff9Session.ConfirmButton);
         int potion = Array.IndexOf(game.State.Menu!.Choices(resources.Party, game.Progress), 236);
         for (int i = 0; i < potion; i++)
         {
-            Press(0x40);
+            Press(0x20);
         }
         Press(Ff9Session.ConfirmButton);
         member.Hp = member.MaxHp;

@@ -21,6 +21,8 @@ internal static class MinigameTests
         TestHippaul(resources);
         TestJumpRope(resources, 103, 30, 12, 1100, 43, 0);
         TestJumpRope(resources, 2456, 16, 15, 445, 59, 10300);
+        TestJumpRopeLoss(resources, 103, 6, 37, 0);
+        TestJumpRopeLoss(resources, 2456, 3, 53, 10300);
         TestChocobo(resources);
     }
 
@@ -89,6 +91,44 @@ internal static class MinigameTests
             game = Ff9Session.Restore(resources, game.Capture(), false);
             game.Tick(new FieldInput(button));
             Require(game.Machine.MapVariables[counter] == 100, "holding through the landing does not add another jump");
+        }
+    }
+
+    private static void TestJumpRopeLoss(Ff9Resources resources, int field, int left, int position, ushort scenario)
+    {
+        Ff9Session game = Enter(resources, field, scenario);
+        int phase = position + 4;
+        game.Machine.MapVariables[phase] = 5;
+        for (int tick = 0; tick < 20; tick++)
+        {
+            game.Tick();
+        }
+
+        // The loss sequence parks the rope at 128. Each script starts its
+        // motion before writing the frame range for the following tick.
+        for (int tick = 0; tick < 4; tick++)
+        {
+            if (tick == 2)
+            {
+                game = Ff9Session.Restore(resources, game.Capture(), false);
+            }
+            game.Tick();
+            Require(game.Machine.MapVariables[position] == 128, $"rope stops after a miss on field {field}");
+            CheckPose(16, 17);
+        }
+
+        game.Machine.MapVariables[phase] = 0;
+        game.Tick();
+        CheckPose(16, 17);
+        game.Tick();
+        CheckPose(16, 17);
+        game.Tick();
+        CheckPose(17, 18);
+
+        void CheckPose(int hands, int rope)
+        {
+            Require(game.State.Actors[left].Animation.Frame == hands && game.State.Actors[left + 1].Animation.Frame == hands, $"both girls hold the scripted arm pose on field {field}");
+            Require(game.State.Actors[left + 3].Animation.Frame == rope, $"rope follows the scripted rotation on field {field}");
         }
     }
 

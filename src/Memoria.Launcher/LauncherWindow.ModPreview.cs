@@ -40,7 +40,8 @@ internal sealed partial class LauncherWindow
         return CatalogPreviewPresentation.CreateProfile(gameDirectory, selectedModelSourceDirectory, SelectedResourceLanguage) with
         {
             Ff7GameDirectory = selectedFf7GameDirectory,
-            Ff7ResourceLanguage = effectiveFf7ResourceLanguage
+            Ff7ResourceLanguage = effectiveFf7ResourceLanguage,
+            Ff9ResourceLanguage = SelectedFf9Language
         };
     }
 

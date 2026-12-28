@@ -25,7 +25,7 @@ public sealed class Ff9PartyRenderingTests
     }
 
     [Fact]
-    public void ConfirmingRowChangeUpdatesTheMembersFirstLine()
+    public void ChoosingTheSameCharacterTwiceChangesThePortraitPositionInTheOccupiedSlot()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX menu resources.");
@@ -44,13 +44,16 @@ public sealed class Ff9PartyRenderingTests
         Confirm();
         Assert.Equal(PartyPage.Character, session.State.Menu?.Page);
         int row = hero.Row;
-        Color[] first = DrawFirstLine();
+        Color[] first = DrawAvatar();
+        Confirm();
+        Assert.Equal(PartyPage.Order, session.State.Menu?.Page);
         Confirm();
         Assert.Equal(row ^ 1, hero.Row);
-        Assert.False(first.AsSpan().SequenceEqual(DrawFirstLine()));
+        Assert.False(first.AsSpan().SequenceEqual(DrawAvatar()));
+        Confirm();
         Confirm();
         Assert.Equal(row, hero.Row);
-        Assert.True(first.AsSpan().SequenceEqual(DrawFirstLine()));
+        Assert.True(first.AsSpan().SequenceEqual(DrawAvatar()));
 
         void Confirm()
         {
@@ -58,12 +61,13 @@ public sealed class Ff9PartyRenderingTests
             session.Tick();
         }
 
-        Color[] DrawFirstLine()
+        Color[] DrawAvatar()
         {
             device.Device.SetRenderTarget(target);
             scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.Zero);
             Color[] pixels = GpuTestDevice.Read(target);
-            return Enumerable.Range(36, 24).SelectMany(y => pixels[(y * target.Width + 110)..(y * target.Width + 412)]).ToArray();
+            Rectangle area = MenuArea(target, resources.PartyHud("Main Menu Container")["Characters Panel"]["Character 2"]["Avatar Background"].Sprite.Bounds);
+            return Enumerable.Range(area.Y, area.Height).SelectMany(y => pixels[(y * target.Width + area.X)..(y * target.Width + area.Right)]).ToArray();
         }
     }
 
@@ -147,7 +151,7 @@ public sealed class Ff9PartyRenderingTests
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
 
-        Rectangle skills = new(width * 2 / 3, height / 2, width / 3, height / 4);
+        Rectangle skills = MenuArea(target, resources.PartyHud("Equip Container")["Ability Panel"].Bounds);
         Color[] preview = Draw(skills);
         foreach (PartyLearning skill in learning)
         {
@@ -171,6 +175,7 @@ public sealed class Ff9PartyRenderingTests
         Assert.True(preview.AsSpan().SequenceEqual(Draw(skills)));
 
         int potions = session.Progress.ItemCount(236);
+        session.Progress.AddItem(242, 1);
         menu = new PartyMenu { Action = PartyAction.Item, Page = PartyPage.Inventory };
         session.State.Menu = menu;
         menu.Cursor = Array.IndexOf(menu.Choices(catalog, session.Progress), 236);
@@ -180,8 +185,10 @@ public sealed class Ff9PartyRenderingTests
         session.Progress.Party.Members[1].Status = 0x7f;
         Press(Ff9Session.ConfirmButton);
         Assert.Equal(PartyPage.Target, menu.Page);
-        Rectangle advice = new(width / 5, height / 6, width / 4, height / 10);
-        Rectangle effects = new(width / 2, height / 6, width / 7, height / 10);
+        PartyWidget panel = resources.PartyHud("Item Container")["Character Select Panel"];
+        PartyWidget recipient = TargetContent(menu);
+        Rectangle advice = MenuArea(target, recipient["Name and LV Panel"]["Name Text"].Label.Bounds);
+        Rectangle effects = MenuArea(target, recipient["HP Panel"]["HP Text"].Label.Bounds);
         Color[] blocked = Draw(advice);
         Color[] stone = Draw(effects);
         session = Ff9Session.Restore(resources, session.Capture());
@@ -191,8 +198,14 @@ public sealed class Ff9PartyRenderingTests
         Assert.False(PartyMenu.CanUseItem(236, catalog, hero));
         Press(Ff9Session.ConfirmButton);
         Assert.Equal(potions, session.Progress.ItemCount(236));
+        menu = session.State.Menu!;
+        int potion = menu.Cursor;
+        menu.Cursor = Array.IndexOf(menu.Choices(catalog, session.Progress), 242);
+        Rectangle icons = MenuArea(target, TargetContent(menu)["Statuses Panel"]["Thin Background"].Bounds);
+        Color[] petrified = Draw(icons);
         hero.Status = 0x40;
-        Assert.False(stone.AsSpan().SequenceEqual(Draw(effects)));
+        Assert.False(petrified.AsSpan().SequenceEqual(Draw(icons)));
+        menu.Cursor = potion;
         Assert.True(blocked.AsSpan().SequenceEqual(Draw(advice)));
         hero.Status = 0;
         Assert.True(PartyMenu.CanUseItem(236, catalog, hero));
@@ -200,6 +213,12 @@ public sealed class Ff9PartyRenderingTests
         Press(Ff9Session.ConfirmButton);
         Assert.Equal(potions - 1, session.Progress.ItemCount(236));
         Assert.True(hero.Hp > 1);
+        Assert.False(stone.AsSpan().SequenceEqual(Draw(effects)));
+
+        PartyWidget TargetContent(PartyMenu current)
+        {
+            return (current.Cursor % 2 == 0 ? panel : panel.OppositeColumn)["Content"]["Character 1"]["Content"];
+        }
 
         void Press(int buttons)
         {
@@ -216,5 +235,13 @@ public sealed class Ff9PartyRenderingTests
             Assert.Equal(random, session.Progress.Random.State);
             return Enumerable.Range(area.Y, area.Height).SelectMany(y => pixels[(y * width + area.X)..(y * width + area.Right)]).ToArray();
         }
+    }
+
+    private static Rectangle MenuArea(RenderTarget2D target, HudBox box)
+    {
+        float scale = Math.Min(target.Width / 1543f, target.Height / 1080f);
+        int x = (int)MathF.Round(target.Width / 2 + (box.Center.X - box.Size.X / 2) * scale);
+        int y = (int)MathF.Round(target.Height / 2 - (box.Center.Y + box.Size.Y / 2) * scale);
+        return new Rectangle(x, y, (int)MathF.Round(box.Size.X * scale), (int)MathF.Round(box.Size.Y * scale));
     }
 }

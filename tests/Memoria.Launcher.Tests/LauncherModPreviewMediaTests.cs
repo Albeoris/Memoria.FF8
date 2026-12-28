@@ -13,6 +13,66 @@ namespace Memoria.Launcher.Tests;
 [Collection("Incident dialog UI")]
 public sealed class LauncherModPreviewMediaTests(LauncherHeadlessFixture fixture)
 {
+    [Fact]
+    public async Task Ff9TheoraMoviesCompareAtTheirOwnRatesWithTheInstalledSoundtrack()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_PREVIEW_VIDEO_DIR");
+        string tools = MediaToolsInstallation.ResolveDirectory();
+        Assert.SkipUnless(Directory.Exists(game) && Directory.Exists(directory) &&
+            File.Exists(MediaToolPaths.ResolveExecutable(tools, "ffmpeg")) && File.Exists(MediaToolPaths.ResolveExecutable(tools, "ffprobe")),
+            "Select FFIX, media tools and an FFIX package containing a 30 FPS FMV000 replacement.");
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        CancellationToken token = deadline.Token;
+        DirectoryInfo temp = Directory.CreateTempSubdirectory("preview-");
+        try
+        {
+            using ModRuntime mods = new(temp.FullName, watch: false);
+            ModPackageInstaller installer = new(Path.Combine(temp.FullName, "state"), Path.Combine(temp.FullName, "Mods"), "FFIX/US/test", junctionSupported: false);
+            using ModLibraryService library = new(Path.Combine(temp.FullName, "cache"), installer, mods, "FFIX/US/test", false);
+            await library.StopAsync();
+            ModPackage package = new("MemoriaIX/fixture", "Movies", ModFormat.MemoriaIX, null, false, ModEffectiveStatus.Disabled, directory);
+            using ModPreviewDocument document = await library.OpenPreviewAsync(null, package, token);
+            ModPreviewEntry item = Assert.Single(document.Entries, entry => entry.IsMedia && entry.Name == "FMV000.bytes");
+            CatalogMediaComparison comparison = await CatalogMediaComparison.OpenAsync(document, item, new(game), tools, token, audioEnabled: false);
+            try
+            {
+                CheckFrames(comparison.Playback);
+                comparison.Playback.SetPlaying(true);
+                while (comparison.Playback.Before.ImageRevision < 2 || comparison.Playback.After.ImageRevision < 2)
+                {
+                    await Task.Delay(15, token);
+                    comparison.Playback.Update();
+                }
+                comparison.ReplacePlayback(await comparison.Playback.SeekAsync(12, token));
+                CheckFrames(comparison.Playback);
+                Assert.Equal(12, comparison.Playback.PositionSeconds);
+            }
+            finally
+            {
+                await comparison.ReleaseAsync();
+            }
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+
+        static void CheckFrames(CatalogMediaPlayback player)
+        {
+            foreach (CatalogMediaSide side in new[] { player.Before, player.After })
+            {
+                Assert.Null(side.Error);
+                Assert.NotNull(side.Image);
+                Assert.True(side.HasAudio);
+                Assert.Contains("theora", side.VideoDetails);
+            }
+            Assert.Equal("15 FPS", player.Before.PlayingVideoRate(player.PositionSeconds));
+            Assert.Contains(player.After.PlayingVideoRate(player.PositionSeconds), new[] { "29.97 FPS", "30 FPS" });
+        }
+    }
+
     [Theory]
     [InlineData("MEMORIA_FF8_PREVIEW_VIDEO_FIXTURE", "disc00_03h.avi", ".avi", true)]
     [InlineData("MEMORIA_FF8_PREVIEW_MUSIC_FIXTURE", "alien.ogg", ".sgt", false)]

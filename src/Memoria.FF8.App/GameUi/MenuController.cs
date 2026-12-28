@@ -1238,6 +1238,12 @@ public sealed partial class MenuController
         }
         switch (action.Kind)
         {
+            case "debug-save":
+                if (IsOpen && ScreenId == "debug-session" && canSaveDebugSession?.Invoke() == true)
+                {
+                    saveDebugSession?.Invoke();
+                }
+                return;
             case "return-to-title":
                 if (IsOpen && ScreenId == "debug-quit")
                 {

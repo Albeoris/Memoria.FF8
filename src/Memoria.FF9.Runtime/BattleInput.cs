@@ -16,10 +16,15 @@ public sealed partial class Ff9Battle
     private Command? _firstCast;
     private bool _group;
     private bool _aiming;
+    private bool _commandPanel;
+    private int? _returnChoice;
 
     public IReadOnlyList<BattleChoice> Choices => _choices;
     public int ChoiceIndex { get; private set; }
     public bool ChoosingTarget => _aiming;
+    public bool SelectingCommand => !_aiming && (_commandPanel || _choices.Count == 0);
+    public int SelectedCommandRow => _returnChoice is int previous ? _choices[previous].CommandId : SelectedCommand;
+    public bool CommandHasList => SelectedCommand is 14 or 15 || SelectedGuestCommand != null || _catalog.Commands[SelectedCommand].Abilities.Length > 0;
     public bool SecondCast => _firstCast.HasValue;
     public BattleUnit? MenuSwitchTarget => _choices.Count != 0 && !_aiming && !_firstCast.HasValue && _readyOrder.Count > 1 ? Unit(_readyOrder[1]) : null;
     public bool GroupSelected => _group && CanGroup;
@@ -55,6 +60,8 @@ public sealed partial class Ff9Battle
         _firstCast = null;
         _group = false;
         _aiming = false;
+        _commandPanel = false;
+        _returnChoice = null;
         SelectedAction = BattleActionKind.Attack;
         SelectedTarget = -1;
     }
@@ -73,9 +80,13 @@ public sealed partial class Ff9Battle
         _readyOrder.Remove(actor.Slot);
     }
 
-    private void SelectCommand(BattleUnit unit, int pressed, int direction, int vertical, int held)
+    private void SelectCommand(BattleUnit unit, int pressed, int direction, int vertical, int held, bool menu)
     {
         MenuInput input = new(pressed);
+        if (menu && _choices.Count == 0)
+        {
+            OpenChoices(unit, commandPanel: true);
+        }
         if (_choices.Count > 0)
         {
             if ((pressed & Ff9Session.MenuButton) != 0 && MenuSwitchTarget is { } next)
@@ -83,10 +94,14 @@ public sealed partial class Ff9Battle
                 _readyOrder.RemoveAt(0);
                 _readyOrder.Add(unit.Slot);
                 ResetSelection();
-                OpenChoices(next);
+                OpenChoices(next, commandPanel: menu);
+                if (menu)
+                {
+                    MenuSound(103);
+                }
                 return;
             }
-            UpdateChoices(unit, input);
+            UpdateChoices(unit, input, menu);
             return;
         }
         if ((pressed & Ff9Session.MenuButton) != 0)
@@ -139,8 +154,10 @@ public sealed partial class Ff9Battle
 
     public static bool DoubleCast(int commandId) => commandId is 21 or 23;
 
-    private void OpenChoices(BattleUnit actor)
+    private void OpenChoices(BattleUnit actor, bool commandPanel = false)
     {
+        _commandPanel = commandPanel;
+        _returnChoice = null;
         _choices.Clear();
         if (!_firstCast.HasValue)
         {
@@ -188,7 +205,7 @@ public sealed partial class Ff9Battle
         }
     }
 
-    private void UpdateChoices(BattleUnit actor, MenuInput input)
+    private void UpdateChoices(BattleUnit actor, MenuInput input, bool menu)
     {
         if (input.Cancel || (input.Buttons & Ff9Session.MenuButton) != 0)
         {
@@ -200,31 +217,79 @@ public sealed partial class Ff9Battle
             else if (_firstCast.HasValue)
             {
                 _firstCast = null;
-                OpenChoices(actor);
+                OpenChoices(actor, commandPanel: menu);
+            }
+            else if (menu)
+            {
+                if (_commandPanel)
+                {
+                    if (_returnChoice is not int row)
+                    {
+                        return;
+                    }
+                    ChoiceIndex = row;
+                    _returnChoice = null;
+                    SelectedAction = _choices[ChoiceIndex].Kind;
+                }
+                _commandPanel = true;
             }
             else
             {
                 ResetSelection();
+            }
+            if (menu)
+            {
+                MenuSound(101);
             }
             return;
         }
 
         if (!_aiming)
         {
-            ChoiceIndex = input.Horizontal == 0 ? input.Move(ChoiceIndex, _choices.Count) : MoveCommand(input.Horizontal);
+            int previous = ChoiceIndex;
+            if (_commandPanel)
+            {
+                MoveCommandRow(input);
+            }
+            else if (menu)
+            {
+                MoveInCommand(input.Vertical);
+            }
+            else
+            {
+                ChoiceIndex = input.Horizontal == 0 ? input.Move(ChoiceIndex, _choices.Count) : MoveCommand(input.Horizontal);
+            }
+            if (menu && ChoiceIndex != previous)
+            {
+                MenuSound(103);
+            }
             BattleChoice choice = _choices[ChoiceIndex];
             SelectedAction = choice.Kind;
             if (!input.Confirm)
             {
                 return;
             }
-            if (choice.Kind == BattleActionKind.Defend)
+            if (_commandPanel && CommandHasList)
             {
-                QueueCommand(actor, new Command(choice.Kind, actor.Slot, actor.Mask, choice.Ability));
+                _commandPanel = false;
+                MenuSound(103);
+                return;
+            }
+            if (choice.Kind == BattleActionKind.Defend || menu && choice.CommandId == 7)
+            {
+                if (menu)
+                {
+                    MenuSound(103);
+                }
+                QueueCommand(actor, new Command(choice.Kind, actor.Slot, actor.Mask, choice.Ability, choice.CommandId == 7 ? 7 : 0));
                 return;
             }
             if (!Available(actor, choice))
             {
+                if (menu)
+                {
+                    MenuSound(102);
+                }
                 if (choice.Guest != null)
                 {
                     SetBattleText(choice.Guest.UnavailableReason ?? "Cannot cast this spell now.", 3);
@@ -246,27 +311,117 @@ public sealed partial class Ff9Battle
             SelectedTarget = Units.FirstOrDefault(unit => unit.IsPlayer == allies && unit.Alive != preferDead && IsSelectable(unit))?.Slot ?? -1;
             UpdateTarget(0);
             _aiming = SelectedTarget >= 0;
+            if (menu)
+            {
+                MenuSound(_aiming ? 103 : 102);
+            }
             return;
         }
 
+        int previousTarget = SelectedTarget;
+        bool previousGroup = _group;
         UpdateTarget(input.Horizontal != 0 ? input.Horizontal : input.Vertical);
         if (CanGroup && ((input.Buttons & Ff9Session.SpecialButton) != 0 || (input.Buttons & EscapeButtons) is 0x400 or 0x800 && !_escapeHeld))
         {
             _group = !_group;
+        }
+        if (menu && (_group != previousGroup || previousTarget != SelectedTarget))
+        {
+            MenuSound(103);
         }
         if (input.Confirm && SelectedTarget >= 0)
         {
             BattleChoice selected = _choices[ChoiceIndex];
             if (Available(actor, selected))
             {
+                if (menu)
+                {
+                    MenuSound(103);
+                }
                 CommitTarget(actor, selected.Ability, selected.CommandId);
             }
             else
             {
                 ResetSelection();
-                OpenChoices(actor);
+                OpenChoices(actor, commandPanel: menu);
+                if (menu)
+                {
+                    MenuSound(102);
+                }
             }
         }
+    }
+
+    public const int CommandRowCount = 4;
+
+    public int CommandRow(int row)
+    {
+        return CommandAt(row switch
+        {
+            0 => 0,
+            1 => 2,
+            2 => 3,
+            3 => 4,
+            _ => throw new ArgumentOutOfRangeException(nameof(row))
+        });
+    }
+
+    private void MoveCommandRow(MenuInput input)
+    {
+        if (input.Horizontal != 0)
+        {
+            int side = input.Horizontal < 0 ? 7 : 4;
+            if (_returnChoice is int previous)
+            {
+                if (SelectedCommand != side)
+                {
+                    ChoiceIndex = previous;
+                    _returnChoice = null;
+                }
+            }
+            else
+            {
+                _returnChoice = ChoiceIndex;
+                ChoiceIndex = _choices.FindIndex(choice => choice.CommandId == side);
+            }
+            return;
+        }
+        if (input.Vertical == 0)
+        {
+            return;
+        }
+        ChoiceIndex = _returnChoice ?? ChoiceIndex;
+        _returnChoice = null;
+        int row = 0;
+        while (row < CommandRowCount && CommandRow(row) != SelectedCommand)
+        {
+            row++;
+        }
+        for (int step = 1; step <= CommandRowCount; step++)
+        {
+            int id = CommandRow((row + CommandRowCount + step * input.Vertical) % CommandRowCount);
+            int index = _choices.FindIndex(choice => choice.CommandId == id);
+            if (index >= 0)
+            {
+                ChoiceIndex = index;
+                return;
+            }
+        }
+    }
+
+    private void MoveInCommand(int direction)
+    {
+        if (direction == 0)
+        {
+            return;
+        }
+        int index = ChoiceIndex;
+        do
+        {
+            index = (index + _choices.Count + direction) % _choices.Count;
+        }
+        while (_choices[index].CommandId != SelectedCommand);
+        ChoiceIndex = index;
     }
 
     public int CommandAt(int index)

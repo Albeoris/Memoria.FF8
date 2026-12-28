@@ -1,5 +1,6 @@
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -11,7 +12,8 @@ namespace Memoria.FF8;
 internal sealed partial class Ff9Scene
 {
     private MenuController? namingMenu;
-    private MonoGameUiCanvas? namingCanvas;
+    private NameHud? namingHud;
+    private PartyMember? namingMember;
     private Texture2D? uiPixel;
     private Texture2D UiPixel
     {
@@ -60,29 +62,14 @@ internal sealed partial class Ff9Scene
         namingMenu ??= new MenuController { Presentation = preferences.MenuPresentation };
         if (!namingMenu.IsOpen)
         {
-            if (namingCanvas == null)
-            {
-                namingCanvas = new MonoGameUiCanvas(device, batch, UiPixel, text, resources.RootDirectory)
-                {
-                    HostMenuPointer = new UiImageSource(UiImageKind.HostArtwork, 1)
-                };
-                namingCanvas.RegisterHostImage(1, general.CopySprite("cursor_hand_choice"));
-            }
             PartyMember member = session.Progress.Party.Members[slot];
             string current = session.Progress.CharacterName(resources, member);
-            string standard = resources.Catalog.CharacterNames[session.State.NamingCharacter ?? member.MenuType];
-            if (GuestPortrait(member) is { } guest)
-            {
-                namingCanvas.SetBorrowedHostImage(0, guest);
-            }
-            else
-            {
-                faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
-                namingCanvas.RegisterHostImage(0, faces.CopySprite(resources.Catalog.Portraits[member.SerialId]));
-            }
-            UiImageSource portrait = new(UiImageKind.HostArtwork, 0);
+            int character = session.State.NamingCharacter ?? member.MenuType;
+            string standard = resources.Catalog.CharacterNames[character];
+            namingHud = resources.ReadNameHud(character);
+            namingMember = member;
             namingMenu.NamingControllerConnected = controllerConnected;
-            namingMenu.OpenNamePrompt(slot, session.State.NameDraft ?? current, session.AcceptName, new NamePromptOptions(Ff9Session.NameLimit, standard, portrait, Ff9Session.ValidNameDraft, resources.Language == "JP"));
+            namingMenu.OpenNamePrompt(slot, session.State.NameDraft ?? current, session.AcceptName, new NamePromptOptions(Ff9Session.NameLimit, standard, AcceptsDraft: Ff9Session.ValidNameDraft, JapanesePages: resources.Language == "JP"));
             return true;
         }
 
@@ -120,16 +107,76 @@ internal sealed partial class Ff9Scene
 
     private void DrawNaming(Rectangle bounds)
     {
-        var image = resources.NameBackground;
-        batch.Draw(UiTexture(image.Texture), new HudViewport(bounds).Area(image.Bounds), Color.White);
+        HudViewport viewport = new(bounds);
+        NameHud hud = namingHud!;
+        MenuController menu = namingMenu!;
+        PartyMember member = namingMember!;
+        batch.Draw(UiPixel, bounds, Color.Black);
+        if (hud.Background is { } image && GuestPortrait(member) is null)
+        {
+            batch.Draw(UiTexture(image.Texture), viewport.Area(image.Bounds), Color.White);
+        }
+        else
+        {
+            // Guest characters have a portrait instead of a full naming illustration.
+            Rectangle page = viewport.Area(new(default, new(1543, 1080)));
+            batch.Draw(UiPixel, page, Color.WhiteSmoke);
+            int height = page.Height / 2;
+            DrawPortrait(member, page.Left + page.Width / 8, page.Center.Y - height / 2, height);
+        }
+        DrawNameLabel(viewport, hud.Profile, hud.Profile.Caption!);
+        general.DrawPadded(batch, hud.Header.Sprite, viewport.Area(hud.Header.Bounds));
+        general.DrawPadded(batch, hud.Line.Sprite, viewport.Area(hud.Line.Bounds));
+        general.DrawPadded(batch, hud.Reset.Sprite, viewport.Area(hud.Reset.Bounds));
+        DrawNameLabel(viewport, hud.Input, menu.NameDraft, menu.IsTypingName);
+        if (string.IsNullOrWhiteSpace(menu.NameDraft) || menu.Message.Length > 0)
+        {
+            DrawNameLabel(viewport, hud.Warning, string.IsNullOrWhiteSpace(menu.NameDraft) ? hud.Warning.Caption! : menu.Message);
+        }
+        if (menu.IsTypingName)
+        {
+            DrawBattleHand(viewport.Area(hud.Input.Bounds));
+            DrawNameLabel(viewport, hud.Limit, $"{hud.Limit.Caption}\n\nTab   ·   {resources.InterfaceText["Keyboard"]}");
+            general.DrawPadded(batch, hud.Confirm.Sprite, viewport.Area(hud.Confirm.Bounds));
+            DrawNameLabel(viewport, hud.ConfirmLabel, hud.ConfirmLabel.Caption!);
+            return;
+        }
+
+        // The shared gamepad keyboard occupies the space normally used by instructions and confirmation.
+        float left = hud.Profile.Bounds.Center.X - hud.Profile.Bounds.Size.X / 2;
+        float top = hud.Limit.Bounds.Center.Y + hud.Limit.Bounds.Size.Y / 2;
+        UiRect area = new(1543f / 2 + left, 540 - top, hud.Profile.Bounds.Size.X, 540 + top - 28);
         namingTheme ??= new NameWindowTheme(this) { FontFamily = preferences.GetUiFontFamily(preferences.MenuPresentation) };
-        UiView view = namingMenu!.BuildView();
+        UiView view = menu.BuildNamePad(1543, 1080, area);
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(namingCanvas!, namingTheme);
+        view.Draw(MenuCanvas, namingTheme);
     }
 
-    private void DisposeNaming()
+    private void DrawNameLabel(HudViewport viewport, HudLabel label, string value, bool caret = false)
     {
-        namingCanvas?.Dispose();
+        Rectangle area = viewport.Area(label.Bounds);
+        Color color = new(label.Color.X, label.Color.Y, label.Color.Z, label.Color.W);
+        string[] lines = value.Split('\n');
+        float size = Math.Max(1, label.FontSize * viewport.Scale);
+        float width = lines.Max(line => SystemTextLayout.MeasureAdvance(line, size, text.FontFamily));
+        float height = SystemTextLayout.LineHeight(size, text.FontFamily);
+        size *= Math.Min(1, Math.Min(area.Width / Math.Max(1, width), area.Height / (height * lines.Length)));
+        height = SystemTextLayout.LineHeight(size, text.FontFamily);
+        float y = area.Center.Y - lines.Length * height / 2;
+        foreach (string line in lines)
+        {
+            float advance = SystemTextLayout.MeasureAdvance(line, size, text.FontFamily);
+            float x = area.Left + (area.Width - advance) * (label.Alignment + 1) / 2;
+            if (line.Length > 0)
+            {
+                text.DrawLineClipped(batch, line, size, new Vector2(x, y), color, area);
+            }
+            if (caret)
+            {
+                int thickness = Math.Max(1, (int)MathF.Round(viewport.Scale * 2));
+                batch.Draw(UiPixel, new Rectangle(Math.Min((int)(x + advance) + thickness, area.Right - thickness), (int)(area.Center.Y - size / 2), thickness, (int)size), color);
+            }
+            y += height;
+        }
     }
 }

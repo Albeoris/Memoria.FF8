@@ -66,6 +66,7 @@ public sealed partial class Ff9Session
                 break;
             case 0xae:
                 State.QuadMist = QuadMistMatch.Open(Progress, resources.CardRules, (ushort)args.UInt16());
+                StartQuadMistAudio();
                 return EventResult.Stop;
             case 0xaf:
                 Progress.ClearCards();
@@ -430,7 +431,7 @@ public sealed partial class Ff9Session
             case 0xbe:
                 return (opcode == 0xbe ? Actor(args.ObjectId()) : owner).Animation.Executing ? EventResult.Retry : EventResult.Continue;
             case 0x42:
-                owner.Animation.Stop();
+                owner.Animation.Stop(owner);
                 break;
             case 0xd7:
                 State.ActiveTimeEventIcon = args.Byte();
@@ -455,7 +456,7 @@ public sealed partial class Ff9Session
                 {
                     owner.AnimationLeader = null;
                     owner.Animation.Mode = 0;
-                    owner.Animation.Stop();
+                    owner.Animation.Stop(owner);
                 }
                 else if (Machine.Find(leader) != null)
                 {
@@ -746,6 +747,7 @@ public sealed partial class Ff9Session
                 owner.JumpTick = 0;
                 owner.Pathing = false;
                 owner.ShadowDisabled = true;
+                owner.Animation.JumpPending = true;
                 owner.Animation.First = owner.JumpStart;
                 owner.Animation.Last = owner.JumpEnd;
                 owner.Animation.Start(owner.Jump, AnimationLength(owner.Jump));

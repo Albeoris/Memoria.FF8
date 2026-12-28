@@ -49,11 +49,13 @@ public sealed record ModPreviewResourcesProfile(string GameDirectory, string? Mo
     public Func<FieldAssets, FieldAssets, IReadOnlyList<FieldScenePatch>, Func<int, FieldAssets>, CancellationToken, ModPreviewComparison>? CompareFieldScene { get; init; }
     public string? Ff7GameDirectory { get; init; }
     public string? Ff7ResourceLanguage { get; init; }
+    public string? Ff9ResourceLanguage { get; init; }
     public Func<FieldAssets, int, int?>? ResolveFieldActorModel { get; init; }
 }
 
 public sealed record ModPreviewMediaInput(string Name, string? Path, Func<byte[]>? Read = null)
 {
+    public ModPreviewMediaInput? ExternalAudio { get; init; }
     public Action<Stream>? CopyTo { get; init; }
     public ModFileSegment? Segment { get; init; }
     public string? InstrumentBank { get; init; }

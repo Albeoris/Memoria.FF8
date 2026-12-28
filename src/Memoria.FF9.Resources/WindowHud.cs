@@ -8,18 +8,20 @@ public sealed record MenuBackdrop(HudSurface Pattern, HudSurface Gradient);
 public sealed record WindowHud(HudSurface Shadow, string Body, string Border, string Portrait, string Highlight, Vector2 DialogInset);
 public sealed record PauseHud(HudSurface Dim, HudSprite Label);
 public sealed record TimerHud(HudSprite Background, HudSprite Colon, HudSprite[] Digits);
+public sealed record NewIconHud(Vector2 Size, HudSprite Exclamation, HudSprite Label);
 
 public sealed partial class Ff9Resources
 {
     private WindowHud? windows;
     private PauseHud? pause;
     private TimerHud? timer;
+    private NewIconHud? newIcon;
     private readonly Dictionary<string, MenuBackdrop> menuBackdrops = new(StringComparer.Ordinal);
 
     public WindowHud Windows => windows ??= ReadWindows();
     public PauseHud Pause => pause ??= ReadPause();
     public TimerHud Timer => timer ??= ReadTimer();
-    public HudImage NameBackground => UiRoot.Child("Name Setting Container").Child("Background").Image;
+    public NewIconHud NewIcon => newIcon ??= ReadNewIcon();
     private HudNode UiRoot => ReadHud("UI Root");
 
     public MenuBackdrop ReadMenuBackdrop(string container)
@@ -57,12 +59,23 @@ public sealed partial class Ff9Resources
         return new(Surface(panel.Child("Dim Background")), HudSpriteAt(caption) with { Sprite = InterfaceText[key] });
     }
 
-    private TimerHud ReadTimer()
+    private HudNode ReadHudPrefab(string name)
     {
         UnityAssetSet links = InterfaceFiles();
         UnityArchive file = links.Open(Path.Combine(data, "resources.assets"));
-        UnityGameObject prefab = file.ReadGameObject(Find(file, "embeddedasset/ui/prefabs/timer container"));
-        HudNode root = HudNode.Open(links, file, prefab.Components.Single(component => component.ClassId == 4).Object);
+        UnityGameObject prefab = file.ReadGameObject(Find(file, $"embeddedasset/ui/prefabs/{name}"));
+        return HudNode.Open(links, file, prefab.Components.Single(component => component.ClassId == 4).Object);
+    }
+
+    private NewIconHud ReadNewIcon()
+    {
+        HudNode root = ReadHudPrefab("new icon");
+        return new(HudNode.Size(root.Component("UIWidget")), HudSpriteAt(root.Children[0]), HudSpriteAt(root.Child("New Label")));
+    }
+
+    private TimerHud ReadTimer()
+    {
+        HudNode root = ReadHudPrefab("timer container");
         HudNode panel = root.Child("Digit Panel");
         HudSprite[] digits = Enumerable.Range(0, 4).Select(index => HudSpriteAt(panel.Child($"Digit{index}"), panel.Position)).ToArray();
         return new(HudSpriteAt(root.Child("Background")), HudSpriteAt(panel.Child("Collon"), panel.Position), digits);

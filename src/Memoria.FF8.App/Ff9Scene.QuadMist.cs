@@ -78,11 +78,11 @@ internal sealed partial class Ff9Scene
             float size = Math.Max(1, 40 * scale);
             int width = Math.Max(1, area.Width - margin * 2);
             int height = Math.Max(1, area.Height - margin * 2);
-            Ff9MessageLayout layout = scene.MeasureMessage(parts, null, width, size, page);
+            Ff9MessageLayout layout = scene.MeasureMessage(parts, null, width, size, page, centerChoices: true);
             if (layout.Height > height)
             {
                 size *= height / layout.Height;
-                layout = scene.MeasureMessage(parts, null, width, size, page);
+                layout = scene.MeasureMessage(parts, null, width, size, page, centerChoices: true);
             }
             width = Math.Min(width, (int)MathF.Ceiling(layout.Width));
             height = Math.Min(height, (int)MathF.Ceiling(layout.Height));
@@ -189,8 +189,9 @@ internal sealed partial class Ff9Scene
             }
             for (int i = 0; i < counts.Length; i++)
             {
-                int x = 96 + 71 * (i % QuadMistMatch.Columns);
-                int y = 172 + 71 * (i / QuadMistMatch.Columns);
+                int cell = QuadMistCollection.GridIndex(i);
+                int x = 96 + 71 * (cell % QuadMistMatch.Columns);
+                int y = 172 + 71 * (cell / QuadMistMatch.Columns);
                 string key = counts[i] == 0 ? "card_slot" : $"card_type{scene.resources.CardRules.Category(i)}_{(counts[i] > 1 ? "select" : "normal")}";
                 frames.Draw(scene.batch, key, Box(x, y, 67, 67));
                 if (counts[i] > 1)
@@ -198,7 +199,8 @@ internal sealed partial class Ff9Scene
                     Text(counts[i].ToString(), x + 17, y + 25, 52, 31, Color.White);
                 }
             }
-            Pointer(105 + 71 * (match.Cursor % QuadMistMatch.Columns), 207 + 71 * (match.Cursor / QuadMistMatch.Columns));
+            int cursor = QuadMistCollection.GridIndex(match.Cursor);
+            Pointer(105 + 71 * (cursor % QuadMistMatch.Columns), 207 + 71 * (cursor / QuadMistMatch.Columns));
             Text($"{Message("SelectStock")} {progress.Cards.Count}", 114, 912, 325, 39, Color.White);
             Text($"{Message("SelectType")} {progress.Cards.Distinct().Count()}", 447, 912, 340, 39, Color.White);
             int[] copies = match.Copies(stock);
@@ -243,6 +245,10 @@ internal sealed partial class Ff9Scene
                 return;
             }
 
+            bool duel = match.Phase == QuadMistPhase.Battle && match.Defender >= 0;
+            int[] targets = match.Phase == QuadMistPhase.Target ? match.DuelTargets() : [];
+            int redScore = 0;
+            int blueScore = 0;
             for (int cell = 0; cell < match.Board.Length; cell++)
             {
                 int x = 352 + 205 * (cell % 4);
@@ -254,14 +260,27 @@ internal sealed partial class Ff9Scene
                 }
                 else if (slot >= 0)
                 {
-                    Card(match.Pieces[slot], match.Red[slot], x, y);
-                    if (match.Phase == QuadMistPhase.Battle && (match.Flipped & 1 << cell) != 0)
+                    if (match.DisplayRed(cell))
                     {
-                        int total = match.Defender >= 0 ? 26 : 14;
-                        int index = Math.Clamp((total - match.Delay) * 24 / total + 1, 1, 24);
-                        frames.Draw(scene.batch, $"bomb_{index:00}", Box(x - 8, y + 13, 220, 220));
+                        redScore++;
+                    }
+                    else
+                    {
+                        blueScore++;
+                    }
+                    if (!duel || cell != match.Origin && cell != match.Defender)
+                    {
+                        DrawPiece(cell, new Vector2(x, y));
+                        if (targets.Length != 0 && cell != match.Origin && !targets.Contains(cell))
+                        {
+                            scene.batch.Draw(scene.UiPixel, Box(x, y, 204, 248), Color.Black * 0.55f);
+                        }
                     }
                 }
+            }
+            if (duel)
+            {
+                DrawDuel();
             }
             int[] enemy = match.Hand(false);
             for (int i = 0; i < enemy.Length; i++)
@@ -280,10 +299,17 @@ internal sealed partial class Ff9Scene
                 if (picked && match.Phase == QuadMistPhase.Hand)
                 {
                     Pointer(x, y + 96);
+                    if (match.ShowHandName)
+                    {
+                        string name = scene.resources.CardNames[match.Pieces[hand[i]].Id];
+                        Rectangle box = Box(848, y + 62, 341, 83);
+                        scene.DrawDialogFrame(box, true);
+                        Text(name, 870, y + 76, 300, 35, Color.White);
+                    }
                 }
             }
-            Label($"card_score_digit_{match.RedScore}_red", 163, 716, 106);
-            Label($"card_score_digit_{match.BlueScore}_blue", 234, 898, 106);
+            Label($"card_score_digit_{redScore}_red", 163, 716, 106);
+            Label($"card_score_digit_{blueScore}_blue", 234, 898, 106);
 
             if (match.Phase is QuadMistPhase.Place or QuadMistPhase.Target)
             {
@@ -291,16 +317,19 @@ internal sealed partial class Ff9Scene
             }
             if (match.Phase == QuadMistPhase.Coin)
             {
-                int frame = ((match.PlayerTurn ? 0 : 4) + match.Delay / 2) % 8 + 1;
-                frames.Draw(scene.batch, $"coin_{frame:00}", Box(677, 447, 188, 180));
-            }
-            if (match.Phase == QuadMistPhase.Battle && match.Defender >= 0)
-            {
-                Text($"{match.AttackRoll} / {match.DefenseRoll}", 50, 602, 281, 44, Accent);
-                if (match.Combo != 0)
+                int tick = 90 - match.Delay * QuadMistMatch.TicksPerStep;
+                int frame = ((match.PlayerTurn ? 0 : 4) + Math.Max(0, 40 - tick)) % 8 + 1;
+                float travel = Math.Clamp((tick - 71) / 13f, 0, 1);
+                float width = 188 * (1 - travel);
+                float height = 180 * (1 - travel);
+                if (width > 0)
                 {
-                    Label("text_combo", 770, 492, 86);
+                    frames.Draw(scene.batch, $"coin_{frame:00}", Box(771 + (match.PlayerTurn ? 571 : -571) * travel - width / 2, 537 - height / 2, width, height));
                 }
+            }
+            if (duel && match.Combo != 0 && match.DuelTick >= QuadMistMatch.ComboTick)
+            {
+                Label("text_combo", 770, 492, 86);
             }
             if (match.Phase == QuadMistPhase.Score)
             {
@@ -320,6 +349,54 @@ internal sealed partial class Ff9Scene
             }
         }
 
+        private void DrawPiece(int cell, Vector2 position)
+        {
+            Card(match.Pieces[match.Board[cell]], match.DisplayRed(cell), position.X, position.Y);
+            if (match.Phase != QuadMistPhase.Battle || (match.Flipped & 1 << cell) == 0)
+            {
+                return;
+            }
+            int tick = match.DuelTick - match.FlipTick(cell);
+            if (tick >= 0 && tick < 28)
+            {
+                float opacity = cell == match.Loser ? ((tick & 4) == 0 ? 118 : 128) / 255f : Math.Min(tick * 30, (27 - tick) * 15) / 255f;
+                scene.batch.Draw(scene.UiPixel, Box(position.X, position.Y, 204, 248), Color.White * Math.Clamp(opacity, 0, 1));
+            }
+        }
+
+        private void DrawDuel()
+        {
+            static Vector2 Position(int cell) => new(352 + 205 * (cell % 4), 39 + 251 * (cell / 4));
+            Vector2 attacker = Position(match.Origin);
+            Vector2 defender = Position(match.Defender);
+            int tick = match.DuelTick - QuadMistMatch.ImpactTick;
+            int movement = Math.Max(0, tick < 7 ? tick : 15 - tick);
+            Vector2 shift = (defender - attacker) * new Vector2(0.42f, 0.51f) * (movement * movement / 270f);
+            DrawPiece(match.Defender, defender - shift);
+            DrawPiece(match.Origin, attacker + shift);
+            if (tick is >= 0 and <= 32)
+            {
+                Vector2 center = (attacker + defender) / 2 + new Vector2(102, 124);
+                frames.Draw(scene.batch, $"bomb_{1 + (tick & 15) / 2:00}", Box(center.X - 110, center.Y - 110, 220, 220));
+            }
+            if (match.DuelTick < QuadMistMatch.NumbersEnd)
+            {
+                Points(attacker + shift, match.CardPoints(true));
+                Points(defender - shift, match.CardPoints(false));
+            }
+
+            void Points(Vector2 card, int value)
+            {
+                string digits = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                float x = card.X + 102 - digits.Length * 24;
+                foreach (char digit in digits)
+                {
+                    frames.Draw(scene.batch, $"card_point_{digit}", Box(x, card.Y + 84, 48, 48));
+                    x += 48;
+                }
+            }
+        }
+
         private void DrawPrizes()
         {
             if (match.Phase is QuadMistPhase.Rematch or QuadMistPhase.Insufficient)
@@ -327,7 +404,7 @@ internal sealed partial class Ff9Scene
                 return;
             }
             bool choose = match.Phase == QuadMistPhase.Prize;
-            int[] slots = choose ? match.Prizes() : match.Transferred;
+            int[] slots = choose ? match.Prizes() : [match.Transferred[match.TransferIndex]];
             int x = 772 - 113 * slots.Length;
             frames.Draw(scene.batch, "card_tray_box", Box(133, 264, 1277, 551));
             foreach (int slot in slots)
@@ -343,6 +420,8 @@ internal sealed partial class Ff9Scene
             {
                 Label("text_select", 772, 310, 63);
                 Text(scene.resources.CardNames[match.Pieces[match.Cursor].Id], 539, 698, 800, 41, Color.White);
+                int owned = progress.Cards.Count(id => id == match.Pieces[match.Cursor].Id);
+                Text($"{Message("SelectStock")} {owned}", 943, 698, 358, 41, Accent);
             }
             else
             {

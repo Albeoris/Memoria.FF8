@@ -53,8 +53,7 @@ internal sealed partial class Ff9Scene
         HudViewport viewport = new(bounds);
         BattleCommandHud hud = resources.BattleCommands;
         int command = battle.SelectedCommand;
-        bool shortcut = battle.Choices.Count == 0;
-        bool list = !shortcut && !battle.ChoosingTarget && (command is 14 or 15 || battle.SelectedGuestCommand is not null || resources.Party.Commands[command].Abilities.Length > 0);
+        bool list = !battle.SelectingCommand && !battle.ChoosingTarget && battle.CommandHasList;
         if (battle.ChoosingTarget)
         {
             DrawTargetTable(viewport, battle, hud);
@@ -65,27 +64,10 @@ internal sealed partial class Ff9Scene
         }
         else
         {
-            DrawMenuFrame(viewport, hud.Commands);
-            string title = resources.InterfaceText["CommandCaption"];
-            title = shortcut
-                ? $"{keyboard.BindingHint(ControlAction.Menu)}  {title}    ↑  {resources.InterfaceText["Magic"]}    ↓  {resources.InterfaceText["ItemCaption"]}"
-                : $"←  {title}  →";
-            DrawHudLabel(viewport, hud.Commands.Captions[0], default, title, Color.White);
-            for (int i = 0; i < hud.Buttons.Length; i++)
-            {
-                int id = battle.CommandAt(i);
-                bool selected = command == id;
-                bool available = id > 0 && (battle.Choices.Count == 0 || battle.Choices.Any(choice => choice.CommandId == id));
-                string name = id > 0 ? FieldMessages.PlainText(resources.CommandNames[id]) : "";
-                if (id == 1 && battle.ReadySlot is int owner && battle.Units.First(unit => unit.Slot == owner).Guest?.WeaponCommand is { } replacement)
-                {
-                    name = replacement.Name;
-                }
-                DrawMenuButton(viewport, hud.Buttons[i], name, available, selected);
-            }
+            DrawCommandColumn(viewport, battle, hud);
         }
 
-        int mask = battle.SelectedMask;
+        int mask = battle.ChoosingTarget ? battle.SelectedMask : 0;
         foreach (BattleUnit unit in battle.Units)
         {
             if ((mask & unit.Mask) == 0 || unit.Hidden)
@@ -96,26 +78,77 @@ internal sealed partial class Ff9Scene
             general.Draw(batch, "cursor_hand_choice", new Rectangle(bounds.Left + (int)anchor.X - 4 * gap, bounds.Top + (int)anchor.Y - gap, 4 * gap, 2 * gap));
         }
 
-        string action = battle.SelectedGuestCommand?.DisplayName ?? ActionName(progress, battle.SelectedAction, battle.SelectedAbility);
-        string back = shortcut ? FieldMessages.PlainText(resources.CommandNames[4]) : "↩";
-        string hint = $"{confirm}  {action}     {cancel}  {back}";
+        string action = battle.SelectingCommand ? CommandName(battle, command) : battle.SelectedGuestCommand?.DisplayName ?? ActionName(progress, battle.SelectedAction, battle.SelectedAbility);
+        string hint = battle.SelectingCommand && command is not (4 or 7) ? $"{confirm}  {action}" : $"{confirm}  {action}     {cancel}  ↩";
         if (battle.MenuSwitchTarget?.Member is { } next)
         {
             hint += $"     {keyboard.BindingHint(ControlAction.Menu)}  →  {battle.CharacterName(next)}";
         }
-        if ((shortcut || battle.ChoosingTarget) && battle.CanGroup)
+        if (battle.ChoosingTarget && battle.CanGroup)
         {
             string card = keyboard.BindingHint(ControlAction.Card);
-            string group = shortcut ? $"{card}+{confirm}" : card;
-            string target = resources.InterfaceText[!shortcut && battle.GroupSelected ? "BattleTargetHelpIndividual" : "BattleTargetHelpAll"];
-            hint += $"     {group}  {target}";
+            string target = resources.InterfaceText[battle.GroupSelected ? "BattleTargetHelpIndividual" : "BattleTargetHelpAll"];
+            hint += $"     {card}  {target}";
         }
-        if (battle.SelectedGuestCommand?.UnavailableReason is string reason)
+        if (!battle.SelectingCommand && battle.SelectedGuestCommand?.UnavailableReason is string reason)
         {
             hint = reason;
         }
         HudLabel caption = hud.Commands.Captions[0];
         DrawHudLabel(viewport, caption, new Point2(0, caption.Bounds.Size.Y * (list ? 2 : 1)), hint, Color.LightBlue);
+    }
+
+    private string CommandName(Ff9Battle battle, int id)
+    {
+        if (id == 1 && battle.ReadySlot is int owner && battle.Units.First(unit => unit.Slot == owner).Guest?.WeaponCommand is { } replacement)
+        {
+            return replacement.Name;
+        }
+        return FieldMessages.PlainText(resources.CommandNames[id]);
+    }
+
+    private void DrawCommandColumn(HudViewport viewport, Ff9Battle battle, BattleCommandHud hud)
+    {
+        BattleMenuFrame frame = hud.Commands;
+        BattleMenuButton button = hud.Buttons[0];
+        float width = button.Highlight.Bounds.Size.X;
+        float center = button.Highlight.Bounds.Center.X;
+        HudBox body = Column(frame.Body.Bounds);
+        windows.DrawTiled(batch, frame.Body.Sprite, viewport.Area(body), viewport.Scale);
+        windows.DrawSliced(batch, frame.Border.Sprite, viewport.Area(Column(frame.Border.Bounds)), viewport.Scale);
+        string title = $"← {CommandName(battle, 7)}    {resources.InterfaceText["CommandCaption"]}    {CommandName(battle, 4)} →";
+        DrawHudLabel(viewport, frame.Captions[0], default, title, Color.White);
+
+        Span<int> rows = stackalloc int[Ff9Battle.CommandRowCount];
+        int count = 0;
+        for (int row = 0; row < rows.Length; row++)
+        {
+            int command = battle.CommandRow(row);
+            if (command > 0)
+            {
+                rows[count++] = command;
+            }
+        }
+        float height = body.Size.Y / count;
+        for (int row = 0; row < count; row++)
+        {
+            bool selected = battle.SelectedCommandRow == rows[row];
+            int id = selected ? battle.SelectedCommand : rows[row];
+            bool enabled = battle.Choices.Count == 0 || battle.Choices.Any(choice => choice.CommandId == id);
+            Point2 position = new(center, body.Center.Y + body.Size.Y / 2 - (row + 0.5f) * height);
+            Rectangle area = viewport.Area(new HudBox(position, new Point2(width, height)));
+            if (selected)
+            {
+                windows.Draw(batch, button.Highlight.Sprite, area);
+                DrawBattleHand(area);
+            }
+            DrawHudLabel(viewport, button.Label, position - button.Label.Bounds.Center, CommandName(battle, id), !enabled ? Color.Gray : selected ? Color.White : null);
+        }
+
+        HudBox Column(HudBox box)
+        {
+            return new(new Point2(center, box.Center.Y), new Point2(width + box.Size.X - frame.Body.Bounds.Size.X, box.Size.Y));
+        }
     }
 
     private void DrawMenuFrame(HudViewport viewport, BattleMenuFrame frame)
@@ -241,6 +274,6 @@ internal sealed partial class Ff9Scene
         HudLabel title = resources.BattleCommands.Commands.Captions[0];
         string commandName = FieldMessages.PlainText(resources.CommandNames[command]);
         string page = battle.SecondCast ? "2/2" : $"{selected - first + 1}/{last - first + 1}";
-        DrawHudLabel(viewport, title, new Point2(0, title.Bounds.Size.Y), $"←  {commandName}  →   {page}", Color.White);
+        DrawHudLabel(viewport, title, new Point2(0, title.Bounds.Size.Y), $"↑  {commandName}  ↓   {page}", Color.White);
     }
 }

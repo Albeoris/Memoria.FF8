@@ -155,6 +155,12 @@ public sealed partial class Ff9Session : IEventHost
                 {
                     Progress.World?.ResetEncounter();
                     State.Encounters.Reset();
+                    // Battle restores the event context into a newly loaded field scene.
+                    // The return script can pan the default camera on its very first tick.
+                    if (Field.Background is { } scene)
+                    {
+                        State.ResetBackground(scene);
+                    }
                     State.ReturningFromBattle = Machine.Request(0, 10, 0);
                 }
                 else
@@ -174,9 +180,15 @@ public sealed partial class Ff9Session : IEventHost
             bool save = false;
             if (State.QuadMist is { } cards)
             {
-                if (!cards.Handle(pressed, Progress, resources.CardRules))
+                // Older saves can still have the field track active during a match.
+                if (Progress.Music.Current is not { Id: QuadMistSong })
+                {
+                    StartQuadMistAudio();
+                }
+                if (!cards.Handle(pressed, Progress, resources.CardRules, Sound))
                 {
                     State.QuadMist = null;
+                    StopQuadMistAudio();
                 }
             }
             else if (State.Selection is { } selection)
@@ -209,7 +221,7 @@ public sealed partial class Ff9Session : IEventHost
             {
                 State.Menu = new PartyMenu();
             }
-            else if (!State.Menu.Handle(action, resources.Party, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost))
+            else if (!State.Menu.Handle(action, resources, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost, Sound))
             {
                 State.Menu = null;
             }
@@ -294,6 +306,7 @@ public sealed partial class Ff9Session : IEventHost
         }
         if (Field.Background is { } background)
         {
+            State.CameraAtOrigin = false;
             UpdateFieldVisibility(background);
             OverlayAnimation.AdvanceAll(State, background);
         }
@@ -387,11 +400,12 @@ public sealed partial class Ff9Session : IEventHost
             StartEnding();
             return;
         }
+        // Field screen filters survive map changes even when a movie supplies the outgoing picture.
+        ScreenFade? fade = World is null ? State.Fade?.OnFieldChange(State.Frame) : null;
         FieldResources field = LoadScene(map, Machine.Globals);
         EventMachine machine = new(ReadProgram(field), this, Machine.Globals);
         machine.BindParty(Progress.Party.Slots);
-        ScreenFade? fade = Field.Background != null && field.Background != null ? State.Fade?.OnFieldChange(State.Frame) : null;
-        State = new FieldState { Map = map, Fade = fade };
+        State = new FieldState { Map = map, Fade = World is null ? fade : null };
         Field = field;
         RestoreWalkmesh();
         Machine = machine;

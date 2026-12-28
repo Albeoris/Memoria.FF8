@@ -13,6 +13,7 @@ namespace Memoria.FF8.Media;
 public sealed record MovieInformation(int Width, int Height, double FramesPerSecond, double DurationSeconds, int FrameCount)
 {
     public MovieFileVersion? SourceVersion { get; internal init; }
+    internal string? VideoCodec { get; init; }
 }
 public sealed record MovieFrame(long Index, byte[] Rgba);
 internal sealed record MovieAudioOverlay(string Path, double Gain);
@@ -61,6 +62,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         frameBuffers = new(checked(Information.Width * Information.Height * 4), QueuedFrames + 2);
         string offset = startSeconds.ToString(CultureInfo.InvariantCulture);
         string executable = Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffmpeg");
+        string[] input = InputArguments(moviePath, Information.VideoCodec);
         TimelineStartFrame = timelineStartFrame;
         if (timelineStartFrame is int first)
         {
@@ -74,11 +76,11 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             // trimming, including a final held image up to the declared end granule.
             framePhase = frame - first;
             string filter = FormattableString.Invariant($"fps={Information.FramesPerSecond:R}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=start_frame={first}:end_frame={Information.FrameCount},setpts=PTS-STARTPTS");
-            video = Start(executable, "-v", "error", "-i", moviePath, "-an", "-vf", filter, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+            video = Start(executable, ["-v", "error", .. input, "-an", "-vf", filter, "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
         }
         else
         {
-            video = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+            video = Start(executable, ["-v", "error", "-ss", offset, .. input, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"]);
         }
         try
         {
@@ -111,6 +113,17 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             cancellation.Dispose();
             throw;
         }
+    }
+
+    internal static string[] InputArguments(string path, string? videoCodec, string? defaultThreads = null)
+    {
+        // Frame-parallel Theora decoding can corrupt reference rows and flash green bands.
+        // The thread limit must precede the input to apply to the decoder.
+        if (videoCodec == "theora")
+        {
+            return ["-threads:v", "1", "-i", path];
+        }
+        return defaultThreads is null ? ["-i", path] : ["-threads", defaultThreads, "-i", path];
     }
 
     private static string[] AudioInputs(string toolsDirectory, string moviePath, string? externalAudioPath, MovieAudioOverlay? overlay, string offset)
@@ -221,19 +234,20 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         string[] rate = stream.GetProperty("avg_frame_rate").GetString()!.Split('/');
         double fps = double.Parse(rate[0], CultureInfo.InvariantCulture) / double.Parse(rate[1], CultureInfo.InvariantCulture);
         double duration = double.Parse(document.RootElement.GetProperty("format").GetProperty("duration").GetString()!, CultureInfo.InvariantCulture);
-        int frameCount = stream.GetProperty("codec_name").GetString() == "vp8" ? CountVp8DisplayFrames(toolsDirectory, moviePath, stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32()) : CountDecodedFrames(toolsDirectory, moviePath);
+        string? codec = stream.GetProperty("codec_name").GetString();
+        int frameCount = codec == "vp8" ? CountVp8DisplayFrames(toolsDirectory, moviePath, stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32()) : CountDecodedFrames(toolsDirectory, moviePath);
         if (frameCount <= 0)
         {
             throw new InvalidDataException("FFprobe could not determine the movie's decoded frame count.");
         }
-        return new MovieInformation(stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32(), fps, duration, frameCount);
+        return new MovieInformation(stream.GetProperty("width").GetInt32(), stream.GetProperty("height").GetInt32(), fps, duration, frameCount) { VideoCodec = codec };
     }
 
     /// <summary>Reads presentation metadata without counting packets or decoding the complete movie.</summary>
     public static MovieInformation ProbePresentation(string toolsDirectory, string moviePath)
     {
         MovieFileVersion? version = MovieFileVersion.Capture(moviePath);
-        using Process probe = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,avg_frame_rate,duration:format=duration", "-of", "json", moviePath);
+        using Process probe = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,avg_frame_rate,duration:format=duration", "-of", "json", moviePath);
         Task<string> errors = probe.StandardError.ReadToEndAsync();
         string json = probe.StandardOutput.ReadToEnd();
         probe.WaitForExit();
@@ -272,7 +286,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         {
             throw new InvalidDataException("Movie presentation requires a finite positive duration.");
         }
-        return new MovieInformation(width, height, fps, duration, 0);
+        return new MovieInformation(width, height, fps, duration, 0) { VideoCodec = stream.TryGetProperty("codec_name", out JsonElement codec) ? codec.GetString() : null };
     }
 
     private static bool TryReadDuration(JsonElement owner, out double duration)

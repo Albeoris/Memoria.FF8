@@ -48,7 +48,8 @@ public sealed partial class Ff9FieldRenderer
         }
 
         Vector2 cameraOrigin = new((view.Camera.MinX + view.Camera.MaxX) / 2, (view.Camera.MinY + view.Camera.MaxY) / 2);
-        Vector2 screenStart = view.OutputCenter - view.HalfSize;
+        // Scripted window offsets and strip seams are measured from the native screen.
+        Vector2 screenStart = view.OutputCenter - new Vector2(ViewWidth, ViewHeight) * (view.Scale * 0.5f);
         Vector2 relative = new Vector2(scene.X + ViewWidth / 2, scene.Y + ViewHeight / 2) - view.Center;
         Vector2 fraction = relative - new Vector2((short)relative.X, (short)relative.Y);
         Vector2 stripOffset = new Vector2(ViewWidth / 2, ViewHeight / 2) - view.Center - fraction;

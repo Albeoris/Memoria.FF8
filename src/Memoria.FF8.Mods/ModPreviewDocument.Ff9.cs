@@ -8,13 +8,29 @@ namespace Memoria.FF8.Mods;
 
 public sealed partial class ModPreviewDocument
 {
-    private static ModPreviewMediaSources ResolveFf9Movie(ModFile file, ModPreviewResourcesProfile profile)
+    private ModPreviewMediaSources ResolveFf9Movie(ModFile file, ModPreviewResourcesProfile profile)
     {
         string name = Path.GetFileName(file.RelativePath);
         string original = Path.Combine(profile.GameDirectory, "StreamingAssets", "ma", file.RelativePath[Ff9ModMount.MovieRoot.Length..]);
-        ModPreviewMediaInput? before = File.Exists(original) ? new(name, original) : null;
+        ModPreviewMediaInput? audio = null;
+        ModPreviewMediaInput? replacement = null;
+        if (Directory.Exists(Path.Combine(profile.GameDirectory, "x64", "FF9_Data")) || Directory.Exists(Path.Combine(profile.GameDirectory, "x86", "FF9_Data")))
+        {
+            using Ff9Resources resources = new(profile.GameDirectory, profile.Ff9ResourceLanguage ?? "US");
+            string movie = Path.GetFileNameWithoutExtension(name);
+            if (resources.MovieAudio(movie) is { } track)
+            {
+                audio = new(movie + ".ogg", null) { Segment = new(track.Path, track.Offset, track.Format.EncodedLength) };
+            }
+            string sound = Ff9ModMount.SoundRoot + resources.Catalog.MovieSounds.Resolve(movie);
+            if ((files.GetValueOrDefault(sound + ".ogg") ?? files.GetValueOrDefault(sound + ".akb.bytes")) is { } overrideFile)
+            {
+                replacement = Ff9AudioInput(overrideFile);
+            }
+        }
+        ModPreviewMediaInput? before = File.Exists(original) ? new(name, original) { ExternalAudio = audio } : null;
         // Theora movies are regular Ogg streams. Copy only the selected compressed member when the player needs a seekable input.
-        ModPreviewMediaInput after = new(name, file.AbsolutePath) { Segment = file.ResolveFileSegment(), CopyTo = file.CopyTo };
+        ModPreviewMediaInput after = new(name, file.AbsolutePath) { Segment = file.ResolveFileSegment(), CopyTo = file.CopyTo, ExternalAudio = replacement ?? audio };
         return new(null, before, after, true);
     }
 

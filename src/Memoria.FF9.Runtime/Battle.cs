@@ -270,7 +270,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             }
             else if (ReadySlot is int slot)
             {
-                SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z), input.Buttons);
+                SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z), input.Buttons, input.BattleMenu);
             }
         }
 

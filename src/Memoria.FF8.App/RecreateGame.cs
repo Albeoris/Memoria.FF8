@@ -2365,14 +2365,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         Viewport viewport = GraphicsDevice.Viewport;
         PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, viewport.Width, viewport.Height);
         Rectangle target = new(viewport.X + fit.X, viewport.Y + fit.Y, fit.Width, fit.Height);
-        var (left, right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, target, linearSampling: true);
-        if (left.Height == 0 || (left.Width == 0 && right.Width == 0))
-        {
-            return null;
-        }
-        fieldSideBarBlur ??= new FieldSideBarBlur(GraphicsDevice);
-        fieldSideBarBlur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
-        return (left, right);
+        return FieldSideBarBlur.PrepareForField(ref fieldSideBarBlur, batch, surface, content, target, linearSampling: true);
     }
 
     private Texture2D? ReadDrawableFieldTexture()

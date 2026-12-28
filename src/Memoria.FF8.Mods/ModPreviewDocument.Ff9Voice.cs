@@ -14,6 +14,11 @@ public sealed partial class ModPreviewDocument
 
     private static ModPreviewMediaSources ResolveFf9Voice(ModFile file)
     {
+        return new(null, null, Ff9AudioInput(file), false);
+    }
+
+    private static ModPreviewMediaInput Ff9AudioInput(ModFile file)
+    {
         bool vorbis = file.RelativePath.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase);
         string name = Path.ChangeExtension(Path.GetFileName(file.RelativePath), ".ogg");
         ModPreviewMediaInput after;
@@ -28,9 +33,14 @@ public sealed partial class ModPreviewDocument
             after = new(name, null, () =>
             {
                 byte[] bytes = file.ReadBytes();
-                return vorbis ? bytes : bytes.AsSpan(AkbAudio.PayloadOffset, AkbAudio.ParseVoice(bytes).EncodedLength).ToArray();
+                if (vorbis)
+                {
+                    return bytes;
+                }
+                AkbAudio audio = IsFf9Voice(file) ? AkbAudio.ParseVoice(bytes) : AkbAudio.Parse(bytes);
+                return bytes.AsSpan(AkbAudio.PayloadOffset, audio.EncodedLength).ToArray();
             });
         }
-        return new(null, null, after, false);
+        return after;
     }
 }

@@ -23,7 +23,7 @@ public sealed partial class QuadMistMatch
                 int index = Discarding ? available.MinBy(i => cards[i].Value) : available.MaxBy(i => cards[i].Value);
                 if (Cursor != cards[index].Id)
                 {
-                    return MoveTo(cards[index].Id, Columns);
+                    return MoveTo(QuadMistCollection.GridIndex(cards[index].Id), Columns, QuadMistCollection.GridIndex(Cursor));
                 }
                 return Copies(progress.CardCollection)[Offset] == index ? confirm : 0x800;
             }
@@ -37,7 +37,7 @@ public sealed partial class QuadMistMatch
             case QuadMistPhase.Target:
             {
                 QuadMistPiece card = Pieces[Board[Origin]];
-                int index = Targets(Origin, card, true).Duels.MaxBy(cell => DuelRating(card, cell));
+                int index = Targets(Origin, card, PlayerTurn).Duels.MaxBy(cell => DuelRating(card, cell));
                 return Cursor == index ? confirm : right;
             }
             case QuadMistPhase.Prize:
@@ -58,15 +58,16 @@ public sealed partial class QuadMistMatch
         }
     }
 
-    private int MoveTo(int target, int columns)
+    private int MoveTo(int target, int columns, int? gridPosition = null)
     {
-        if (Cursor / columns != target / columns)
+        int cursor = gridPosition ?? Cursor;
+        if (cursor / columns != target / columns)
         {
-            return Cursor < target ? 0x40 : 0x10;
+            return cursor < target ? 0x40 : 0x10;
         }
-        if (Cursor != target)
+        if (cursor != target)
         {
-            return Cursor < target ? 0x20 : 0x80;
+            return cursor < target ? 0x20 : 0x80;
         }
         return Ff9Session.ConfirmButton;
     }

@@ -86,19 +86,28 @@ public sealed partial class Ff9Resources
 
     public Ff9AudioSource? MovieAudio(int movieId)
     {
-        if (Catalog.Movies.TryGetValue(movieId, out string? movie))
+        return Catalog.Movies.TryGetValue(movieId, out string? movie) ? MovieAudio(movie) : null;
+    }
+
+    public Ff9AudioSource? MovieAudio(string movie)
+    {
+        return MovieAudioId(movie) is int id ? FindAudio(Ff9SoundBank.Movie, id) : null;
+    }
+
+    public int? MovieAudioId(string movie)
+    {
+        string key = Catalog.MovieSounds.Resolve(movie);
+        foreach ((int id, string name) in SoundNames(Ff9SoundBank.Movie))
         {
-            string key = Catalog.MovieSounds.Resolve(movie);
-            foreach ((int id, string name) in SoundNames(Ff9SoundBank.Movie))
+            if (name.Equals(key, StringComparison.OrdinalIgnoreCase))
             {
-                if (name.Equals(key, StringComparison.OrdinalIgnoreCase))
-                {
-                    return FindAudio(Ff9SoundBank.Movie, id);
-                }
+                return id;
             }
         }
         return null;
     }
+
+    public bool HasMusicEntry(int id) => SoundNames(Ff9SoundBank.Music).ContainsKey(id);
 
     public Ff9AudioSource? FindAudio(Ff9SoundBank bank, int id)
     {

@@ -13,7 +13,9 @@ namespace Memoria.FF8;
 internal sealed class Ff9Game : GamePresentationHost
 {
     private readonly Ff9GameStart start;
-    private readonly WorldSwitchRequest<Ff9Session> deferredSwitch = new();
+    private readonly Ff9DebugRoom debugRoom;
+    private long menuInputFrame;
+    private int? previousScroll;
     private Ff9Session? session;
     private readonly string mediaToolsDirectory;
     private readonly Ff9AutoPlayController? automatic;
@@ -50,6 +52,7 @@ internal sealed class Ff9Game : GamePresentationHost
         GlobalSettingsPaths paths = new(isolatedDirectory: options.SettingsDirectory);
         preferences = UiPreferences.Load(paths.UiPreferencesPath);
         keyboard.Profile = ControlsProfile.Load(paths.ControlsPreferencesPath);
+        debugRoom = new Ff9DebugRoom(profile => profile.Save(paths.ControlsPreferencesPath), OpenCrossWorld, QuickSave, message => scene.Notice(message));
         keyboard.RecoveryNavigationEnabled = true;
         physicalInput = new HostPhysicalInput(!captureRun, () => IsActive, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
         clock.Configure(preferences.FastForwardMultiplier, preferences.BattleSpeedPercent);
@@ -69,6 +72,11 @@ internal sealed class Ff9Game : GamePresentationHost
         if (session != null)
         {
             AttachSession(session);
+        }
+        else if (options.AudioEnabled)
+        {
+            fieldAudio = CreateAudio();
+            start.PlayTitleMusic(fieldAudio);
         }
         if (WorldProcessHandoff.Current is { } incoming)
         {
@@ -112,34 +120,43 @@ internal sealed class Ff9Game : GamePresentationHost
         ResetElapsedTime();
     }
 
-    private bool UpdateCrossWorld(GameTime time, InputFrame input)
+    private bool UpdateOverlay(GameTime time, HostMenuInput frame)
     {
-        bool available = transfer == null && crossWorld == null && automatic == null;
-        if (available && keyboard.DebugRoomRequested && session is { GameOver: false } current && (current.Battle != null || scene.ShowingResult || deferredSwitch.Pending))
-        {
-            bool pending = deferredSwitch.Toggle(current);
-            string key = pending ? "crossworld.after-battle" : "crossworld.cancelled";
-            scene.Notice(Resources.Localization.SystemTextCatalog.Translate(null, key, pending ? "Open after battle" : "Pending switch cancelled.", start.Resources.Language));
-            return true;
-        }
-        bool ready = available && session is { GameOver: false, Battle: null } && !scene.ShowingResult && !session.State.Naming.HasValue;
-        if (deferredSwitch.TakeWhenReady(session?.GameOver == true ? null : session, ready) || available && keyboard.DebugRoomRequested)
-        {
-            OpenCrossWorld();
-            return true;
-        }
+        bool debugInput = false;
         if (transfer == null && crossWorld == null)
         {
-            return false;
+            bool wasOpen = debugRoom.Menu != null;
+            if (automatic != null || !debugRoom.Update(frame, GraphicsDevice.Viewport, session, scene.ShowingResult, start.Resources.Language, preferences))
+            {
+                return false;
+            }
+            debugInput = true;
+            if (!wasOpen)
+            {
+                controls.Clear();
+                feedback?.Stop();
+            }
+            else if (debugRoom.Menu == null)
+            {
+                ResetElapsedTime();
+            }
         }
         if (session != null)
         {
             scene.UpdateAudio(session, fieldAudio, time.ElapsedGameTime, true);
             scene.UpdateMovie(session, true);
         }
+        else
+        {
+            fieldAudio?.Update(time.ElapsedGameTime, true);
+        }
+        if (debugInput)
+        {
+            return true;
+        }
         if (crossWorld != null)
         {
-            crossWorld.Update(input, physicalInput.ReadMouse(), BackBufferBounds, keyboard.UiTabRequested);
+            crossWorld.Update(frame.Input, frame.Mouse, BackBufferBounds, keyboard.UiTabRequested);
             return true;
         }
         try
@@ -213,12 +230,28 @@ internal sealed class Ff9Game : GamePresentationHost
         {
             return;
         }
+        fieldAudio = CreateAudio();
+        fieldAudio.RestoreMusic(session.Progress.Music);
+        session.Sound += fieldAudio.Dispatch;
+    }
+
+    private Ff9FieldAudio CreateAudio()
+    {
         audioOutput.Music.Gain = preferences.MusicVolume / 100d;
         audioOutput.Effects.Gain = preferences.SoundVolume / 100d;
         audioOutput.Movie.Gain = preferences.SoundVolume / 100d;
-        fieldAudio = new Ff9FieldAudio(audioOutput, start.Resources, mediaToolsDirectory, error => scene.Notice($"Sound unavailable. {error.Message}"));
-        fieldAudio.RestoreMusic(session.Progress.Music);
-        session.Sound += fieldAudio.Dispatch;
+        return new Ff9FieldAudio(audioOutput, start.Resources, mediaToolsDirectory, error =>
+        {
+            string message = $"Sound unavailable. {error.Message}";
+            if (session == null)
+            {
+                start.ShowNotice(message);
+            }
+            else
+            {
+                scene.Notice(message);
+            }
+        });
     }
 
     protected override void OnDeactivated(object sender, EventArgs args)
@@ -252,22 +285,32 @@ internal sealed class Ff9Game : GamePresentationHost
         keyboard.NamingNavigationEnabled = session?.State.Naming.HasValue == true && automatic == null;
         IBattleButtonSequence? sequence = session?.Battle?.ActiveSeries as IBattleButtonSequence;
         keyboard.NativeButtonsOwnInput = sequence != null;
-        InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), pad, physicalInput.CanRead, mouse: physicalInput.ReadMouse());
-        if (UpdateCrossWorld(gameTime, input))
+        KeyboardState keys = physicalInput.ReadKeyboard();
+        MouseState mouse = physicalInput.ReadMouse();
+        InputFrame input = keyboard.Read(keys, pad, physicalInput.CanRead, mouse: mouse);
+        int wheelDelta = physicalInput.CanRead && previousScroll.HasValue ? mouse.ScrollWheelValue - previousScroll.Value : 0;
+        previousScroll = physicalInput.CanRead ? mouse.ScrollWheelValue : null;
+        HostMenuInput frame = new(keyboard, input, keys, pad, mouse, physicalInput.CanRead, ++menuInputFrame, wheelDelta);
+        if (UpdateOverlay(gameTime, frame))
         {
+            scene.MovieSkip.Reset();
             ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
             base.Update(gameTime);
             return;
         }
+        bool focusLost = !captureRun && !IsActive && preferences.PauseOnFocusLoss;
         if (session == null)
         {
             ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
-            if (captureRun || IsActive || !preferences.PauseOnFocusLoss)
+            fieldAudio?.Update(gameTime.ElapsedGameTime, focusLost);
+            if (!focusLost)
             {
                 titleSeconds += gameTime.ElapsedGameTime.TotalSeconds;
                 Ff9Resources previous = start.Resources;
-                if (start.UpdateTitle(input) is { } selected)
+                if (start.UpdateTitle(input, out Ff9TitleSound? sound) is { } selected)
                 {
+                    fieldAudio?.Dispose();
+                    fieldAudio = null;
                     if (previous != start.Resources)
                     {
                         scene.Dispose();
@@ -281,21 +324,24 @@ internal sealed class Ff9Game : GamePresentationHost
                     keyboard.SuppressHeldUiInput();
                     ResetElapsedTime();
                 }
+                if (sound.HasValue)
+                {
+                    fieldAudio?.PlayTitleEffect(sound.Value);
+                }
             }
             base.Update(gameTime);
             return;
         }
-        bool focusLost = !captureRun && !IsActive && preferences.PauseOnFocusLoss;
         bool endingInput = session.GameCompleted && !paused && !focusLost && scene.Blackjack.Update(input, keyboard.HeldControlButtons, keyboard.PauseRequested, gameTime.ElapsedGameTime);
         bool movie = !scene.ShowingResult && session.CanSkipMovie;
-        if (movie && (input.Confirm || input.Cancel || keyboard.PauseRequested))
+        if (scene.MovieSkip.Update(session.State.Movie, movie && !paused && physicalInput.CanRead, keyboard, input, gameTime.ElapsedGameTime))
         {
             session.SkipMovie();
             scene.CloseMovie();
             keyboard.SuppressHeldUiInput();
             controls.Clear();
         }
-        else if (!endingInput && keyboard.PauseRequested)
+        else if ((!movie || paused) && !endingInput && keyboard.PauseRequested)
         {
             paused = !paused;
             controls.Clear();
@@ -401,7 +447,7 @@ internal sealed class Ff9Game : GamePresentationHost
                 continue;
             }
             Ff9Battle? previous = session.Battle;
-            FieldInput input = automatic?.NextInput() ?? controls.Take(previous == null && session.World == null ? session.State : null);
+            FieldInput input = automatic?.NextInput() ?? (previous != null ? controls.TakeBattle() : controls.Take(session.World == null ? session.State : null));
             session.Tick(input);
             if (session.Finished && previous == null)
             {
@@ -464,7 +510,11 @@ internal sealed class Ff9Game : GamePresentationHost
 
     protected override void Draw(GameTime gameTime)
     {
-        if (session == null)
+        if (debugRoom.Menu is { } menu)
+        {
+            scene.DrawDebugRoom(menu, BackBufferBounds, gameTime.TotalGameTime);
+        }
+        else if (session == null)
         {
             scene.DrawTitle(BackBufferBounds, titleSeconds, start);
         }
@@ -497,10 +547,10 @@ internal sealed class Ff9Game : GamePresentationHost
             if (fieldAudio != null)
             {
                 session.Sound -= fieldAudio.Dispatch;
-                fieldAudio.Dispose();
-                fieldAudio = null;
             }
         }
+        fieldAudio?.Dispose();
+        fieldAudio = null;
         feedback?.Stop();
         controller?.Dispose();
         start.OpenCrossWorld -= OpenCrossWorld;

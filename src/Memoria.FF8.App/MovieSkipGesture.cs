@@ -12,7 +12,7 @@ internal sealed class MovieSkipGesture
     public bool Visible => remaining > TimeSpan.Zero;
     public float Progress => (float)(held.TotalSeconds / Duration.TotalSeconds);
 
-    public bool Update(TimeSpan elapsed, bool cancelHeld, bool skipAllowed = true)
+    public bool Update(TimeSpan elapsed, bool cancelHeld, bool skipAllowed = true, bool requestHint = false)
     {
         if (!skipAllowed)
         {
@@ -36,7 +36,7 @@ internal sealed class MovieSkipGesture
         else
         {
             held = TimeSpan.Zero;
-            remaining = TimeSpan.FromTicks(Math.Max(0, remaining.Ticks - elapsed.Ticks));
+            remaining = requestHint ? HintDuration : TimeSpan.FromTicks(Math.Max(0, remaining.Ticks - elapsed.Ticks));
         }
         return false;
     }

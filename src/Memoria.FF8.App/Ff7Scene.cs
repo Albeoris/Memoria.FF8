@@ -296,7 +296,7 @@ internal sealed partial class Ff7Scene : IDisposable
                 PlayerSaveRequested.Invoke(semanticInput);
                 return;
             }
-            if (sharedInput.DebugRoomRequested && ActivePlayerMenu?.IsCapturingControls != true && debugRoom?.IsCapturingControls != true && debugRoom?.IsSettingsModalOpen != true)
+            if (MenuController.DebugRoomShortcut(sharedInput, debugRoom) && ActivePlayerMenu?.IsCapturingControls != true)
             {
                 if (debugRoom is { IsOpen: true } room)
                 {
@@ -740,19 +740,17 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         Texture2D surface = triangles.Target;
         PixelBounds content = renderer.GetContentBounds(surface.Height);
-        if (content.Width == 0 || content.Width == surface.Width)
+        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, window.Width, window.Height);
+        Rectangle bounds = new(window.X + fit.X, window.Y + fit.Y, fit.Width, fit.Height);
+        if (FieldSideBarBlur.PrepareForField(ref ff7FieldSideBarBlur, batch, surface, content, bounds, linearSampling: false) is not { } bars)
         {
             return null;
         }
-        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, window.Width, window.Height);
-        Rectangle bounds = new(window.X + fit.X, window.Y + fit.Y, fit.Width, fit.Height);
-        (Rectangle left, Rectangle right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, bounds);
-        ff7FieldSideBarBlur ??= new(device);
-        ff7FieldSideBarBlur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
+        var (left, right) = bars;
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
         try
         {
-            ff7FieldSideBarBlur.Draw(batch, left, right);
+            ff7FieldSideBarBlur!.Draw(batch, left, right);
         }
         finally
         {

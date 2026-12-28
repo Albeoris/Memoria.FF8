@@ -1,5 +1,6 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using PixelBounds = Memoria.FF8.Runtime.PixelBounds;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -12,6 +13,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 {
     private const float ViewWidth = 320;
     private const float ViewHeight = 224;
+    public PixelBounds ContentBounds { get; private set; }
     private readonly Ff9ModelTextures textures = new(resources);
     private readonly Dictionary<int, Vector3> positions = [];
     private readonly HashSet<int> moving = [];
@@ -53,7 +55,7 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
     {
         View view = displayedMovie is { } movie && session.State.Movie is { Playing: true, Ended: false } active && ReferenceEquals(movie.Source, active)
             ? movie.Fit(width, height)
-            : FieldView(background.Cameras[session.State.Camera], session.CurrentView(), width, height);
+            : FieldView(background.Cameras[session.State.Camera], session.State, session.CurrentView(), width, height);
         if (!view.Camera.TryProject(position, out Vector3 projected))
         {
             return null;
@@ -61,9 +63,27 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
         return view.Screen(new Vector2(projected.X, projected.Y));
     }
 
-    private static View FieldView(FieldCamera camera, FieldCameraView viewport, int width, int height)
+    private static View FieldView(FieldCamera camera, FieldState state, FieldCameraView viewport, int width, int height)
     {
-        return new View(camera, viewport.Center, new Vector2(width * 0.5f, height * 0.5f), Math.Min(width / ViewWidth, height / ViewHeight));
+        float scale = Math.Min(width / ViewWidth, height / ViewHeight);
+        Vector2 output = new(width * 0.5f, height * 0.5f);
+        if (width <= ViewWidth * scale)
+        {
+            return new View(camera, viewport.Center, output, scale);
+        }
+
+        // IX stores the limits of the native camera centre. Include the two half screens
+        // it can see, respecting scripted viewport changes and the actual image edges.
+        CameraBounds bounds = state.Viewports.GetValueOrDefault(state.Camera, new CameraBounds(camera.MinX, camera.MaxX, camera.MinY, camera.MaxY));
+        float left = Math.Max(0, bounds.MinX - ViewWidth / 2);
+        float right = Math.Min(camera.Width, bounds.MaxX + ViewWidth / 2);
+        if (right <= left)
+        {
+            return new View(camera, viewport.Center, output, scale);
+        }
+        FieldViewport placement = FieldViewport.Place(width, output.X + (left - viewport.Center.X) * scale, (right - left) * scale);
+        Vector2 center = viewport.Center - new Vector2(placement.Shift / scale, 0);
+        return new View(camera, center, output, scale) { HalfSize = new Vector2((placement.Right - placement.Left) * 0.5f, output.Y) };
     }
 
     public void Draw(ITriangleRenderer target, Ff9Session session, int width = 640, int height = 448)
@@ -106,7 +126,8 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
         TrackMovement(state);
         FieldCamera camera = scene.Cameras[state.Camera];
-        View view = FieldView(camera, viewport, width, height);
+        View view = FieldView(camera, state, viewport, width, height);
+        ContentBounds = FieldViewport.Pixels(view.Clip);
         PrepareTiles(scene, state, viewport.Focus, view);
         DrawLayers(target, state, scene, view);
         DrawBorders(target, view);

@@ -91,6 +91,15 @@ public sealed partial class GameProgress
                 parts.Add(new MessagePart(MessagePartKind.Center, ""));
                 continue;
             }
+            if (tag is "PNEW" || tag.StartsWith("PNEW=", StringComparison.Ordinal))
+            {
+                // The script supplies unread topics in message register zero, separately from the choice mask.
+                if (tag is "PNEW" || (values.GetValueOrDefault(0) & (1 << int.Parse(tag[5..], CultureInfo.InvariantCulture))) != 0)
+                {
+                    parts.Add(new MessagePart(MessagePartKind.Icon, "", FieldMessages.NewIconId));
+                }
+                continue;
+            }
             if (tag.Length < 6 || tag[4] != '=')
             {
                 continue;

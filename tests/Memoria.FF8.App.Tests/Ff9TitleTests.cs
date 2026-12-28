@@ -39,7 +39,8 @@ public sealed class Ff9TitleTests
         start.OpenCrossWorld += () => requested++;
         Assert.Null(start.UpdateTitle(new InputFrame { MenuVertical = -1 }));
         Assert.True(start.CrossWorldSelected);
-        Assert.Null(start.UpdateTitle(new InputFrame { Confirm = true }));
+        Assert.Null(start.UpdateTitle(new InputFrame { Confirm = true }, out Ff9TitleSound? sound));
+        Assert.Equal(Ff9TitleSound.Select, sound);
         Assert.Equal(1, requested);
         start.ShowNotice("World transfer failed.");
         Assert.Null(start.UpdateTitle(default));
@@ -80,8 +81,15 @@ public sealed class Ff9TitleTests
 
             void Press(Keys key, Buttons button)
             {
-                Assert.Null(start.UpdateTitle(input.Read(default, gamepad ? Pad(Buttons.None) : default, true)));
-                Assert.Null(start.UpdateTitle(input.Read(gamepad ? default : new KeyboardState(key), gamepad ? Pad(button) : default, true)));
+                Assert.Null(start.UpdateTitle(input.Read(default, gamepad ? Pad(Buttons.None) : default, true), out Ff9TitleSound? idle));
+                Assert.Null(idle);
+                Assert.Null(start.UpdateTitle(input.Read(gamepad ? default : new KeyboardState(key), gamepad ? Pad(button) : default, true), out Ff9TitleSound? sound));
+                Assert.Equal(key switch
+                {
+                    Keys.Enter => Ff9TitleSound.Unavailable,
+                    Keys.Escape => Ff9TitleSound.Cancel,
+                    _ => Ff9TitleSound.Select
+                }, sound);
             }
 
             static GamePadState Pad(Buttons button)
@@ -107,9 +115,11 @@ public sealed class Ff9TitleTests
         string save = Path.Combine(directory.FullName, "quick.ffsave");
         try
         {
-            using Ff9GameStart first = new(path, "FR", save);
+            string mods = Path.Combine(directory.FullName, "Mods");
+            using Ff9GameStart first = new(path, "FR", save, mods);
             InputFrame confirm = new() { Confirm = true };
-            Ff9Session game = Assert.IsType<Ff9Session>(first.UpdateTitle(confirm));
+            Ff9Session game = Assert.IsType<Ff9Session>(first.UpdateTitle(confirm, out Ff9TitleSound? startSound));
+            Assert.Equal(Ff9TitleSound.NewGame, startSound);
             Assert.Equal(0, game.Progress.Ticks);
             Assert.False(game.State.OpeningSkipRequested);
             for (int tick = 0; tick < 12; tick++)
@@ -118,10 +128,11 @@ public sealed class Ff9TitleTests
             }
             game.Save(save);
             byte[] original = File.ReadAllBytes(save);
-            using Ff9GameStart next = new(path, newGameLanguage, save);
+            using Ff9GameStart next = new(path, newGameLanguage, save, mods);
             Assert.Equal(newGameLanguage, next.Resources.Language);
             Assert.Null(next.UpdateTitle(new InputFrame { MenuVertical = -1 }));
-            Ff9Session resumed = Assert.IsType<Ff9Session>(next.UpdateTitle(confirm));
+            Ff9Session resumed = Assert.IsType<Ff9Session>(next.UpdateTitle(confirm, out Ff9TitleSound? resumeSound));
+            Assert.Equal(Ff9TitleSound.Continue, resumeSound);
             Assert.Equal("FR", next.Resources.Language);
             Assert.Equal(game.Progress.Ticks, resumed.Progress.Ticks);
             game.Tick();

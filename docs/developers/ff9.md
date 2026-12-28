@@ -8,7 +8,9 @@ Open **FINAL FANTASY IX** in the launcher. Select the game folder, choose **New 
 
 On the title screen, use up or down and **Confirm** to choose **New Game**, **Continue** or **Cross-world**. **New Game** starts the opening in the selected language. **Continue** restores the quick save in its own language. If the save is missing or unreadable, the title stays open. Use **Cancel** or move the cursor to dismiss the message. The launcher's **Continue from the FFIX quick save** checkbox skips the title and opens the save directly.
 
-Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes the active journey, including any linked worlds. The default destination is `ff9/quick.ffsave` under the application's saves directory. Keep backups before trying different routes. Use **Cross-world** on the title screen or **F2** during exploration to [choose other worlds and visiting characters](cross-world.md).
+Use the configured movement, confirm, cancel, menu, pause, speed and save bindings. The Save action writes the active journey, including any linked worlds. The default destination is `ff9/quick.ffsave` under the application's saves directory. Keep backups before trying different routes. Use **Cross-world** on the title screen or **F2** → **Cross-world** in the Debug Room during exploration to [choose other worlds and visiting characters](cross-world.md).
+
+During story movies, press **Confirm** to show the skip prompt. Hold **Cancel** for one second to skip the movie.
 
 ### Battle controls
 
@@ -16,9 +18,9 @@ The button names below refer to actions in the controls profile. The on-screen h
 
 | Situation | Input |
 | --- | --- |
-| A party member is ready | Press **Confirm** to attack or **Cancel** to defend. Left and right change targets. |
-| Quick spell or item | Hold up for a spell or down for an item. Check the preview and press **Confirm**. Hold **Card** while confirming a spell to affect a group when available. |
-| Choose a specific action | Press **Menu**. Left and right move between commands. Up and down step through choices. Press **Confirm** to select, then choose a target if prompted. |
+| A party member is ready | Move up or down the command list. Left selects Change and right selects Defend. |
+| Spell or item | Select the command and press **Confirm** to open its list. Pick an entry and confirm the target. |
+| Choosing a target | Move between targets with the direction buttons. Confirm to act or cancel to go back. |
 | Another party member is ready | When the next character's name appears beside **Menu**, press **Menu** to switch without spending a turn. |
 | Choosing a target from the list | Press **Card** or one shoulder button to toggle single and group targeting for a compatible spell. Press **Cancel** to return to the list. |
 | Attempt to flee | Hold both shoulder buttons together during an encounter that allows escape. |

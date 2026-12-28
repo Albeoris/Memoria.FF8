@@ -7,6 +7,32 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9TitleGraphicsTests
 {
     [Fact]
+    public void UltrawideSkyContinuesAcrossTheCrystalWithoutReflection()
+    {
+        using GpuTestDevice gpu = new();
+        using TitleSceneRenderer scene = new(gpu.Device, TitleSceneStyle.FinalFantasyIX);
+        using var target = gpu.CreateTarget(3440, 1440);
+        gpu.Device.SetRenderTarget(target);
+        scene.Draw(target.Bounds, 2);
+        Color[] pixels = GpuTestDevice.Read(target);
+
+        // Stay in the clear sky above the crystal, inside the two streams of dust.
+        int rows = target.Height / 16;
+        int offset = target.Width / 32;
+        int centerChange = 0;
+        int sideChange = 0;
+        for (int y = 0; y < rows; y++)
+        {
+            int center = y * target.Width + target.Width / 2;
+            centerChange += Math.Abs(pixels[center - 2].B - pixels[center + 1].B);
+            sideChange += Math.Abs(pixels[center - 1 - offset].B - pixels[center + offset].B);
+        }
+
+        Assert.True(centerChange < rows, $"Blue level jumped by {centerChange / (double)rows:F2} on average across the center.");
+        Assert.True(sideChange > rows, "The sky on opposite sides of the crystal must have distinct cloud detail.");
+    }
+
+    [Fact]
     public void MistAndCrystalAdvanceIndependentlyOfGameStateAndRewindExactly()
     {
         using GpuTestDevice gpu = new();

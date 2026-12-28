@@ -1,72 +1,152 @@
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
+using Point2 = System.Numerics.Vector2;
 
 namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
-    private void DrawShop(ShopMenu menu, GameProgress progress, Rectangle bounds, float size, int margin, string confirm, string cancel)
+    private void DrawShop(ShopMenu menu, GameProgress progress, Rectangle bounds, string confirm, string cancel)
     {
+        HudViewport view = new(bounds);
+        ShopHud hud = resources.ShopHud;
         ShopOffer[] offers = menu.Offers(resources.Party, progress);
         bool synthesis = menu.Synthesis(resources.Party);
+        bool choosing = menu.Quantity > 0;
         IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
-        string title = synthesis ? labels["SynthesisShop"] : $"←  {labels[menu.Selling ? "Sell" : "Buy"]}  →";
-        int row = (int)Math.Ceiling(size * 1.5f);
-        Rectangle panel = bounds;
-        panel.Inflate(-margin * 2, -margin * 2);
-        if (panel.Width < 4 * margin || panel.Height < 5 * row)
+        string title = labels[synthesis ? "SynthesisShop" : menu.Selling ? "Sell" : "Buy"];
+        string prompt = choosing
+            ? synthesis ? "MixQtyHelp" : menu.Selling ? "SellQtyHelp" : "BuyQtyHelp"
+            : synthesis ? "SynthHelp" : menu.Selling ? "SellHelp" : "BuyHelp";
+        DrawShopPanel(view, hud.Title);
+        DrawHudLabel(view, hud.Mode, default, synthesis || choosing ? title : $"←   {title}   →", Accent);
+        DrawShopPanel(view, hud.Help);
+        DrawHudLabel(view, hud.Prompt, default, labels[prompt], Color.White);
+
+        // Left and right switch modes, so the inventory and recipes use the same vertical cursor as purchases.
+        DrawShopList(view, hud.List, menu.Cursor, offers, progress);
+        DrawShopPanel(view, hud.Info);
+        DrawShopValue(view, hud.Funds, $"{progress.Gil:N0} G");
+        string actions = $"{cancel}  {labels["Cancel"]}";
+        if (offers.Length > 0)
+        {
+            ShopOffer selected = offers[menu.Cursor];
+            DrawShopDetails(view, hud, selected, progress);
+            if (choosing)
+            {
+                DrawShopDialog(view, hud.Dialog, selected, menu.Quantity, confirm, cancel);
+                actions = $"{labels["Quantity"]}    ← −1    → +1      ↓ −10    ↑ +10";
+            }
+            else if (selected.Limit(progress) > 0)
+            {
+                actions = $"{confirm}  {labels["QuantityCaption"]}        {actions}";
+            }
+        }
+        DrawShopPanel(view, hud.Controls);
+        DrawHudLabel(view, hud.Mode with { Bounds = hud.Controls.Body.Bounds }, default, actions, Accent);
+    }
+
+    private void DrawShopPanel(HudViewport view, ShopPanel panel)
+    {
+        windows.DrawTiled(batch, panel.Body.Sprite, view.Area(panel.Body.Bounds), view.Scale);
+        windows.DrawSliced(batch, panel.Border.Sprite, view.Area(panel.Border.Bounds), view.Scale);
+        if (panel.Header is { } header)
+        {
+            general.DrawSliced(batch, header.Sprite, view.Area(header.Bounds), view.Scale);
+        }
+        foreach (HudLabel caption in panel.Captions)
+        {
+            DrawHudLabel(view, caption, default, caption.Caption!);
+        }
+    }
+
+    private void DrawShopList(HudViewport view, ShopList list, int cursor, ShopOffer[] offers, GameProgress progress)
+    {
+        DrawShopPanel(view, list.Panel);
+        HudBox body = list.Panel.Body.Bounds;
+        int rows = (int)(body.Size.Y / list.RowHeight);
+        int first = Math.Clamp(cursor - rows / 2, 0, Math.Max(0, offers.Length - rows));
+        for (int i = first; i < Math.Min(offers.Length, first + rows); i++)
+        {
+            ShopOffer offer = offers[i];
+            Point2 origin = body.Center + new Point2(0, body.Size.Y / 2 - (i - first + 0.5f) * list.RowHeight);
+            Rectangle row = view.Area(list.Highlight.Bounds, origin);
+            Rectangle icon = view.Area(list.Icon.Bounds, origin);
+            if (i == cursor)
+            {
+                windows.Draw(batch, list.Highlight.Sprite, row);
+                DrawBattleHand(new Rectangle((row.Left + icon.Left) / 2, icon.Y, 0, icon.Height));
+            }
+            windows.DrawSliced(batch, list.Border.Sprite, view.Area(list.Border.Bounds, origin), view.Scale);
+            DrawItemIcon(offer.Item, icon);
+            Color color = offer.Limit(progress) == 0 ? Color.Gray : i == cursor ? Accent : Color.White;
+            DrawHudLabel(view, list.Name, origin, ItemName(offer.Item), color);
+            DrawHudLabel(view, list.Price, origin, $"{offer.Price:N0}", color);
+        }
+        if (first > 0)
+        {
+            general.Draw(batch, list.Up.Sprite, view.Area(list.Up.Bounds));
+        }
+        if (first + rows < offers.Length)
+        {
+            general.Draw(batch, list.Down.Sprite, view.Area(list.Down.Bounds));
+        }
+    }
+
+    private void DrawShopValue(HudViewport view, ShopValue row, string value)
+    {
+        DrawHudLabel(view, row.Label, default, row.Label.Caption!);
+        DrawHudLabel(view, row.Value, default, value, Color.White);
+    }
+
+    private void DrawShopDetails(HudViewport view, ShopHud hud, ShopOffer offer, GameProgress progress)
+    {
+        DrawShopValue(view, hud.Stock, progress.ItemCount(offer.Item).ToString());
+        if (resources.Party.Items[offer.Item].EquipMask != 0)
+        {
+            int equipped = progress.Party.Members.Where(member => member.Available).Sum(member => member.Equipment.Count(id => id == offer.Item));
+            DrawShopValue(view, hud.Equipped, equipped.ToString());
+        }
+
+        string details = FieldMessages.PlainText(resources.ItemHelp[offer.Item]);
+        if (offer.Ingredients.Length > 0)
+        {
+            string ingredients = string.Join("\n", offer.Ingredients.GroupBy(id => id).Select(group => $"{ItemName(group.Key)}   {progress.ItemCount(group.Key)}/{group.Count()}"));
+            details = $"{resources.InterfaceText["ItemRequired"]}\n{ingredients}\n\n{details}";
+        }
+        Rectangle body = view.Area(hud.Info.Body.Bounds);
+        Rectangle label = view.Area(hud.Equipped.Label.Bounds);
+        int padding = label.Left - body.Left;
+        int top = label.Bottom + padding;
+        Rectangle area = new(label.Left, top, body.Width - 2 * padding, body.Bottom - padding - top);
+        if (details.Length == 0 || area.Width < 1 || area.Height < 1)
         {
             return;
         }
-
-        int height = margin * 2 + row;
-        Rectangle header = new(panel.Left, panel.Top, panel.Width, height);
-        Rectangle info = new(panel.Left, panel.Bottom - height * 2, panel.Width, height * 2);
-        Rectangle list = new(panel.Left, header.Bottom, panel.Width, info.Top - header.Bottom);
-        Panel(header);
-        Panel(list);
-        Panel(info);
-        int right = panel.Left + panel.Width * 3 / 4;
-        int left = panel.Left + margin * 2;
-        DrawPartyLine(title, size, left, header.Top + margin, right - margin, Accent, header);
-        DrawStat("icon_gil", $"{progress.Gil:N0}", size, right, header.Top + margin, header.Right - margin, Color.White, header);
-        int count = Math.Max(1, (list.Height - margin * 2) / row);
-        int first = Math.Clamp(menu.Cursor - count / 2, 0, Math.Max(0, offers.Length - count));
-        Rectangle names = new(left, list.Top, right - left - margin, list.Height);
-        for (int i = first; i < Math.Min(offers.Length, first + count); i++)
+        float size = hud.Prompt.FontSize * view.Scale;
+        float height = text.MeasureWrapped(details, size, area.Width).Y;
+        if (height > area.Height)
         {
-            ShopOffer offer = offers[i];
-            int y = list.Top + margin + (i - first) * row;
-            Color color = offer.Limit(progress) == 0 ? Color.Gray : i == menu.Cursor ? Accent : Color.White;
-            if (i == menu.Cursor)
-            {
-                Highlight(new Rectangle(list.Left, y, list.Width, row));
-                general.Draw(batch, "cursor_hand_choice", new Rectangle(left - margin * 2, y, margin * 3, margin * 2));
-            }
-            DrawItemIcon(offer.Item, new Rectangle(left + margin, y, row, row));
-            DrawPartyLine(ItemName(offer.Item), size, left + margin + row, y, names.Right, color, names);
-            DrawPartyLine($"{offer.Price:N0} Gil", size, right, y, list.Right - margin, color, list);
+            size *= area.Height / height;
         }
+        text.DrawWrappedClipped(batch, details, size, new Vector2(area.Left, area.Top), area.Width, Color.White, area);
+    }
 
-        string summary = $"{cancel}  {labels["Cancel"]}";
-        if (offers.Length > 0)
-        {
-            ShopOffer offer = offers[menu.Cursor];
-            string help = FieldMessages.PlainText(resources.ItemHelp[offer.Item]);
-            string details = synthesis ? string.Join(" + ", offer.Ingredients.Select(id => $"{ItemName(id)} ×{progress.ItemCount(id)}")) : help;
-            string owned = $"×{progress.ItemCount(offer.Item)}";
-            if (menu.Quantity > 0)
-            {
-                summary = $"←  {menu.Quantity}  →     {menu.Quantity * offer.Price:N0} Gil     {confirm}  {labels["Confirm"]}     {cancel}  {labels["Cancel"]}";
-            }
-            else
-            {
-                summary = $"{owned}      {confirm}  {labels["QuantityCaption"]}      {cancel}  {labels["Cancel"]}";
-            }
-            DrawPartyLine(details, size * 0.9f, left, info.Top + margin, info.Right - margin, Color.White, info);
-        }
-        DrawPartyLine(summary, size, left, info.Bottom - margin - row, info.Right - margin, Accent, info);
+    private void DrawShopDialog(HudViewport view, ShopDialog dialog, ShopOffer offer, int quantity, string confirm, string cancel)
+    {
+        DrawShopPanel(view, dialog.Panel);
+        DrawItemIcon(offer.Item, view.Area(dialog.Icon.Bounds));
+        DrawHudLabel(view, dialog.Name, default, ItemName(offer.Item), Color.White);
+        DrawHudLabel(view, dialog.Count, default, quantity.ToString(), Accent);
+        windows.DrawSliced(batch, dialog.Divider.Sprite, view.Area(dialog.Divider.Bounds), view.Scale);
+        DrawHudLabel(view, dialog.Quantity, default, dialog.Quantity.Caption!);
+        DrawHudLabel(view, dialog.Decrease, default, "←", Accent);
+        DrawHudLabel(view, dialog.Increase, default, "→", Accent);
+        DrawShopValue(view, dialog.Price, $"{quantity * offer.Price:N0} G");
+        DrawHudLabel(view, dialog.Confirm, default, $"{confirm}  {dialog.Confirm.Caption}", Accent);
+        DrawHudLabel(view, dialog.Cancel, default, $"{cancel}  {dialog.Cancel.Caption}", Accent);
     }
 
     private string ItemName(int id) => FieldMessages.PlainText(resources.ItemNames[id]);

@@ -55,20 +55,23 @@ float gaussian(float d)
 // Advection along the arc and turbulence across it run at different speeds.
 float3 sky(float2 uv)
 {
-    float x = abs(uv.x * 2 - 1);
-    float seed = uv.x < 0.5 ? 13 : 72;
+    // Sample one continuous cloud field along the arc. Only its brightness
+    // and width depend on distance from the crystal.
+    float x = uv.x * 2 - 1;
+    float side = abs(x);
+    const float seed = 72;
     float y = uv.y - (0.408 - 0.56 * x * x);
     float wind = Time * 0.25;
     float flow = clouds(float2(5 * x + wind, 9 * y + seed));
     float height = y + (flow - 0.5) * 0.099;
     float silk = clouds(float2(12 * x + wind, 66 * height + seed + flow * 2));
     float fibres = clouds(float2(19 * x + wind, 151 * height + seed + silk * 2));
-    float belt = smoothstep(0.045, 0.52, x) * gaussian(height / (0.032 + x * 0.048));
+    float belt = smoothstep(0.045, 0.52, side) * gaussian(height / (0.032 + side * 0.048));
     float rim = gaussian((height + silk * 0.03 - 0.026) * 100) * silk;
     float3 zenith = float3(0.004, 0.015, 0.047) + float3(0.036, 0.07, 0.16) * flow;
-    float3 haze = float3(0.058, 0.113, 0.235) * gaussian(height * 5.7) * (0.3 + flow) * smoothstep(0, 0.4, x);
+    float3 haze = float3(0.058, 0.113, 0.235) * gaussian(height * 5.7) * (0.3 + flow) * smoothstep(0, 0.4, side);
     float3 high = float3(0.36, 0.45, 0.61) * (silk * silk * 0.95 + fibres * 0.31 + rim * 0.45) * belt;
-    float3 veil = float3(0.15, 0.25, 0.44) * gaussian((uv.y - 0.335) * 7) * smoothstep(0.35, 0.76, x) * (0.4 + flow);
+    float3 veil = float3(0.15, 0.25, 0.44) * gaussian((uv.y - 0.335) * 7) * smoothstep(0.35, 0.76, side) * (0.4 + flow);
     return zenith + haze + high + veil;
 }
 

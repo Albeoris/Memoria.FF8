@@ -6,6 +6,15 @@ using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8;
 
+internal enum Ff9TitleSound
+{
+    Cancel = 101,
+    Unavailable = 102,
+    Select = 103,
+    Continue = 1261,
+    NewGame = 3096
+}
+
 internal sealed class Ff9GameStart(string root, string? language, string savePath, string? modsDirectory = null, Memoria.FF8.Platform.ModDirectories? modLocations = null) : IDisposable
 {
     private Ff9Resources? resources;
@@ -25,6 +34,19 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         Notice = message;
     }
 
+    internal void PlayTitleMusic(Ff9FieldAudio audio)
+    {
+        try
+        {
+            int id = Resources.MovieAudioId("FMV000") ?? throw new InvalidDataException("Missing FFIX title music.");
+            audio.PlayMovieMusic(id);
+        }
+        catch (Exception error) when (GameInstallationCheck.IsInstallationError(error) || error is JsonException)
+        {
+            ShowNotice($"Sound unavailable. {error.Message}");
+        }
+    }
+
     internal Ff9Session Open(string? resume, bool headless)
     {
         if (resume != null)
@@ -37,14 +59,25 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
 
     internal Ff9Session? UpdateTitle(InputFrame input)
     {
+        return UpdateTitle(input, out _);
+    }
+
+    internal Ff9Session? UpdateTitle(InputFrame input, out Ff9TitleSound? sound)
+    {
+        sound = null;
         if (input.MenuVertical != 0)
         {
             int count = OpenCrossWorld == null ? 2 : 3;
             selection = (selection + Math.Sign(input.MenuVertical) + count) % count;
             Notice = null;
+            sound = Ff9TitleSound.Select;
         }
         if (input.Cancel)
         {
+            if (Notice != null)
+            {
+                sound = Ff9TitleSound.Cancel;
+            }
             Notice = null;
             return null;
         }
@@ -54,17 +87,21 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         }
         if (CrossWorldSelected)
         {
+            sound = Ff9TitleSound.Select;
             OpenCrossWorld?.Invoke();
             return null;
         }
         if (!ContinueSelected)
         {
+            sound = Ff9TitleSound.NewGame;
             return Open(null, headless: false);
         }
 
         try
         {
-            return Restore(savePath, requiredLanguage: null, headless: false);
+            Ff9Session restored = Restore(savePath, requiredLanguage: null, headless: false);
+            sound = Ff9TitleSound.Continue;
+            return restored;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -74,6 +111,7 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         {
             Notice = "Could not load the quick save.";
         }
+        sound = Ff9TitleSound.Unavailable;
         return null;
     }
 

@@ -11,11 +11,8 @@ public sealed partial class Ff7FieldRenderer
 
     public PixelBounds GetContentBounds(int height)
     {
-        int left = (int)Math.Ceiling(viewportLeft);
-        int right = (int)Math.Floor(viewportRight);
-        return new(left, 0, Math.Max(0, right - left), height);
+        return FieldViewport.Pixels(new Vector4(viewportLeft, 0, viewportRight, height));
     }
-
 
     private Ff7FieldRenderFrame PrepareViewport(int width, int height, Ff7FieldRenderFrame frame)
     {
@@ -34,13 +31,11 @@ public sealed partial class Ff7FieldRenderer
             throw new InvalidDataException("FFVII widescreen presentation requires ordered horizontal camera bounds.");
         }
 
-        // Match FF8: clamp the reachable image to the viewport, or center it
-        // when it is narrower. Keep the native simulation camera unchanged.
         float imageLeft = (width - 320 * scale) / 2 + (160 + bounds.CameraLeft + frame.CameraOffsetPixels.X) * scale;
-        float left = imageWidth >= width ? Math.Clamp(imageLeft, width - imageWidth, 0) : (width - imageWidth) / 2;
-        Vector2 correction = new((left - imageLeft) / scale, 0);
-        viewportLeft = Math.Clamp(left, 0, width);
-        viewportRight = Math.Clamp(left + imageWidth, viewportLeft, width);
+        FieldViewport viewport = FieldViewport.Place(width, imageLeft, imageWidth);
+        Vector2 correction = new(viewport.Shift / scale, 0);
+        viewportLeft = viewport.Left;
+        viewportRight = viewport.Right;
         return frame with
         {
             CameraOffsetPixels = frame.CameraOffsetPixels + correction,

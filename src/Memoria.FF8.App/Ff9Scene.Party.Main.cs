@@ -1,0 +1,158 @@
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+using Microsoft.Xna.Framework;
+using Point2 = System.Numerics.Vector2;
+
+namespace Memoria.FF8;
+
+internal sealed partial class Ff9Scene
+{
+    private void DrawPartyMain(HudViewport view, PartyMenu menu, Ff9Session session, KeyboardInput keyboard)
+    {
+        PartyWidget main = resources.PartyHud("Main Menu Container");
+        PartyWidget commands = resources.PartyHud("Submenu Container")["SubMenu Panel"];
+        DrawPartyFrame(view, commands["Frame Background"]);
+        IReadOnlyList<PartyWidget> buttons = commands["Content Panel"]["Table"].Children;
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            PartyWidget button = buttons[i];
+            if (i == menu.CommandIndex)
+            {
+                DrawPartyHighlight(view, button, menu.Page == PartyPage.Main);
+            }
+            if (button.Find("Spliter") is { } divider)
+            {
+                DrawPartyBorder(view, divider);
+            }
+            DrawPartyLabel(view, button["Label"], color: i < PartyMenu.Commands.Length ? null : Color.Gray);
+        }
+
+        GameProgress progress = session.Progress;
+        IReadOnlyList<PartyWidget> cards = main["Characters Panel"].Children;
+        int selected = PartyMenu.Members(progress)[menu.Character].Slot;
+        for (int i = 0; i < cards.Count; i++)
+        {
+            PartyWidget card = cards[i];
+            int slot = progress.Party.Slots[i];
+            foreach (PartyWidget child in card.Children)
+            {
+                if (child.Name == "Thin Background")
+                {
+                    DrawPartyFrame(view, child);
+                }
+            }
+            DrawPartyBorder(view, card["Avatar Background"]);
+            bool source = slot == selected && menu.Page is PartyPage.Character or PartyPage.Order;
+            bool target = menu.Page == PartyPage.Order && menu.Target == i;
+            if (source || target)
+            {
+                DrawPartyHighlight(view, card, menu.Page == PartyPage.Character || target);
+            }
+            if (slot < 0)
+            {
+                continue;
+            }
+
+            PartyMember hero = progress.Party.FieldMember(slot);
+            PartyWidget avatar = cards[hero.Row == 1 ? 0 : 1]["Content"]["Avatar"];
+            float portraitX = avatar.Origin.X;
+            DrawPartyCharacter(view, card["Content"], progress, hero, menu.Page == PartyPage.Main || menu.CanSelect(hero), portraitX);
+        }
+
+        PartyWidget location = main["Location Panel"];
+        DrawPartyFrame(view, location["Frame Background"]);
+        DrawPartyLabel(view, location["Location Text"], session.MapName);
+        PartyWidget info = main["Time & Gil Panel"];
+        DrawPartyFrame(view, info["Frame Background"]);
+        PartyWidget time = info["Time Panel"];
+        DrawPartyIcon(view, time["Time Icon"]);
+        (string value, Color color) = PartyClock(progress.PlayTicks);
+        DrawPartyLabel(view, time["Hour"], value[..2], color);
+        DrawPartyLabel(view, time["Minute"], value[3..5], color);
+        DrawPartyLabel(view, time["Second"], value[6..], color);
+        foreach (PartyWidget part in time.Children)
+        {
+            if (part.Name == "Colon")
+            {
+                DrawPartyLabel(view, part, ":", color);
+            }
+        }
+        PartyWidget gil = info["Gil Panel"];
+        DrawPartyIcon(view, gil["Icon"]);
+        DrawPartyLabel(view, gil["Text"], $"{progress.Gil} G");
+
+        string? hint = null;
+        if (menu.Page != PartyPage.Main)
+        {
+            hint = resources.InterfaceText["TargetHelp"];
+            if (menu.Action == PartyAction.Row)
+            {
+                int slot = menu.Page == PartyPage.Order ? progress.Party.Slots[menu.Target] : selected;
+                hint = slot == selected ? PartyRowLabel(resources.Language, progress.Party.FieldMember(slot).Row) : resources.InterfaceText["Order"];
+            }
+        }
+        DrawPartyControls(view, main, keyboard, hint == null ? null : FieldMessages.PlainText(hint));
+    }
+
+    private void DrawPartyCharacter(HudViewport view, PartyWidget content, GameProgress progress, PartyMember hero, bool available = true, float? portraitX = null, bool? targetStatuses = null)
+    {
+        HudBox portrait = content["Avatar"].Sprite.Bounds;
+        Point2 shift = new((portraitX ?? portrait.Center.X) - portrait.Center.X, 0);
+        Rectangle area = view.Area(portrait, shift);
+        float opacity = hero.Hp == 0 ? 0.5f : 1;
+        if (GuestPortrait(hero) is { } guest)
+        {
+            int width = Math.Min(area.Width, (int)MathF.Round(area.Height * (float)guest.Width / guest.Height));
+            int height = Math.Min(area.Height, (int)MathF.Round(area.Width * (float)guest.Height / guest.Width));
+            batch.Draw(guest, new Rectangle(area.Center.X - width / 2, area.Center.Y - height / 2, width, height), Color.White * opacity);
+        }
+        else
+        {
+            faces ??= new UnitySpriteSheet(device, resources.ReadUiAtlas("Face Atlas"));
+            faces.Draw(batch, resources.Catalog.Portraits[hero.SerialId], area, opacity: opacity);
+        }
+        PartyWidget name = content["Name and LV Panel"];
+        DrawPartyLabel(view, name["Name Text"], GuestName?.Invoke(hero) ?? progress.CharacterName(resources, hero), available ? null : Color.Gray);
+        DrawPartyIcon(view, name["LV Icon"]);
+        DrawPartyLabel(view, name["LV Text"], hero.Level.ToString());
+        if (targetStatuses != true)
+        {
+            DrawValue("HP", hero.Hp, hero.MaxHp, hero.Hp == 0 ? new Color(208, 96, 80) : hero.Hp <= hero.MaxHp / 6 ? new Color(200, 176, 64) : null);
+            if (!hero.IsGuest || hero.MaxMp > 0)
+            {
+                DrawValue("MP", hero.Mp, hero.MaxMp, hero.Mp <= hero.MaxMp / 6 ? new Color(200, 176, 64) : null);
+            }
+        }
+        if (!hero.IsGuest && content.Find("Magic Stone Panel") != null)
+        {
+            DrawValue("Magic Stone", hero.Capacity, hero.MaxCapacity, hero.Capacity == 0 ? new Color(200, 176, 64) : null);
+        }
+        if (targetStatuses != false && content.Find("Statuses Panel") is { } statuses)
+        {
+            if (statuses.Find("Thin Background") is { } frame)
+            {
+                DrawPartyFrame(view, frame);
+            }
+            IReadOnlyList<PartyWidget> slots = statuses["Table"].Children;
+            IReadOnlyList<int> icons = resources.Catalog.PartyStatusIcons;
+            for (int bit = 0; bit < Math.Min(slots.Count, icons.Count); bit++)
+            {
+                if ((hero.Status & (1 << bit)) != 0)
+                {
+                    var (sheet, sprite) = InlineSprite(icons[bit]);
+                    sheet.DrawPadded(batch, sprite, view.Area(slots[bit].Sprite.Bounds));
+                }
+            }
+        }
+
+        void DrawValue(string key, int current, int maximum, Color? color)
+        {
+            PartyWidget panel = content[$"{key} Panel"];
+            DrawPartyIcon(view, panel[$"{key} Icon"]);
+            DrawPartyLabel(view, panel[$"{key} Text"], current.ToString(), color);
+            DrawPartyLabel(view, panel["Slash"], "/");
+            DrawPartyLabel(view, panel[$"{key} Max Text"], maximum.ToString());
+        }
+    }
+}

@@ -77,6 +77,15 @@ public sealed partial class MenuController
         return page;
     }
 
+    internal void ConnectControls(KeyboardInput keyboard, Action<ControlsProfile> write)
+    {
+        ConnectControls(() => keyboard.Profile, profile =>
+        {
+            write(profile);
+            keyboard.Profile = profile;
+        }, () => keyboard.ControllerPresentation, () => keyboard.ControllerGeneration, () => keyboard.LastInputDevice);
+    }
+
     internal void ConnectControls(Func<ControlsProfile> read, Action<ControlsProfile> write, Func<ControllerPresentation>? presentation = null, Func<int>? generation = null, Func<ControlDevice>? inputDevice = null)
     {
         _readControls = read;

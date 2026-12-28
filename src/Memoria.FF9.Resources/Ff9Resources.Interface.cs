@@ -10,6 +10,7 @@ public sealed partial class Ff9Resources
     private string[]? itemHelp;
     private string[]? importantItems;
     private string[]? cards;
+    private string[]? cardLevelNames;
     private string[]? abilities;
     private string[]? abilityHelp;
     private string[]? support;
@@ -21,6 +22,7 @@ public sealed partial class Ff9Resources
     public IReadOnlyList<string> ItemHelp => itemHelp ??= ReadMenuText("item/itm_help");
     public IReadOnlyList<string> ImportantItemNames => importantItems ??= ReadMenuText("keyitem/imp_name");
     public IReadOnlyList<string> CardNames => cards ??= ReadMenuText("etc/minista");
+    public IReadOnlyList<string> CardLevelNames => cardLevelNames ??= ReadMenuText("etc/card");
     public IReadOnlyList<string> AbilityNames => abilities ??= ReadMenuText("ability/aa_name");
     public IReadOnlyList<string> AbilityHelp => abilityHelp ??= ReadMenuText("ability/aa_help");
     public IReadOnlyList<string> SupportNames => support ??= ReadMenuText("ability/sa_name");

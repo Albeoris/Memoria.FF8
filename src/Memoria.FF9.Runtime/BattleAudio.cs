@@ -10,6 +10,11 @@ public sealed partial class Ff9Battle
 
     public static FieldSound MuteMusic => new(0x8601, 0, 0, 0, 0);
 
+    private void MenuSound(int id)
+    {
+        Sound?.Invoke(new FieldSound(0xd000, id, 0, 128, 127));
+    }
+
     private void FadeMusic()
     {
         MusicFaded = true;

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Memoria.FF8.Media;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -43,10 +44,64 @@ public sealed class Ff9MovieSeekTests
             MovieInformation info = Ff9Scene.ReadMovieInformation(file, timing);
             Assert.Equal(768, info.Width);
             Assert.Equal(512, info.Height);
+            Assert.Equal(["-threads:v", "1", "-i", file], FfmpegMovieDecoder.InputArguments(file, info.VideoCodec));
         }
         finally
         {
             File.Delete(file);
+        }
+    }
+
+    [Fact]
+    public async Task SecondMovieFadeContainsNoGreenBandsInPlaybackOrPreview()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? tools = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
+        Assert.SkipUnless(Directory.Exists(game) && Directory.Exists(tools), "Select installed FFIX movies and FFmpeg tools.");
+        string path = Path.Combine(game, "StreamingAssets", "ma", "FMV002.bytes");
+        using FileStream stream = File.OpenRead(path);
+        MovieInformation information = Ff9Scene.ReadMovieInformation(path, MovieTiming.Read(stream));
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        using FfmpegMovieDecoder decoder = new(tools, path, 0, information, selected: null, timelineStartFrame: 0);
+        await using CatalogMediaPlayback playback = await CatalogMediaPlayback.OpenAsync(tools, new("FMV002", path), null, true, timeout.Token, audioEnabled: false);
+        CatalogMediaSide preview = playback.Before;
+        Assert.Null(preview.Error);
+        for (int i = 0; i < information.FramesPerSecond * 1.5; i++)
+        {
+            double seconds = (i + 0.5) / information.FramesPerSecond;
+            while (preview.VideoAvailableThrough <= seconds * CatalogMediaPlayback.SampleRate)
+            {
+                await Task.Delay(1, timeout.Token);
+            }
+            preview.UpdateImage(seconds);
+            Assert.NotNull(preview.Image);
+            CheckFade(MemoryMarshal.AsBytes(preview.Image.Pixels.AsSpan()), preview.Image.Width, i);
+            DecodedMovieFrame? image;
+            while (!decoder.TryTakeNextFrame(double.MaxValue, out image))
+            {
+                Assert.Null(decoder.Error);
+                Assert.False(decoder.VideoFinished);
+                await Task.Delay(1, timeout.Token);
+            }
+            using (image)
+            {
+                Assert.Equal(i, image.Index);
+                CheckFade(image.Pixels, information.Width, i);
+            }
+        }
+        Assert.True(preview.ImageTime > 1);
+
+        static void CheckFade(ReadOnlySpan<byte> pixels, int width, int frame)
+        {
+            // The opening fades into warm light. Sample each row across the center of the image.
+            for (int offset = width / 2 * 4; offset < pixels.Length; offset += width * 4)
+            {
+                if (pixels[offset + 1] > Math.Max(pixels[offset], pixels[offset + 2]) + 64)
+                {
+                    Assert.Fail($"Unexpected green band in frame {frame}, row {offset / (width * 4)}.");
+                }
+            }
         }
     }
 

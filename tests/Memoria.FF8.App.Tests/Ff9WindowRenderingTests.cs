@@ -6,6 +6,7 @@ using Memoria.FF9.Runtime;
 using Memoria.Unity.Formats;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -106,7 +107,8 @@ public sealed class Ff9WindowRenderingTests
         using RenderTarget2D target = device.CreateTarget(960, 672);
         using PcmAudioOutput output = new(new PcmMixer());
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
-        using Ff9GameStart start = new(".", "FR", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using Ff9GameStart start = new(".", "FR", Path.Combine(directory, "quick.ffsave"), Path.Combine(directory, "mods"));
         int requests = 0;
         start.OpenCrossWorld += () => requests++;
         Color[] first = Draw();
@@ -116,7 +118,27 @@ public sealed class Ff9WindowRenderingTests
         Assert.False(first.AsSpan().SequenceEqual(second));
         Assert.Null(start.UpdateTitle(new Memoria.FF8.Runtime.InputFrame { MenuVertical = 1 }));
         Assert.True(start.CrossWorldSelected);
-        Assert.False(second.AsSpan().SequenceEqual(Draw()));
+        Color[] third = Draw();
+        Assert.False(second.AsSpan().SequenceEqual(third));
+
+        KeyboardInput keyboard = new() { RecoveryNavigationEnabled = true };
+        Ff9DebugRoom room = new(_ => Assert.Fail("Unexpected remap"), () => requests++, () => Assert.Fail("Unexpected save"), message => Assert.Fail(message));
+        UiPreferences preferences = new();
+        Viewport viewport = new(0, 0, target.Width, target.Height);
+        KeyboardState keys = new(Keys.F2);
+        HostMenuInput frame = new(keyboard, keyboard.Read(keys, true), keys, default, default, true, 1, 0);
+        Assert.True(room.Update(frame, viewport, null, false, "FR", preferences));
+        MenuController menu = Assert.IsType<MenuController>(room.Menu);
+        device.Device.SetRenderTarget(target);
+        scene.DrawDebugRoom(menu, target.Bounds, TimeSpan.Zero);
+        Color[] debug = GpuTestDevice.Read(target);
+        Assert.False(third.AsSpan().SequenceEqual(debug));
+        Assert.Contains(debug, color => color.R > 150 && color.G > 150 && color.B > 150);
+        keys = new KeyboardState(Keys.Escape);
+        Assert.True(room.Update(frame with { Input = keyboard.Read(keys, true), Keys = keys, Frame = 2 }, viewport, null, false, "FR", preferences));
+        Assert.Null(room.Menu);
+        Assert.Equal(0, requests);
+        Assert.True(third.AsSpan().SequenceEqual(Draw()));
         Assert.Null(start.UpdateTitle(new Memoria.FF8.Runtime.InputFrame { Confirm = true }));
         Assert.Equal(1, requests);
 

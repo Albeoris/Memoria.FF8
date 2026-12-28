@@ -218,6 +218,15 @@ public sealed class PartyMember
         Update(catalog, initialize: false, rebuild: true, scenario);
     }
 
+    public PartyMember PreviewEquipment(PartyCatalog catalog, int slot, int item, int scenario)
+    {
+        PartyMember preview = (PartyMember)MemberwiseClone();
+        preview.Equipment = [..Equipment];
+        preview.Equipment[slot] = item;
+        preview.Update(catalog, initialize: false, rebuild: false, scenario);
+        return preview;
+    }
+
     internal void Update(PartyCatalog catalog, bool initialize, bool rebuild, int scenario)
     {
         CharacterId = catalog.CharacterIds[MenuType];

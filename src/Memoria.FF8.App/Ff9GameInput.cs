@@ -76,6 +76,11 @@ internal sealed class Ff9GameInput
         return input;
     }
 
+    public FieldInput TakeBattle()
+    {
+        return Take() with { BattleMenu = true };
+    }
+
     public void Clear()
     {
         motion = null;

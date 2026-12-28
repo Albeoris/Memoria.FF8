@@ -229,10 +229,40 @@ public sealed partial class MenuController
         Place(name, Label($"{length}/{NameMaximumLength}", 15), 1);
         Place(identity, Panel(SystemText("ui.buildnameinput.panel.name", "NAME"), name), 1);
         Place(page, identity, 1, presetName ? 0 : 1, 1, presetName ? 2 : 1);
-        UiGrid commands = new() { Columns = 1, Rows = 10, Gap = 1 };
+        (UiPanel commands, UiPanel input) = BuildNameControls();
+        Place(page, commands, 2, 0);
+        Place(page, input, 2, 1);
+        Place(page, Panel(null, Label(Message.Length > 0 ? Message : _nameOptions is null ? SystemText("ui.buildnameinput.label.20.characters", "20 characters") : FormatSystemText("debug.names.supported-characters", "{0} supported characters", NameMaximumLength), 16)), 3, 0, 1, 2);
+        return page;
+    }
+
+    internal UiView BuildNamePad(float width, float height, UiRect area)
+    {
+        if (_view is not null)
+        {
+            return _view;
+        }
+        UiAnchorPanel root = new() { Padding = new UiThickness(area.X, area.Y, width - area.Right, height - area.Bottom) };
+        UiGrid pad = Grid([1], [1, 2.45f], 6);
+        (UiPanel commands, UiPanel input) = BuildNameControls(compact: true);
+        commands.Padding = new UiThickness(32, 12, 10, 12);
+        Place(pad, commands, 0, 0);
+        Place(pad, input, 0, 1);
+        root.Children.Add(pad);
+        _view = new UiView(root) { DesignWidth = width, DesignHeight = height, ViewportMode = UiViewportMode.Fit };
+        _view.Resize(width, height);
+        string? selected = SelectedEntry?.Id;
+        _view.Focus(FocusableDescendants(root).First(element => element.Id == selected));
+        return _view;
+    }
+
+    private (UiPanel Commands, UiPanel Input) BuildNameControls(bool compact = false)
+    {
+        int commandCount = compact && IsNamePrompt ? 9 : 10;
+        UiGrid commands = new() { Columns = 1, Rows = commandCount, Gap = 1 };
         UiGrid keys = new() { Columns = NameColumns, Rows = NameRows, Gap = 0 };
         IReadOnlyList<MenuEntry> entries = Entries;
-        for (int index = 0; index < entries.Count; index++)
+        for (int index = 0; index < NameCells + commandCount; index++)
         {
             if (_nameKeyboard && index < NameCells)
             {
@@ -250,7 +280,6 @@ public sealed partial class MenuController
                 Place(commands, button, index - NameCells);
             }
         }
-        Place(page, Panel(null, commands), 2, 0);
         UiElement input = keys;
         if (_nameKeyboard)
         {
@@ -258,9 +287,7 @@ public sealed partial class MenuController
             keyboard.Children.Add(Lines([SystemText("ui.buildnameinput.details.use.your.keyboard.to.enter.a.name", "Use your keyboard to enter a name."), SystemText("ui.buildnameinput.details.or.select.an.on.screen.keyboard", "Or select an on-screen keyboard"), SystemText("ui.buildnameinput.details.from.the.menu.on.the.left", "from the menu on the left.")], 22));
             input = keyboard;
         }
-        Place(page, Panel(_nameKeyboard ? NameCommandLabel("Keyboard") : NamePageLabel(), input), 2, 1);
-        Place(page, Panel(null, Label(Message.Length > 0 ? Message : _nameOptions is null ? SystemText("ui.buildnameinput.label.20.characters", "20 characters") : FormatSystemText("debug.names.supported-characters", "{0} supported characters", NameMaximumLength), 16)), 3, 0, 1, 2);
-        return page;
+        return (Panel(null, commands), Panel(_nameKeyboard ? NameCommandLabel("Keyboard") : NamePageLabel(), input));
     }
 
     public bool EnterNameCharacter(char character)

@@ -5,13 +5,12 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9FieldAudio
 {
-    private readonly Ff9Resources? speech;
     private readonly Dictionary<int, DialogVoice> dialogs = [];
     private sealed record DialogVoice(DialogState Dialog, int Page, int? Option);
 
     internal void UpdateVoices(FieldResources field, FieldState state)
     {
-        if (speech?.Voice is not { } settings)
+        if (resources?.Voice is not { } settings)
         {
             return;
         }
@@ -39,11 +38,11 @@ internal sealed partial class Ff9FieldAudio
             DialogVoice entry = new(dialog, page, option);
             dialogs[window] = entry;
             int? actor = state.Actors.ContainsKey(dialog.Owner) ? dialog.Owner : null;
-            Ff9VoiceKey? key = speech.FieldVoice(field, dialog.TextId, page, actor, existing ? option : null);
+            Ff9VoiceKey? key = resources.FieldVoice(field, dialog.TextId, page, actor, existing ? option : null);
             bool readChoice = key != null && !existing && option.HasValue;
             if (key == null && !existing && option.HasValue)
             {
-                key = speech.FieldVoice(field, dialog.TextId, page, actor, option);
+                key = resources.FieldVoice(field, dialog.TextId, page, actor, option);
             }
             if (key != null)
             {
@@ -56,7 +55,7 @@ internal sealed partial class Ff9FieldAudio
                 {
                     return;
                 }
-                if (readChoice && dialog.Selection == option && speech.FieldVoice(field, dialog.TextId, page, actor, option) is { } choice)
+                if (readChoice && dialog.Selection == option && resources.FieldVoice(field, dialog.TextId, page, actor, option) is { } choice)
                 {
                     PlayVoice(choice, window);
                 }
@@ -70,7 +69,7 @@ internal sealed partial class Ff9FieldAudio
 
     internal void PlayVoice(Ff9VoiceKey key, int slot, int priority = 0, Action? completed = null)
     {
-        if (speech?.Voice is { } settings)
+        if (resources?.Voice is { } settings)
         {
             Play(Ff9SoundBank.Voice, 0, settings.Volume * 127 / 100, slot: slot, voice: key, completed: completed, priority: priority);
         }

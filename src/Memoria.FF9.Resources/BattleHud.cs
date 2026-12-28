@@ -87,7 +87,8 @@ public sealed partial class Ff9Resources
     private HudLabel HudLabelAt(HudNode node, Vector2 origin = default)
     {
         UnityField widget = node.Component("UILabel");
-        string? caption = node.Optional("UILocalize") is { } locale ? InterfaceText[locale["key"].String()] : null;
+        string? key = node.Optional("UILocalize")?["key"].String();
+        string? caption = string.IsNullOrEmpty(key) ? null : InterfaceText[key];
         int alignment = widget["mPivot"].Int32() % 3 - 1;
         return new HudLabel(HudBoundsAt(node, widget, origin), alignment, widget["mFontSize"].Int32(), HudNode.Color(widget["mColor"]), caption);
     }

@@ -17,7 +17,7 @@ public sealed partial class Ff9Battle
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RequestedGem = null);
 
     internal sealed record Controls(int Buttons, int X, int? Ready, BattleActionKind Action, int Target, BattleChoice[] Choices,
-        int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming, int[]? ReadyOrder = null);
+        int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming, int[]? ReadyOrder = null, bool CommandPanel = false, int? ReturnChoice = null);
 
     internal sealed record Messages(DialogState? Dialog, DialogWait? Owner, string? Message, bool Title, int Priority, int Duration,
         Dictionary<int, int> Values, int? ScannedSlot, bool Detect, int Page, int Signal, int Choice);
@@ -39,7 +39,7 @@ public sealed partial class Ff9Battle
         // Both event machines refer to the same global storage in the field save.
         EventSnapshot machine = _machine.Capture() with { Globals = [] };
         Controls input = new(_previousButtons, _previousX, ReadySlot, SelectedAction, SelectedTarget, [.. _choices],
-            ChoiceIndex, _firstCast, _group, _aiming, [.. _readyOrder]);
+            ChoiceIndex, _firstCast, _group, _aiming, [.. _readyOrder], _commandPanel, _returnChoice);
         Messages text = new(Dialog, _messageOwner, BattleMessage, BattleTitle, _messagePriority, _messageDuration,
             new(MessageValues), ScannedSlot, _detectItems, _inspectionPage, _signal, _choice);
         Presentation visuals = new(Camera, cameraSamples.Skip(cameraIndex).ToArray(), Fade,
@@ -164,7 +164,8 @@ public sealed partial class Ff9Battle
     {
         if (input.Ready is int slot && ((uint)slot >= 4 || _slots[slot] == null) ||
             input.Target != -1 && ((uint)input.Target >= _slots.Length || _slots[input.Target] == null) ||
-            (uint)input.ChoiceIndex >= Math.Max(1, input.Choices.Length))
+            (uint)input.ChoiceIndex >= Math.Max(1, input.Choices.Length) ||
+            input.ReturnChoice is int previous && (!input.CommandPanel || (uint)previous >= input.Choices.Length))
         {
             throw new InvalidDataException("Invalid battle menu selection.");
         }
@@ -197,6 +198,8 @@ public sealed partial class Ff9Battle
         _firstCast = input.FirstCast;
         _group = input.Group;
         _aiming = input.Aiming;
+        _commandPanel = input.CommandPanel;
+        _returnChoice = input.ReturnChoice;
     }
 
     private void RestoreText(Messages text)

@@ -61,6 +61,8 @@ public sealed partial class Ff9Session
         int frames = AnimationLength(clip);
         int duration = (frames * 16 / (speed == 0 ? 16 : speed)) * Math.Min(Math.Abs(delta), 64) / 64;
         actor.Flags |= 128;
+        actor.Animation.First = 0;
+        actor.Animation.Last = byte.MaxValue;
         actor.TurnTarget = target & 255;
         actor.TurnDelta = delta;
         actor.TurnRemaining = actor.TurnDuration = Math.Max(1, duration);
@@ -68,8 +70,6 @@ public sealed partial class Ff9Session
         if (duration > 5)
         {
             actor.Animation.Mode = 0;
-            actor.Animation.First = 0;
-            actor.Animation.Last = 255;
             actor.Animation.Start(clip, frames);
             actor.Animation.Speed = frames * 16 / duration;
             if (World == null && actor.Model >= 0)

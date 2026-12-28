@@ -1,0 +1,241 @@
+using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
+using Memoria.FF9.Runtime;
+using Microsoft.Xna.Framework;
+using Point2 = System.Numerics.Vector2;
+
+namespace Memoria.FF8;
+
+internal sealed partial class Ff9Scene
+{
+    private void DrawPartyCells(HudViewport view, PartyWidget list, int count, int cursor, bool cursorVisible, Action<PartyWidget, int, Point2> draw, string? firstCaption = null)
+    {
+        PartyWidget frame = list["Caption Background"];
+        DrawPartyFrame(view, frame, firstCaption);
+        HudBox area = frame["Body"].Sprite.Bounds;
+        PartyWidget items = list["SubPanel"];
+        PartyWidget cell = items.Cell;
+        float height = items.RowHeight;
+        float width = cell.Bounds.Size.X;
+        if (!float.IsFinite(height) || height < 1 || height > area.Size.Y || width > area.Size.X)
+        {
+            throw new InvalidDataException($"Invalid party menu cell in '{list.Name}'.");
+        }
+        int columns = (int)MathF.Round(area.Size.X / width);
+        int rows = (int)MathF.Round(area.Size.Y / height);
+        int first = Math.Clamp(cursor / columns - rows / 2, 0, Math.Max(0, (count + columns - 1) / columns - rows));
+        Point2 start = area.Center + new Point2((1 - columns) * width, (rows - 1) * height) / 2;
+        for (int i = 0; i < columns * rows; i++)
+        {
+            int index = first * columns + i;
+            Point2 offset = start + new Point2(i % columns * width, -(i / columns) * height);
+            if (index == cursor && index < count)
+            {
+                PartyWidget highlight = cell.Find("Highlight") == null ? cell["Content"] : cell;
+                DrawPartyHighlight(view, highlight, cursorVisible, offset);
+            }
+            DrawPartyBorder(view, cell["Thin Background"]["Border"], offset);
+            if (index < count)
+            {
+                draw(cell, index, offset);
+            }
+        }
+        if (first > 0)
+        {
+            DrawBarLayer(view, list["Scroll Button"]["Up"]);
+        }
+        if ((first + rows) * columns < count)
+        {
+            DrawBarLayer(view, list["Scroll Button"]["Down"]);
+        }
+    }
+
+    private void DrawPartyList(HudViewport view, PartyMenu menu, Ff9Session session, KeyboardInput keyboard)
+    {
+        GameProgress progress = session.Progress;
+        PartyCatalog catalog = resources.Party;
+        bool keys = menu.Page == PartyPage.KeyItems;
+        bool items = menu.Action == PartyAction.Item;
+        bool magic = menu.Action == PartyAction.Magic;
+        bool targeting = menu.Page is PartyPage.Target or PartyPage.MagicTarget;
+        bool tab = menu.Page == PartyPage.Ability;
+        PartyWidget root = resources.PartyHud(items ? "Item Container" : "Ability Container");
+        DrawPartyTitle(view, root);
+        PartyMember[] members = PartyMenu.Members(progress);
+        PartyMember hero = members[menu.Character];
+        int[] options = menu.Choices(catalog, progress);
+        int selected = options.Length == 0 ? -1 : options[menu.Cursor];
+        IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
+        string help;
+        PartyWidget list;
+        if (items)
+        {
+            list = root[keys ? "Key Item List" : "Item List"];
+            help = keys ? resources.ImportantItemHelp[selected] : resources.ItemHelp[selected];
+            if (!targeting && progress.ImportantItems.Count > 0)
+            {
+                string toggle = labels[keys ? "Item" : "KeyItem"];
+                help = $"{ButtonLabel(keyboard, "SQUARE")}  {toggle}     {help}";
+            }
+        }
+        else
+        {
+            list = root[magic ? "Active Ability List" : "Support Ability List"];
+            DrawPartyAbilityInfo(view, root, hero, progress, magic, selected);
+            if (tab && members.Count(menu.CanSelect) > 1)
+            {
+                DrawPartyArrows(view, root["Character Panel"]);
+            }
+            help = selected < 0 || tab ? labels[magic ? "UseAbilityHelp" : "EquipAbilityHelp"] : magic ? resources.AbilityHelp[selected] : resources.SupportHelp.ElementAtOrDefault(selected) ?? resources.SupportNames[selected];
+        }
+        DrawPartyCells(view, list, options.Length, menu.Cursor, !targeting && !tab, (cell, index, offset) =>
+        {
+            int id = options[index];
+            if (keys)
+            {
+                HudLabel name = cell["Name"].Label;
+                HudBox box = name.Bounds;
+                float width = cell.Bounds.Size.X - 168;
+                box = new(box.Center + new Point2((width - box.Size.X) / 2, 0), new Point2(width, box.Size.Y));
+                DrawHudLabel(view, name with { Bounds = box }, offset, FieldMessages.PlainText(resources.ImportantItemNames[id]));
+                return;
+            }
+
+            PartyWidget content = cell["Content"];
+            string label;
+            int amount;
+            bool available;
+            if (items)
+            {
+                label = ItemName(id);
+                amount = progress.ItemCount(id);
+                available = PartyMenu.IsFieldItem(id, catalog);
+                DrawItemIcon(id, view.Area(content["Icon"].Sprite.Bounds, offset));
+            }
+            else if (magic)
+            {
+                label = FieldMessages.PlainText(resources.AbilityNames[id]);
+                BattleAttack spell = catalog.Abilities[id];
+                amount = FieldMagic.Cost(spell, session.HighSpellCost);
+                available = FieldMagic.CanCast(hero, spell, session.HighSpellCost);
+            }
+            else
+            {
+                label = FieldMessages.PlainText(resources.SupportNames[id]);
+                amount = catalog.Support[id].Cost;
+                bool equipped = hero.HasSupport((SupportAbility)id);
+                available = equipped || amount <= hero.Capacity;
+                DrawPartyIcon(view, content["Icon"], equipped ? "skill_stone_on" : "skill_stone_off", offset);
+            }
+            Color? color = available ? null : Color.Gray;
+            DrawPartyLabel(view, content["Name"], label, color, offset);
+            DrawPartyLabel(view, content["Amount"], amount.ToString(), color, offset);
+        });
+        if (targeting)
+        {
+            DrawPartyTargets(view, root, menu, session, keyboard, selected, members);
+        }
+        if (tab)
+        {
+            PartyWidget controls = root["Control Panel"];
+            DrawPartyFrame(view, controls["Caption Background"]);
+            DrawButton("Use Button", magic);
+            DrawButton("Equip Button", !magic);
+            DrawPartyLabel(view, controls["Help Descption"], $"{ButtonLabel(keyboard, "CROSS")}  {labels["Cancel"]}");
+
+            void DrawButton(string button, bool active)
+            {
+                PartyWidget widget = controls[button];
+                if (active)
+                {
+                    DrawPartyHighlight(view, widget, true);
+                }
+                DrawPartyFrame(view, widget["Thin Background"]);
+                DrawPartyLabel(view, widget["Name"]);
+            }
+        }
+        else
+        {
+            DrawPartyControls(view, root, keyboard, FieldMessages.PlainText(help));
+        }
+    }
+
+    private void DrawPartyAbilityInfo(HudViewport view, PartyWidget root, PartyMember hero, GameProgress progress, bool magic, int selected)
+    {
+        PartyWidget character = root["Character Panel"];
+        DrawPartyFrame(view, character["Caption Background"]);
+        DrawPartyFrame(view, character["Thin Background"]);
+        DrawPartyCharacter(view, character["Content"], progress, hero);
+        PartyWidget info = root["Info Panel"];
+        DrawPartyFrame(view, info["Frame Background"]);
+        if (selected < 0)
+        {
+            return;
+        }
+        int ability = magic ? selected : selected + resources.Party.Abilities.Length;
+        if (hero.Learning(resources.Party, ability) is { Required: > 0 } skill)
+        {
+            PartyWidget ap = info["AP Panel"];
+            DrawPartyLabel(view, ap["Label"]);
+            DrawPartyLabel(view, ap["Colon"], ":");
+            DrawPartyAp(view, ap["AP Bar"], skill);
+        }
+        PartyWidget equipment = info["Equipment Panel"];
+        DrawPartyLabel(view, equipment["Label"]);
+        DrawPartyLabel(view, equipment["Colon"], ":");
+        int index = 0;
+        foreach (int item in hero.Equipment)
+        {
+            if (item != 255 && resources.Party.Items[item].Abilities.Contains(ability))
+            {
+                DrawItemIcon(item, view.Area(equipment["Equipment List Panel"].Children[index++].Sprite.Bounds));
+            }
+        }
+    }
+
+    private void DrawPartyTargets(HudViewport view, PartyWidget root, PartyMenu menu, Ff9Session session, KeyboardInput keyboard, int selected, PartyMember[] members)
+    {
+        PartyWidget panel = root["Character Select Panel"];
+        if (menu.Cursor % 2 == 1)
+        {
+            panel = panel.OppositeColumn;
+        }
+        DrawPartyFrame(view, panel["Frame Background"]);
+        PartyCatalog catalog = resources.Party;
+        BattleAttack? spell = menu.Page == PartyPage.MagicTarget ? catalog.Abilities[selected] : null;
+        int effect = selected - (catalog.Items.Length - catalog.ItemEffects.Length);
+        int display = spell?.SubWindow ?? ((uint)effect < catalog.ItemEffects.Length ? (int)(catalog.ItemEffects[effect].Command >> 5 & 7) : 0);
+        GameProgress progress = session.Progress;
+        int current = members[spell == null ? menu.Character : menu.Target].Slot;
+        IReadOnlyList<PartyWidget> rows = panel["Content"].Children;
+        for (int i = 0; i < progress.Party.Slots.Length; i++)
+        {
+            PartyWidget row = rows[i];
+            if (row.Find("Spliter") is { } divider)
+            {
+                DrawPartyBorder(view, divider);
+            }
+            int slot = progress.Party.Slots[i];
+            if (slot < 0)
+            {
+                continue;
+            }
+            PartyMember target = progress.Party.FieldMember(slot);
+            if (slot == current || spell != null && menu.AllTargets)
+            {
+                DrawPartyHighlight(view, row, true);
+            }
+            bool available = spell == null ? PartyMenu.CanUseItem(selected, catalog, target) : FieldMagic.CanTarget(catalog, spell, target);
+            DrawPartyCharacter(view, row["Content"], progress, target, available, targetStatuses: display is 3 or 4);
+        }
+        if (spell != null && FieldMagic.CanSplit(spell))
+        {
+            PartyWidget all = panel["All Target Button"];
+            if (menu.AllTargets)
+            {
+                DrawPartyHighlight(view, all, false);
+            }
+            DrawPartyLabel(view, all["Name"], $"{ButtonLabel(keyboard, "SQUARE")}  {resources.InterfaceText["AllTarget"]}");
+        }
+    }
+}

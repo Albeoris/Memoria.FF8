@@ -1,4 +1,7 @@
 using System.Globalization;
+using Memoria.FF8.Resources.Localization;
+using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
@@ -9,6 +12,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff9Scene
 {
     private static readonly Color Accent = new(255, 215, 136);
+    internal Ff9MovieSkip MovieSkip { get; } = new();
 
     private void DrawInterface(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic)
     {
@@ -66,19 +70,20 @@ internal sealed partial class Ff9Scene
         else if (session.State.Shop is { } shop)
         {
             DrawBackdrop(bounds, "Shop Container");
-            DrawShop(shop, session.Progress, bounds, size, margin, confirm, cancel);
+            DrawShop(shop, session.Progress, bounds, confirm, cancel);
         }
         else if (session.State.Menu is { } menu)
         {
             DrawBackdrop(bounds, menu.Page switch
             {
                 PartyPage.Gear or PartyPage.Equipment => "Equip Container",
-                PartyPage.Inventory or PartyPage.Target => "Item Container",
-                PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget => "Ability Container",
+                PartyPage.Inventory or PartyPage.Target or PartyPage.KeyItems => "Item Container",
+                PartyPage.Ability or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget => "Ability Container",
                 PartyPage.Status => "Status Container",
+                PartyPage.Card => "Card Container",
                 _ => "Main Menu Container"
             });
-            DrawParty(menu, session, bounds, size, margin, confirm, cancel, keyboard.BindingHint(ControlAction.Card));
+            DrawParty(menu, session, bounds, keyboard);
         }
         else
         {
@@ -110,9 +115,13 @@ internal sealed partial class Ff9Scene
         }
         if (movieError != null)
         {
-            DrawPanel($"Movie unavailable. {movieError}\n{confirm}  Skip movie", bounds, bottom, margin, size, Accent);
+            DrawPanel($"Movie unavailable. {movieError}", bounds, bottom, margin, size, Accent);
         }
         DrawStatus(session, bounds, paused, automatic, margin, size);
+        if (session.CanSkipMovie && MovieSkip.Gesture.Visible)
+        {
+            MovieSkipHint.Draw(MenuCanvas, new UiRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), SceneKind.Movie, MovieSkip.Gesture, keyboard.BindingPrompt(ControlAction.Cancel), preferences.UiFontFamily, (key, original) => SystemTextCatalog.TranslateCatalogKey(null, key, original, resources.Language));
+        }
     }
 
     private void DrawStatus(Ff9Session session, Rectangle bounds, bool paused, bool automatic, int margin, float size)

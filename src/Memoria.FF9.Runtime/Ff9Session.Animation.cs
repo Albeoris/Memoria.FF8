@@ -49,7 +49,7 @@ public sealed partial class Ff9Session
             return;
         }
 
-        animation.Advance();
+        animation.Advance(actor);
         if (animation.Executing || (!animation.Automatic && animation.Clip >= 0 && (animation.Mode & 1) != 0))
         {
             return;

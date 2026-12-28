@@ -14,6 +14,8 @@ public sealed class Ff7SharedControlsTests
         typeof(Ff7Scene).GetField("dialoguePreferences", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(scene, (Func<GameUi.UiPreferences>)(() => preferences));
         Assert.Equal(120, scene.PresentationFrameLimit);
         Memoria.FF7.Runtime.Ff7Session session = (Memoria.FF7.Runtime.Ff7Session)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Memoria.FF7.Runtime.Ff7Session));
+        object installation = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Memoria.FF7.Resources.Ff7Installation));
+        typeof(Memoria.FF7.Runtime.Ff7Session).GetField("installation", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(session, installation);
         typeof(Ff7Scene).GetProperty(nameof(Ff7Scene.Session))!.SetValue(scene, session);
         Assert.Equal(30, scene.PresentationFrameLimit);
         Memoria.FF7.Runtime.Ff7WorldRuntime world = (Memoria.FF7.Runtime.Ff7WorldRuntime)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Memoria.FF7.Runtime.Ff7WorldRuntime));
@@ -22,7 +24,7 @@ public sealed class Ff7SharedControlsTests
         preferences = preferences with { WorldFps = 30, FieldFps = 60 };
         Assert.Equal(30, scene.PresentationFrameLimit);
         GameUi.MenuController debugRoom = new(() => new GameUi.MenuData());
-        debugRoom.Open("debug-room");
+        debugRoom.OpenDebugRoom();
         typeof(Ff7Scene).GetField("debugRoom", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(scene, debugRoom);
         Assert.Equal(120, scene.PresentationFrameLimit);
     }

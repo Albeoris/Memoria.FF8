@@ -1,4 +1,5 @@
 using Memoria.FF9.Formats;
+using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
 
@@ -33,8 +34,29 @@ internal sealed partial class Ff9Scene
 
     private Vector2 InlineSize(int icon, float scale)
     {
+        if (icon == FieldMessages.NewIconId)
+        {
+            var size = resources.NewIcon.Size;
+            return new Vector2(size.X, size.Y) * (scale * 224f / 1080);
+        }
         var (sheet, name) = InlineSprite(icon);
         return sheet.Size(name) * (scale * 224f / 1080);
+    }
+
+    private void DrawNewIcon(Vector2 origin, float scale, long ticks)
+    {
+        NewIconHud icon = resources.NewIcon;
+        Draw(icon.Exclamation, 1);
+        Draw(icon.Label, ticks % Ff9Session.FieldTicksPerSecond < Ff9Session.FieldTicksPerSecond / 2 ? 1 : 0.3f);
+
+        void Draw(HudSprite sprite, float opacity)
+        {
+            HudBox box = sprite.Bounds;
+            float left = origin.X + (box.Center.X - box.Size.X / 2) * scale;
+            float top = origin.Y - (box.Center.Y + box.Size.Y / 2) * scale;
+            Rectangle bounds = new((int)MathF.Round(left), (int)MathF.Round(top), (int)MathF.Round(box.Size.X * scale), (int)MathF.Round(box.Size.Y * scale));
+            IconSheet().DrawPadded(batch, sprite.Sprite, bounds, opacity);
+        }
     }
 
     private static float CaptionSize(int icon, float size)
@@ -42,21 +64,13 @@ internal sealed partial class Ff9Scene
         return icon is 173 or 174 ? size : size * 0.72f;
     }
 
-    private Ff9MessageLayout MeasureMessage(IReadOnlyList<MessagePart> parts, DialogState? dialog, int maximumWidth, float size, DialogPage? page = null)
+    internal Ff9MessageLayout MeasureMessage(IReadOnlyList<MessagePart> parts, DialogState? dialog, int maximumWidth, float size, DialogPage? page = null, bool centerChoices = false)
     {
         using SystemTextMeasurer measure = SystemTextLayout.CreateMeasurer(size, text.FontFamily);
         float scale = size / 8;
         float lineHeight = page?.Window == null ? measure.LineHeight : Math.Max(measure.LineHeight, 68 * interfaceScale);
-        Ff9MessageLayout layout = Ff9MessageLayout.Create(parts, dialog, maximumWidth, scale, lineHeight, value => measure.Measure(value), Width, id => InlineSize(id, scale).Y);
-        if (page?.Window is not { } window)
-        {
-            return layout;
-        }
-
-        // The script supplies body width in field units and height in lines. Keep room for longer translations.
-        float body = Math.Max(29, window.Width + 3) * interfaceScale * 1080 / 224;
-        float content = Math.Min(maximumWidth, body - 32 * interfaceScale);
-        return layout with { Width = Math.Max(layout.Width, content), Height = Math.Max(layout.Height, window.Lines * lineHeight) };
+        Ff9MessageLayout layout = Ff9MessageLayout.Create(parts, dialog, maximumWidth, scale, lineHeight, value => measure.Measure(value), Width, id => InlineSize(id, scale).Y, centerChoices);
+        return page?.Window is { } window ? layout.WithWindow(window, dialog, maximumWidth, interfaceScale) : layout;
 
         float Width(int id)
         {
@@ -71,7 +85,7 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void PaintMessage(Ff9MessageLayout layout, Rectangle content, float size, int? selection = null, int remaining = int.MaxValue)
+    internal void PaintMessage(Ff9MessageLayout layout, Rectangle content, float size, int? selection = null, int remaining = int.MaxValue, long ticks = 0)
     {
         float lineHeight = layout.LineHeight;
         foreach (Ff9MessageLine entry in layout.Lines)
@@ -81,11 +95,7 @@ internal sealed partial class Ff9Scene
                 return;
             }
             DialogueVisualLine line = entry.Line;
-            Vector2 start = new Vector2(content.X, content.Y) + entry.Position;
-            if (entry.Centered)
-            {
-                start.X += (content.Width - line.Width) / 2;
-            }
+            Vector2 start = new(content.X + entry.Left(content.Width), content.Y + entry.Position.Y);
             if (line.IsChoice && line.SourceLineIndex == selection)
             {
                 general.Draw(batch, "cursor_hand_choice", new Rectangle((int)start.X, (int)start.Y, (int)(lineHeight * 1.5f), (int)lineHeight));
@@ -106,10 +116,17 @@ internal sealed partial class Ff9Scene
                 }
                 else if (run.Icon is int icon && run.Text.Length == 0)
                 {
-                    var (sheet, name) = InlineSprite(icon);
                     Vector2 dimensions = InlineSize(icon, size / 8);
                     float offset = Math.Max(0, (lineHeight - dimensions.Y) / 2);
-                    sheet.Draw(batch, name, new Rectangle((int)origin.X, (int)(origin.Y + offset), (int)MathF.Ceiling(dimensions.X), (int)MathF.Ceiling(dimensions.Y)));
+                    if (icon == FieldMessages.NewIconId)
+                    {
+                        DrawNewIcon(origin + new Vector2(0, offset), size / 8 * 224f / 1080, ticks);
+                    }
+                    else
+                    {
+                        var (sheet, name) = InlineSprite(icon);
+                        sheet.Draw(batch, name, new Rectangle((int)origin.X, (int)(origin.Y + offset), (int)MathF.Ceiling(dimensions.X), (int)MathF.Ceiling(dimensions.Y)));
+                    }
                 }
                 else
                 {

@@ -5,7 +5,11 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-public readonly record struct FieldInput(int Buttons, int X = 0, int Z = 0);
+public readonly record struct FieldInput(int Buttons, int X = 0, int Z = 0)
+{
+    public bool BattleMenu { get; init; }
+}
+
 public readonly record struct FieldSound(int Command, int Id, int Parameter, int Value, int Balance);
 public readonly record struct ModelEffect(int Operation, int A, int B, int C);
 public readonly record struct ScreenFade(int Mode, int Frames, int Delay, int Red, int Green, int Blue)
@@ -206,6 +210,8 @@ public readonly record struct FieldRain(int Strength, int Speed, int StartFrame,
 
 public sealed partial class FieldState
 {
+    private const int DefaultAimHeight = 324;
+
     public FieldRain? Rain { get; set; }
     public PlayerContact Contact { get; set; }
     public FieldEncounterState Encounters { get; set; } = new();
@@ -233,7 +239,9 @@ public sealed partial class FieldState
     public bool CameraActive { get; set; } = true;
     public bool CameraUnlocked { get; set; }
     public CameraPause? PausedCamera { get; set; }
-    public int AimHeight { get; set; } = 324;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CameraAtOrigin { get; set; }
+    public int AimHeight { get; set; } = DefaultAimHeight;
     public Dictionary<int, bool> ActiveTriangles { get; set; } = [];
     public Dictionary<int, FieldIndices> TriangleNeighbors { get; set; } = [];
     public Dictionary<int, int> EdgeClones { get; set; } = [];
@@ -276,6 +284,26 @@ public sealed partial class FieldState
     public bool ScriptGameOver { get; set; }
     public ScreenFade? Fade { get; set; }
     public Dictionary<int, OverlayAttachment> Attachments { get; set; } = [];
+
+    internal void ResetBackground(FieldBackground background)
+    {
+        Camera = 0;
+        CameraActive = true;
+        CameraUnlocked = false;
+        CameraAtOrigin = true;
+        AimHeight = DefaultAimHeight;
+        PausedCamera = null;
+        Scroll = null;
+        Viewports.Clear();
+        ScrollWindows.Clear();
+        OverlayWindows.Clear();
+        OverlayMotions.Clear();
+        OverlayPositions.Clear();
+        OverlayColors.Clear();
+        OverlayVisibility.Clear();
+        Attachments.Clear();
+        Animations = background.Animations.Select(OverlayAnimation.Create).ToArray();
+    }
 }
 
 public sealed partial class GameProgress

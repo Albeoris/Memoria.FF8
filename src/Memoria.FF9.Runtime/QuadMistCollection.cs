@@ -67,12 +67,20 @@ public sealed class QuadMistCollection
     // Card ids are also available to event item queries. Older sessions and new field awards can have a suffix without rolls.
     public List<QuadMistPiece> Pieces { get; set; } = [];
 
-    internal void Prepare(List<int> ids, QuadMistRules rules)
+    // Both card screens list ids down columns, while the widgets are stored in rows.
+    public static int GridIndex(int index) => index % QuadMistMatch.Columns * QuadMistMatch.Columns + index / QuadMistMatch.Columns;
+
+    internal void Materialize(List<int> ids, QuadMistRules rules)
     {
         while (Pieces.Count < ids.Count)
         {
             Pieces.Add(QuadMistPiece.Deal(rules, ids[Pieces.Count], Random));
         }
+    }
+
+    internal void Prepare(List<int> ids, QuadMistRules rules)
+    {
+        Materialize(ids, rules);
         if (ids.Count < 5)
         {
             for (int i = 0; i < 8; i++)

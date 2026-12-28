@@ -18,7 +18,7 @@ internal sealed partial class Ff9Scene
         }
 
         double fps = timing.RateNumerator / (double)timing.RateDenominator;
-        return new MovieInformation(header.Width, header.Height, fps, timing.FrameCount / fps, timing.FrameCount);
+        return new MovieInformation(header.Width, header.Height, fps, timing.FrameCount / fps, timing.FrameCount) { VideoCodec = "theora" };
     }
 
     private static string ButtonLabel(KeyboardInput keyboard, string code)

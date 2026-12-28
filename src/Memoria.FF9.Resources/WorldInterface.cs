@@ -6,7 +6,7 @@ public sealed record WorldTitleGraphic(UnityTexture2D Text, UnityTexture2D Shado
 
 public sealed partial class Ff9Resources
 {
-    private readonly Dictionary<string, UnityTexture2D> worldGraphics = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UnityTexture2D> interfaceGraphics = new(StringComparer.Ordinal);
 
     public WorldTitleGraphic ReadWorldTitle(int index)
     {
@@ -20,15 +20,15 @@ public sealed partial class Ff9Resources
         };
         string language = Language == "UK" ? "us" : Language.ToLowerInvariant();
         string prefix = $"title_world_{region}";
-        return new WorldTitleGraphic(ReadWorldGraphic($"{prefix}_{language}"), ReadWorldGraphic($"{prefix}_shadow_{language}"));
+        return new WorldTitleGraphic(ReadInterfaceGraphic($"{prefix}_{language}"), ReadInterfaceGraphic($"{prefix}_shadow_{language}"));
     }
 
-    public UnityTexture2D ReadWorldMap(bool expanded) => ReadWorldGraphic(expanded ? "world_map_full_all" : "world_map_full_mistcontinent");
+    public UnityTexture2D ReadWorldMap(bool expanded) => ReadInterfaceGraphic(expanded ? "world_map_full_all" : "world_map_full_mistcontinent");
 
-    private UnityTexture2D ReadWorldGraphic(string name)
+    private UnityTexture2D ReadInterfaceGraphic(string name, UnityAssetSet? links = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        if (worldGraphics.TryGetValue(name, out UnityTexture2D? graphic))
+        if (interfaceGraphics.TryGetValue(name, out UnityTexture2D? graphic))
         {
             return graphic;
         }
@@ -44,11 +44,11 @@ public sealed partial class Ff9Resources
                     continue;
                 }
 
-                graphic = file.ReadStandaloneSprite(item);
-                worldGraphics.Add(name, graphic);
+                graphic = file.ReadStandaloneSprite(item, links);
+                interfaceGraphics.Add(name, graphic);
                 return graphic;
             }
         }
-        throw new FileNotFoundException($"Missing world sprite {name}.");
+        throw new FileNotFoundException($"Missing interface sprite {name}.");
     }
 }

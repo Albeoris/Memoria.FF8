@@ -19,6 +19,7 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly UiPreferences preferences;
     private readonly string mediaToolsDirectory;
     private readonly Ff9FieldRenderer field;
+    private FieldSideBarBlur? fieldSideBarBlur;
     private readonly Ff9WorldRenderer world;
     private readonly Ff9BattleRenderer combat;
     private Ff9BattleSwirl? battleEntry;
@@ -237,12 +238,13 @@ internal sealed partial class Ff9Scene : IDisposable
         }
 
         bool cards = session.State.QuadMist != null;
-        if (!cards && cardFrames != null)
+        if (!cards && session.State.Menu?.Page != PartyPage.Card && cardFrames != null)
         {
             DisposeQuadMist();
         }
         bool showMovie = !cards && !session.GameOver && !ShowingResult && session.State.Movie is { Playing: true, Ended: false };
-        bool showMap = ShowingResult || !cards && !session.GameOver && session.State.Ending == null && !showMovie && (session.Battle != null || session.Field.Background != null || session.World != null);
+        bool showField = session.Field.Background != null && session.State.Frame > 0;
+        bool showMap = ShowingResult || !cards && !session.GameOver && session.State.Ending == null && !showMovie && (session.Battle != null || showField || session.World != null);
         bool composite = showMovie && movie is { HasFrame: true } && movieBackground?.CameraAt(movie.MediaFrame) != null;
         if (session.World == null)
         {
@@ -292,6 +294,9 @@ internal sealed partial class Ff9Scene : IDisposable
             System.Numerics.Vector2? anchor = session.World != null ? world.PlayerPosition : field.PlayerPosition(session, bounds.Width, bounds.Height);
             entry = battleEntry.Image(device, batch, triangles.Target, anchor);
         }
+        var bars = preferences.BlurFieldSideBars && showMap && entry == null && !ShowingResult && session.Battle == null && session.World == null
+            ? FieldSideBarBlur.PrepareForField(ref fieldSideBarBlur, batch, triangles.Target, field.ContentBounds, bounds, linearSampling: true)
+            : null;
         device.Clear(Color.Black);
         text.BeginFrame();
         batch.Begin(samplerState: SamplerState.LinearClamp, blendState: BlendState.AlphaBlend);
@@ -312,6 +317,10 @@ internal sealed partial class Ff9Scene : IDisposable
             else if (showMap)
             {
                 batch.Draw(triangles.Target, bounds, Color.White);
+                if (bars is { } sides)
+                {
+                    fieldSideBarBlur!.Draw(batch, sides.Left, sides.Right);
+                }
                 if (!ShowingResult && session.World != null && session.Battle == null && session.State.Menu == null)
                 {
                     DrawWorldInterface(session, bounds);
@@ -338,7 +347,8 @@ internal sealed partial class Ff9Scene : IDisposable
         CloseMovie();
         DisposeBattleAudio();
         ReleaseGuestPortraits();
-        DisposeNaming();
+        fieldSideBarBlur?.Dispose();
+        menuCanvas?.Dispose();
         endingText?.Dispose();
         blackjackCards?.Dispose();
         battleEntry?.Dispose();

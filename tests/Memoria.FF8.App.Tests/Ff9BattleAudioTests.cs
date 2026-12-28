@@ -7,6 +7,41 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff9BattleAudioTests
 {
+    [Fact]
+    public async Task MovingTheBattleCursorPlaysTheInstalledMenuSound()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? tools = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
+        Assert.SkipUnless(Directory.Exists(path) && Directory.Exists(tools), "Select installed FFIX resources and FFmpeg tools.");
+        using Ff9Resources resources = new(path);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        progress.Party.Members[0].MenuType = 8;
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], seed: 0, retainEffectGraphics: false);
+        Ff9GameInput controls = new();
+        for (int tick = 0; tick < 1000 && battle.ReadySlot == null; tick++)
+        {
+            battle.Tick(controls.TakeBattle());
+        }
+        Assert.Equal(0, battle.ReadySlot);
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9BattleAudio playback = new(battle, output, tools, error => Assert.Fail(error.Message));
+        controls.Sample(new() { MenuVertical = 1 }, 0);
+        battle.Tick(controls.TakeBattle());
+        Assert.Equal(2, battle.SelectedCommand);
+        short[] samples = new short[1024];
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(8));
+        do
+        {
+            await Task.Delay(1, deadline.Token);
+            playback.Update(TimeSpan.FromMilliseconds(1), false);
+            mixer.Render(samples);
+        } while (!samples.AsSpan().ContainsAnyExcept((short)0));
+    }
+
     [Theory]
     [InlineData(336, BattleActionKind.Attack, 176)]
     [InlineData(336, BattleActionKind.EnemyCommand, 0)]

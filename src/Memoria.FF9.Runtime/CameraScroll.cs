@@ -61,7 +61,8 @@ public readonly record struct FieldCameraView(Vector2 Center, Vector2 Focus, Vec
             focus = new Vector2(projected.X, projected.Y);
         }
         Vector2 follow = state.CameraUnlocked ? focus : Vector2.Clamp(focus, new Vector2(bounds.MinX, bounds.MinY), new Vector2(bounds.MaxX, bounds.MaxY));
-        Vector2 center = follow;
+        // The first event pass reads the initialized viewport before actor tracking runs.
+        Vector2 center = state.CameraAtOrigin ? start : follow;
         if (!state.CameraActive)
         {
             center = state.PausedCamera?.Center ?? start;

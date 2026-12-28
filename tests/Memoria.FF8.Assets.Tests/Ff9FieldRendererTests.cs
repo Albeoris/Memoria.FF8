@@ -271,6 +271,48 @@ public sealed class Ff9FieldRendererTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OpeningMovieKeepsTheFirstRoomBlackUntilTheScriptRevealsIt(bool skip)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        if (skip)
+        {
+            session.SkipMovie();
+        }
+        for (int tick = 0; tick < 5000 && session.State.Map == 70; tick++)
+        {
+            session.Tick();
+        }
+        Assert.Equal(50, session.State.Map);
+        Assert.Equal(0, session.State.Frame);
+        Ff9FieldRenderer renderer = new(resources);
+        Capture capture = new();
+        CheckFade(1);
+        session = Ff9Session.Restore(resources, session.Capture(), retainEffectGraphics: false);
+        for (int frame = 1; frame <= 20; frame++)
+        {
+            session.Tick();
+            Assert.Equal(frame, session.State.Frame);
+            if (frame is 1 or 4 or 5 or 12)
+            {
+                CheckFade(1 - Math.Max(0, frame - 4) / 16f);
+            }
+        }
+        Assert.Equal(Vector3.Zero, session.State.Fade?.Sample(session.State.Frame));
+
+        void CheckFade(float intensity)
+        {
+            renderer.Draw(capture, session, 640, 448);
+            Assert.Equal(TriangleBlend.Subtract, capture.Triangles[^1].Material.Blend);
+            Assert.Equal(new Vector4(intensity, intensity, intensity, 1), capture.Triangles[^1].Vertex.Color);
+        }
+    }
+
     [Fact]
     public void EndingFieldsKeepTheFadeWhileSelectingTheNextCamera()
     {

@@ -4,6 +4,20 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff9GameInputTests
 {
+    [Fact]
+    public void BattleMenuKeepsShortDirectionAndConfirmEdgesUntilTheNextTick()
+    {
+        Ff9GameInput input = new();
+        input.Sample(new Runtime.InputFrame { MenuVertical = 1 }, 0);
+        input.Sample(default, 0);
+        Assert.Equal(new FieldInput(0x40) { BattleMenu = true }, input.TakeBattle());
+        Assert.Equal(new FieldInput(0) { BattleMenu = true }, input.TakeBattle());
+        input.Sample(new Runtime.InputFrame { Confirm = true }, 0);
+        input.Sample(default, 0);
+        Assert.Equal(new FieldInput(Ff9Session.ConfirmButton) { BattleMenu = true }, input.TakeBattle());
+        Assert.Equal(default, input.Take());
+    }
+
     [Theory]
     [InlineData(0, 25, 1024)]
     [InlineData(63, 1024, 0)]

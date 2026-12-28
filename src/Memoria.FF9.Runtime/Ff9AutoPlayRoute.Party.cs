@@ -514,20 +514,24 @@ internal static partial class Ff9AutoPlayRoute
         }
         if (menu.Page == PartyPage.Main)
         {
-            return menu.Action == PartyAction.Magic ? Ff9Session.ConfirmButton : 0x40;
+            return menu.Action is PartyAction.Magic or PartyAction.Support ? Ff9Session.ConfirmButton : 0x40;
+        }
+        if (menu.Page == PartyPage.Character && menu.Action is PartyAction.Magic or PartyAction.Support)
+        {
+            return menu.Character == caster ? Ff9Session.ConfirmButton : 0x40;
+        }
+        if (menu.Page == PartyPage.Ability && menu.Character == caster)
+        {
+            return menu.Action == PartyAction.Magic ? Ff9Session.ConfirmButton : 0x20;
         }
         if (menu.Action == PartyAction.Magic)
         {
-            if (menu.Page == PartyPage.Character)
-            {
-                return menu.Character == caster ? Ff9Session.ConfirmButton : 0x40;
-            }
             if (menu.Character == caster)
             {
                 int selected = menu.Choices(session.Catalog, session.Progress)[menu.Cursor];
                 if (menu.Page == PartyPage.Magic)
                 {
-                    return selected == ability ? Ff9Session.ConfirmButton : 0x40;
+                    return selected == ability ? Ff9Session.ConfirmButton : 0x20;
                 }
                 if (menu.Page == PartyPage.MagicTarget && selected == ability)
                 {
@@ -599,7 +603,7 @@ internal static partial class Ff9AutoPlayRoute
                     int selected = menu.Choices(session.Catalog, progress)[menu.Cursor];
                     if (menu.Page == PartyPage.Inventory)
                     {
-                        return Press(selected == item ? Ff9Session.ConfirmButton : 0x40);
+                        return Press(selected == item ? Ff9Session.ConfirmButton : 0x20);
                     }
                     if (menu.Page == PartyPage.Target && selected == item)
                     {
@@ -707,21 +711,29 @@ internal static partial class Ff9AutoPlayRoute
                     {
                         return Press(Ff9Session.MenuButton);
                     }
-                    PartyAction action = changeRow ? PartyAction.Row : PartyAction.Support;
+                    bool selectedAction = changeRow ? menu.Action == PartyAction.Row : menu.Action is PartyAction.Support or PartyAction.Magic;
                     if (menu.Page == PartyPage.Main)
                     {
-                        return Press(menu.Action == action ? Ff9Session.ConfirmButton : 0x40);
+                        return Press(selectedAction ? Ff9Session.ConfirmButton : 0x40);
                     }
-                    if (menu.Action == action)
+                    if (selectedAction)
                     {
                         if (menu.Page == PartyPage.Character)
                         {
                             return Press(menu.Character == index ? Ff9Session.ConfirmButton : 0x40);
                         }
+                        if (menu.Page == PartyPage.Order && menu.Character == index)
+                        {
+                            return Press(session.Progress.Party.Slots[menu.Target] == member.Slot ? Ff9Session.ConfirmButton : 0x40);
+                        }
+                        if (menu.Page == PartyPage.Ability && menu.Character == index)
+                        {
+                            return Press(menu.Action == PartyAction.Support ? Ff9Session.ConfirmButton : 0x20);
+                        }
                         if (menu.Page == PartyPage.Support && menu.Character == index)
                         {
                             int selected = menu.Choices(session.Catalog, session.Progress)[menu.Cursor];
-                            return Press((SupportAbility)selected == support ? Ff9Session.ConfirmButton : 0x40);
+                            return Press((SupportAbility)selected == support ? Ff9Session.ConfirmButton : 0x20);
                         }
                     }
                 }

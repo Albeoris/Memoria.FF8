@@ -1049,7 +1049,7 @@ internal sealed partial class RecreateGame
             DispatchMenuInput(MenuInput.Actions);
             return true;
         }
-        if (keyboard.DebugRoomRequested && !gameMenus.IsNamePrompt && !gameMenus.IsSettingsModalOpen)
+        if (MenuController.DebugRoomShortcut(keyboard, gameMenus))
         {
             if (gameMenus.IsDebugRoomOpen || gameMenus.IsSelectingCharacter || gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor || gameMenus.IsScene3DCanvasScreen || gameMenus.ScreenId == Scene3DExitScreen)
             {
@@ -1059,14 +1059,7 @@ internal sealed partial class RecreateGame
                 return true;
             }
             CaptureGameplayTextures();
-            if (gameMenus.IsOpen)
-            {
-                gameMenus.Push("debug-room");
-            }
-            else
-            {
-                gameMenus.Open("debug-room", true);
-            }
+            gameMenus.OpenDebugRoom(demo: true);
             keyboard.SuppressHeldUiInput();
             SynchronizeUiMoviePause();
             return true;

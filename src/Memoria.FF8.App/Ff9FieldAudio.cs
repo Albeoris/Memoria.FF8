@@ -9,6 +9,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
 {
     private const int CacheLimit = 16 * 1024 * 1024;
     private readonly PcmAudioOutput output;
+    private readonly Ff9Resources? resources;
     private readonly Func<Ff9SoundBank, int, Ff9AudioSource?> find;
     private readonly Func<Ff9AudioSource, CancellationToken, Task<byte[]>> decode;
     private readonly Action<Exception> report;
@@ -25,7 +26,10 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     private bool suspended;
     private bool effectsPaused;
 
-    private readonly record struct Key(Ff9SoundBank Bank, int Id, Ff9VoiceKey? Voice = null);
+    private readonly record struct Key(Ff9SoundBank Bank, int Id, Ff9VoiceKey? Voice = null)
+    {
+        public bool IsMusic => Bank is Ff9SoundBank.Music or Ff9SoundBank.Movie;
+    }
 
     private sealed record Sample(byte[] Bytes, int Rate, int Channels, int LoopStart, bool Loop);
 
@@ -58,7 +62,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     public Ff9FieldAudio(PcmAudioOutput output, Ff9Resources resources, string mediaToolsDirectory, Action<Exception> report)
         : this(output, resources.FindAudio, (source, token) => PcmAudioDecoder.DecodeAsync(mediaToolsDirectory, DecoderInput(source), null, source.Format.SampleRate, source.Format.Channels, token), report)
     {
-        speech = resources;
+        this.resources = resources;
     }
 
     internal Ff9FieldAudio(PcmAudioOutput output, Func<Ff9SoundBank, int, Ff9AudioSource?> find, Func<Ff9AudioSource, CancellationToken, Task<byte[]>> decode, Action<Exception> report)
@@ -79,6 +83,16 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     }
 
     public int? MusicId => channels.Find(channel => channel.Key.Bank == Ff9SoundBank.Music && !channel.Held)?.Key.Id;
+
+    internal void PlayMovieMusic(int id)
+    {
+        Play(Ff9SoundBank.Movie, id, 127);
+    }
+
+    internal void PlayTitleEffect(Ff9TitleSound sound)
+    {
+        Play(Ff9SoundBank.Effect, (int)sound, 127);
+    }
 
     public void Update(TimeSpan elapsed, bool pause, bool pauseEffects = false)
     {
@@ -161,9 +175,18 @@ internal sealed partial class Ff9FieldAudio : IDisposable
                 return;
             }
 
-            Ff9AudioSource source = voice == null
-                ? find(bank, id) ?? throw new InvalidDataException($"Missing FFIX {bank} sound {id}.")
-                : speech?.FindVoice(voice) ?? throw new InvalidDataException("Missing FFIX voice in the current resource generation.");
+            Ff9AudioSource? source = voice == null ? find(bank, id) : resources?.FindVoice(voice);
+            if (source is null)
+            {
+                // The original scripts can request music absent from the PC index. The previous track
+                // has stopped, and a movie may still be playing its own independent soundtrack.
+                if (bank == Ff9SoundBank.Music && resources?.HasMusicEntry(id) == false)
+                {
+                    Remove(channels.IndexOf(channel));
+                    return;
+                }
+                throw new InvalidDataException(voice == null ? $"Missing FFIX {bank} sound {id}." : "Missing FFIX voice in the current resource generation.");
+            }
             queue.Queue(key, token => Decode(source, token, bank != Ff9SoundBank.Voice), sample => Ready(key, sample), error => Failed(key, error));
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException or NotSupportedException or System.ComponentModel.Win32Exception or System.Text.Json.JsonException)
@@ -172,7 +195,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         }
     }
 
-    private AudioDecodeQueue Decoder(Key key) => key.Bank == Ff9SoundBank.Music ? music : effects;
+    private AudioDecodeQueue Decoder(Key key) => key.IsMusic ? music : effects;
 
     private async Task<Sample> Decode(Ff9AudioSource source, CancellationToken token, bool allowLoop)
     {
@@ -216,9 +239,8 @@ internal sealed partial class Ff9FieldAudio : IDisposable
 
     private void Start(Channel channel, Sample sample)
     {
-        PcmMixBus bus = channel.Key.Bank switch
+        PcmMixBus bus = channel.Key.IsMusic ? output.Music : channel.Key.Bank switch
         {
-            Ff9SoundBank.Music => output.Music,
             Ff9SoundBank.Voice => output.Voice,
             _ => output.Effects
         };
@@ -252,7 +274,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
 
     private bool Paused(Channel channel)
     {
-        return suspended || channel.Held || effectsPaused && channel.Key.Bank != Ff9SoundBank.Music;
+        return suspended || channel.Held || effectsPaused && !channel.Key.IsMusic;
     }
 
     private void UpdatePause(Channel channel)

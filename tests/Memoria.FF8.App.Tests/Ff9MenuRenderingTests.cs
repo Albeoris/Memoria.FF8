@@ -633,16 +633,20 @@ public sealed class Ff9MenuRenderingTests
         }
 
         Assert.NotNull(battle.ReadySlot);
-        Color[] shortcut = Draw();
+        Color[] attack = Draw();
         Color[] automatic = Draw(automatic: true);
-        Assert.True(Changed(shortcut, automatic, 0, 575, 140, 660) > 100);
-        Assert.Equal(0, Changed(shortcut, automatic, 400, 460, 960, 660));
-        Press(Ff9Session.MenuButton);
+        Assert.True(Changed(attack, automatic, 0, 575, 140, 660) > 100);
+        Assert.Equal(0, Changed(attack, automatic, 400, 460, 960, 660));
+        Press(0x40);
         Color[] menu = Draw();
+        Assert.True(battle.SelectingCommand);
+        Assert.Equal(2, battle.SelectedCommand);
         Assert.True(battle.Choices.Count > 2);
         Assert.Equal(0, battle.SelectedMask);
-        Assert.True(Changed(shortcut, menu, 0, 360, 470, 650) > 4000);
+        Assert.True(Changed(attack, menu, 0, 360, 470, 650) > 4000);
         CheckBindingHint(menu, 453);
+        Press(0x10);
+        Assert.Equal(1, battle.SelectedCommand);
         Press(Ff9Session.ConfirmButton);
         Color[] aim = Draw();
         Assert.True(battle.ChoosingTarget);
@@ -664,9 +668,15 @@ public sealed class Ff9MenuRenderingTests
         Assert.Equal(7, battle.SelectedCommand);
         Color[] change = Draw();
         Assert.True(Changed(menu, change, 0, 460, 470, 650) > 4000);
-        Press(0x80);
+        Press(0x20);
+        Assert.Equal(1, battle.SelectedCommand);
+        Press(0x10);
         Assert.Equal(14, battle.SelectedCommand);
         Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
+        Assert.True(battle.SelectingCommand);
+        Press(Ff9Session.ConfirmButton);
+        Assert.False(battle.SelectingCommand);
+        Assert.False(battle.ChoosingTarget);
         Color[] items = Draw();
         Assert.True(Changed(change, items, 0, 460, 470, 650) > 4000);
         CheckBindingHint(items, 429);
@@ -685,6 +695,10 @@ public sealed class Ff9MenuRenderingTests
         Press(Ff9Session.CancelButton);
         Assert.False(battle.ChoosingTarget);
         Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
+        Assert.False(battle.SelectingCommand);
+        Press(Ff9Session.CancelButton);
+        Assert.True(battle.SelectingCommand);
+        Assert.Equal(14, battle.SelectedCommand);
 
         void CheckBindingHint(Color[] before, int centerY)
         {
@@ -705,8 +719,8 @@ public sealed class Ff9MenuRenderingTests
 
         void Press(int buttons)
         {
-            session.Tick(new FieldInput(buttons));
-            session.Tick();
+            session.Tick(new FieldInput(buttons) { BattleMenu = true });
+            session.Tick(new FieldInput(0) { BattleMenu = true });
         }
 
         int Changed(Color[] a, Color[] b, int left, int top, int right, int bottom)

@@ -28,8 +28,7 @@ public sealed partial class FieldRenderer
             return 0;
         }
         float imageLeft = offsetX + (drawingOrigin.X + bounds.Left + scroll) * scale;
-        float left = imageWidth >= OutputWidth ? Math.Clamp(imageLeft, OutputWidth - imageWidth, 0) : (OutputWidth - imageWidth) / 2;
-        return (left - imageLeft) / scale;
+        return FieldViewport.Place(OutputWidth, imageLeft, imageWidth).Shift / scale;
     }
 
     private static float ScaledCamera(float center, short ratio)

@@ -16,6 +16,7 @@ public sealed class FieldAnimationState
     public bool Automatic { get; set; }
     public bool Executing { get; set; }
     public bool? Reversed { get; set; }
+    public bool? JumpPending { get; set; }
     public int FrameCount { get; set; }
 
     /// <summary>The event frame indexes the full clip duration, including any script-specific frame count.</summary>
@@ -49,21 +50,35 @@ public sealed class FieldAnimationState
         Fraction = 0;
     }
 
-    internal void Stop()
+    internal void Stop(FieldActor actor)
     {
         Automatic = false;
         Executing = false;
         Reversed = null;
-        First = 0;
-        Last = 255;
         if ((Mode & 1) == 0)
         {
+            // AFRAME belongs to the actor and survives ordinary stops. Only
+            // finishing a jump releases the range installed for that jump.
+            if (JumpPending ?? IsSavedJump(actor))
+            {
+                JumpPending = false;
+                actor.ShadowDisabled = false;
+                First = 0;
+                Last = byte.MaxValue;
+            }
             Clip = -1;
             Frame = 0;
         }
     }
 
-    internal void Advance()
+    private bool IsSavedJump(FieldActor actor)
+    {
+        // Earlier saves record the motion and trajectory without a jump flag.
+        return actor.JumpDuration > 0 && Clip == actor.Jump &&
+            (First == actor.JumpStart && Last == actor.JumpEnd || First == (byte)(actor.JumpEnd + 1) && Last == byte.MaxValue);
+    }
+
+    internal void Advance(FieldActor actor)
     {
         if (!Executing)
         {
@@ -83,7 +98,7 @@ public sealed class FieldAnimationState
         }
         if ((Mode & 6) == 0 || (Repeats > 0 && --Repeats == 0))
         {
-            Stop();
+            Stop(actor);
             return;
         }
         if ((Mode & 4) != 0)

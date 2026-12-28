@@ -16,7 +16,7 @@ For new third-party installations the library tracks file names, sizes and modif
 
 The shared library owns download, recovery, staging, inspection and publication. The IX adapter interprets the original descriptions, submod choices, table columns, sheet metadata and voice rules. The resource provider receives typed party changes, sprite sheets, sound sources, movie and bundle locations, and virtual resource addresses. It reads the original installation for anything without a selected replacement. World entry, guest construction and roster previews use the same provider.
 
-Layered sprite sheets can supply different textures for different sprites. The renderer uses the same sprite path for the base and optional textures. Streaming movies use the selected Theora track for both the field clock and playback. The comparison view resolves original resources and shows image, data, audio or file information as available. An archive or video summary does not imply a visual comparison of every contained frame.
+Layered sprite sheets can supply different textures for different sprites. The renderer uses the same sprite path for the base and optional textures. Streaming movies use the selected Theora track for both the field clock and playback. The comparison view resolves original resources and shows image, data, audio or file information as available. For FFIX Theora movies the comparison player seeks both versions by elapsed time and resolves the installed soundtrack separately. Previewing a compressed movie temporarily stages only that movie. For the optional comparison tests set `MEMORIA_FF9_GAME_DIR`, `MEMORIA_FF9_PREVIEW_VIDEO_DIR` (the mod root containing `StreamingAssets`) and `MEMORIA_FF8_MEDIA_TOOLS`.
 
 ## Limits
 
