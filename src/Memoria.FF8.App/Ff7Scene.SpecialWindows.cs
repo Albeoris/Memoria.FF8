@@ -161,7 +161,17 @@ internal static class Ff7NumberWindowPresentation
         {
             throw new InvalidDataException("Native numeric windows require the original 256-pixel field UI atlas.");
         }
-        var image = Ff7FieldRenderer.DecodeTexture(texture, useColorKey: true);
-        return image.Pixels.Select(pixel => pixel.A == 0 ? Color.Transparent : new Color(pixel.R, pixel.G, pixel.B, (byte)255)).ToArray();
+        const int numberPalette = 12;
+        int palette = texture.Palettes.Count > numberPalette ? numberPalette : 0;
+        var image = Ff7FieldRenderer.DecodeTexture(texture, useColorKey: true, paletteOverride: palette);
+        byte referenceAlpha = checked((byte)texture.RenderInfo.ReferenceAlpha);
+        Color[] colors = new Color[image.Pixels.Length];
+        for (int i = 0; i < colors.Length; i++)
+        {
+            var pixel = image.Pixels[i];
+            byte alpha = pixel.A == 0xFE ? referenceAlpha : pixel.A;
+            colors[i] = alpha == 0 ? Color.Transparent : new Color(pixel.R, pixel.G, pixel.B, alpha);
+        }
+        return colors;
     }
 }
