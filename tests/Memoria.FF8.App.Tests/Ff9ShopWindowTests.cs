@@ -25,7 +25,7 @@ public sealed class Ff9ShopWindowTests
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         Ff9Session session = Ff9Session.NewGame(resources);
         KeyboardInput keyboard = new();
-        ShopMenu menu = new() { Shop = 25 };
+        ShopMenu menu = ShopMenu.Open(25, resources.Party);
         session.State.Shop = menu;
         session.Progress.Gil = 547;
         session.Progress.Inventory.Clear();
@@ -34,7 +34,10 @@ public sealed class Ff9ShopWindowTests
         int side = Math.Max(0, (width - (int)Math.Ceiling(height * 1543d / 1080)) / 2);
         Rectangle info = new(width / 2 + height / 5, height / 3, width / 2 - side - height / 5, height / 2);
         Rectangle controls = new(0, height * 7 / 8, width, height / 8);
+        Color[] commands = Draw();
+        Press(Ff9Session.ConfirmButton);
         Color[] potion = Draw();
+        Assert.False(Same(commands, potion, controls));
         Press(0x40);
         Color[] phoenix = Draw();
         Assert.False(Same(potion, phoenix, info));
@@ -43,16 +46,32 @@ public sealed class Ff9ShopWindowTests
         Assert.True(Same(potion, phoenix, new Rectangle(width - side, 0, side, height)));
         Press(0x10);
         CheckQuantity();
+        Press(Ff9Session.CancelButton);
         Press(0x20);
+        Press(Ff9Session.ConfirmButton);
         Assert.True(menu.Selling);
         Color[] selling = Draw();
         Assert.False(Same(potion, selling, new Rectangle(side, 0, width - 2 * side, height / 8)));
         CheckQuantity();
+        Press(Ff9Session.CancelButton);
         session.Progress.Inventory.Clear();
         Color[] empty = Draw();
-        Assert.False(Same(selling, empty, info));
-        session.State.Shop = new ShopMenu { Shop = resources.Party.Shops.Length };
-        Assert.False(Same(empty, Draw(), info));
+        Assert.False(Same(selling, empty, target.Bounds));
+        session.State.Shop = ShopMenu.Open(resources.Party.Shops.Length, resources.Party);
+        Color[] recipes = Draw();
+        Assert.False(Same(empty, recipes, info));
+        Press(Ff9Session.SelectButton);
+        Assert.False(Same(recipes, Draw(), target.Bounds));
+        Press(Ff9Session.CancelButton);
+        Assert.Null(session.State.Shop);
+        int weaponShop = Enumerable.Range(0, resources.Party.Shops.Length).First(i => resources.Party.Shops[i].Count(id => (resources.Party.Items[id].Type & 128) != 0) > 1);
+        session.State.Shop = menu = ShopMenu.Open(weaponShop, resources.Party);
+        Press(Ff9Session.ConfirmButton);
+        int weapon = Array.FindIndex(menu.Offers(resources.Party, session.Progress), offer => offer.EquipmentSlot(resources.Party) == 0);
+        menu.Cursor = weapon;
+        Color[] equipment = Draw();
+        menu.Cursor = Array.FindIndex(menu.Offers(resources.Party, session.Progress), weapon + 1, offer => offer.EquipmentSlot(resources.Party) == 0);
+        Assert.False(Same(equipment, Draw(), target.Bounds));
 
         void CheckQuantity()
         {

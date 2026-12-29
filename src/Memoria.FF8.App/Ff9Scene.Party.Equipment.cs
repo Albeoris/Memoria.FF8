@@ -39,11 +39,11 @@ internal sealed partial class Ff9Scene
         {
             DrawPartyStats(view, panel["Stats Info Panel"], hero, null);
             DrawPartyStatus(view, root, hero, session, keyboard);
-            if (menu.StatusSheet > 0 && !hero.IsGuest)
+            for (int page = 1; page <= menu.StatusSheet && !hero.IsGuest; page++)
             {
-                DrawStatusAbilities(view, root, hero, menu.StatusSheet);
+                DrawStatusAbilities(view, root, hero, page, page == menu.StatusSheet);
             }
-            DrawPartyControls(view, root, keyboard, progress);
+            DrawPartyControls(view, root, keyboard, progress, menu.HelpVisible ? resources.InterfaceText["StatusDetailHelp"] : null, showHelp: menu.HelpVisible);
             return;
         }
 
@@ -53,7 +53,7 @@ internal sealed partial class Ff9Scene
         bool previewRemoval = removing && menu.Page == PartyPage.Gear && menu.CanRemove(progress, hero);
         int[] options = choosing ? menu.Choices(catalog, progress) : [];
         int selected = choosing ? options[menu.Cursor] : hero.Equipment[menu.Slot];
-        PartyMember? preview = choosing || previewRemoval ? hero.PreviewEquipment(catalog, menu.Slot, previewRemoval ? 255 : selected, BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals)) : null;
+        PartyMember? preview = choosing && selected != 255 || previewRemoval ? hero.PreviewEquipment(catalog, menu.Slot, previewRemoval ? 255 : selected, BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals)) : null;
         DrawPartyStats(view, panel["Stats Info Panel"], hero, preview);
         PartyWidget gear = root["Equipment Part Panel"];
         if (choosing)
@@ -62,6 +62,10 @@ internal sealed partial class Ff9Scene
             DrawPartyCells(view, root["Equipment Selection List"], options.Length, menu.Cursor, true, (cell, index, offset) =>
             {
                 int item = options[index];
+                if (item == 255)
+                {
+                    return;
+                }
                 DrawItemIcon(item, view.Area(cell["Equipment Icon"].Sprite.Bounds, offset));
                 DrawPartyLabel(view, cell["Value"], progress.ItemCount(item).ToString(), offset: offset);
                 DrawPartyLabel(view, cell["Equipment Name"], ItemName(item), offset: offset);
@@ -81,7 +85,7 @@ internal sealed partial class Ff9Scene
                 {
                     DrawPartyBorder(view, divider);
                 }
-                DrawPartyGear(view, row, hero.Equipment[i], i, removing && i == 0 ? Color.Gray : null);
+                DrawPartyGear(view, row, hero.Equipment[i], i, removing && i == 0);
             }
         }
 
@@ -103,19 +107,28 @@ internal sealed partial class Ff9Scene
         PartyLearning[] learning = PartyMenu.EquipmentAbilities(catalog, hero, selected);
         for (int i = 0; i < learning.Length; i++)
         {
-            DrawPartyLearning(view, ability["Ability List Panel"].Children[i], hero, learning[i]);
+            DrawPartyLearning(view, ability["Ability List Panel"].Children[i], hero, learning[i], learning[i].Required > 0);
         }
-        string help = selected == 255 ? resources.InterfaceText["OffEquipment"] : resources.ItemHelp[selected];
-        DrawPartyControls(view, root, keyboard, progress, FieldMessages.PlainText(help));
+        string? help = selected != 255 ? resources.ItemHelp[selected] : choosing ? null : resources.InterfaceText["NoEquipHelp"];
+        DrawPartyCommands(view, root, menu, progress, keyboard, help);
     }
 
-    private void DrawPartyGear(HudViewport view, PartyWidget row, int item, int slot, Color? color = null)
+    private void DrawPartyGear(HudViewport view, PartyWidget row, int item, int slot, bool disabled = false)
     {
-        DrawPartyIcon(view, row["Part Icon"], $"icon_equip_{slot}");
+        Color? color = disabled ? new Color(144, 144, 144) : null;
+        IconSheet().DrawPadded(batch, $"icon_equip_{slot}", view.Area(row["Part Icon"].Sprite.Bounds), disabled ? 0.5f : 1f);
         DrawPartyLabel(view, row["Colon"], ":", color);
         if (item != 255)
         {
-            DrawItemIcon(item, view.Area(row["Equipment Icon"].Sprite.Bounds));
+            Rectangle area = view.Area(row["Equipment Icon"].Sprite.Bounds);
+            if (disabled)
+            {
+                IconSheet().Draw(batch, $"item{resources.Party.Items[item].Shape:D2}_15", area, opacity: 0.5f);
+            }
+            else
+            {
+                DrawItemIcon(item, area);
+            }
             DrawPartyLabel(view, row["Equipment Text"], ItemName(item), color);
         }
     }
@@ -143,8 +156,9 @@ internal sealed partial class Ff9Scene
             if (preview != null)
             {
                 int next = Read(preview);
-                DrawPartyIcon(view, row["Arrow Icon"]);
-                DrawPartyLabel(view, row["New Value"], next.ToString(), next == value ? null : next < value ? new Color(208, 96, 80) : new Color(104, 192, 216));
+                HudSprite arrow = row["Arrow Icon"].Sprite;
+                IconSheet().DrawPadded(batch, arrow.Sprite, view.Area(arrow.Bounds), next == value ? 180f / 255 : 1f);
+                DrawPartyLabel(view, row["New Value"], next.ToString(), next == value ? Color.White : next < value ? new Color(208, 96, 80) : new Color(120, 200, 64));
             }
             index++;
         }
@@ -219,11 +233,16 @@ internal sealed partial class Ff9Scene
         DrawPartyIcon(view, character["Arrow"]["Forward"]);
     }
 
-    private void DrawStatusAbilities(HudViewport view, PartyWidget root, PartyMember hero, int page)
+    private void DrawStatusAbilities(HudViewport view, PartyWidget root, PartyMember hero, int page, bool top)
     {
-        PartyAbility[] skills = resources.Party.Learnable[hero.MenuType];
+        PartyAbility[] skills = resources.Party.Learnable.ElementAtOrDefault(hero.MenuType) ?? [];
         PartyWidget sheet = root[$"Ability Detail No{page} Panel"];
-        DrawPartyFrame(view, sheet["Frame Background"]);
+        PartyWidget frame = sheet["Frame Background"];
+        DrawPartyFrame(view, frame, showCaptions: top);
+        if (!top)
+        {
+            DrawPartyLabel(view, frame["Caption"]);
+        }
         IReadOnlyList<PartyWidget> rows = sheet["Content"].Children;
         int first = (page - 1) * rows.Count;
         for (int i = 0; i < rows.Count && first + i < skills.Length; i++)
@@ -236,30 +255,37 @@ internal sealed partial class Ff9Scene
         }
     }
 
-    private void DrawPartyLearning(HudViewport view, PartyWidget cell, PartyMember hero, PartyLearning skill)
+    private void DrawPartyLearning(HudViewport view, PartyWidget cell, PartyMember hero, PartyLearning skill, bool available = true)
     {
         int firstSupport = resources.Party.Abilities.Length;
         bool support = skill.Ability >= firstSupport;
         int id = support ? skill.Ability - firstSupport : skill.Ability;
         string name = support ? resources.SupportNames[id] : resources.AbilityNames[id];
+        if (!available)
+        {
+            DrawPartyIcon(view, cell["Icon"], support ? "skill_stone_null" : "ability_stone_null");
+            DrawPartyLabel(view, cell["Name"], FieldMessages.PlainText(name), new Color(144, 144, 144));
+            return;
+        }
         string icon = support ? hero.HasSupport((SupportAbility)id) ? "skill_stone_on" : "skill_stone_off" : "ability_stone";
         DrawPartyIcon(view, cell["Icon"], icon);
         DrawPartyLabel(view, cell["Name"], FieldMessages.PlainText(name));
-        DrawPartyAp(view, cell["AP Bar"], skill);
+        DrawPartyAp(view, cell["AP Bar"], skill, support || (resources.Party.Abilities[id].Type & 2) == 0);
     }
 
-    private void DrawPartyAp(HudViewport view, PartyWidget bar, PartyLearning skill)
+    private void DrawPartyAp(HudViewport view, PartyWidget bar, PartyLearning skill, bool showText = true)
     {
-        if (skill.Required == 0)
-        {
-            return;
-        }
+        bool complete = skill.Required == 0 || skill.Mastered;
         DrawBarLayer(view, bar["Background"]);
-        DrawBarLayer(view, bar["Foreground"], (float)skill.Points / skill.Required, skill.Mastered ? "ap_bar_complete" : "ap_bar_progress");
+        DrawBarLayer(view, bar["Foreground"], complete ? 1f : (float)skill.Points / skill.Required, complete ? "ap_bar_complete" : "ap_bar_progress");
         DrawBarLayer(view, bar);
-        if (skill.Mastered)
+        if (complete)
         {
             DrawBarLayer(view, bar["AP Master Icon Panel"]);
+            return;
+        }
+        if (!showText)
+        {
             return;
         }
         PartyWidget values = bar["AP Text Panel"];

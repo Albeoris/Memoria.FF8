@@ -174,7 +174,9 @@ public sealed class Ff9MenuRenderingTests
         caster.Abilities = [1];
         caster.Hp = 1;
         session.Progress.Party.Members[0].Hp = 1;
-        session.State.Menu = new PartyMenu { Action = PartyAction.Magic, Page = PartyPage.Magic };
+        session.State.Menu = new PartyMenu { Action = PartyAction.Magic, Page = PartyPage.Ability };
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(PartyPage.Magic, session.State.Menu.Page);
         using GpuTestDevice device = new();
         using RenderTarget2D target = device.CreateTarget(960, 660);
         using PcmAudioOutput output = new(new PcmMixer());
@@ -243,14 +245,57 @@ public sealed class Ff9MenuRenderingTests
     }
 
     [Fact]
-    public void PartySelectionUsesTheActiveAndReservePortraitsAndShowsBothCursors()
+    public void PartySelectionAutoplayReachesEverySlotBeforeAndAfterPickingAPortrait()
+    {
+        PartyState party = new()
+        {
+            Members = Enumerable.Range(0, 9).Select(slot => new PartyMember { Slot = slot, Available = true, Hp = 1 }).ToArray()
+        };
+        PartySelection selection = PartySelection.Open(party, 4, 0);
+        for (int from = 0; from < selection.Slots.Length; from++)
+        {
+            for (int to = 0; to < selection.Slots.Length; to++)
+            {
+                selection.Cursor = from;
+                Navigate(to);
+                Press(Ff9Session.ConfirmButton);
+                Assert.Equal(to, selection.Picked);
+                Navigate(from);
+                Press(Ff9Session.CancelButton);
+                Assert.Null(selection.Picked);
+                Assert.Equal(to, selection.Cursor);
+            }
+        }
+
+        void Navigate(int target)
+        {
+            for (int step = 0; step < selection.Slots.Length && selection.Cursor != target; step++)
+            {
+                Press(selection.ButtonTo(target));
+            }
+            Assert.Equal(target, selection.Cursor);
+            Assert.Equal(Ff9Session.ConfirmButton, selection.ButtonTo(target));
+        }
+
+        void Press(int button)
+        {
+            Assert.True(selection.Handle(new Memoria.FF9.Runtime.MenuInput(button), party));
+        }
+    }
+
+    [Theory]
+    [InlineData("US")]
+    [InlineData("FR")]
+    [InlineData("JP")]
+    public void PartySelectionUsesTheActiveAndReservePortraitsAndShowsBothCursors(string language)
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX party resources.");
-        using Ff9Resources resources = new(path);
+        using Ff9Resources resources = new(path, language);
         Ff9Session session = Ff9Session.NewGame(resources);
         session.Progress.Party.Slots = [0, -1, -1, -1];
-        session.Progress.Party.SetReserve(15);
+        session.Machine.BindParty(session.Progress.Party.Slots);
+        session.Progress.Party.SetReserve(0xff);
         session.State.Selection = PartySelection.Open(session.Progress.Party, 4, 1);
         using GpuTestDevice device = new();
         using RenderTarget2D target = device.CreateTarget(960, 660);
@@ -258,11 +303,46 @@ public sealed class Ff9MenuRenderingTests
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
         Color[] first = Draw();
-        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
         session.Tick(new FieldInput(0x20));
+        session.Tick(new FieldInput(0x40));
+        Assert.Equal(8, session.State.Selection.Cursor);
+        Color[] reserve = Draw();
+        Assert.False(first.AsSpan().SequenceEqual(reserve));
+        PartyMember member = session.Progress.Party.Members[session.State.Selection.Slots[8]];
+        member.Status = 3;
+        member.Hp = 0;
+        Color[] afflicted = Draw();
+        PartyWidget panel = resources.PartyHud("Party Setting Container")["Character Select Outside Panel"];
+        PartyWidget cell = panel["Other Character Panel"]["Table"].Children[4];
+        Assert.True(Changed(reserve, afflicted, cell["Avatar"].Sprite.Bounds));
+        Assert.True(Changed(reserve, afflicted, panel["Character Info Panel"]["Content"]["Avatar"].Sprite.Bounds));
+        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
+        session.Tick(new FieldInput(0x80));
+        Assert.Equal(8, session.State.Selection.Picked);
+        Assert.Equal(3, session.State.Selection.Cursor);
         Color[] second = Draw();
-        Assert.False(first.AsSpan().SequenceEqual(second));
+        Assert.True(Changed(first, second, resources.PartyHud("Party Setting Container")["Character Select Panel"]["Content"].Children[3].Bounds));
+        session = Ff9Session.Restore(resources, session.Capture());
         Assert.True(second.AsSpan().SequenceEqual(Draw()));
+        session.Tick(new FieldInput(Ff9Session.SelectButton));
+        Assert.False(second.AsSpan().SequenceEqual(Draw()));
+
+        bool Changed(Color[] before, Color[] after, HudBox box)
+        {
+            float scale = Math.Min(target.Width / 1543f, target.Height / 1080f);
+            int x = (int)MathF.Round(target.Width / 2 + (box.Center.X - box.Size.X / 2) * scale);
+            int y = (int)MathF.Round(target.Height / 2 - (box.Center.Y + box.Size.Y / 2) * scale);
+            int width = (int)MathF.Round(box.Size.X * scale);
+            for (int line = 0; line < box.Size.Y * scale; line++)
+            {
+                int start = (y + line) * target.Width + x;
+                if (!before.AsSpan(start, width).SequenceEqual(after.AsSpan(start, width)))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
 
         Color[] Draw()
         {
@@ -401,6 +481,12 @@ public sealed class Ff9MenuRenderingTests
         Ff9Session session = Ff9Session.NewGame(resources);
         session.Progress.Party.Slots = [0, 1, 2, -1];
         session.Progress.Party.Members[2].Hp = 0;
+        PartyMember leader = session.Progress.Party.Members[0];
+        leader.Experience = resources.Party.Experience[leader.Level] - 1;
+        PartyAbility[] skills = resources.Party.Learnable[leader.MenuType];
+        int learning = Array.FindIndex(skills, skill => skill.MaxAp > 0 && leader.Equipment.Any(item => item != byte.MaxValue && resources.Party.Items[item].Abilities.Contains(skill.Id)));
+        Assert.True(learning >= 0);
+        leader.AbilityPoints[learning] = skills[learning].MaxAp - 1;
         Ff9Battle battle = new(resources.LoadBattle(305), session.Progress, resources.Party, new byte[2048], 26);
         for (int i = 0; i < 3000 && !battle.Finished; i++)
         {
@@ -413,7 +499,8 @@ public sealed class Ff9MenuRenderingTests
         using PcmAudioOutput output = new(new PcmMixer());
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
-        scene.ShowResult(battle, session.Progress);
+        List<FieldSound> sounds = [];
+        scene.ShowResult(battle, session.Progress, sounds.Add);
         Assert.Equal(15, scene.TickRate(session));
         Color[] victory = Draw();
         // The installed victory camera signals after 30 ticks, followed by a 32-tick wipe.
@@ -430,22 +517,103 @@ public sealed class Ff9MenuRenderingTests
         Color[] dark = Draw();
         Assert.True(dark.All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
         scene.AdvanceResult(default, false);
-        Color[] rewards = Draw();
         Assert.Equal(30, scene.TickRate(session));
+        Assert.True(Draw().All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.Experience, scene.CurrentRewardPage);
+        Wait(17);
+        Color[] rewards = Draw();
         Assert.False(dark.AsSpan().SequenceEqual(rewards));
         Assert.True(scene.ShowingResult);
         Assert.False(victory.AsSpan().SequenceEqual(rewards));
         Assert.True(rewards.AsSpan().SequenceEqual(Draw()));
+        Assert.Equal(Ff9Scene.RewardPage.Experience, scene.CurrentRewardPage);
+        scene.AdvanceResult(new FieldInput(Ff9Session.CancelButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.Experience, scene.CurrentRewardPage);
         scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.AddingExperience, scene.CurrentRewardPage);
+        Assert.Equal(new FieldSound(0xd000, 105, 0, 128, 127), Assert.Single(sounds));
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.AddingExperience, scene.CurrentRewardPage);
+        Assert.Contains(new FieldSound(0xd000, 683, 0x800000, 128, 127), sounds);
+        Assert.Contains(new FieldSound(0xd000, 1043, 0x800000, 128, 127), sounds);
+        Assert.False(rewards.AsSpan().SequenceEqual(Draw()));
+        scene.AdvanceResult(default, false);
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.LeavingExperience, scene.CurrentRewardPage);
+        Assert.Contains(new FieldSound(0x5100, 105, 0, 0, 0), sounds);
+        Assert.DoesNotContain(sounds, sound => sound.Id == 103);
+        Wait(9);
+        Assert.Equal(Ff9Scene.RewardPage.RevealingItems, scene.CurrentRewardPage);
+        Assert.True(Draw().All(pixel => pixel.R <= 8 && pixel.G <= 8 && pixel.B <= 8));
+        Wait(3);
+        Draw();
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.RevealingItems, scene.CurrentRewardPage);
+        Wait(6);
+        Assert.Equal(Ff9Scene.RewardPage.Items, scene.CurrentRewardPage);
+        Color[] items = Draw();
+        Assert.False(items.AsSpan().SequenceEqual(rewards));
+        Assert.True(items.AsSpan().SequenceEqual(Draw()));
+        scene.AdvanceResult(default, false);
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.AddingGil, scene.CurrentRewardPage);
+        Assert.Equal(new FieldSound(0xd000, 109, 0, 128, 127), sounds[^1]);
+        scene.AdvanceResult(default, false);
+        Assert.False(items.AsSpan().SequenceEqual(Draw()));
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.Complete, scene.CurrentRewardPage);
+        Assert.Equal(new FieldSound(0x5100, 109, 0, 0, 0), sounds[^1]);
+        Assert.True(scene.ShowingResult);
+        Assert.False(items.AsSpan().SequenceEqual(Draw()));
+        scene.AdvanceResult(default, false);
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Assert.Equal(Ff9Scene.RewardPage.Closing, scene.CurrentRewardPage);
+        Wait(9);
         Assert.False(scene.ShowingResult);
         Assert.True(paid.AsSpan().SequenceEqual(session.Capture()));
-        scene.ShowResult(battle, session.Progress);
+        sounds.Clear();
+        scene.ShowResult(battle, session.Progress, sounds.Add);
+        Wait(80);
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        for (int i = 0; i < 400 && scene.CurrentRewardPage == Ff9Scene.RewardPage.AddingExperience; i++)
+        {
+            scene.AdvanceResult(default, false);
+            if (i == 3)
+            {
+                Assert.False(rewards.AsSpan().SequenceEqual(Draw()));
+            }
+        }
+        Assert.Equal(Ff9Scene.RewardPage.ExperienceComplete, scene.CurrentRewardPage);
+        Assert.Equal(new FieldSound(0x5100, 105, 0, 0, 0), sounds[^2]);
+        Assert.Equal(new FieldSound(0xd000, 103, 0x800000, 128, 127), sounds[^1]);
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Wait(19);
+        scene.AdvanceResult(new FieldInput(Ff9Session.ConfirmButton), false);
+        Wait(battle.Rewards.CreditedGil);
+        Assert.Equal(Ff9Scene.RewardPage.AddingGil, scene.CurrentRewardPage);
+        Wait(1);
+        Assert.Equal(Ff9Scene.RewardPage.Complete, scene.CurrentRewardPage);
+        Assert.Equal(new FieldSound(0x5100, 109, 0, 0, 0), sounds[^1]);
+        Assert.Equal(2, sounds.Count(sound => sound.Id == 105));
+        Assert.Equal(2, sounds.Count(sound => sound.Id == 109));
+        sounds.Clear();
+        scene.ShowResult(battle, session.Progress, sounds.Add);
         for (int i = 0; i < 122; i++)
         {
             scene.AdvanceResult(default, true);
         }
         Assert.False(scene.ShowingResult);
+        Assert.Empty(sounds);
         Assert.True(paid.AsSpan().SequenceEqual(session.Capture()));
+
+        void Wait(int ticks)
+        {
+            for (int i = 0; i < ticks; i++)
+            {
+                scene.AdvanceResult(default, false);
+            }
+        }
 
         Color[] Draw()
         {
@@ -571,9 +739,23 @@ public sealed class Ff9MenuRenderingTests
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         string? entry = Environment.GetEnvironmentVariable("MEMORIA_FF9_BATTLE_ENTRY");
-        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path) && File.Exists(entry), "Select installed FFIX resources and a standalone field save before the first encounter.");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path), "Select installed FFIX resources.");
         using Ff9Resources resources = new(path);
-        Ff9Session session = Ff9Session.Restore(resources, File.ReadAllBytes(entry));
+        Ff9Session session;
+        if (File.Exists(entry))
+        {
+            session = Ff9Session.Restore(resources, File.ReadAllBytes(entry));
+        }
+        else
+        {
+            session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+            PartyState party = session.Progress.Party;
+            party.Slots = [0, -1, -1, -1];
+            Assert.True(party.TryAdd(9) && party.TryAdd(10) && party.TryAdd(11));
+            session.Machine.BindParty(party.Slots);
+            session.Progress.Random.State = 0;
+            session.StartFieldBattle(336, 0);
+        }
         Ff9AutoPlayController driver = new(session);
         for (int i = 0; i < 1200 && session.Battle == null; i++)
         {
@@ -629,7 +811,7 @@ public sealed class Ff9MenuRenderingTests
         Assert.False(scene.AdvanceBattleOpening(session));
         for (int i = 0; i < 600 && (battle.ReadySlot == null || battle.Message != null); i++)
         {
-            session.Tick(battle.Message == null ? default : driver.NextInput());
+            session.Tick(battle.Message == null ? new FieldInput(0) { BattleMenu = true } : driver.NextInput());
         }
 
         Assert.NotNull(battle.ReadySlot);
@@ -664,12 +846,19 @@ public sealed class Ff9MenuRenderingTests
         Assert.NotNull(resources.BattleItems.Icon);
         Assert.Null(resources.BattleAbilities.Icon);
         Press(Ff9Session.CancelButton);
+        Assert.Equal(1, battle.SelectedCommand);
         Press(0x80);
         Assert.Equal(7, battle.SelectedCommand);
+        Assert.Equal(1, battle.SelectedCommandRow);
         Color[] change = Draw();
-        Assert.True(Changed(menu, change, 0, 460, 470, 650) > 4000);
+        Assert.True(Changed(attack, change, 65, 480, 245, 530) > 100);
         Press(0x20);
         Assert.Equal(1, battle.SelectedCommand);
+        Press(0x20);
+        Assert.Equal(4, battle.SelectedCommand);
+        Assert.Equal(1, battle.SelectedCommandRow);
+        Assert.True(Changed(change, Draw(), 65, 480, 245, 530) > 100);
+        Press(Ff9Session.CancelButton);
         Press(0x10);
         Assert.Equal(14, battle.SelectedCommand);
         Assert.Equal(BattleActionKind.Item, battle.SelectedAction);
@@ -682,16 +871,22 @@ public sealed class Ff9MenuRenderingTests
         CheckBindingHint(items, 429);
         Press(Ff9Session.ConfirmButton);
         Assert.True(battle.ChoosingTarget);
-        Assert.Equal(1, battle.SelectedMask);
+        Assert.Equal(1 << battle.ReadySlot!.Value, battle.SelectedMask);
+        Assert.Equal(1, battle.TargetDisplay);
         Color[] ally = Draw();
         Assert.True(Changed(items, ally, 0, 460, 470, 650) > 4000);
+        Assert.True(Changed(items, ally, 630, 460, 940, 650) > 100);
         Assert.True(ally.AsSpan().SequenceEqual(Draw()));
         session = Ff9Session.Restore(resources, session.Capture());
         battle = Assert.IsType<Ff9Battle>(session.Battle);
         Assert.True(battle.ChoosingTarget);
-        Assert.Equal(1, battle.SelectedMask);
+        Assert.Equal(1 << battle.ReadySlot!.Value, battle.SelectedMask);
         scene.Invalidate();
         Assert.True(ally.AsSpan().SequenceEqual(Draw()));
+        Press(Ff9Session.SelectButton);
+        Assert.True(battle.HelpVisible);
+        Assert.True(Changed(ally, Draw(), 0, 0, 960, 200) > 100);
+        Press(Ff9Session.SelectButton);
         Press(Ff9Session.CancelButton);
         Assert.False(battle.ChoosingTarget);
         Assert.Equal(BattleActionKind.Item, battle.SelectedAction);

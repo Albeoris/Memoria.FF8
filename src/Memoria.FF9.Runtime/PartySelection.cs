@@ -5,11 +5,14 @@ public sealed class PartySelection
 {
     public const int PartySize = 4;
     public const int ReserveSize = 8;
+    private const int ReserveColumns = 4;
+    private const int ReserveRows = ReserveSize / ReserveColumns;
     public int Required { get; set; }
     public int FixedMask { get; set; }
     public int[] Slots { get; set; } = [];
     public int Cursor { get; set; }
     public int? Picked { get; set; }
+    public bool HelpVisible { get; set; }
 
     public static PartySelection Open(PartyState party, int count, int fixedMask)
     {
@@ -42,6 +45,10 @@ public sealed class PartySelection
         {
             throw new InvalidDataException("Invalid reserve or fixed party members.");
         }
+        if (Picked is int source && source < PartySize && Fixed(Slots[source]) && Cursor >= PartySize)
+        {
+            Cursor = source;
+        }
     }
 
     public bool Fixed(int slot) => slot >= 0 && (FixedMask & 1 << slot) != 0;
@@ -63,13 +70,21 @@ public sealed class PartySelection
         return selected >= Required && active;
     }
 
-    internal bool Handle(MenuInput input, PartyState party)
+    internal bool Handle(MenuInput input, PartyState party, Action<FieldSound>? sound = null)
     {
+        if ((input.Buttons & Ff9Session.SelectButton) != 0)
+        {
+            HelpVisible = !HelpVisible;
+            sound?.Invoke(FieldSound.MenuEffect(HelpVisible ? 682 : 101));
+            return true;
+        }
         if (input.Cancel)
         {
             if (Picked.HasValue)
             {
+                Cursor = Picked.Value;
                 Picked = null;
+                sound?.Invoke(FieldSound.MenuEffect(101));
             }
             else if (CanAccept(party))
             {
@@ -77,13 +92,18 @@ public sealed class PartySelection
                 {
                     party.SetSlot(i, Slots[i]);
                 }
+                sound?.Invoke(FieldSound.MenuEffect(103));
                 return false;
+            }
+            else
+            {
+                sound?.Invoke(FieldSound.MenuEffect(102));
             }
             return true;
         }
 
-        int column = (Cursor / PartySize + input.Horizontal + 3) % 3;
-        Cursor = column * PartySize + input.Move(Cursor % PartySize, PartySize);
+        int previous = Cursor;
+        Cursor = Move(input);
         if (input.Confirm)
         {
             if (Picked is not int from)
@@ -95,8 +115,47 @@ public sealed class PartySelection
                 (Slots[from], Slots[Cursor]) = (Slots[Cursor], Slots[from]);
                 Picked = null;
             }
+            else
+            {
+                sound?.Invoke(FieldSound.MenuEffect(102));
+                return true;
+            }
+            sound?.Invoke(FieldSound.MenuEffect(103));
+        }
+        else if (previous != Cursor)
+        {
+            sound?.Invoke(FieldSound.MenuEffect(103));
         }
         return true;
+    }
+
+    private int Move(MenuInput input)
+    {
+        // The two reserve rows line up with the bottom two party cards.
+        bool locked = Picked is int source && Fixed(Slots[source]);
+        if (Cursor < PartySize)
+        {
+            if (input.Horizontal > 0 && !locked)
+            {
+                return Cursor == PartySize - 1 ? PartySize + ReserveColumns : PartySize;
+            }
+            return Math.Clamp(Cursor + input.Vertical, 0, PartySize - 1);
+        }
+        int row = (Cursor - PartySize) / ReserveColumns;
+        int column = (Cursor - PartySize) % ReserveColumns;
+        if (input.Horizontal < 0 && (column == 0 || locked))
+        {
+            return PartySize - ReserveRows + row;
+        }
+        if (locked)
+        {
+            return Cursor;
+        }
+        if (input.Horizontal != 0)
+        {
+            return PartySize + row * ReserveColumns + Math.Clamp(column + input.Horizontal, 0, ReserveColumns - 1);
+        }
+        return PartySize + Math.Clamp(row + input.Vertical, 0, ReserveRows - 1) * ReserveColumns + column;
     }
 
     private bool CanSwap(int from, int to)
@@ -129,11 +188,27 @@ public sealed class PartySelection
         {
             return Ff9Session.CancelButton;
         }
-        int destination = Picked.HasValue ? target : source;
-        if (Cursor / PartySize != destination / PartySize)
+        return ButtonTo(Picked.HasValue ? target : source);
+    }
+
+    internal int ButtonTo(int destination)
+    {
+        if (Cursor == destination)
+        {
+            return Ff9Session.ConfirmButton;
+        }
+        if (Cursor < PartySize && destination >= PartySize)
         {
             return 0x20;
         }
-        return Cursor == destination ? Ff9Session.ConfirmButton : 0x40;
+        if (Cursor >= PartySize && destination < PartySize)
+        {
+            return 0x80;
+        }
+        if (Cursor >= PartySize && (Cursor - PartySize) / ReserveColumns == (destination - PartySize) / ReserveColumns)
+        {
+            return Cursor < destination ? 0x20 : 0x80;
+        }
+        return Cursor < destination ? 0x40 : 0x10;
     }
 }

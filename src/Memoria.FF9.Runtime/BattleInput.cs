@@ -27,7 +27,7 @@ public sealed partial class Ff9Battle
     public int SelectedCommandRow => _returnChoice is int previous ? _choices[previous].CommandId : SelectedCommand;
     public bool CommandHasList => SelectedCommand is 14 or 15 || SelectedGuestCommand != null || _catalog.Commands[SelectedCommand].Abilities.Length > 0;
     public bool SecondCast => _firstCast.HasValue;
-    public BattleUnit? MenuSwitchTarget => _choices.Count != 0 && !_aiming && !_firstCast.HasValue && _readyOrder.Count > 1 ? Unit(_readyOrder[1]) : null;
+    public BattleUnit? MenuSwitchTarget => _choices.Count != 0 && !_aiming && !_firstCast.HasValue && (!_interactiveMenu || _commandPanel) && _readyOrder.Count > 1 ? Unit(_readyOrder[1]) : null;
     public bool GroupSelected => _group && CanGroup;
     public bool CanGroup => SelectedAction == BattleActionKind.Spell && SelectedAbility >= 0 && _abilities[SelectedAbility].Cursor is >= 3 and <= 5 && SelectedGuestCommand?.GroupUses?.Invoke() is not <= 0;
     public int SelectedMask => SelectedTarget < 0 || _choices.Count != 0 && !_aiming ? 0 : TargetMask(SelectedAbility, _group);
@@ -62,6 +62,8 @@ public sealed partial class Ff9Battle
         _group = false;
         _aiming = false;
         _commandPanel = false;
+        _interactiveMenu = false;
+        ListStart = 0;
         _returnChoice = null;
         SelectedAction = BattleActionKind.Attack;
         SelectedTarget = -1;
@@ -90,6 +92,12 @@ public sealed partial class Ff9Battle
         }
         if (_choices.Count > 0)
         {
+            if (menu && (pressed & Ff9Session.SelectButton) != 0)
+            {
+                HelpVisible = !HelpVisible;
+                MenuSound(HelpVisible ? 682 : 101);
+                return;
+            }
             if ((pressed & Ff9Session.MenuButton) != 0 && MenuSwitchTarget is { } next)
             {
                 _readyOrder.RemoveAt(0);
@@ -98,7 +106,7 @@ public sealed partial class Ff9Battle
                 OpenChoices(next, commandPanel: menu);
                 if (menu)
                 {
-                    MenuSound(103);
+                    MenuSound(1044);
                 }
                 return;
             }
@@ -158,6 +166,8 @@ public sealed partial class Ff9Battle
     private void OpenChoices(BattleUnit actor, bool commandPanel = false)
     {
         _commandPanel = commandPanel;
+        _interactiveMenu = commandPanel;
+        _tranceMenu = actor.Has(BattleCondition.Trance);
         _returnChoice = null;
         _choices.Clear();
         if (!_firstCast.HasValue)
@@ -167,7 +177,7 @@ public sealed partial class Ff9Battle
         }
 
         int reserved = _firstCast is { } first ? SpellCost(actor, _abilities[first.Ability]) : 0;
-        foreach (BattleChoice choice in LearnedSpells(actor, showUnavailable: true))
+        foreach (BattleChoice choice in LearnedSpells(actor, showUnavailable: true, menu: commandPanel))
         {
             if (_firstCast is { } cast && (cast.CommandId != choice.CommandId || choice.Cost + reserved > actor.Mp))
             {
@@ -178,12 +188,16 @@ public sealed partial class Ff9Battle
 
         if (!_firstCast.HasValue)
         {
-            AddWeaponChoices(_choices, _catalog, ActiveCommands(actor), actor.Supports(SupportAbility.Mug), AvailableItemCount);
-
-            int start = _catalog.Items.Length - _catalog.ItemEffects.Length;
-            for (int i = 0; i < _catalog.ItemEffects.Length; i++)
+            ReadOnlySpan<int> commands = ActiveCommands(actor);
+            AddWeaponChoices(_choices, _catalog, commands, actor.Supports(SupportAbility.Mug), AvailableItemCount, _progress.Inventory.Keys);
+            if (commandPanel && commands.Contains(15) && !_choices.Any(choice => choice.Kind == BattleActionKind.Throw))
             {
-                int id = start + i;
+                _choices.Add(new BattleChoice(BattleActionKind.Throw, 15, -1, 0, 0));
+            }
+
+            int beforeItems = _choices.Count;
+            foreach (int id in _progress.Inventory.Keys)
+            {
                 if (BattleItem(id) == null)
                 {
                     continue;
@@ -194,21 +208,29 @@ public sealed partial class Ff9Battle
                     _choices.Add(new BattleChoice(BattleActionKind.Item, 14, id, 0, count));
                 }
             }
+            if (commandPanel && beforeItems == _choices.Count)
+            {
+                _choices.Add(new BattleChoice(BattleActionKind.Item, 14, -1, 0, 0));
+            }
             _choices.Add(new BattleChoice(BattleActionKind.Spell, 7, _catalog.Commands[7].Ability, 0, 0));
         }
 
         _aiming = false;
         _group = false;
         ChoiceIndex = 0;
+        if (commandPanel && Configuration.Settings.CursorMemory)
+        {
+            RestoreCommandCursor(actor);
+        }
         if (_choices.Count > 0)
         {
-            SelectedAction = _choices[0].Kind;
+            SelectedAction = _choices[ChoiceIndex].Kind;
         }
     }
 
     private void UpdateChoices(BattleUnit actor, MenuInput input, bool menu)
     {
-        if (input.Cancel || (input.Buttons & Ff9Session.MenuButton) != 0)
+        if (input.Cancel || !menu && (input.Buttons & Ff9Session.MenuButton) != 0)
         {
             if (_aiming)
             {
@@ -218,7 +240,10 @@ public sealed partial class Ff9Battle
             else if (_firstCast.HasValue)
             {
                 _firstCast = null;
-                OpenChoices(actor, commandPanel: menu);
+                if (!menu)
+                {
+                    OpenChoices(actor);
+                }
             }
             else if (menu)
             {
@@ -231,6 +256,10 @@ public sealed partial class Ff9Battle
                     ChoiceIndex = row;
                     _returnChoice = null;
                     SelectedAction = _choices[ChoiceIndex].Kind;
+                }
+                else
+                {
+                    RememberListCursor(actor);
                 }
                 _commandPanel = true;
             }
@@ -254,7 +283,7 @@ public sealed partial class Ff9Battle
             }
             else if (menu)
             {
-                MoveInCommand(input.Vertical);
+                MoveInCommand(input);
             }
             else
             {
@@ -270,9 +299,14 @@ public sealed partial class Ff9Battle
             {
                 return;
             }
+            if (_commandPanel)
+            {
+                RememberCommandCursor(actor);
+            }
             if (_commandPanel && CommandHasList)
             {
                 _commandPanel = false;
+                RestoreListCursor(actor);
                 MenuSound(103);
                 return;
             }
@@ -297,19 +331,11 @@ public sealed partial class Ff9Battle
                 }
                 return;
             }
-            bool allies = choice.Kind switch
+            if (menu && !_commandPanel)
             {
-                BattleActionKind.Item => BattleItem(choice.Ability) is { } item && (item.Command & 16) != 0,
-                BattleActionKind.Spell => _abilities[choice.Ability].DefaultCursor,
-                _ => false
-            };
-            bool preferDead = choice.Kind switch
-            {
-                BattleActionKind.Item => BattleItem(choice.Ability) is { } item && (item.Command & (1u << 31)) != 0,
-                BattleActionKind.Spell => _abilities[choice.Ability].DefaultDead,
-                _ => false
-            };
-            SelectedTarget = Units.FirstOrDefault(unit => unit.IsPlayer == allies && unit.Alive != preferDead && IsSelectable(unit))?.Slot ?? -1;
+                RememberListCursor(actor);
+            }
+            SelectedTarget = DefaultRecipient(actor, choice);
             UpdateTarget(0);
             _aiming = SelectedTarget >= 0;
             if (menu)
@@ -321,7 +347,14 @@ public sealed partial class Ff9Battle
 
         int previousTarget = SelectedTarget;
         bool previousGroup = _group;
-        UpdateTarget(input.Horizontal != 0 ? input.Horizontal : input.Vertical);
+        if (menu)
+        {
+            MoveTarget(input);
+        }
+        else
+        {
+            UpdateTarget(input.Horizontal != 0 ? input.Horizontal : input.Vertical);
+        }
         if (CanGroup && ((input.Buttons & Ff9Session.SpecialButton) != 0 || (input.Buttons & EscapeButtons) is 0x400 or 0x800 && !_escapeHeld))
         {
             _group = !_group;
@@ -402,27 +435,12 @@ public sealed partial class Ff9Battle
         {
             int id = CommandRow((row + CommandRowCount + step * input.Vertical) % CommandRowCount);
             int index = _choices.FindIndex(choice => choice.CommandId == id);
-            if (index >= 0)
+            if (index >= 0 && CommandEnabled(id))
             {
                 ChoiceIndex = index;
                 return;
             }
         }
-    }
-
-    private void MoveInCommand(int direction)
-    {
-        if (direction == 0)
-        {
-            return;
-        }
-        int index = ChoiceIndex;
-        do
-        {
-            index = (index + _choices.Count + direction) % _choices.Count;
-        }
-        while (_choices[index].CommandId != SelectedCommand);
-        ChoiceIndex = index;
     }
 
     public int CommandAt(int index)
@@ -436,7 +454,7 @@ public sealed partial class Ff9Battle
         {
             0 => 1,
             1 => 4,
-            2 or 3 => commands[index - 2],
+            2 or 3 => commands[index - 2] == 31 && SwordSource == null ? 0 : commands[index - 2],
             4 => 14,
             5 => 7,
             _ => throw new ArgumentOutOfRangeException(nameof(index))
@@ -476,6 +494,10 @@ public sealed partial class Ff9Battle
 
     private bool Available(BattleUnit actor, BattleChoice choice)
     {
+        if (choice.Ability < 0 || !CommandEnabled(choice.CommandId))
+        {
+            return false;
+        }
         if (choice.Guest != null)
         {
             return CanCastGuest(actor, choice.Guest);
@@ -496,9 +518,17 @@ public sealed partial class Ff9Battle
     {
         if (SelectedTarget < 0 || !IsSelectable(Unit(SelectedTarget)))
         {
-            SelectedTarget = SelectedAction == BattleActionKind.Attack
-                ? Units.FirstOrDefault(IsEnemyTarget)?.Slot ?? -1
-                : Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
+            if (_interactiveMenu && _aiming && ReadySlot is int owner)
+            {
+                bool? ally = SelectedTarget < 0 ? null : Unit(SelectedTarget).IsPlayer;
+                SelectedTarget = Units.FirstOrDefault(unit => unit.IsPlayer == ally && IsSelectable(unit))?.Slot ?? DefaultRecipient(Unit(owner), _choices[ChoiceIndex]);
+            }
+            else
+            {
+                SelectedTarget = SelectedAction == BattleActionKind.Attack
+                    ? Units.FirstOrDefault(IsEnemyTarget)?.Slot ?? -1
+                    : Units.FirstOrDefault(IsSelectable)?.Slot ?? -1;
+            }
         }
         if (direction != 0)
         {
@@ -528,7 +558,7 @@ public sealed partial class Ff9Battle
             bool ally = Unit(SelectedTarget).IsPlayer;
             foreach (BattleUnit target in Units)
             {
-                if ((cursor == 12 || target.IsPlayer == ally) && IsSelectable(target))
+                if ((cursor is 6 or 12 || target.IsPlayer == ally) && IsSelectable(target))
                 {
                     mask |= target.Mask;
                 }
@@ -545,6 +575,12 @@ public sealed partial class Ff9Battle
             if (_choices.Count > 0)
             {
                 _firstCast = action;
+                if (_interactiveMenu)
+                {
+                    _aiming = false;
+                    _group = false;
+                    return;
+                }
                 OpenChoices(actor);
                 if (_choices.Count > 0)
                 {
@@ -619,7 +655,7 @@ public sealed partial class Ff9Battle
         return IsEnemyTarget(candidate);
     }
 
-    private IEnumerable<BattleChoice> LearnedSpells(BattleUnit actor, bool showUnavailable = false)
+    private IEnumerable<BattleChoice> LearnedSpells(BattleUnit actor, bool showUnavailable = false, bool menu = false)
     {
         if (actor.Member is not PartyMember member)
         {
@@ -640,8 +676,13 @@ public sealed partial class Ff9Battle
             yield break;
         }
         bool magicBlocked = actor.Has(BattleCondition.Silence) || Resources.Scene.Flags.HasFlag(BattleSceneFlags.NoMagic);
-        foreach (BattleChoice choice in LearnedSpells(_catalog, member, actor.Has(BattleCondition.Trance), _machine.Globals[18] != 0, j => SwordPartner(actor)?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true))
+        foreach (BattleChoice choice in LearnedSpells(_catalog, member, actor.Has(BattleCondition.Trance), _machine.Globals[18] != 0, j => (menu ? SwordSource : SwordPartner(actor))?.Member!.Abilities.Contains(Resources.Assets.SwordSpell(j)) == true, menu))
         {
+            if (menu)
+            {
+                yield return choice;
+                continue;
+            }
             BattleAttack attack = _abilities[choice.Ability];
             if (choice.CommandId is 8 or 9 or 13 || choice.Cost <= actor.Mp && (choice.CommandId != 31 || actor.Mp >= attack.MpCost) && (!magicBlocked || (attack.Category & 2) == 0))
             {
@@ -650,7 +691,7 @@ public sealed partial class Ff9Battle
         }
     }
 
-    internal static IEnumerable<BattleChoice> LearnedSpells(PartyCatalog catalog, PartyMember member, bool trance, bool highCost, Func<int, bool>? swordSpell)
+    internal static IEnumerable<BattleChoice> LearnedSpells(PartyCatalog catalog, PartyMember member, bool trance, bool highCost, Func<int, bool>? swordSpell, bool menu = false)
     {
         int[] commands = catalog.Menus[member.MenuType];
         int[] current = trance ? catalog.TranceMenus[member.MenuType] : commands;
@@ -664,14 +705,18 @@ public sealed partial class Ff9Battle
 
             int[] standard = catalog.Commands[commands[i]].Abilities;
             int[] abilities = catalog.Commands[current[i]].Abilities;
-            for (int j = 0; j < Math.Min(standard.Length, abilities.Length); j++)
+            for (int j = 0; j < abilities.Length; j++)
             {
                 int ability = current[i] == 20 ? SummonVariant(member, abilities[j]) : abilities[j];
                 BattleAttack attack = catalog.Abilities[ability];
                 bool learned = !member.UsesAbilityPoints || (current[i] == 31 && attack.Program == 63
                     ? swordSpell?.Invoke(j) == true
-                    : member.Abilities.Contains(standard[j]));
-                if (learned && attack.Cursor is not (9 or 10 or 14 or 15) && attack.Program is >= 9 and <= 41 or 43 or 45 or 46 or >= 49 and <= 54 or 57 or 59 or 60 or 61 or 63 or >= 66 and <= 68 or >= 84 and <= 87 or 103 or 108 or 109)
+                    : j < standard.Length && member.Abilities.Contains(standard[j]));
+                if (menu && !learned)
+                {
+                    yield return new BattleChoice(BattleActionKind.Spell, current[i], -1, 0, 0);
+                }
+                else if (learned && (menu || attack.Cursor is not (9 or 10 or 14 or 15) && attack.Program is >= 9 and <= 41 or 43 or 45 or 46 or >= 49 and <= 54 or 57 or 59 or 60 or 61 or 63 or >= 66 and <= 68 or >= 84 and <= 87 or 103 or 108 or 109))
                 {
                     int cost = RecoveryMagic.Cost(attack, highCost);
                     yield return new BattleChoice(BattleActionKind.Spell, current[i], ability, member.HasSupport(SupportAbility.HalfMp) ? cost / 2 : cost, 0);

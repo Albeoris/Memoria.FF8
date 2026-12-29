@@ -44,6 +44,38 @@ internal sealed partial class Ff9Scene
         general.DrawPadded(batch, pause.Label.Sprite, new HudViewport(bounds).Area(pause.Label.Bounds));
     }
 
+    private void DrawBoosters(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused)
+    {
+        HudViewport view = new(bounds);
+        PartyConfiguration settings = session.Configuration;
+        int visible = 0;
+        float center = paused && session.Progress.MasterAbilities ? 2f : 1.5f;
+        Draw("icon_ff", "R1", FastForward);
+        Draw("icon_battle", "L1", settings.BattleAssistance);
+        Draw("icon_9999", "L2", settings.Attack9999);
+        Draw("icon_encounter", "R2", settings.NoRandomEncounters);
+        Draw("icon_masterskill", null, session.Progress.MasterAbilities);
+
+        void Draw(string sprite, string? binding, bool active)
+        {
+            if (!active && (!paused || binding == null))
+            {
+                return;
+            }
+            int height = Math.Max(1, (int)MathF.Round((paused ? 86 : 56) * view.Scale));
+            int width = IconSheet().WidthForHeight(sprite, height);
+            int x = paused ? bounds.Center.X + (int)MathF.Round((visible - center) * 208 * view.Scale) : bounds.Right - height * (visible + 1);
+            int y = paused ? bounds.Center.Y + height : bounds.Top + height / 2;
+            IconSheet().Draw(batch, sprite, new Rectangle(x - width / 2, y, width, height), tint: active ? Color.White : Color.White * 0.4f);
+            if (paused && binding != null)
+            {
+                HudBox label = new(new System.Numerics.Vector2((visible - center) * 208, -224), new System.Numerics.Vector2(204, 74));
+                DrawPartyMessage(view, session.Progress, keyboard, label, 36, $"[CENT][DBTN={binding}]");
+            }
+            visible++;
+        }
+    }
+
     private void DrawTimer(GameProgress progress, Rectangle bounds)
     {
         TimerHud timer = resources.Timer;

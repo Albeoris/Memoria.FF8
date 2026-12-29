@@ -5,7 +5,10 @@ namespace Memoria.FF9.Resources;
 public sealed record BattleMenuFrame(HudSprite Border, HudSprite Body, HudLabel[] Captions);
 public sealed record BattleMenuButton(HudLabel Label, HudSprite Highlight, HudSprite Border);
 public sealed record BattleCommandHud(BattleMenuFrame Commands, BattleMenuButton[] Buttons, BattleMenuFrame Targets, BattleMenuButton[] Enemies, BattleMenuButton[] Allies);
-public sealed record BattleChoiceHud(BattleMenuFrame Frame, HudSprite Header, HudSprite Up, HudSprite Down, HudLabel Name, HudLabel Cost, HudSprite Highlight, HudSprite Border, HudSprite? Icon, float RowHeight);
+public sealed record BattleChoiceHud(BattleMenuFrame Frame, HudSprite Header, HudSprite Up, HudSprite Down, HudLabel Name, HudLabel Cost, HudSprite Highlight, HudSprite Border, HudSprite? Icon, float RowHeight)
+{
+    public int VisibleRows => (int)(Frame.Body.Bounds.Size.Y / RowHeight);
+}
 
 public sealed partial class Ff9Resources
 {

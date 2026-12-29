@@ -18,6 +18,8 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
     public IReadOnlyList<string> CharacterNames { get; private init; } = [];
     public IReadOnlyList<string> Portraits { get; private init; } = [];
     public IReadOnlyList<int> PartyStatusIcons { get; private init; } = [];
+    public IReadOnlyDictionary<int, int> BattleDebuffIcons { get; private init; } = new Dictionary<int, int>();
+    public IReadOnlyDictionary<int, int> BattleBuffIcons { get; private init; } = new Dictionary<int, int>();
     public IReadOnlyDictionary<int, string> Icons { get; private init; } = new Dictionary<int, string>();
     public IReadOnlyDictionary<int, string> TutorialIcons { get; private init; } = new Dictionary<int, string>();
     public IReadOnlyDictionary<string, string> JoystickIcons { get; private init; } = new Dictionary<string, string>();
@@ -33,6 +35,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
         Initializer battle = new(pe, metadata, "FF9BattleDB");
         Initializer models = new(pe, metadata, "ModelFactory");
         Initializer interfaceData = new(pe, metadata, "FF9UIDataTool", "Assets.Sources.Scripts.UI.Common");
+        Initializer battleHud = new(pe, metadata, "BattleHUD");
         PartyTableReader party = new(pe);
         Dictionary<int, string> icons = interfaceData.Strings("IconSpriteName");
         party.Open("FF9UIDataTool", afterField: "activeBitmapNewIconList");
@@ -53,6 +56,8 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
             CharacterNames = party.CharacterNames(language),
             Portraits = party.Portraits(),
             PartyStatusIcons = statusIcons,
+            BattleDebuffIcons = battleHud.Numbers("BadIconDict"),
+            BattleBuffIcons = battleHud.Numbers("GoodIconDict"),
             Icons = icons,
             TutorialIcons = interfaceData.Strings("TutorialIconSpriteName"),
             JoystickIcons = interfaceData.Names("buttonSpriteNameJoystick"),

@@ -211,6 +211,24 @@ internal static partial class Ff9NativeSave
         return data;
     }
 
+    // Older session snapshots retain the use flags only in their original native record.
+    internal static HashSet<int> ViewedImportantItems(byte[]? data)
+    {
+        HashSet<int> viewed = [];
+        if (data != null)
+        {
+            CheckRecord(data);
+            for (int id = 0; id < 256; id++)
+            {
+                if ((data[RareItems + id / 4] & (2 << (id % 4 * 2))) != 0)
+                {
+                    viewed.Add(id);
+                }
+            }
+        }
+        return viewed;
+    }
+
     private static void ReadInventory(ReadOnlySpan<byte> data, GameProgress progress)
     {
         for (int i = 0; i < 256; i++)
@@ -261,10 +279,10 @@ internal static partial class Ff9NativeSave
             data[offset++] = (byte)count;
             data[offset++] = (byte)id;
         }
-        for (int i = 0; i < 64; i++)
+        data.Slice(RareItems, 64).Clear();
+        foreach (int id in progress.ViewedImportantItems)
         {
-            // The high bit of each pair records previous use independently of possession.
-            data[RareItems + i] &= 0xAA;
+            data[RareItems + id / 4] |= (byte)(2 << (id % 4 * 2));
         }
         foreach (int id in progress.ImportantItems)
         {

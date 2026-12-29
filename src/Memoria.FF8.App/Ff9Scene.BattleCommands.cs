@@ -96,6 +96,59 @@ internal sealed partial class Ff9Scene
         }
         HudLabel caption = hud.Commands.Captions[0];
         DrawHudLabel(viewport, caption, new Point2(0, caption.Bounds.Size.Y * (list ? 2 : 1)), hint, Color.LightBlue);
+        if (battle.HelpVisible && battle.BattleMessage == null)
+        {
+            string help = BattleHelp(battle);
+            if (help.Length > 0)
+            {
+                DrawPanel(help, bounds, bounds.Top + gap, gap, caption.FontSize * viewport.Scale, Color.White, atTop: true, dialog: true);
+            }
+        }
+    }
+
+    private string BattleHelp(Ff9Battle battle)
+    {
+        if (battle.SelectingCommand)
+        {
+            return FieldMessages.PlainText(resources.CommandHelp[battle.SelectedCommand]);
+        }
+        if (battle.ChoosingTarget)
+        {
+            string key = battle.TargetCursor switch
+            {
+                1 => "BattleTargetHelpIndividualPC",
+                2 => "BattleTargetHelpIndividualNPC",
+                3 => battle.GroupSelected ? "BattleTargetHelpMultiM" : "BattleTargetHelpMultiS",
+                4 => battle.GroupSelected ? "BattleTargetHelpMultiPCM" : "BattleTargetHelpMultiPCS",
+                5 => battle.GroupSelected ? "BattleTargetHelpMultiNPCM" : "BattleTargetHelpMultiNPCS",
+                6 => "BattleTargetHelpAll",
+                7 => "BattleTargetHelpAllPC",
+                8 => "BattleTargetHelpAllNPC",
+                9 => "BattleTargetHelpRand",
+                10 => "BattleTargetHelpRandPC",
+                11 => "BattleTargetHelpRandNPC",
+                12 => "BattleTargetHelpWhole",
+                13 => "BattleTargetHelpSelf",
+                _ => "BattleTargetHelpIndividual"
+            };
+            string line = FieldMessages.PlainText(resources.InterfaceText[key]);
+            if (battle.TargetCursor is >= 6 and <= 12 || battle.GroupSelected || battle.SelectedTarget < 0)
+            {
+                return line;
+            }
+            BattleUnit target = battle.Units.First(unit => unit.Slot == battle.SelectedTarget);
+            return $"{line}\n{TargetName(battle, target)}";
+        }
+        if (battle.SelectedGuestCommand is { } guest)
+        {
+            return guest.UnavailableReason ?? guest.DisplayName;
+        }
+        int index = battle.SelectedAbility;
+        if (index < 0)
+        {
+            return string.Empty;
+        }
+        return FieldMessages.PlainText(battle.SelectedAction is BattleActionKind.Item or BattleActionKind.Throw ? resources.BattleItemHelp[index] : resources.AbilityHelp[index]);
     }
 
     private string CommandName(Ff9Battle battle, int id)
@@ -116,8 +169,8 @@ internal sealed partial class Ff9Scene
         HudBox body = Column(frame.Body.Bounds);
         windows.DrawTiled(batch, frame.Body.Sprite, viewport.Area(body), viewport.Scale);
         windows.DrawSliced(batch, frame.Border.Sprite, viewport.Area(Column(frame.Border.Bounds)), viewport.Scale);
-        string title = $"← {CommandName(battle, 7)}    {resources.InterfaceText["CommandCaption"]}    {CommandName(battle, 4)} →";
-        DrawHudLabel(viewport, frame.Captions[0], default, title, Color.White);
+        string title = $"← {CommandName(battle, 7)}    {resources.InterfaceText[battle.TranceMenu ? "TranceCaption" : "CommandCaption"]}    {CommandName(battle, 4)} →";
+        DrawHudLabel(viewport, frame.Captions[0], default, title, battle.TranceMenu ? Color.LightPink : Color.White);
 
         Span<int> rows = stackalloc int[Ff9Battle.CommandRowCount];
         int count = 0;
@@ -134,7 +187,7 @@ internal sealed partial class Ff9Scene
         {
             bool selected = battle.SelectedCommandRow == rows[row];
             int id = selected ? battle.SelectedCommand : rows[row];
-            bool enabled = battle.Choices.Count == 0 || battle.Choices.Any(choice => choice.CommandId == id);
+            bool enabled = battle.CommandEnabled(id) && (battle.Choices.Count == 0 || battle.Choices.Any(choice => choice.CommandId == id));
             Point2 position = new(center, body.Center.Y + body.Size.Y / 2 - (row + 0.5f) * height);
             Rectangle area = viewport.Area(new HudBox(position, new Point2(width, height)));
             if (selected)
@@ -176,24 +229,28 @@ internal sealed partial class Ff9Scene
             {
                 continue;
             }
-            BattleMenuButton button;
-            string name;
-            if (unit.Member is PartyMember member)
+            BattleMenuButton button = unit.Member != null ? hud.Allies[ally++] : hud.Enemies[enemy++];
+            bool selected = (mask & unit.Mask) != 0;
+            Color? color = !battle.IsSelectable(unit) ? Color.Gray : selected ? Color.White : null;
+            if (unit.IsPlayer && unit.Hp * 6 <= unit.MaxHp)
             {
-                button = hud.Allies[ally++];
-                name = battle.CharacterName(member);
+                color = unit.Alive ? Color.Yellow : Color.IndianRed;
             }
-            else
-            {
-                button = hud.Enemies[enemy++];
-                int index = battle.Resources.Scene.Patterns[battle.PatternIndex].Spawns[unit.Slot - 4].MonsterIndex;
-                name = FieldMessages.PlainText(battle.Resources.Messages[index]);
-            }
-            DrawMenuButton(viewport, button, name, battle.IsSelectable(unit), (mask & unit.Mask) != 0);
+            DrawMenuButton(viewport, button, TargetName(battle, unit), color, selected);
         }
     }
 
-    private void DrawMenuButton(HudViewport viewport, BattleMenuButton button, string name, bool enabled, bool selected)
+    private static string TargetName(Ff9Battle battle, BattleUnit unit)
+    {
+        if (unit.Member is PartyMember member)
+        {
+            return battle.CharacterName(member);
+        }
+        int index = battle.Resources.Scene.Patterns[battle.PatternIndex].Spawns[unit.Slot - 4].MonsterIndex;
+        return FieldMessages.PlainText(battle.Resources.Messages[index]);
+    }
+
+    private void DrawMenuButton(HudViewport viewport, BattleMenuButton button, string name, Color? color, bool selected)
     {
         Rectangle area = viewport.Area(button.Highlight.Bounds);
         if (selected)
@@ -201,7 +258,7 @@ internal sealed partial class Ff9Scene
             windows.Draw(batch, button.Highlight.Sprite, area);
         }
         windows.DrawSliced(batch, button.Border.Sprite, viewport.Area(button.Border.Bounds), viewport.Scale);
-        DrawHudLabel(viewport, button.Label, default, name, !enabled ? Color.Gray : selected ? Color.White : null);
+        DrawHudLabel(viewport, button.Label, default, name, color);
         if (selected)
         {
             DrawBattleHand(area);
@@ -235,8 +292,8 @@ internal sealed partial class Ff9Scene
         }
 
         HudBox body = list.Frame.Body.Bounds;
-        int rows = (int)(body.Size.Y / list.RowHeight);
-        int start = Math.Clamp(selected - rows / 2, first, Math.Max(first, last - rows + 1));
+        int rows = list.VisibleRows;
+        int start = Math.Clamp(first + battle.ListStart, Math.Max(first, selected - rows + 1), Math.Min(selected, Math.Max(first, last - rows + 1)));
         for (int i = start; i <= last && i < start + rows; i++)
         {
             Point2 origin = body.Center + new Point2(0, body.Size.Y / 2 - (i - start + 0.5f) * list.RowHeight);
@@ -247,15 +304,23 @@ internal sealed partial class Ff9Scene
                 windows.Draw(batch, list.Highlight.Sprite, area);
             }
             windows.DrawSliced(batch, list.Border.Sprite, viewport.Area(list.Border.Bounds, origin), viewport.Scale);
+            if (choice.Ability < 0)
+            {
+                if (selected == i)
+                {
+                    DrawBattleHand(area);
+                }
+                continue;
+            }
             if (list.Icon is HudSprite icon)
             {
                 DrawItemIcon(choice.Ability, viewport.Area(icon.Bounds, origin));
             }
 
-            Color? color = selected == i ? Color.White : null;
+            Color? color = !battle.ChoiceAvailable(choice) ? Color.Gray : selected == i ? Color.White : null;
             DrawHudLabel(viewport, list.Name, origin, choice.Guest?.DisplayName ?? ActionName(progress, choice.Kind, choice.Ability), color);
             int cost = items ? battle.AvailableItemCount(choice.Ability) : choice.Guest?.Stock != null && choice.Cost == 0 ? choice.Guest.Stock() : choice.Cost;
-            string label = choice.Guest?.CompletionHpCost != null ? $"{cost} HP" : cost.ToString(CultureInfo.InvariantCulture);
+            string label = choice.Guest?.CompletionHpCost != null ? $"{cost} HP" : !items && choice.Guest == null && cost == 0 ? string.Empty : cost.ToString(CultureInfo.InvariantCulture);
             DrawHudLabel(viewport, list.Cost, origin, label, color);
             if (selected == i)
             {
@@ -273,7 +338,7 @@ internal sealed partial class Ff9Scene
         }
         HudLabel title = resources.BattleCommands.Commands.Captions[0];
         string commandName = FieldMessages.PlainText(resources.CommandNames[command]);
-        string page = battle.SecondCast ? "2/2" : $"{selected - first + 1}/{last - first + 1}";
+        string page = Ff9Battle.DoubleCast(command) ? battle.SecondCast ? "2/2" : "1/2" : $"{selected - first + 1}/{last - first + 1}";
         DrawHudLabel(viewport, title, new Point2(0, title.Bounds.Size.Y), $"↑  {commandName}  ↓   {page}", Color.White);
     }
 }

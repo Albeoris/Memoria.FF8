@@ -24,19 +24,19 @@ internal sealed partial class Ff9Scene
         string cancel = keyboard.BindingHint(ControlAction.Cancel);
         if (battleEntry != null)
         {
-            DrawStatus(session, bounds, paused, false, margin, size);
+            DrawStatus(session, keyboard, bounds, paused, false, margin, size);
             return;
         }
         if (session.GameOver && !ShowingResult)
         {
             DrawGameOver(bounds);
-            DrawStatus(session, bounds, paused, false, margin, size);
+            DrawStatus(session, keyboard, bounds, paused, false, margin, size);
             return;
         }
         int bottom = bounds.Bottom - margin;
         if (result != null)
         {
-            DrawResult(result, keyboard, bounds, margin, size);
+            DrawResult(result, session.Progress, keyboard, bounds);
         }
         else if (session.GameCompleted && Blackjack.Table is { } table)
         {
@@ -57,7 +57,7 @@ internal sealed partial class Ff9Scene
         else if (session.State.Selection is { } selection)
         {
             DrawBackdrop(bounds, "Party Setting Container");
-            DrawSelection(selection, session.Progress, bounds, size, margin, confirm, cancel);
+            DrawSelection(selection, session.Progress, bounds, keyboard);
         }
         else if (session.State.Naming.HasValue && namingMenu?.IsOpen == true)
         {
@@ -66,7 +66,7 @@ internal sealed partial class Ff9Scene
         else if (session.State.Shop is { } shop)
         {
             DrawBackdrop(bounds, "Shop Container");
-            DrawShop(shop, session.Progress, bounds, confirm, cancel);
+            DrawShop(shop, session.Progress, keyboard, bounds, confirm, cancel);
         }
         else if (session.State.Menu is { } menu)
         {
@@ -105,24 +105,31 @@ internal sealed partial class Ff9Scene
         {
             DrawPanel($"Movie unavailable. {movieError}", bounds, bottom, margin, size, Accent);
         }
-        DrawStatus(session, bounds, paused, automatic, margin, size);
+        DrawStatus(session, keyboard, bounds, paused, automatic, margin, size);
         if (session.CanSkipMovie && MovieSkip.Gesture.Visible)
         {
             MovieSkipHint.Draw(MenuCanvas, new UiRect(bounds.X, bounds.Y, bounds.Width, bounds.Height), SceneKind.Movie, MovieSkip.Gesture, keyboard.BindingPrompt(ControlAction.Cancel), preferences.UiFontFamily, (key, original) => SystemTextCatalog.TranslateCatalogKey(null, key, original, resources.Language));
         }
     }
 
-    private void DrawStatus(Ff9Session session, Rectangle bounds, bool paused, bool automatic, int margin, float size)
+    private void DrawStatus(Ff9Session session, KeyboardInput keyboard, Rectangle bounds, bool paused, bool automatic, int margin, float size)
     {
         if (paused)
         {
             DrawPause(bounds);
+        }
+        if (!session.GameOver && !session.GameCompleted && !session.State.PreEnding && session.State.Ending == null && session.State.Movie == null && (paused || session.Battle?.HudHidden != true))
+        {
+            DrawBoosters(session, keyboard, bounds, paused);
+        }
+        if (paused)
+        {
             return;
         }
         string? status = notice;
-        if (automatic && session.Battle != null && !combat.Opening && status == null)
+        if (session.Battle is { HudHidden: false } battle && (automatic || battle.AutoAttack) && !combat.Opening && status == null)
         {
-            DrawAutoIndicator(bounds, session.Battle);
+            DrawAutoIndicator(bounds, battle);
         }
         if (!string.IsNullOrEmpty(status))
         {
@@ -167,7 +174,10 @@ internal sealed partial class Ff9Scene
         int gap = margin;
         DrawCountdown(bounds, size);
         DrawImpacts(battle, bounds);
-        DrawPartyHud(battle, bounds);
+        if (!battle.HudHidden)
+        {
+            DrawPartyHud(battle, bounds);
+        }
         if ((battle.Interaction ?? battle.ActiveSeries) is { } interaction)
         {
             DrawBattleInteraction(interaction, keyboard, bounds);
@@ -179,7 +189,7 @@ internal sealed partial class Ff9Scene
             IReadOnlyList<MessagePart> parts = session.Progress.MessageParts(resources, session.Field, message, battle.MessageValues, code => ButtonLabel(keyboard, code));
             DrawBattleMessage(bounds, parts, battle.Message == null && battle.BattleTitle, message.Contains('\n'), battle.Dialog, battle.VisibleCharacters);
         }
-        if (battle.Message == null && battle.ReadySlot.HasValue)
+        if (!battle.AutoAttack && !battle.HudHidden && battle.Message == null && battle.ReadySlot.HasValue)
         {
             DrawBattleCommands(battle, session.Progress, keyboard, bounds, gap, confirm, cancel);
         }

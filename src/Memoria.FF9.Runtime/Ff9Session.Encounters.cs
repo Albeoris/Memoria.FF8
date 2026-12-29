@@ -28,14 +28,14 @@ public sealed class FieldEncounterState
 
     // Only motion under player control builds danger. Scripted walks, idle
     // input against a wall and suspended field ticks cannot consume a roll.
-    public bool Advance(float distance, GameplayRandom random)
+    public bool Advance(float distance, GameplayRandom random, bool noEncounters = false)
     {
         if (Rate == 0 || distance <= 0)
         {
             return false;
         }
         Distance += distance;
-        if (Distance <= 960)
+        if (noEncounters || Distance <= 960)
         {
             return false;
         }
@@ -58,7 +58,7 @@ public sealed partial class Ff9Session
     private void CheckFieldEncounter(float distance)
     {
         FieldEncounterState encounters = State.Encounters;
-        if (!State.UserControl || !encounters.Advance(distance, Progress.Random))
+        if (!State.UserControl || !encounters.Advance(distance, Progress.Random, Configuration.NoRandomEncounters))
         {
             return;
         }
@@ -91,5 +91,6 @@ public sealed partial class Ff9Session
             Configuration = Configuration,
             RandomEncounter = random
         };
+        SetBattleAssistance(Configuration.BattleAssistance);
     }
 }

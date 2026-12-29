@@ -427,6 +427,10 @@ public sealed partial class Ff9Session
                 FieldActor target = opcode == 0xbd ? Actor(args.ObjectId()) : owner;
                 int clip = args.UInt16();
                 StartScriptAnimation(target, clip);
+                if (opcode == 0x40)
+                {
+                    CheckPreEndingAnimation(actor.Id, clip);
+                }
                 break;
             }
             case 0x41:
@@ -639,7 +643,7 @@ public sealed partial class Ff9Session
                 }
                 if (menu == 2)
                 {
-                    State.Shop = new ShopMenu { Shop = index };
+                    State.Shop = ShopMenu.Open(index, resources.Party);
                     State.Shop.Validate(resources.Party, Progress);
                     return EventResult.Stop;
                 }

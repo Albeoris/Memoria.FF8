@@ -8,44 +8,163 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
-    private void DrawShop(ShopMenu menu, GameProgress progress, Rectangle bounds, string confirm, string cancel)
+    private void DrawShop(ShopMenu menu, GameProgress progress, KeyboardInput keyboard, Rectangle bounds, string confirm, string cancel)
     {
         HudViewport view = new(bounds);
+        PartyWidget root = resources.PartyHud("Shop Container");
         ShopHud hud = resources.ShopHud;
         ShopOffer[] offers = menu.Offers(resources.Party, progress);
         bool synthesis = menu.Synthesis(resources.Party);
         bool choosing = menu.Quantity > 0;
+        int cursor = menu.ChoosingMode ? -1 : menu.Cursor;
         IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
-        string title = labels[synthesis ? "SynthesisShop" : menu.Selling ? "Sell" : "Buy"];
+        string title = labels[synthesis ? "SynthesisShop" : resources.Party.Shops[menu.Shop].All(id => (resources.Party.Items[id].Type & 0xF0) != 0) ? "WeaponShop" : "ItemShop"];
         string prompt = choosing
             ? synthesis ? "MixQtyHelp" : menu.Selling ? "SellQtyHelp" : "BuyQtyHelp"
             : synthesis ? "SynthHelp" : menu.Selling ? "SellHelp" : "BuyHelp";
         DrawShopPanel(view, hud.Title);
-        DrawHudLabel(view, hud.Mode, default, synthesis || choosing ? title : $"←   {title}   →", Accent);
+        DrawHudLabel(view, hud.Mode, default, title, Accent);
         DrawShopPanel(view, hud.Help);
         DrawHudLabel(view, hud.Prompt, default, labels[prompt], Color.White);
 
-        // Left and right switch modes, so the inventory and recipes use the same vertical cursor as purchases.
-        DrawShopList(view, hud.List, menu.Cursor, offers, progress);
-        DrawShopPanel(view, hud.Info);
-        DrawShopValue(view, hud.Funds, $"{progress.Gil:N0} G");
-        string actions = $"{cancel}  {labels["Cancel"]}";
-        if (offers.Length > 0)
+        if (menu.Selling)
         {
-            ShopOffer selected = offers[menu.Cursor];
-            DrawShopDetails(view, hud, selected, progress);
-            if (choosing)
+            DrawPartyCells(view, root["Sell Shop Container"]["Sell Item List"], offers.Length, cursor, !choosing, (cell, index, offset) =>
             {
-                DrawShopDialog(view, hud.Dialog, selected, menu.Quantity, confirm, cancel);
-                actions = $"{labels["Quantity"]}    ← −1    → +1      ↓ −10    ↑ +10";
-            }
-            else if (selected.Limit(progress) > 0)
+                PartyWidget content = cell["Content"];
+                int id = offers[index].Item;
+                int count = progress.ItemCount(id);
+                Color color = count == 0 ? Color.Gray : Color.White;
+                DrawItemIcon(id, view.Area(content["Icon"].Sprite.Bounds, offset));
+                DrawPartyLabel(view, content["Name"], ItemName(id), color, offset);
+                DrawPartyLabel(view, content["Amount"], count.ToString(), color, offset);
+            });
+        }
+        else if (menu.DisplaysEquipment(resources.Party))
+        {
+            DrawEquipmentShop(view, root["Weapon/Systhesis Shop Container"], offers, cursor, progress, choosing);
+        }
+        else
+        {
+            DrawShopList(view, hud.List, cursor, offers, progress);
+            DrawShopPanel(view, hud.Info);
+            DrawShopValue(view, hud.Funds, $"{progress.Gil:N0} G");
+            if ((uint)cursor < offers.Length)
             {
-                actions = $"{confirm}  {labels["QuantityCaption"]}        {actions}";
+                DrawShopDetails(view, hud, offers[cursor], progress);
             }
         }
         DrawShopPanel(view, hud.Controls);
-        DrawHudLabel(view, hud.Mode with { Bounds = hud.Controls.Body.Bounds }, default, actions, Accent);
+        PartyWidget controls = root["Control Panel"][synthesis ? "Synthesis Control Panel" : "Non Synthesis Control Panel"];
+        if (choosing)
+        {
+            DrawShopDialog(view, hud.Dialog, offers[cursor], menu.Quantity, confirm, cancel);
+            if (menu.Selling)
+            {
+                PartyWidget info = root["Confirm Dialog Panel"]["Info Dialog"];
+                DrawPartyFrame(view, info["Frame Background"]);
+                DrawShopInventory(view, info, progress, offers[cursor]);
+            }
+            DrawHudLabel(view, hud.Mode with { Bounds = hud.Controls.Body.Bounds }, default, $"{labels["Quantity"]}    ← −1    → +1      ↓ −10    ↑ +10", Accent);
+            return;
+        }
+
+        if (!synthesis)
+        {
+            foreach (string name in new[] { "Buy Button", "Sell Button" })
+            {
+                PartyWidget button = controls[name];
+                DrawPartyBorder(view, button["Thin Background"]["Border"]);
+                if (menu.Selling == (name == "Sell Button"))
+                {
+                    DrawPartyHighlight(view, button, menu.ChoosingMode);
+                }
+                DrawPartyLabel(view, button["Label"]);
+            }
+        }
+        HudLabel help = controls["Help Descption"].Label;
+        DrawPartyMessage(view, progress, keyboard, controls["Back Button"]["Highlight"].Sprite.Bounds, help.FontSize, $"[CENT][DBTN=CROSS]  {labels["Cancel"]}");
+        DrawPartyMessage(view, progress, keyboard, help.Bounds, help.FontSize, help.Caption!);
+        if (menu.HelpVisible)
+        {
+            string message = (uint)cursor < offers.Length ? resources.ItemHelp[offers[cursor].Item] : labels[menu.Selling ? "SellShopHelp" : "BuyShopHelp"];
+            DrawPartyHelp(view, progress, keyboard, message, Point2.Zero, 1050);
+        }
+    }
+
+    private void DrawEquipmentShop(HudViewport view, PartyWidget shop, ShopOffer[] offers, int cursor, GameProgress progress, bool choosing)
+    {
+        DrawPartyCells(view, shop["Shop Item List"], offers.Length, cursor, !choosing, (cell, index, offset) =>
+        {
+            ShopOffer offer = offers[index];
+            Color color = offer.Limit(progress) == 0 ? Color.Gray : Color.White;
+            DrawItemIcon(offer.Item, view.Area(cell["Icon"].Sprite.Bounds, offset));
+            DrawPartyLabel(view, cell["Name"], ItemName(offer.Item), color, offset);
+            DrawPartyLabel(view, cell["Price"], $"{offer.Price:N0}", color, offset);
+        });
+        PartyWidget info = shop["Info Panel"];
+        PartyWidget stats = shop["Stat Change Panel"];
+        DrawPartyFrame(view, info["Caption Background"]);
+        DrawPartyFrame(view, stats["Caption Background"], false);
+        if ((uint)cursor >= offers.Length)
+        {
+            DrawShopNumber(view, info["Gil Panel"], $"{progress.Gil:N0} G");
+            return;
+        }
+        ShopOffer selected = offers[cursor];
+        DrawShopInventory(view, info, progress, selected);
+        if (selected.Ingredients.Length != 0)
+        {
+            PartyWidget synthesis = info["Synthesis Info Panel"];
+            DrawPartyBorder(view, synthesis["Spliter"]);
+            DrawPartyLabel(view, synthesis["Required Item Panel"]["Label"]);
+            int index = 0;
+            foreach (PartyWidget row in synthesis.Children.Where(child => child.Name == "Item Panel").Take(selected.Ingredients.Length))
+            {
+                int ingredient = selected.Ingredients[index++];
+                int required = selected.Ingredients.Count(id => id == ingredient);
+                DrawItemIcon(ingredient, view.Area(row["Icon"].Sprite.Bounds));
+                DrawPartyLabel(view, row["Name"], ItemName(ingredient), progress.ItemCount(ingredient) >= required ? Color.White : Color.Gray);
+            }
+        }
+        int slot = selected.EquipmentSlot(resources.Party);
+        if (slot < 0)
+        {
+            return;
+        }
+        DrawPartyLabel(view, stats["Caption Background"]["Panel"]["Caption"], resources.InterfaceText[slot == 0 ? "AttackCaption" : "DefenseCaption"]);
+        foreach ((PartyMember member, PartyWidget cell) in progress.Party.Members.Where(member => member.Available).Zip(stats["Content"].Children))
+        {
+            var change = selected.Compare(resources.Party, member);
+            DrawPartyAvatar(member, view.Area(cell["Avatar"].Sprite.Bounds), change.HasValue ? 1f : 0.4f);
+            if (change is not { } values)
+            {
+                continue;
+            }
+            if (values.Before != values.After)
+            {
+                general.Draw(batch, values.After > values.Before ? "shop_icon_parameter_up" : "shop_icon_parameter_down", view.Area(cell["Changed Icon"].Sprite.Bounds));
+            }
+            IconSheet().Draw(batch, $"shop_icon_part_{slot}", view.Area(cell["Stat Type"].Sprite.Bounds));
+            DrawPartyLabel(view, cell["Stat"], slot == 4 ? "???" : values.After.ToString());
+        }
+    }
+
+    private void DrawShopInventory(HudViewport view, PartyWidget info, GameProgress progress, ShopOffer offer)
+    {
+        DrawShopNumber(view, info["Gil Panel"], $"{progress.Gil:N0} G");
+        DrawShopNumber(view, info["Item in Stock Panel"], progress.ItemCount(offer.Item).ToString());
+        if (offer.EquipmentSlot(resources.Party) >= 0)
+        {
+            int equipped = progress.Party.Members.Where(member => member.Available).Sum(member => member.Equipment.Count(id => id == offer.Item));
+            DrawShopNumber(view, info["Equipped Panel"], equipped.ToString());
+        }
+    }
+
+    private void DrawShopNumber(HudViewport view, PartyWidget row, string value)
+    {
+        DrawPartyLabel(view, row["Label"]);
+        DrawPartyLabel(view, row["Value"], value, Color.White);
     }
 
     private void DrawShopPanel(HudViewport view, ShopPanel panel)
@@ -111,11 +230,6 @@ internal sealed partial class Ff9Scene
         }
 
         string details = FieldMessages.PlainText(resources.ItemHelp[offer.Item]);
-        if (offer.Ingredients.Length > 0)
-        {
-            string ingredients = string.Join("\n", offer.Ingredients.GroupBy(id => id).Select(group => $"{ItemName(group.Key)}   {progress.ItemCount(group.Key)}/{group.Count()}"));
-            details = $"{resources.InterfaceText["ItemRequired"]}\n{ingredients}\n\n{details}";
-        }
         Rectangle body = view.Area(hud.Info.Body.Bounds);
         Rectangle label = view.Area(hud.Equipped.Label.Bounds);
         int padding = label.Left - body.Left;

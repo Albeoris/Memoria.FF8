@@ -8,6 +8,7 @@ public sealed partial class Ff9Resources
     private UnityAssetSet? uiFiles;
     private string[]? itemNames;
     private string[]? itemHelp;
+    private string[]? battleItemHelp;
     private string[]? importantItems;
     private string[]? cards;
     private string[]? cardLevelNames;
@@ -16,10 +17,12 @@ public sealed partial class Ff9Resources
     private string[]? support;
     private string[]? supportHelp;
     private string[]? commands;
+    private string[]? commandHelp;
     private readonly Dictionary<string, (UnityArchive File, UnityObject Component)> atlases = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> ItemNames => itemNames ??= ReadMenuText("item/itm_name");
     public IReadOnlyList<string> ItemHelp => itemHelp ??= ReadMenuText("item/itm_help");
+    public IReadOnlyList<string> BattleItemHelp => battleItemHelp ??= ReadMenuText("item/itm_btl");
     public IReadOnlyList<string> ImportantItemNames => importantItems ??= ReadMenuText("keyitem/imp_name");
     public IReadOnlyList<string> CardNames => cards ??= ReadMenuText("etc/minista");
     public IReadOnlyList<string> CardLevelNames => cardLevelNames ??= ReadMenuText("etc/card");
@@ -28,6 +31,7 @@ public sealed partial class Ff9Resources
     public IReadOnlyList<string> SupportNames => support ??= ReadMenuText("ability/sa_name");
     public IReadOnlyList<string> SupportHelp => supportHelp ??= ReadMenuText("ability/sa_help");
     public IReadOnlyList<string> CommandNames => commands ??= ReadMenuText("command/com_name");
+    public IReadOnlyList<string> CommandHelp => commandHelp ??= ReadMenuText("command/com_help");
 
     private string[] ReadMenuText(string bank)
     {

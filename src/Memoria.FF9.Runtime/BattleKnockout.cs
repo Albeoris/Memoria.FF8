@@ -95,6 +95,7 @@ public sealed partial class Ff9Battle
                 unit.Status &= ~(uint)BattleCondition.AutoLife;
                 unit.Hp = 1;
                 unit.UpdateHealth();
+                RestoreAssistedPartyVitals();
             }
             if (unit.Alive && track?.Down == true)
             {

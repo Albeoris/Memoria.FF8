@@ -61,12 +61,7 @@ internal static partial class Ff9AutoPlayRoute
                     return Ff9Session.CancelButton;
                 }
 
-                int destination = selection.Picked.HasValue ? target : source;
-                if (selection.Cursor / PartySelection.PartySize != destination / PartySelection.PartySize)
-                {
-                    return 0x20;
-                }
-                return selection.Cursor == destination ? Ff9Session.ConfirmButton : 0x40;
+                return selection.ButtonTo(selection.Picked.HasValue ? target : source);
             }
         }
         return selection.NextButton(session.Progress.Party);
@@ -497,6 +492,10 @@ internal static partial class Ff9AutoPlayRoute
 
     private static int CureInput(Ff9Session session, bool revive = false)
     {
+        if (session.FieldMagicSealed)
+        {
+            return 0;
+        }
         PartyMember[] members = PartyMenu.Members(session.Progress);
         int ability = revive ? 5 : 1;
         BattleAttack spell = session.Catalog.Abilities[ability];
@@ -728,9 +727,9 @@ internal static partial class Ff9AutoPlayRoute
                     {
                         if (menu.Page == PartyPage.Character)
                         {
-                            return Press(menu.Character == index ? Ff9Session.ConfirmButton : 0x40);
+                            return Press(session.Progress.Party.Slots[menu.SelectedSlot(session.Progress)] == member.Slot ? Ff9Session.ConfirmButton : 0x40);
                         }
-                        if (menu.Page == PartyPage.Order && menu.Character == index)
+                        if (menu.Page == PartyPage.Order && session.Progress.Party.Slots[menu.SelectedSlot(session.Progress)] == member.Slot)
                         {
                             return Press(session.Progress.Party.Slots[menu.Target] == member.Slot ? Ff9Session.ConfirmButton : 0x40);
                         }

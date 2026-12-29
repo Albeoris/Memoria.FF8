@@ -243,7 +243,7 @@ public sealed partial class Ff9Session
     {
         WorldState state = Progress.World!;
         state.EncounterDistance += distance;
-        if (state.EncounterDistance <= 960 || !State.UserControl || WorldPosition is not WorldLocation location)
+        if (Configuration.NoRandomEncounters || state.EncounterDistance <= 960 || !State.UserControl || WorldPosition is not WorldLocation location)
         {
             return;
         }
@@ -415,6 +415,10 @@ public sealed partial class Ff9Session
                 return WorldPosition is WorldLocation position ? (int)world.DistanceToEva(position.Position) : 0;
             case 205:
             {
+                if (Configuration.NoRandomEncounters)
+                {
+                    return 0;
+                }
                 int roll = Progress.Random.Byte() << 8 | Progress.Random.Byte();
                 int rate = (ushort)parameters.GetValueOrDefault(26);
                 return State.Frame > 400 && worldEncounterEnabled && WorldPosition?.Terrain.Topography is >= 36 and <= 38 && roll % (rate + 1) == 1 ? 1 : 0;

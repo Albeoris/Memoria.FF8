@@ -8,9 +8,10 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class Ff9Battle
 {
     // A null amount means no HP calculation. The symbol distinguishes immunity from a miss.
-    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, out BattleImpactSymbol symbols, out bool directHp)
+    private int? ApplyAbility(BattleUnit actor, BattleUnit target, BattleAttack ability, out int? mpDamage, out BattleImpactSymbol symbols, out bool directHp, out bool damageAtZero)
     {
         directHp = ability.Program is 22 or 25 or 27 or 93;
+        damageAtZero = ability.Program is 26 or 28 or 29 or 32 or 38 or 39 or 67 or 68 or 104;
         mpDamage = null;
         symbols = BattleImpactSymbol.None;
         switch (ability.Program)
@@ -23,6 +24,7 @@ public sealed partial class Ff9Battle
             case 21:
             case 23:
             case 85:
+                damageAtZero = ability.Program == 16 && !IsUndead(target);
                 return MagicDamage(actor, target, ability, ref symbols, ref mpDamage);
             case 11:
             case 14:
@@ -69,6 +71,7 @@ public sealed partial class Ff9Battle
                 }
                 int baseHp = ability.Program == 17 ? target.MaxHp : target.Hp;
                 int amount = Math.Min(HitPointLimit(absorbed), (fraction with { Numerator = Math.Min(fraction.Denominator, numerator) }).Of(baseHp));
+                damageAtZero = !absorbed;
                 return absorbed ? -amount : amount;
             }
             case 19:
@@ -510,7 +513,7 @@ public sealed partial class Ff9Battle
             {
                 mana = -mana;
             }
-            actor.Mp = Math.Clamp(actor.Mp + mana, 0, actor.MaxMp);
+            ApplyMpDamage(actor, -mana);
             actor.ShowImpact(Frame, 0, false, 0, -mana);
             mpDamage = mana;
             return 0;
@@ -521,7 +524,7 @@ public sealed partial class Ff9Battle
             // Unlike Osmose, Drain applies the rolled amount independently
             // to both HP pools even when the target has less HP remaining.
             int change = recovery ? -amount : amount;
-            actor.Hp = Math.Clamp(actor.Hp + change, 0, actor.MaxHp);
+            ApplyHpDamage(actor, -change);
             actor.UpdateHealth();
             actor.ShowImpact(Frame, -change, false, 0);
         }

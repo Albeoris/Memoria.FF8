@@ -20,6 +20,7 @@ public static class PartyTests
             TestGearCommands(resources);
             TestSavedSelections(resources);
             TestFieldMagic(resources);
+            PartyListTests.Run(resources);
             TestSupport(resources);
             TestSupportEquipment(resources);
             TestMessages(resources);
@@ -55,7 +56,8 @@ public static class PartyTests
         PartyMenu menu = game.State.Menu!;
         Require(menu.Page == PartyPage.Magic && menu.Character == 1, "caster selection in a sparse party");
         Require(menu.ChoicesFor(resources.Party, game.Progress, caster).SequenceEqual([1, 2, 3, 5, 6, 8, 9, 10]), "field-enabled abilities");
-        Require(menu.Choices(resources.Party, game.Progress).SequenceEqual([1, 2, 3, 5, 6, 8, 9, 10, 11]), "inactive abilities follow the saved field selection range");
+        int[] cells = menu.Choices(resources.Party, game.Progress);
+        Require(cells.Take(8).All(id => id == -1) && menu.Cursor == 8 && cells[8] == 1 && cells[15] == 11 && cells.Contains(6) && cells.Contains(10), "the menu keeps unknown action cells and selects the first castable spell");
         caster.Status = 8;
         Press(Ff9Session.ConfirmButton);
         Require(menu.Page == PartyPage.Magic, "silence prevents casting");
@@ -260,13 +262,12 @@ public static class PartyTests
         Require(game.State.Frame == frame && game.Progress.ItemCount(17) == 1, "equipment keeps scripts suspended");
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
-        Press(Ff9Session.CancelButton);
+        Require(game.State.Menu is { Page: PartyPage.Main, Action: PartyAction.Equipment }, "equipment returns to its main command");
         Press(0x10);
         Press(0x10);
         game.Progress.AddItem(236, 2);
         Press(Ff9Session.ConfirmButton);
-        Require(game.State.Menu is { Page: PartyPage.ItemCommands, Subcommand: 0 }, "inventory opens its command strip");
-        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Menu is { Page: PartyPage.Inventory, Subcommand: 0 }, "a nonempty inventory opens directly in Use");
         int potion = Array.IndexOf(game.State.Menu!.Choices(resources.Party, game.Progress), 236);
         for (int i = 0; i < potion; i++)
         {
@@ -307,6 +308,7 @@ public static class PartyTests
         game.Progress.AddItem(237, 2);
         game.Progress.RemoveItem(240, 1);
         Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.CancelButton);
         Press(0x20);
         Press(Ff9Session.ConfirmButton);
         Require(game.State.Menu.Page == PartyPage.Arrange, "Arrange opens the Auto and Manual dialog");
@@ -325,7 +327,7 @@ public static class PartyTests
         Press(Ff9Session.ConfirmButton);
         Press(0x80);
         Press(Ff9Session.CancelButton);
-        Require(game.State.Menu!.Cursor == 2 && game.State.Menu.Choices(resources.Party, game.Progress).SequenceEqual([237, 236, 238]), "cancel keeps the source and does not swap");
+        Require(game.State.Menu!.Cursor == 1 && game.State.Menu.Choices(resources.Party, game.Progress).SequenceEqual([237, 236, 238]), "cancel returns to the destination cell without swapping");
         Press(Ff9Session.CancelButton);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);

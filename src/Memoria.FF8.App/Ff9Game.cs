@@ -241,6 +241,22 @@ internal sealed partial class Ff9Game : GamePresentationHost
 
     private void AttachSession(Ff9Session session)
     {
+        if (session.State.PreEnding || session.State.Ending != null)
+        {
+            if (clock.SpeedMultiplier > 1)
+            {
+                clock.ToggleSpeed();
+            }
+        }
+        else if (this.session is { } previous && previous != session)
+        {
+            session.Configuration.Attack9999 = previous.Configuration.Attack9999;
+            session.Configuration.NoRandomEncounters = previous.Configuration.NoRandomEncounters;
+            if (previous.Configuration.BattleAssistance)
+            {
+                session.SetBattleAssistance(true);
+            }
+        }
         this.session = session;
         AttachConfiguration(session);
         if (start.Envelope is { } envelope)
@@ -317,7 +333,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
         HostMenuInput frame = new(keyboard, input, keys, pad, mouse, physicalInput.CanRead, ++menuInputFrame, wheelDelta);
         bool focusLost = !captureRun && !IsActive && preferences.PauseOnFocusLoss;
         // The save browser and Debug Room suspend the underlying scene, including its effects.
-        menuAudio?.Update(gameTime.ElapsedGameTime, focusLost);
+        menuAudio?.Update(gameTime.ElapsedGameTime, focusLost || scene.ShowingResult && paused);
         if (UpdatePlayerSaves(frame, gameTime) || UpdateOverlay(gameTime, frame))
         {
             scene.MovieSkip.Reset();
@@ -360,6 +376,8 @@ internal sealed partial class Ff9Game : GamePresentationHost
         }
         bool endingInput = session.GameCompleted && !paused && !focusLost && scene.Blackjack.Update(input, keyboard.HeldControlButtons, keyboard.PauseRequested, gameTime.ElapsedGameTime);
         bool movie = !scene.ShowingResult && session.CanSkipMovie;
+        bool ending = session.State.PreEnding || session.State.Ending != null;
+        bool wasPaused = paused;
         if (scene.MovieSkip.Update(session.State.Movie, movie && !paused && physicalInput.CanRead, keyboard, input, gameTime.ElapsedGameTime))
         {
             session.SkipMovie();
@@ -367,13 +385,13 @@ internal sealed partial class Ff9Game : GamePresentationHost
             keyboard.SuppressHeldUiInput();
             controls.Clear();
         }
-        else if ((!movie || paused) && !endingInput && session.State.Menu?.TutorialOpen != true && keyboard.PauseRequested)
+        else if ((!movie || paused) && !ending && !endingInput && session.State.Menu?.TutorialOpen != true)
         {
-            paused = !paused;
-            controls.Clear();
+            controls.TogglePause(keyboard, input, ref paused);
         }
 
-        if (keyboard.SpeedToggleRequested)
+        bool speedRequested = controls.UpdatePauseBoosters(session, keyboard.HeldControlButtons, wasPaused && paused && !focusLost && !ending && !session.GameCompleted && !session.GameOver && session.State.Movie == null);
+        if (!ending && (keyboard.SpeedToggleRequested || speedRequested))
         {
             clock.ToggleSpeed();
             scene.Notice($"Game speed ×{clock.SpeedMultiplier}");
@@ -383,7 +401,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
             QuickSave();
         }
 
-        bool suspended = paused || focusLost;
+        bool suspended = paused || wasPaused || focusLost;
         bool gameOver = session.GameOver && !scene.ShowingResult;
         scene.UpdateAudio(session, fieldAudio, gameTime.ElapsedGameTime, suspended || gameOver);
         if (!scene.ShowingResult && !gameOver)
@@ -489,6 +507,10 @@ internal sealed partial class Ff9Game : GamePresentationHost
             Ff9Battle? previous = session.Battle;
             FieldInput input = automatic?.NextInput() ?? (previous != null ? controls.TakeBattle() : controls.Take(session.World == null ? session.State : null));
             session.Tick(input);
+            if (session.Configuration.TakeSpeedReset() && clock.SpeedMultiplier > 1)
+            {
+                clock.ToggleSpeed();
+            }
             if (session.Configuration.PendingExit.HasValue)
             {
                 break;
@@ -521,7 +543,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
             }
             if (previous is { Finished: true })
             {
-                scene.ShowResult(previous, session.Progress);
+                scene.ShowResult(previous, session.Progress, preferences.Ff9MuteEffects || preferences.SoundVolume <= 0 ? null : sound => MenuAudio()?.Dispatch(sound));
                 controls.Clear();
                 continue;
             }

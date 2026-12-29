@@ -56,7 +56,7 @@ public static class FieldMagic
         return target.Available && (CanRestoreVitals(spell, target) || (Cures(catalog, spell) & target.Conditions) != 0);
     }
 
-    internal static bool Recover(PartyCatalog catalog, GameProgress progress, PartyMember caster, BattleAttack spell, IReadOnlyList<FieldRecovery> transfers, bool highCost)
+    internal static bool Recover(PartyCatalog catalog, GameProgress progress, PartyMember caster, BattleAttack spell, IReadOnlyList<FieldRecovery> transfers, bool highCost, bool assisted)
     {
         bool all = transfers.Count > 1;
         if (!CanCast(caster, spell, highCost) || !FieldRecovery.IsFreshGroup(transfers) || all && (!CanSplit(spell) || transfers.Count > progress.Party.Slots.Length))
@@ -80,11 +80,14 @@ public static class FieldMagic
             return false;
         }
         progress.Random.State = random.State;
-        progress.Party.SetFieldVitals(caster.Slot, mp: caster.Mp - Cost(spell, highCost));
+        if (!assisted)
+        {
+            progress.Party.SetFieldVitals(caster.Slot, mp: caster.Mp - Cost(spell, highCost));
+        }
         return true;
     }
 
-    internal static bool Cast(PartyCatalog catalog, GameProgress progress, PartyMember caster, BattleAttack spell, PartyMember[] members, int targetIndex, bool all, bool highCost)
+    internal static bool Cast(PartyCatalog catalog, GameProgress progress, PartyMember caster, BattleAttack spell, PartyMember[] members, int targetIndex, bool all, bool highCost, bool assisted)
     {
         if (!CanCast(caster, spell, highCost) || all && !CanSplit(spell))
         {
@@ -114,7 +117,7 @@ public static class FieldMagic
             applied = true;
         }
 
-        if (applied)
+        if (applied && !assisted)
         {
             progress.Party.SetFieldVitals(caster.Slot, mp: caster.Mp - Cost(spell, highCost));
         }

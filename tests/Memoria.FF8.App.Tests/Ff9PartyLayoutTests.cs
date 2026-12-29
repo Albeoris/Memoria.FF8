@@ -126,6 +126,84 @@ public sealed class Ff9PartyLayoutTests
     }
 
     [Fact]
+    public void HeldMovementOnlyRepeatsOnMenuPulsesAndCannotConfirmAnAction()
+    {
+        using Ff9Resources resources = Installed();
+        Ff9Session session = Ff9Session.NewGame(resources);
+        PartyMenu menu = new();
+        session.State.Menu = menu;
+        Ff9GameInput input = new();
+        Runtime.InputFrame down = new(0, 1, false, false, false, false);
+        input.Sample(down with { MenuVertical = 1 }, 0);
+        session.Tick(input.Take());
+        Assert.Equal(PartyAction.Magic, menu.Action);
+        input.Sample(down, 0);
+        session.Tick(input.Take());
+        Assert.Equal(PartyAction.Magic, menu.Action);
+        input.Sample(down with { MenuVertical = 1 }, 0);
+        session.Tick(input.Take());
+        Assert.Equal(PartyAction.Equipment, menu.Action);
+        session.Tick(input.Take() with { MenuDirections = Ff9Session.ConfirmButton });
+        Assert.Equal(PartyAction.Equipment, menu.Action);
+        Assert.Equal(PartyPage.Main, menu.Page);
+    }
+
+    [Theory]
+    [InlineData(PartyAction.Equipment, PartyPage.EquipCommands)]
+    [InlineData(PartyAction.Magic, PartyPage.Ability)]
+    [InlineData(PartyAction.Status, PartyPage.Status)]
+    public void CharacterMenusReturnToCommandsAndRememberTheSelectedPartySlot(PartyAction action, PartyPage page)
+    {
+        using Ff9Resources resources = Installed();
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Progress.Party.Slots = [1, -1, 0, -1];
+        session.Machine.BindParty(session.Progress.Party.Slots);
+        session.State.Menu = new PartyMenu { Action = action };
+        Press(Ff9Session.ConfirmButton);
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(page, session.State.Menu.Page);
+        session = Ff9Session.Restore(resources, session.Capture());
+        Press(Ff9Session.CancelButton);
+        Assert.Equal(PartyPage.Main, session.State.Menu!.Page);
+        Assert.Equal(action, session.State.Menu.Action);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(PartyPage.Character, session.State.Menu.Page);
+        Assert.Equal(2, session.State.Menu.SelectedSlot(session.Progress));
+
+        void Press(int button)
+        {
+            session.Tick(new FieldInput(button));
+            session.Tick();
+        }
+    }
+
+    [Fact]
+    public void OrderCanStartOnAnEmptySlotAndStillSwapAfterRestoration()
+    {
+        using Ff9Resources resources = Installed();
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Progress.Party.Slots = [-1, 0, -1, 1];
+        session.Machine.BindParty(session.Progress.Party.Slots);
+        session.State.Menu = new PartyMenu { Action = PartyAction.Row };
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(0, session.State.Menu.SelectedSlot(session.Progress));
+        session = Ff9Session.Restore(resources, session.Capture());
+        Press(0x40);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal([0, -1, -1, 1], session.Progress.Party.Slots);
+        Assert.Equal(PartyPage.Character, session.State.Menu!.Page);
+        Assert.Equal(1, session.State.Menu.SelectedSlot(session.Progress));
+
+        void Press(int button)
+        {
+            session.Tick(new FieldInput(button));
+            session.Tick();
+        }
+    }
+
+    [Fact]
     public void MenuAudioFollowsTheAcceptedActionAndSilentFramesStaySilent()
     {
         using Ff9Resources resources = Installed();
@@ -186,6 +264,8 @@ public sealed class Ff9PartyLayoutTests
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         KeyboardInput keyboard = new();
         Press(Ff9Session.ConfirmButton);
+        Draw(PartyPage.Inventory);
+        Press(Ff9Session.CancelButton);
         Color[] use = Draw(PartyPage.ItemCommands);
         Press(0x20);
         Assert.False(use.AsSpan().SequenceEqual(Draw(PartyPage.ItemCommands)));
@@ -203,7 +283,15 @@ public sealed class Ff9PartyLayoutTests
         Assert.False(picking.AsSpan().SequenceEqual(Draw(PartyPage.ArrangeSource)));
         Press(Ff9Session.CancelButton);
         Press(0x20);
+        session.Progress.AddItem(256, 1);
         Draw(PartyPage.ItemCommands);
+        Press(Ff9Session.ConfirmButton);
+        Color[] unread = Draw(PartyPage.KeyItems);
+        Press(Ff9Session.ConfirmButton);
+        Draw(PartyPage.KeyItemDetails);
+        Press(Ff9Session.CancelButton);
+        Assert.False(unread.AsSpan().SequenceEqual(Draw(PartyPage.KeyItems)));
+        Press(Ff9Session.CancelButton);
         Press(Ff9Session.CancelButton);
         Press(0x40);
         Press(0x40);

@@ -49,6 +49,17 @@ internal readonly record struct MenuInput(int Buttons)
 
     internal int Move(int cursor, int count) => count == 0 ? 0 : (cursor + count + Vertical) % count;
 
+    internal int MovePage(int cursor, int count, int pageSize)
+    {
+        if (count == 0 || (Buttons & 0xc00) == 0)
+        {
+            return cursor;
+        }
+        // ScrollButton selects the last cell of the destination page, including partial pages.
+        int page = (cursor + ((Buttons & 0x400) != 0 ? -pageSize : pageSize)) / pageSize;
+        return Math.Clamp((page + 1) * pageSize - 1, 0, count - 1);
+    }
+
     internal int MoveGrid(int cursor, int count)
     {
         if (count < 2)
@@ -72,6 +83,8 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
     public PartyPage Page { get; set; }
     public PartyAction Action { get; set; } = PartyAction.Item;
     public int Character { get; set; }
+    public int? OrderSlot { get; set; }
+    public int? CharacterSlot { get; set; }
     public int Slot { get; set; }
     public int Cursor { get; set; }
     public int Target { get; set; }
@@ -81,6 +94,27 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
     public int Subcommand { get; set; }
 
     public int CommandIndex => Array.IndexOf(CommandOrder, Action == PartyAction.Support ? PartyAction.Magic : Action);
+
+    public int SelectedSlot(GameProgress progress)
+    {
+        if (Action == PartyAction.Row && OrderSlot.HasValue)
+        {
+            return OrderSlot.Value;
+        }
+        return Array.IndexOf(progress.Party.Slots, Members(progress)[Character].Slot);
+    }
+
+    private void SelectPosition(int[] slots, int index)
+    {
+        if (Action == PartyAction.Row)
+        {
+            OrderSlot = index;
+        }
+        if (slots[index] >= 0)
+        {
+            Character = slots.Take(index).Count(slot => slot >= 0);
+        }
+    }
 
     private static void PlayMenuSound(Action<FieldSound>? sound, int id)
     {
@@ -111,28 +145,32 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
     {
         if (Page is PartyPage.KeyItems or PartyPage.KeyItemDetails || Page == PartyPage.ItemCommands && Subcommand == 2)
         {
-            return progress.ImportantItems.Order().ToArray();
+            return KeyItems(progress);
         }
         PartyMember? member = Action == PartyAction.Item ? null : Members(progress)[Character];
+        if (Action == PartyAction.Item && Lists.SpentItems.Count != 0)
+        {
+            return progress.Inventory.Keys.Where(id => progress.ItemCount(id) > 0 || Lists.SpentItems.Contains(id)).ToArray();
+        }
+        if (Action is PartyAction.Magic or PartyAction.Support && member is { IsGuest: false })
+        {
+            return AbilityCells(catalog, member, Action == PartyAction.Magic);
+        }
         int[] choices = ChoicesFor(catalog, progress, member);
         if (Action == PartyAction.Equipment)
         {
-            return choices.Where(id => id != 255).OrderBy(id => catalog.Items[id].Level).ThenBy(id => id).ToArray();
-        }
-        if (Action == PartyAction.Magic && member is { IsGuest: false })
-        {
-            // Keep the indices of existing field spells when restoring a saved target selection.
-            return [..choices, ..member.Abilities.Where(id => (uint)id < catalog.Abilities.Length && (catalog.Abilities[id].Type & 1) == 0)];
+            int[] equipment = choices.Where(id => id != 255).OrderBy(id => catalog.Items[id].Level).ThenBy(id => id).ToArray();
+            // An empty selection still has one focusable, disabled row.
+            return Page == PartyPage.Equipment && equipment.Length == 0 ? [255] : equipment;
         }
         return choices;
     }
 
     public int[] ChoicesFor(PartyCatalog catalog, GameProgress progress, PartyMember? selected)
     {
-        IEnumerable<int> owned = progress.Inventory.Keys.Where(id => id is >= 0 and < 255 && progress.ItemCount(id) > 0);
         if (Action == PartyAction.Item)
         {
-            return owned.ToArray();
+            return OwnedItems(progress).ToArray();
         }
 
         PartyMember member = selected ?? throw new InvalidOperationException("Select a party member.");
@@ -148,17 +186,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         {
             return member.Abilities.Where(id => id >= catalog.Abilities.Length).Select(id => id - catalog.Abilities.Length).ToArray();
         }
-        int previous = member.Equipment[Slot];
-        if (!CanReturn(progress, previous))
-        {
-            return [];
-        }
-        IEnumerable<int> candidates = owned.Where(id => id != previous && CanEquip(catalog.Items[id], member, Slot)).Order();
-        if (previous != 255 && Slot != 0)
-        {
-            candidates = candidates.Append(255);
-        }
-        return candidates.ToArray();
+        return EquipmentChoices(catalog, progress, EquipmentCharacter(catalog, member), member.Equipment[Slot], Page == PartyPage.Equipment).ToArray();
     }
 
     public static PartyLearning[] EquipmentAbilities(PartyCatalog catalog, PartyMember member, int item)
@@ -171,9 +199,9 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         List<PartyLearning> result = [];
         foreach (int ability in catalog.Items[item].Abilities)
         {
-            if (member.Learning(catalog, ability) is { } learning)
+            if (ability != 0)
             {
-                result.Add(learning);
+                result.Add(member.Learning(catalog, ability) ?? new PartyLearning(ability, 0, 0));
             }
         }
         return result.ToArray();
@@ -181,13 +209,41 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
 
     internal void Validate(PartyCatalog catalog, GameProgress progress)
     {
+        if (Lists?.SpentItems == null || Lists.Item < 0 || Lists.KeyItem < 0 || Lists.SpentItems.Any(id => (uint)id >= 255) ||
+            ChocoboCallTicks is < 0 or > ChocoboCallDuration || ChocoboCallTicks > 0 && Page != PartyPage.Inventory)
+        {
+            throw new InvalidDataException("Invalid party menu list state.");
+        }
+        if (OrderSlot is int source && (uint)source >= progress.Party.Slots.Length || CharacterSlot is int hero && (uint)hero >= progress.Party.Slots.Length)
+        {
+            throw new InvalidDataException("Invalid party menu position.");
+        }
         if (!Enum.IsDefined(Page) || !Enum.IsDefined(Action) || (uint)Character >= Members(progress).Length || (uint)Slot >= PartyMember.EquipmentTypes.Length || Cursor < 0)
         {
             throw new InvalidDataException("Invalid party menu selection.");
         }
-        if (Subcommand == -1)
+        bool hadOffEntry = Subcommand == -1;
+        if (hadOffEntry)
         {
             RestoreListSelection(catalog, progress);
+        }
+        if (Action == PartyAction.Equipment && Page == PartyPage.Equipment && (hadOffEntry || !CurrentListOrder))
+        {
+            RestoreEquipmentSelection(catalog, progress, hadOffEntry);
+        }
+        if (!CurrentListOrder && Page is PartyPage.Magic or PartyPage.MagicTarget or PartyPage.Support)
+        {
+            RestoreAbilitySelection(catalog, progress);
+        }
+        if (!CurrentListOrder && Page is PartyPage.KeyItems or PartyPage.KeyItemDetails && Cursor < progress.ImportantItems.Count && !HasSelection(KeyItems(progress)))
+        {
+            Page = PartyPage.KeyItems;
+            Cursor = 0;
+        }
+        CurrentListOrder = true;
+        if (Page != PartyPage.MagicTarget || Members(progress).Length == 1)
+        {
+            AllTargets = false;
         }
         bool valid = Page switch
         {
@@ -202,11 +258,12 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             PartyPage.Status => Action == PartyAction.Status && (uint)StatusSheet <= 6,
             PartyPage.Support => Action == PartyAction.Support,
             PartyPage.Magic => Action == PartyAction.Magic,
-            PartyPage.MagicTarget => Action == PartyAction.Magic && (uint)Target < Members(progress).Length,
+            PartyPage.MagicTarget => Action == PartyAction.Magic && (uint)Target < Members(progress).Length && HasSelection(Choices(catalog, progress)),
             PartyPage.Ability => Action is PartyAction.Magic or PartyAction.Support,
             PartyPage.Card => Action == PartyAction.Card && ValidateCard(progress),
             PartyPage.Order => Action == PartyAction.Row && (uint)Target < progress.Party.Slots.Length,
-            PartyPage.KeyItems or PartyPage.KeyItemDetails => Action == PartyAction.Item && Cursor < progress.ImportantItems.Count,
+            PartyPage.KeyItems => Action == PartyAction.Item && Cursor < KeyItems(progress).Length,
+            PartyPage.KeyItemDetails => Action == PartyAction.Item && HasSelection(KeyItems(progress)),
             PartyPage.Config => ValidConfiguration(),
             PartyPage.Character => Action is not (PartyAction.Item or PartyAction.Card or PartyAction.Config),
             _ => true
@@ -217,8 +274,18 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         }
     }
 
-    internal bool Handle(MenuInput input, Ff9Resources resources, GameProgress progress, int scenario, bool highCost, Action<FieldSound>? sound, PartyConfiguration configuration)
+    internal bool Handle(MenuInput input, Ff9Resources resources, Ff9Session session, Action<FieldSound>? sound)
     {
+        if (ChocoboCallTicks > 0)
+        {
+            ChocoboCallTicks--;
+            return ChocoboCallTicks > 0;
+        }
+        GameProgress progress = session.Progress;
+        PartyConfiguration configuration = session.Configuration;
+        int scenario = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
+        bool highCost = session.HighSpellCost;
+        bool magicSealed = session.FieldMagicSealed;
         if (Page == PartyPage.Config)
         {
             HandleConfiguration(input, configuration, resources.Party, progress, scenario, sound);
@@ -234,12 +301,13 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         {
             if (input.Confirm || input.Cancel)
             {
+                progress.ViewedImportantItems.Add(KeyItems(progress)[Cursor]);
                 Page = PartyPage.KeyItems;
-                PlayMenuSound(sound, 101);
+                PlayMenuSound(sound, input.Confirm ? 103 : 101);
             }
             return true;
         }
-        if ((input.Buttons & Ff9Session.SelectButton) != 0 && Page is PartyPage.Main or PartyPage.Character or PartyPage.Order or PartyPage.ItemCommands or PartyPage.Arrange or PartyPage.EquipCommands or PartyPage.Ability)
+        if ((input.Buttons & Ff9Session.SelectButton) != 0)
         {
             HelpVisible = !HelpVisible;
             PlayMenuSound(sound, HelpVisible ? 682 : 101);
@@ -259,13 +327,14 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                 configuration.LastCommand = Action;
                 return false;
             }
-            if (Page is PartyPage.KeyItems or PartyPage.Inventory or PartyPage.Arrange or PartyPage.ArrangeSource)
+            if (Page == PartyPage.Character && Action != PartyAction.Row)
             {
-                Cursor = 0;
+                CharacterSlot = SelectedSlot(progress);
             }
+            RememberListSelection();
             Page = Page switch
             {
-                PartyPage.EquipCommands or PartyPage.Status or PartyPage.Ability or PartyPage.Order => PartyPage.Character,
+                PartyPage.Order => PartyPage.Character,
                 PartyPage.Gear => PartyPage.EquipCommands,
                 PartyPage.Support or PartyPage.Magic => PartyPage.Ability,
                 PartyPage.MagicTarget => PartyPage.Magic,
@@ -289,6 +358,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                 {
                     Character = next;
                     Cursor = 0;
+                    Lists = new();
                     PlayMenuSound(sound, 1047);
                     break;
                 }
@@ -297,6 +367,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         }
         if (Page is PartyPage.Ability or PartyPage.EquipCommands && (input.Buttons & Ff9Session.SpecialButton) != 0)
         {
+            Lists = new();
             Action = Page == PartyPage.Ability ? PartyAction.Equipment : PartyAction.Magic;
             Page = Action == PartyAction.Equipment ? PartyPage.EquipCommands : PartyPage.Ability;
             Subcommand = 0;
@@ -305,7 +376,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             PlayMenuSound(sound, 103);
             return true;
         }
-        var previous = (Page, Action, Character, Slot, Cursor, Target, AllTargets, Subcommand);
+        var previous = (Page, Action, Character, Slot, Cursor, Target, AllTargets, Subcommand, OrderSlot);
         int cue = 0;
         switch (Page)
         {
@@ -317,13 +388,21 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                 if (input.Confirm)
                 {
                     Character = 0;
+                    if (Action == PartyAction.Row)
+                    {
+                        SelectPosition(progress.Party.Slots, OrderSlot ?? 0);
+                    }
+                    else if (Action is PartyAction.Magic or PartyAction.Support or PartyAction.Status or PartyAction.Equipment && CharacterSlot is int remembered)
+                    {
+                        SelectPosition(progress.Party.Slots, remembered);
+                    }
                     Cursor = 0;
                     Subcommand = 0;
                     Page = Action switch
                     {
                         PartyAction.Card => PartyPage.Card,
                         PartyAction.Config => PartyPage.Config,
-                        PartyAction.Item => PartyPage.ItemCommands,
+                        PartyAction.Item => progress.Inventory.Values.Any(count => count > 0) ? PartyPage.Inventory : PartyPage.ItemCommands,
                         _ => PartyPage.Character
                     };
                     if (Page == PartyPage.Card)
@@ -334,15 +413,21 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                 }
                 break;
             case PartyPage.Character:
+                if (Action == PartyAction.Row)
+                {
+                    int source = input.Move(SelectedSlot(progress), progress.Party.Slots.Length);
+                    SelectPosition(progress.Party.Slots, source);
+                    if (input.Confirm)
+                    {
+                        Target = source;
+                        Page = PartyPage.Order;
+                    }
+                    break;
+                }
                 Character = input.Move(Character, members.Length);
                 if (input.Confirm && CanSelect(members[Character]))
                 {
-                    if (Action == PartyAction.Row)
-                    {
-                        Target = Array.IndexOf(progress.Party.Slots, members[Character].Slot);
-                        Page = PartyPage.Order;
-                        break;
-                    }
+                    CharacterSlot = SelectedSlot(progress);
                     if (Action is PartyAction.Support or PartyAction.Magic)
                     {
                         Page = PartyPage.Ability;
@@ -361,16 +446,16 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                 Target = input.Move(Target, slots.Length);
                 if (input.Confirm)
                 {
-                    int source = Array.IndexOf(slots, members[Character].Slot);
-                    if (source == Target)
+                    int source = SelectedSlot(progress);
+                    if (source == Target && slots[source] >= 0)
                     {
                         ToggleRow(progress.Party.Members[slots[source]]);
                     }
-                    else
+                    else if (source != Target)
                     {
                         (slots[source], slots[Target]) = (slots[Target], slots[source]);
-                        Character = slots.Take(Target).Count(slot => slot >= 0);
                     }
+                    SelectPosition(slots, Target);
                     Page = PartyPage.Character;
                 }
                 break;
@@ -381,11 +466,6 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                     StatusSheet = (StatusSheet + 1) % 7;
                     cue = 1047;
                 }
-                else if (StatusSheet == 0 && input.Vertical != 0 && members.Length > 1)
-                {
-                    Character = input.Move(Character, members.Length);
-                    cue = 1047;
-                }
                 break;
             case PartyPage.Ability:
                 if (input.Horizontal != 0)
@@ -393,17 +473,17 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                     Action = Action == PartyAction.Magic ? PartyAction.Support : PartyAction.Magic;
                     Cursor = 0;
                 }
-                if (input.Confirm && Choices(catalog, progress).Length > 0)
+                if (input.Confirm && CanOpenAbility(catalog, members[Character], Action == PartyAction.Magic, magicSealed))
                 {
-                    Cursor = 0;
+                    Cursor = AbilityCursor(catalog, members[Character], highCost);
                     Page = Action == PartyAction.Support ? PartyPage.Support : PartyPage.Magic;
                 }
                 break;
             case PartyPage.Magic:
             {
                 int[] options = Choices(catalog, progress);
-                Cursor = input.MoveGrid(Cursor, options.Length);
-                if (input.Confirm && FieldMagic.CanCast(members[Character], catalog.Abilities[options[Cursor]], highCost))
+                Cursor = MoveCell(input, Cursor, options.Length, AbilityPageSize);
+                if (input.Confirm && !magicSealed && options[Cursor] >= 0 && FieldMagic.CanCast(members[Character], catalog.Abilities[options[Cursor]], highCost))
                 {
                     Target = 0;
                     AllTargets = false;
@@ -414,7 +494,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             case PartyPage.MagicTarget:
             {
                 var spell = catalog.Abilities[Choices(catalog, progress)[Cursor]];
-                if ((input.Buttons & (0xc00 | Ff9Session.SpecialButton)) != 0 && FieldMagic.CanSplit(spell))
+                if ((input.Buttons & (0xc00 | Ff9Session.SpecialButton)) != 0 && members.Length > 1 && FieldMagic.CanSplit(spell))
                 {
                     AllTargets = !AllTargets;
                 }
@@ -423,7 +503,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                     Target = input.Move(Target, members.Length);
                 }
                 PartyMember caster = members[Character];
-                if (input.Confirm && FieldMagic.Cast(catalog, progress, caster, spell, members, Target, AllTargets, highCost))
+                if (input.Confirm && !magicSealed && FieldMagic.Cast(catalog, progress, caster, spell, members, Target, AllTargets, highCost, configuration.BattleAssistance))
                 {
                     cue = 106;
                     if (!FieldMagic.CanCast(caster, spell, highCost))
@@ -437,10 +517,10 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             case PartyPage.Support:
             {
                 int[] options = Choices(catalog, progress);
-                Cursor = input.MoveGrid(Cursor, options.Length);
+                Cursor = MoveCell(input, Cursor, options.Length, AbilityPageSize);
                 if (input.Confirm)
                 {
-                    cue = members[Character].ToggleSupport(catalog, (SupportAbility)options[Cursor]) ? 107 : 102;
+                    cue = options[Cursor] >= 0 && members[Character].UsesAbilityPoints && members[Character].ToggleSupport(catalog, (SupportAbility)options[Cursor]) ? 107 : 102;
                 }
                 break;
             }
@@ -469,7 +549,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                         cue = 107;
                     }
                 }
-                else if (input.Confirm && Choices(catalog, progress).Length > 0)
+                else if (input.Confirm)
                 {
                     Cursor = 0;
                     Page = PartyPage.Equipment;
@@ -478,8 +558,8 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             case PartyPage.Equipment:
             {
                 int[] options = Choices(catalog, progress);
-                Cursor = input.Move(Cursor, options.Length);
-                if (input.Confirm)
+                Cursor = (input.Buttons & 0xc00) != 0 ? input.MovePage(Cursor, options.Length, 5) : input.Move(Cursor, options.Length);
+                if (input.Confirm && options[Cursor] != 255)
                 {
                     Equip(catalog, progress, members[Character], options[Cursor], scenario);
                     Page = PartyPage.Gear;
@@ -496,30 +576,52 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             case PartyPage.Inventory:
             {
                 int[] options = Choices(catalog, progress);
-                Cursor = input.MoveGrid(Cursor, options.Length);
-                if ((input.Buttons & Ff9Session.SpecialButton) != 0 && progress.ImportantItems.Count > 0)
+                Cursor = MoveCell(input, Cursor, options.Length, ItemPageSize);
+                if ((input.Buttons & Ff9Session.SpecialButton) != 0 && HasKeyItems(progress))
                 {
+                    Lists.Item = Cursor;
                     Subcommand = 2;
                     Page = PartyPage.KeyItems;
-                    Cursor = 0;
+                    Cursor = Math.Min(Lists.KeyItem, KeyItems(progress).Length - 1);
                 }
-                else if (input.Confirm && IsFieldItem(options[Cursor], catalog))
+                else if (input.Confirm && progress.ItemCount(options[Cursor]) > 0 && IsFieldItem(options[Cursor], catalog))
                 {
-                    Page = PartyPage.Target;
+                    int id = options[Cursor];
+                    ItemEffect effect = catalog.ItemEffects[id - (catalog.Items.Length - catalog.ItemEffects.Length)];
+                    if (id == GysahlGreens)
+                    {
+                        if (session.TryCallChocobo())
+                        {
+                            ChocoboCallTicks = ChocoboCallDuration;
+                            progress.RemoveItem(id, 1);
+                            cue = FinishItemUse(id, progress);
+                        }
+                    }
+                    else if ((effect.Command >> 5 & 7) == 0)
+                    {
+                        cue = UseSelectedItem(id, catalog, progress, members[0]);
+                    }
+                    else
+                    {
+                        Character = 0;
+                        Page = PartyPage.Target;
+                    }
                 }
                 break;
             }
             case PartyPage.KeyItems:
-                Cursor = input.MoveGrid(Cursor, progress.ImportantItems.Count);
-                if (input.Confirm)
+                Cursor = MoveCell(input, Cursor, KeyItems(progress).Length, ItemPageSize);
+                if (input.Confirm && HasKeyItems(progress))
                 {
                     Page = PartyPage.KeyItemDetails;
                 }
                 else if ((input.Buttons & Ff9Session.SpecialButton) != 0 && progress.Inventory.Values.Any(count => count > 0))
                 {
+                    Lists.KeyItem = Cursor;
+                    Lists.SpentItems.Clear();
                     Subcommand = 0;
-                    Cursor = 0;
                     Page = PartyPage.Inventory;
+                    Cursor = Math.Min(Lists.Item, Choices(catalog, progress).Length - 1);
                 }
                 break;
             case PartyPage.Target:
@@ -527,16 +629,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                 if (input.Confirm)
                 {
                     int id = Choices(catalog, progress)[Cursor];
-                    if (TryUseOwnedItem(id, catalog, progress, members[Character]))
-                    {
-                        cue = 106;
-                        if (progress.ItemCount(id) == 0)
-                        {
-                            int count = Choices(catalog, progress).Length;
-                            Cursor = Math.Max(0, Math.Min(Cursor, count - 1));
-                            Page = count == 0 ? PartyPage.ItemCommands : PartyPage.Inventory;
-                        }
-                    }
+                    cue = UseSelectedItem(id, catalog, progress, members[Character]);
                 }
                 break;
         }
@@ -548,7 +641,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         {
             PlayMenuSound(sound, previous.Page != Page ? 103 : 102);
         }
-        else if (previous != (Page, Action, Character, Slot, Cursor, Target, AllTargets, Subcommand))
+        else if (previous != (Page, Action, Character, Slot, Cursor, Target, AllTargets, Subcommand, OrderSlot))
         {
             PlayMenuSound(sound, 103);
         }

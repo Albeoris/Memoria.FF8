@@ -21,6 +21,11 @@ public sealed partial class Ff9Battle
         {
             return new FieldInput(Ff9Session.ConfirmButton);
         }
+        if (_interactiveMenu)
+        {
+            // Return from a restored player menu before planning over executable orders.
+            return PressMenu(Ff9Session.CancelButton);
+        }
 
         return ReadySlot is int slot ? PlanCommand(Unit(slot), allowTent) : default;
     }
@@ -843,10 +848,12 @@ public sealed partial class Ff9Battle
         return fallback;
     }
 
+    private BattleUnit? SwordSource => Units.FirstOrDefault(unit => unit.Active && unit.Guest == null && unit.Member?.SerialId == 2);
+
     private BattleUnit? SwordPartner(BattleUnit actor)
     {
         const BattleCondition blocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Silence | BattleCondition.Death | BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Heat | BattleCondition.Freeze | BattleCondition.Mini;
-        return actor.Has(blocked) ? null : Units.FirstOrDefault(unit => unit.Active && unit.Guest == null && unit.Member?.SerialId == 2 && !unit.Has(blocked));
+        return !actor.Has(BattleCondition.Mini) && SwordSource is { Alive: true } partner && !partner.Has(blocked) ? partner : null;
     }
 
     private BattleUnit? PreferredEnemy()

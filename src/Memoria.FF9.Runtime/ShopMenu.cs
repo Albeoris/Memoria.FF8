@@ -4,6 +4,51 @@ namespace Memoria.FF9.Runtime;
 
 public readonly record struct ShopOffer(int Item, int Price, int[] Ingredients, bool Selling)
 {
+    public int EquipmentSlot(PartyCatalog catalog)
+    {
+        for (int slot = 0; slot < PartyMember.EquipmentTypes.Length; slot++)
+        {
+            if ((catalog.Items[Item].Type & PartyMember.EquipmentTypes[slot]) != 0)
+            {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    public (int Before, int After)? Compare(PartyCatalog catalog, PartyMember member)
+    {
+        int slot = EquipmentSlot(catalog);
+        if (slot < 0 || !PartyMenu.CanEquip(catalog.Items[Item], PartyMenu.EquipmentCharacter(catalog, member), slot))
+        {
+            return null;
+        }
+        if (slot == 0)
+        {
+            int weapon = member.Equipment[0];
+            return (weapon == 255 ? 0 : catalog.Weapons[weapon].Power, catalog.Weapons[Item].Power);
+        }
+        int current = member.Equipment.Sum(Protection);
+        return (current, current - Protection(member.Equipment[slot]) + Protection(Item));
+
+        int Protection(int id)
+        {
+            int index = id - catalog.Weapons.Length;
+            if ((uint)index >= catalog.Armor.Length)
+            {
+                return 0;
+            }
+            var armor = catalog.Armor[index];
+            return slot switch
+            {
+                1 => armor.MagicDefense,
+                2 => armor.Evasion,
+                3 => armor.Defense,
+                _ => 0
+            };
+        }
+    }
+
     public int Limit(GameProgress progress)
     {
         int count = progress.ItemCount(Item);
@@ -53,10 +98,17 @@ public sealed class ShopMenu
 {
     public int Shop { get; set; }
     public bool Selling { get; set; }
+    public bool ChoosingMode { get; set; }
+    public bool HelpVisible { get; set; }
+    public Dictionary<int, int> SoldSlots { get; set; } = [];
     public int Cursor { get; set; }
     public int Quantity { get; set; }
 
     public bool Synthesis(PartyCatalog catalog) => Shop >= catalog.Shops.Length;
+
+    public static ShopMenu Open(int shop, PartyCatalog catalog) => new() { Shop = shop, ChoosingMode = shop < catalog.Shops.Length };
+
+    public bool DisplaysEquipment(PartyCatalog catalog) => Synthesis(catalog) || catalog.Shops[Shop].Any(id => (catalog.Items[id].Type & 0xF0) != 0);
 
     public ShopOffer[] Offers(PartyCatalog catalog, GameProgress progress)
     {
@@ -66,8 +118,15 @@ public sealed class ShopMenu
         }
         if (Selling)
         {
-            return progress.Inventory.Where(stack => stack.Key is >= 0 and < 255 && stack.Value > 0)
-                .Select(stack => new ShopOffer(stack.Key, catalog.Items[stack.Key].SellingPrice ?? catalog.Items[stack.Key].Price / 2, [], true)).ToArray();
+            List<int> items = progress.Inventory.Where(stack => stack.Key is >= 0 and < 255 && stack.Value > 0).Select(stack => stack.Key).ToList();
+            foreach ((int id, int index) in SoldSlots.OrderBy(pair => pair.Value))
+            {
+                if (progress.ItemCount(id) == 0)
+                {
+                    items.Insert(Math.Min(index, items.Count), id);
+                }
+            }
+            return items.Select(id => new ShopOffer(id, catalog.Items[id].SellingPrice ?? catalog.Items[id].Price / 2, [], true)).ToArray();
         }
         if (Synthesis(catalog))
         {
@@ -80,6 +139,10 @@ public sealed class ShopMenu
 
     internal void Validate(PartyCatalog catalog, GameProgress progress)
     {
+        if (ChoosingMode && (Synthesis(catalog) || Quantity != 0) || SoldSlots.Any(pair => (uint)pair.Key >= 255 || (uint)pair.Value >= 255))
+        {
+            throw new InvalidDataException("Invalid shop mode or sale position.");
+        }
         ShopOffer[] offers = Offers(catalog, progress);
         if ((uint)Cursor >= Math.Max(1, offers.Length) || Quantity < 0 || Quantity > 0 && (offers.Length == 0 || Quantity > offers[Cursor].Limit(progress)))
         {
@@ -92,17 +155,29 @@ public sealed class ShopMenu
         if (input.Cancel)
         {
             sound?.Invoke(FieldSound.MenuEffect(101));
-            if (Quantity == 0)
+            if (Quantity > 0)
+            {
+                Quantity = 0;
+                return true;
+            }
+            if (ChoosingMode || Synthesis(catalog))
             {
                 return false;
             }
-            Quantity = 0;
+            ChoosingMode = true;
+            Cursor = 0;
+            return true;
+        }
+        if (Quantity == 0 && (input.Buttons & Ff9Session.SelectButton) != 0)
+        {
+            HelpVisible = !HelpVisible;
+            sound?.Invoke(FieldSound.MenuEffect(HelpVisible ? 682 : 101));
             return true;
         }
 
         int horizontal = input.Horizontal;
         int vertical = input.Vertical;
-        if (Quantity == 0 && horizontal != 0 && !Synthesis(catalog))
+        if (ChoosingMode && horizontal != 0)
         {
             Selling = !Selling;
             Cursor = 0;
@@ -111,6 +186,15 @@ public sealed class ShopMenu
         }
 
         ShopOffer[] offers = Offers(catalog, progress);
+        if (ChoosingMode && offers.Length > 0)
+        {
+            if (input.Confirm)
+            {
+                ChoosingMode = false;
+                sound?.Invoke(FieldSound.MenuEffect(103));
+            }
+            return true;
+        }
         if (offers.Length == 0)
         {
             if (input.Confirm)
@@ -129,7 +213,14 @@ public sealed class ShopMenu
             if (confirm && offer.Trade(progress, Quantity))
             {
                 Quantity = 0;
-                Cursor = Math.Min(Cursor, Math.Max(0, Offers(catalog, progress).Length - 1));
+                if (Selling && progress.ItemCount(offer.Item) == 0)
+                {
+                    SoldSlots[offer.Item] = Cursor;
+                }
+                else if (!Selling)
+                {
+                    SoldSlots.Remove(offer.Item);
+                }
             }
             if (confirm)
             {
@@ -139,7 +230,9 @@ public sealed class ShopMenu
         }
         else
         {
-            Cursor = input.Move(Cursor, offers.Length);
+            Cursor = (input.Buttons & 0xc00) != 0
+                ? input.MovePage(Cursor, offers.Length, Selling ? 16 : DisplaysEquipment(catalog) ? 5 : 8)
+                : Selling ? input.MoveGrid(Cursor, offers.Length) : input.Move(Cursor, offers.Length);
             if (confirm)
             {
                 Quantity = offers[Cursor].Limit(progress) > 0 ? 1 : 0;

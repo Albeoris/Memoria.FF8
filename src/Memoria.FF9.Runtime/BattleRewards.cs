@@ -4,7 +4,10 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-public sealed record BattleMemberReward(int Experience, int Levels, int[] Mastered);
+public sealed record BattleMemberReward(int Experience, int Levels, int[] Mastered)
+{
+    public int[] MasteryTicks { get; init; } = [];
+}
 
 /// <summary>Bonuses registered during a fight, before the result script decides the payout.</summary>
 public sealed partial class BattleRewards
@@ -25,6 +28,12 @@ public sealed partial class BattleRewards
     public IReadOnlyList<int> Items { get; }
     public IReadOnlyDictionary<int, BattleMemberReward> Members => _members;
     public bool Paid { get; private set; }
+    public int ExperienceShare { get; private set; }
+    public int StartingGil { get; private set; }
+    public int CreditedGil { get; private set; }
+    public int OverflowGroups { get; private set; }
+    public bool ItemOverflow => OverflowGroups > 0;
+    public int? AwardedCard { get; private set; }
 
     internal void Register(BattleMonster monster, GameplayRandom random)
     {
@@ -70,7 +79,7 @@ public sealed partial class BattleRewards
 
         BattleUnit[] eligible = units.Where(unit => unit.Member is { } member && Eligible(member, unit.Expelled)).ToArray();
         int recipients = eligible.Count(unit => unit.Guest?.CanGainExperience ?? unit.Member!.Experience < 9999999);
-        int share = recipients > 0 ? Experience / recipients : 0;
+        ExperienceShare = recipients > 0 ? Experience / recipients : 0;
         if (units.Any(unit => unit.Member?.HasSupport(SupportAbility.Millionaire) == true))
         {
             Gil += Gil / 2;
@@ -79,20 +88,30 @@ public sealed partial class BattleRewards
         {
             PartyMember member = unit.Member!;
             BattleMemberReward reward = unit.Guest is { } guest
-                ? new BattleMemberReward(guest.CanGainExperience ? share : 0, 0, [])
-                : Award(member, catalog, globals, share, AbilityPoints);
+                ? new BattleMemberReward(guest.CanGainExperience ? ExperienceShare : 0, 0, [])
+                : Award(member, catalog, globals, ExperienceShare, AbilityPoints);
             _members.Add(member.Slot, reward);
         }
 
+        StartingGil = progress.Gil;
         progress.ChangeGil(Gil);
+        CreditedGil = progress.Gil - StartingGil;
+        HashSet<int> overflow = [];
         foreach (int id in _items)
         {
+            int before = progress.ItemCount(id);
             progress.AddItem(id, 1);
+            if (progress.ItemCount(id) == before)
+            {
+                overflow.Add(id);
+            }
         }
+        OverflowGroups = overflow.Count;
 
-        if (Card is int card)
+        if (Card is int card && progress.Cards.Count < 100)
         {
             progress.AddItem(512 + card, 1);
+            AwardedCard = card;
         }
 
         Paid = true;
@@ -116,8 +135,9 @@ public sealed partial class BattleRewards
             member.LevelUp(catalog, BinaryPrimitives.ReadUInt16LittleEndian(globals));
         }
 
-        int[] mastered = member.UsesAbilityPoints ? AwardAbilities(member, catalog, abilityPoints) : [];
-        return new BattleMemberReward(member.Experience - previousExperience, member.Level - previousLevel, mastered);
+        List<int> masteryTicks = [];
+        int[] mastered = member.UsesAbilityPoints ? AwardAbilities(member, catalog, abilityPoints, masteryTicks) : [];
+        return new BattleMemberReward(member.Experience - previousExperience, member.Level - previousLevel, mastered) { MasteryTicks = masteryTicks.ToArray() };
     }
 
     internal void UpdateGuest(int slot, BattleMemberReward reward)
@@ -128,29 +148,27 @@ public sealed partial class BattleRewards
         }
     }
 
-    private static int[] AwardAbilities(PartyMember member, PartyCatalog catalog, int abilityPoints)
+    private static int[] AwardAbilities(PartyMember member, PartyCatalog catalog, int abilityPoints, List<int> masteryTicks)
     {
         List<int> mastered = [];
         long points = member.HasSupport(SupportAbility.AbilityUp) ? 2L * abilityPoints : abilityPoints;
         PartyAbility[] skills = catalog.Learnable[member.MenuType];
-        foreach (int item in member.Equipment)
+        var taught = member.Equipment.Where(item => item != byte.MaxValue).SelectMany(item => catalog.Items[item].Abilities);
+        foreach (IGrouping<int, int> copies in taught.GroupBy(id => id))
         {
-            if (item == byte.MaxValue)
+            int index = member.AbilityIndex(catalog, copies.Key);
+            if (index < 0 || member.AbilityPoints[index] >= skills[index].MaxAp)
             {
                 continue;
             }
-
-            foreach (int ability in catalog.Items[item].Abilities)
+            // Every equipped copy awards one point on each AP tick.
+            int perTick = copies.Count();
+            int missing = skills[index].MaxAp - member.AbilityPoints[index];
+            member.AbilityPoints[index] += (int)Math.Min(missing, points * perTick);
+            if (member.AbilityPoints[index] == skills[index].MaxAp)
             {
-                int index = member.AbilityIndex(catalog, ability);
-                if (index >= 0 && skills[index].MaxAp > member.AbilityPoints[index])
-                {
-                    member.AbilityPoints[index] = (int)Math.Min(skills[index].MaxAp, member.AbilityPoints[index] + points);
-                    if (member.AbilityPoints[index] == skills[index].MaxAp)
-                    {
-                        mastered.Add(ability);
-                    }
-                }
+                mastered.Add(copies.Key);
+                masteryTicks.Add((missing + perTick - 1) / perTick);
             }
         }
         return mastered.ToArray();

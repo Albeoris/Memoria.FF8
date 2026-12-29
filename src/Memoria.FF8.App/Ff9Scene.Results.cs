@@ -2,6 +2,7 @@ using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
 using Microsoft.Xna.Framework;
+using Point2 = System.Numerics.Vector2;
 
 namespace Memoria.FF8;
 
@@ -11,7 +12,32 @@ internal sealed partial class Ff9Scene
     private int resultTicks;
     private int resultPage;
     private int resultPageTicks;
-    private readonly record struct ResultDrop(string Label, int Item = byte.MaxValue);
+
+    internal enum RewardPage
+    {
+        Experience,
+        AddingExperience,
+        ExperienceComplete,
+        LeavingExperience,
+        RevealingItems,
+        Items,
+        ItemOverflow,
+        ClosingOverflow,
+        AddingGil,
+        Complete,
+        Closing
+    }
+
+    internal RewardPage CurrentRewardPage { get; private set; }
+    private readonly record struct ResultDrop(int Item, string Label, int Count);
+    private readonly record struct ResultNotice(int Position, int Ability, int SoundTick, int ShowTick, int HideTick);
+    private readonly List<ResultNotice> rewardNotices = [];
+    private Action<FieldSound>? resultSound;
+    private int? rewardLoop;
+    private int experienceStep;
+    private int experienceTicks;
+    private int experienceElapsed;
+    private int gilAdded;
     private ResultDrop[] drops = [];
     private bool canContinue;
     private double gameOverAlpha;
@@ -38,13 +64,19 @@ internal sealed partial class Ff9Scene
     public bool ShowingResult => result != null;
     private int ResultDelay => result == null ? 0 : combat.ResultDelay(result);
 
-    public void ShowResult(Ff9Battle battle, GameProgress progress)
+    private BattleRewardTransitions RewardTransitions => resources.BattleRewardTransitions;
+    private static int RewardTicks(float seconds) => (int)MathF.Ceiling(seconds * Ff9Session.FieldTicksPerSecond);
+    private static float RewardSeconds(int ticks) => (float)ticks / Ff9Session.FieldTicksPerSecond;
+
+    public void ShowResult(Ff9Battle battle, GameProgress progress, Action<FieldSound>? sound = null)
     {
         if (!battle.Finished)
         {
             return;
         }
 
+        StopRewardLoop();
+        resultSound = battle.Rewards.Paid ? sound : null;
         result = battle;
         resultTicks = 0;
         resultPage = 0;
@@ -52,32 +84,51 @@ internal sealed partial class Ff9Scene
         canContinue = false;
         renderedTick = -1;
         drops = [];
+        rewardNotices.Clear();
         if (!battle.Rewards.Paid)
         {
             return;
         }
-        List<ResultDrop> loot = [];
-        foreach (var group in battle.Rewards.Items.GroupBy(id => id))
-        {
-            loot.Add(new ResultDrop($"{progress.ItemName(resources, group.Key)}   ×{group.Count()}", group.Key));
-        }
-        if (battle.Rewards.Card is int id)
-        {
-            loot.Add(new ResultDrop(progress.ItemName(resources, 512 + id)));
-        }
+        drops = battle.Rewards.Items.GroupBy(id => id).Select(group => new ResultDrop(group.Key, progress.ItemName(resources, group.Key), group.Count())).ToArray();
+        gilAdded = 0;
+        int share = battle.Rewards.ExperienceShare;
+        experienceStep = share < 512 ? Math.Max(1, (share + 15) / 16) : share / 32 > 192 ? (share + 191) / 192 : 32;
+        experienceTicks = 0;
+        experienceElapsed = 0;
         foreach (BattleUnit unit in battle.Units)
         {
             if (unit.Member is not { } member || !battle.Rewards.Members.TryGetValue(member.Slot, out BattleMemberReward? gain))
             {
                 continue;
             }
-            foreach (int ability in gain.Mastered)
+            int points = member.UsesAbilityPoints ? battle.Rewards.AbilityPoints * (member.HasSupport(SupportAbility.AbilityUp) ? 2 : 1) : 0;
+            int ticks = (gain.Experience + experienceStep - 1) / experienceStep;
+            experienceTicks = Math.Max(experienceTicks, Math.Max(ticks, points));
+            int position = unit.Position;
+            int next = 0;
+            for (int level = Math.Max(1, member.Level - gain.Levels); level < member.Level && level < resources.Party.Experience.Length; level++)
             {
-                string name = ability < resources.AbilityNames.Count ? resources.AbilityNames[ability] : resources.SupportNames[ability - resources.AbilityNames.Count];
-                loot.Add(new ResultDrop($"{battle.CharacterName(member)}   ★ {FieldMessages.PlainText(name)}"));
+                int missing = resources.Party.Experience[level] - (member.Experience - gain.Experience);
+                int earned = Math.Max(1, (missing + experienceStep - 1) / experienceStep);
+                int display = Math.Max(next, earned);
+                int hide = display + RewardTicks(RewardTransitions.Promotions[position].Duration);
+                rewardNotices.Add(new ResultNotice(position, -1, earned, display, hide));
+                next = hide + RewardTicks(0.1f);
             }
+            next = 0;
+            foreach (int i in Enumerable.Range(0, gain.Mastered.Length).OrderBy(MasteryTick))
+            {
+                int learned = MasteryTick(i);
+                int display = Math.Max(next, learned);
+                next = display + Ff9Session.FieldTicksPerSecond + RewardTicks(RewardTransitions.Abilities[position].Duration);
+                rewardNotices.Add(new ResultNotice(position, gain.Mastered[i], learned, display, next));
+                // The queue is empty as soon as the last panel begins opening.
+                experienceTicks = Math.Max(experienceTicks, display - 1);
+            }
+
+            int MasteryTick(int i) => i < gain.MasteryTicks.Length ? gain.MasteryTicks[i] : Math.Max(1, points);
         }
-        drops = loot.ToArray();
+        CurrentRewardPage = experienceTicks > 0 ? RewardPage.Experience : RewardPage.ExperienceComplete;
     }
 
     public void AdvanceResult(FieldInput input, bool automatic)
@@ -88,7 +139,7 @@ internal sealed partial class Ff9Scene
         }
         resultTicks++;
         renderedTick = -1;
-        bool pressed = (input.Buttons & (Ff9Session.ConfirmButton | Ff9Session.CancelButton)) != 0;
+        bool pressed = (input.Buttons & Ff9Session.ConfirmButton) != 0;
         bool trigger = canContinue && pressed;
         canContinue = !pressed;
         if (resultTicks < ResultDelay)
@@ -100,96 +151,389 @@ internal sealed partial class Ff9Scene
             result = null;
             return;
         }
+
+        // Rewards were committed when the encounter ended. Only presentation counters advance here.
         resultPageTicks++;
-        if (!trigger && (!automatic || resultPageTicks < Ff9Session.FieldTicksPerSecond * 2))
+        if (resultTicks - ResultDelay < RewardTicks(RewardTransitions.FromBlack.Duration))
         {
             return;
         }
-        resultPageTicks = 0;
-        if (++resultPage * DropsPerPage >= drops.Length)
+        if (automatic && resultPageTicks >= Ff9Session.FieldTicksPerSecond)
         {
-            result = null;
-            drops = [];
+            if (CurrentRewardPage <= RewardPage.ExperienceComplete)
+            {
+                SwitchRewardPage(RewardPage.Items);
+            }
+            else
+            {
+                NextRewardPage(true);
+            }
+            return;
+        }
+        switch (CurrentRewardPage)
+        {
+            case RewardPage.Experience when trigger:
+                SwitchRewardPage(RewardPage.AddingExperience);
+                break;
+            case RewardPage.AddingExperience:
+                if (trigger)
+                {
+                    StopRewardLoop();
+                }
+                int elapsed = trigger ? experienceTicks + 1 : experienceElapsed + 1;
+                foreach (ResultNotice notice in rewardNotices)
+                {
+                    if (notice.SoundTick > experienceElapsed && notice.SoundTick <= elapsed)
+                    {
+                        PlayRewardSound(notice.Ability < 0 ? 683 : 1043);
+                    }
+                }
+                experienceElapsed = elapsed;
+                if (trigger)
+                {
+                    SwitchRewardPage(RewardPage.LeavingExperience);
+                }
+                else if (elapsed > experienceTicks)
+                {
+                    SwitchRewardPage(RewardPage.ExperienceComplete);
+                    PlayRewardSound(103);
+                }
+                break;
+            case RewardPage.ExperienceComplete when trigger:
+                SwitchRewardPage(RewardPage.LeavingExperience);
+                break;
+            case RewardPage.ExperienceComplete:
+                experienceElapsed++;
+                break;
+            case RewardPage.LeavingExperience:
+                experienceElapsed++;
+                if (resultPageTicks >= RewardTicks(RewardTransitions.ToBlack.Duration))
+                {
+                    SwitchRewardPage(RewardPage.RevealingItems);
+                }
+                break;
+            case RewardPage.RevealingItems when resultPageTicks >= RewardTicks(0.01f) + RewardTicks(RewardTransitions.FromBlack.Duration):
+                SwitchRewardPage(RewardPage.Items);
+                break;
+            case RewardPage.Items when trigger:
+                if (result.Rewards.ItemOverflow)
+                {
+                    for (int i = 0; i < result.Rewards.OverflowGroups; i++)
+                    {
+                        PlayRewardSound(1046);
+                    }
+                    PlayRewardSound(108);
+                    SwitchRewardPage(RewardPage.ItemOverflow);
+                }
+                else
+                {
+                    SwitchRewardPage(GilPage());
+                }
+                break;
+            case RewardPage.ItemOverflow when trigger && resultPageTicks >= RewardTicks(RewardTransitions.Overflow.Duration):
+                SwitchRewardPage(RewardPage.ClosingOverflow);
+                break;
+            case RewardPage.ClosingOverflow when resultPageTicks >= RewardTicks(RewardTransitions.Overflow.Duration):
+                SwitchRewardPage(GilPage());
+                break;
+            case RewardPage.AddingGil:
+                if (trigger || gilAdded == result.Rewards.CreditedGil)
+                {
+                    gilAdded = result.Rewards.CreditedGil;
+                    SwitchRewardPage(RewardPage.Complete);
+                }
+                else
+                {
+                    gilAdded++;
+                }
+                break;
+            case RewardPage.Complete when trigger:
+                NextRewardPage(false);
+                break;
+            case RewardPage.Closing when resultPageTicks >= RewardTicks(RewardTransitions.ToBlack.Duration):
+                FinishResult();
+                break;
+        }
+
+        RewardPage GilPage() => result.Rewards.Gil == 0 ? RewardPage.Complete : RewardPage.AddingGil;
+    }
+
+    private void PlayRewardSound(int id)
+    {
+        resultSound?.Invoke(new FieldSound(0xd000, id, 0x800000, 128, 127));
+    }
+
+    private void StopRewardLoop()
+    {
+        if (rewardLoop is int id)
+        {
+            resultSound?.Invoke(new FieldSound(0x5100, id, 0, 0, 0));
+            rewardLoop = null;
         }
     }
 
-    private const int DropsPerPage = 5;
+    private void SwitchRewardPage(RewardPage page)
+    {
+        StopRewardLoop();
+        resultPageTicks = 0;
+        CurrentRewardPage = page;
+        if (page is RewardPage.AddingExperience or RewardPage.AddingGil)
+        {
+            rewardLoop = page == RewardPage.AddingExperience ? 105 : 109;
+            resultSound?.Invoke(new FieldSound(0xd000, rewardLoop.Value, 0, 128, 127));
+        }
+    }
 
-    private void DrawResult(Ff9Battle battle, KeyboardInput keyboard, Rectangle bounds, int margin, float size)
+    private void NextRewardPage(bool automatic)
+    {
+        if ((resultPage + 1) * DropsPerPage < drops.Length)
+        {
+            resultPage++;
+            SwitchRewardPage(RewardPage.Complete);
+        }
+        else if (automatic)
+        {
+            FinishResult();
+        }
+        else
+        {
+            SwitchRewardPage(RewardPage.Closing);
+        }
+    }
+
+    private void FinishResult()
+    {
+        StopRewardLoop();
+        resultSound = null;
+        result = null;
+        drops = [];
+        rewardNotices.Clear();
+    }
+
+    private const int DropsPerPage = 6;
+
+    private void DrawResult(Ff9Battle battle, GameProgress progress, KeyboardInput keyboard, Rectangle bounds)
     {
         if (resultTicks < ResultDelay)
         {
             return;
         }
-        int row = (int)Math.Ceiling(size * 1.28f);
-        int height = row * (DropsPerPage + 1) + margin * 2;
-        int memberHeight = (bounds.Height - height - row - margin * 7) / 2;
-        if (bounds.Width < margin * 8 || memberHeight < row * 2 + margin * 2)
-        {
-            return;
-        }
-        int width = (bounds.Width - 3 * margin) / 2;
-        Rectangle experience = new(bounds.Left + margin, bounds.Top + margin, width, row + margin * 2);
-        Rectangle points = new(experience.Right + margin, experience.Top, width, experience.Height);
-        Rectangle items = new(experience.Left, bounds.Bottom - margin - height, width, height);
-        Rectangle gil = new(points.Left, items.Top, width, height);
+        HudViewport view = new(bounds);
         DrawBackdrop(bounds, "Battle Result Container");
-        Panel(experience);
-        Panel(points);
-        Panel(items);
-        Panel(gil);
-        float font = size * 0.9f;
-        IReadOnlyDictionary<string, string> labels = resources.InterfaceText;
-        Line(experience, 0, $"{labels["EXP"]}   {battle.Rewards.Experience:N0}", Accent);
-        Line(points, 0, $"{labels["AP"]}   {battle.Rewards.AbilityPoints}", Accent);
-        int index = 0;
+        PartyWidget main = resources.PartyHud("Battle Result Container")["All"];
+        PartyWidget help = main["Help Panel"];
+        PartyWidget info = main["Info Panel"];
+        float opening = RewardSeconds(resultTicks - ResultDelay);
+        HudViewport infoView = MoveResult(view, RewardTransitions.Info.Offset(info.Origin - main.Origin, opening));
+        HudViewport helpView = MoveResult(view, RewardTransitions.Help.Offset(help.Origin - main.Origin, opening));
+        DrawPartyFrame(infoView, info["Caption Background"]);
+        DrawPartyFrame(helpView, help["Caption Background"]);
+        bool experience = CurrentRewardPage <= RewardPage.LeavingExperience;
+        HudLabel hint = help["Label"].Label;
+        string heading = resources.InterfaceText[experience ? "BattleResultInfoEXPAP" : "BattleResultInfoGilItem"];
+        DrawHudLabel(infoView, hint, info.Origin - help.Origin, heading);
+        DrawPartyMessage(helpView, progress, keyboard, hint.Bounds, hint.FontSize, hint.Caption!);
+        if (experience)
+        {
+            DrawResultExperience(view, main["EXP & AP"], battle, progress, keyboard);
+        }
+        else
+        {
+            DrawResultLoot(view, main["Gil & Items"], battle.Rewards, progress, keyboard);
+        }
+        float opacity = CurrentRewardPage switch
+        {
+            RewardPage.LeavingExperience or RewardPage.Closing => RewardTransitions.ToBlack.Opacity(RewardSeconds(resultPageTicks)),
+            RewardPage.RevealingItems => RewardTransitions.FromBlack.Opacity(RewardSeconds(resultPageTicks - RewardTicks(0.01f))),
+            _ => RewardTransitions.FromBlack.Opacity(opening)
+        };
+        if (opacity > 0)
+        {
+            batch.Draw(UiPixel, bounds, Color.Black * opacity);
+        }
+    }
+
+    private static HudViewport MoveResult(HudViewport view, Point2 offset)
+    {
+        Rectangle bounds = view.Bounds;
+        bounds.Offset((int)MathF.Round(offset.X * view.Scale), -(int)MathF.Round(offset.Y * view.Scale));
+        return new HudViewport(bounds);
+    }
+
+    private bool DrawRewardFrame(HudViewport view, PartyWidget frame, RewardClip clip, float elapsed)
+    {
+        if (elapsed >= clip.Duration)
+        {
+            DrawPartyFrame(view, frame);
+            return true;
+        }
+        float fraction = Math.Clamp(elapsed / clip.Duration, 0, 1);
+        HudSprite shadow = frame["Shadow"].Sprite;
+        HudSprite body = frame["Body"].Sprite;
+        HudSprite border = frame["Border"].Sprite;
+        Point2 size = border.Bounds.Size;
+        Point2 minimum = clip.FromTop ? new Point2(size.X, clip.Minimum.Y) : clip.Minimum;
+        Point2 shrink = size - Point2.Max(minimum, size * fraction);
+        if (fraction > 0)
+        {
+            if (shadow.Sprite == "dialog_frame_info_shadow")
+            {
+                general.DrawSliced(batch, shadow.Sprite, Clip(shadow.Bounds), view.Scale);
+            }
+            else
+            {
+                windows.DrawTiled(batch, shadow.Sprite, Clip(shadow.Bounds), view.Scale, SurfaceColor(new HudSurface(shadow, frame["Shadow"].Color)));
+            }
+            windows.DrawTiled(batch, body.Sprite, Clip(body.Bounds), view.Scale);
+            windows.DrawSliced(batch, border.Sprite, Clip(border.Bounds), view.Scale);
+        }
+        return false;
+
+        Rectangle Clip(HudBox box)
+        {
+            Point2 center = clip.FromTop ? box.Center + shrink / 2 : box.Center;
+            return view.Area(new HudBox(center, Point2.Max(Point2.One, box.Size - shrink)));
+        }
+    }
+
+    private void DrawResultValue(HudViewport view, PartyWidget box, string value)
+    {
+        DrawPartyFrame(view, box["Frame Background"]);
+        DrawPartyLabel(view, box["Label"]);
+        DrawPartyLabel(view, box["Value"], value, Color.White);
+    }
+
+    private void DrawResultExperience(HudViewport stationary, PartyWidget page, Ff9Battle battle, GameProgress progress, KeyboardInput keyboard)
+    {
+        BattleRewards rewards = battle.Rewards;
+        bool exiting = CurrentRewardPage == RewardPage.LeavingExperience;
+        float seconds = RewardSeconds(exiting ? resultPageTicks : resultTicks - ResultDelay);
+        PartyWidget expBox = page["EXP Receive Panel"];
+        PartyWidget apBox = page["AP Receive Panel"];
+        DrawResultValue(MoveResult(stationary, RewardTransitions.Left.Offset(expBox.Origin - page.Origin, seconds, exiting: exiting)), expBox, rewards.ExperienceShare.ToString());
+        DrawResultValue(MoveResult(stationary, RewardTransitions.Right.Offset(apBox.Origin - page.Origin, seconds, exiting: exiting)), apBox, rewards.AbilityPoints.ToString());
+        PartyWidget table = page["Characters Panel"]["Table"];
+        IReadOnlyList<PartyWidget> cards = table.Children;
+        Span<HudViewport> views = stackalloc HudViewport[cards.Count];
+        for (int i = 0; i < cards.Count; i++)
+        {
+            RewardMovement movement = i % 2 == 0 ? RewardTransitions.Left : RewardTransitions.Right;
+            views[i] = MoveResult(stationary, movement.Offset(cards[i].Origin - table.Origin, seconds, 1 + i / 2, exiting));
+            DrawPartyFrame(views[i], cards[i]["Thin Background"]);
+        }
+        int elapsed = Math.Min(experienceElapsed, experienceTicks);
         foreach (BattleUnit unit in battle.Units)
         {
-            if (unit.Member is not { } member || unit.Expelled)
+            if (unit.Member is not { } member)
             {
                 continue;
             }
-            bool receives = battle.Rewards.Members.TryGetValue(member.Slot, out BattleMemberReward? gain);
-            Rectangle card = new(index % 2 == 0 ? experience.Left : points.Left, experience.Bottom + margin + index / 2 * (memberHeight + margin), width, memberHeight);
-            Panel(card);
-            Rectangle portrait = DrawPortrait(member, card.Left + margin, card.Top + margin, memberHeight - margin * 2);
-            string level = gain is { Levels: > 0 } ? $"{member.Level} ↑" : member.Level.ToString();
-            string exp = receives ? $"+{gain!.Experience:N0}" : "—";
-            int x = portrait.Right + margin;
-            int y = card.Center.Y - row;
-            int split = card.Right - card.Width / 3;
-            DrawPartyLine(battle.CharacterName(member), font, x, y, split - margin / 2, receives ? Color.White : Color.Gray, card);
-            DrawStat(labels["LvIcon"], level, font, split, y, card.Right - margin, gain is { Levels: > 0 } ? Accent : Color.White, card);
-            DrawPartyLine($"{labels["EXP"]}   {exp}", font, x, card.Center.Y, card.Right - margin, Color.White, card);
-            index++;
+            HudViewport view = views[unit.Position];
+            PartyWidget content = cards[unit.Position]["Content"];
+            PartyWidget name = content["Name and LV Panel"];
+            PartyWidget exp = content["EXP Panel"];
+            PartyWidget next = content["Next LV Panel"];
+            rewards.Members.TryGetValue(member.Slot, out BattleMemberReward? gain);
+            int total = gain?.Experience ?? 0;
+            int current = Math.Max(0, member.Experience - total + Math.Min(total, elapsed * experienceStep));
+            int initial = Math.Max(1, member.Level - (gain?.Levels ?? 0));
+            int level = initial;
+            while (level < member.Level && level < resources.Party.Experience.Length && current >= resources.Party.Experience[level])
+            {
+                level++;
+            }
+            int needed = level >= resources.Party.Experience.Length ? 0 : Math.Max(0, resources.Party.Experience[level] - current);
+            Color tint = gain == null ? Color.Gray : Color.White;
+            DrawPartyAvatar(member, view.Area(content["Avatar"].Sprite.Bounds), gain == null ? 0.5f : 1f);
+            DrawPartyLabel(view, name["Name Text"], battle.CharacterName(member), tint);
+            DrawPartyIcon(view, name["LV Icon"]);
+            DrawPartyLabel(view, name["LV Text"], level.ToString(), level > initial ? Accent : tint);
+            DrawPartyLabel(view, exp["Label"], resources.InterfaceText["EXP"]);
+            DrawPartyLabel(view, exp["Value"], current.ToString(), tint);
+            HudLabel caption = next["Label"].Label;
+            DrawPartyMessage(view, progress, keyboard, caption.Bounds, caption.FontSize, caption.Caption!);
+            DrawPartyLabel(view, next["Value"], needed.ToString(), tint);
+            int displayed = 0;
+            IReadOnlyList<int> statuses = resources.Catalog.PartyStatusIcons;
+            for (int bit = 0; bit < statuses.Count; bit++)
+            {
+                if ((member.Status & (1 << bit)) != 0)
+                {
+                    DrawPartyIcon(view, content["Statuses Panel"]["Table"].Children[displayed++], resources.Catalog.Icons[statuses[bit]]);
+                }
+            }
+            foreach (ResultNotice notice in rewardNotices)
+            {
+                if (notice.Position != unit.Position || experienceElapsed < notice.ShowTick || experienceElapsed >= notice.HideTick)
+                {
+                    continue;
+                }
+                float age = RewardSeconds(experienceElapsed - notice.ShowTick);
+                int ability = notice.Ability;
+                if (ability < 0)
+                {
+                    PartyWidget promotion = content["Level Up Sprite"];
+                    Point2 offset = RewardTransitions.Promotions[unit.Position].Offset(promotion.Origin - content.Origin, age);
+                    general.Draw(batch, promotion.Sprite.Sprite, view.Area(promotion.Sprite.Bounds, offset));
+                    continue;
+                }
+                string text = ability < resources.AbilityNames.Count ? resources.AbilityNames[ability] : resources.SupportNames[ability - resources.AbilityNames.Count];
+                PartyWidget notification = content["Ability Learned Panel"];
+                float remaining = RewardSeconds(notice.HideTick - experienceElapsed);
+                if (!DrawRewardFrame(view, notification["Frame Background"], RewardTransitions.Abilities[unit.Position], Math.Min(age, remaining)))
+                {
+                    continue;
+                }
+                string icon = ability < resources.AbilityNames.Count ? "ability_stone" : member.HasSupport((SupportAbility)ability) ? "skill_stone_on" : "skill_stone_off";
+                DrawPartyIcon(view, notification["Content Panel"]["Ability Sprite"], icon);
+                DrawPartyLabel(view, notification["Content Panel"]["Ability Text"], FieldMessages.PlainText(text));
+            }
         }
+    }
 
-        Line(gil, 0, labels["ReceivedGil"], Accent);
-        DrawStat("icon_gil", $"+{battle.Rewards.Gil:N0}", font, gil.Left + margin, gil.Top + margin + row, gil.Right - margin, Color.White, gil);
-        Line(items, 0, labels["ItemCaption"], Accent);
+    private void DrawResultLoot(HudViewport view, PartyWidget page, BattleRewards rewards, GameProgress progress, KeyboardInput keyboard)
+    {
+        int remaining = CurrentRewardPage is RewardPage.Complete or RewardPage.Closing ? 0 : rewards.Gil - gilAdded;
+        DrawResultValue(view, page["Gil Receive Panel"], $"{remaining} G");
+        DrawResultValue(view, page["Current Gil Panel"], $"{rewards.StartingGil + gilAdded} G");
+        PartyWidget items = page["Item Panel"];
+        PartyWidget list = items["Text Panel"]["Table"];
+        float opening = CurrentRewardPage == RewardPage.RevealingItems ? RewardSeconds(resultPageTicks) : float.PositiveInfinity;
+        if (!DrawRewardFrame(view, items["Caption Background"], RewardTransitions.Items, opening))
+        {
+            return;
+        }
         if (drops.Length == 0)
         {
-            Line(items, 1, labels["NoItemGet"], Color.White);
+            DrawPartyLabel(view, items["Text Panel"]["No Item Text"]);
         }
         int start = resultPage * DropsPerPage;
         for (int i = start; i < Math.Min(drops.Length, start + DropsPerPage); i++)
         {
             ResultDrop drop = drops[i];
-            int y = items.Top + margin + row * (1 + i - start);
-            int x = items.Left + margin;
-            if (drop.Item is >= 0 and < byte.MaxValue)
-            {
-                DrawItemIcon(drop.Item, new Rectangle(x, y, row, row));
-                x += row;
-            }
-            DrawPartyLine(drop.Label, font, x, y, items.Right - margin, Color.White, items);
+            PartyWidget row = list.Children[i - start];
+            DrawItemIcon(drop.Item, view.Area(row["Icon"].Sprite.Bounds));
+            DrawPartyLabel(view, row["Name"], drop.Label);
+            DrawPartyLabel(view, row["Amount"], drop.Count.ToString());
         }
-        string page = drops.Length > DropsPerPage ? $"   {resultPage + 1}/{(drops.Length + DropsPerPage - 1) / DropsPerPage}" : "";
-        Line(gil, DropsPerPage, $"{keyboard.BindingHint(ControlAction.Confirm)}   {labels["Confirm"]}{page}", Color.LightBlue);
-
-        void Line(Rectangle panel, int line, string value, Color color)
+        DrawPartyBorder(view, list["Spliter"]);
+        if (rewards.AwardedCard is int id)
         {
-            DrawPartyLine(value, font, panel.Left + margin, panel.Top + margin + row * line, panel.Right - margin, color, panel);
+            PartyWidget card = list["Card Panel"];
+            DrawPartyIcon(view, card["Icon"]);
+            DrawPartyLabel(view, card["Name"], FieldMessages.PlainText(resources.CardNames[id]));
+        }
+        if (CurrentRewardPage is RewardPage.ItemOverflow or RewardPage.ClosingOverflow)
+        {
+            PartyWidget warning = page["Item Full Dialog"];
+            float age = RewardSeconds(resultPageTicks);
+            float clip = CurrentRewardPage == RewardPage.ItemOverflow ? age : RewardTransitions.Overflow.Duration - age;
+            if (!DrawRewardFrame(view, warning["Frame Background"], RewardTransitions.Overflow, clip))
+            {
+                return;
+            }
+            HudLabel message = warning["Text Panel"]["Label"].Label;
+            DrawPartyMessage(view, progress, keyboard, message.Bounds, message.FontSize, message.Caption!);
         }
     }
 }

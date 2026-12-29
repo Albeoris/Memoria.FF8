@@ -18,6 +18,18 @@ At a moogle, choose **Save** to open the same browser in save mode. The **Save M
 
 During story movies, press **Confirm** to show the skip prompt. Hold **Cancel** for one second to skip the movie.
 
+### Party menu
+
+The command column contains **Item**, **Ability**, **Equip**, **Status**, **Order**, **Card** and **Config**. Press **Select** for help. Shoulder buttons turn list pages or change the selected character on a character screen.
+
+- **Item** opens **Use** when you have items. Press **Cancel** for **Arrange** and **Key**. Manual arrangement takes two selections. Read a key item's description to clear its new marker.
+- **Ability** lets you use field magic and equip support abilities. For spells that allow it, toggle the entire party with a shoulder button. **Card** switches between the command rows of **Ability** and **Equip**.
+- **Equip** shows the effect of replacing gear. Choose **Off** to remove a piece of armor. **Status** opens additional sheets with **Confirm**. Close the sheets to change characters.
+- **Order** swaps two positions, including vacant slots. Select the same member twice to change rows.
+- **Card** displays the album. Cycle through duplicates with the shoulder buttons. Discarding a card requires confirmation.
+
+At a shop choose **Buy** or **Sell**, select an item and confirm the quantity. Left and Right adjust it by one, Up and Down by ten. **Cancel** steps back through those choices. Synthesis shops open on the recipes. Weapon shops show the comparison for each available party member.
+
 ### Party settings
 
 Open **Config** in the party menu. Use Up and Down to select a row and Left or Right to adjust it. On **Controller**, choose the keyboard or gamepad and press **Confirm** to edit the bindings.
@@ -46,8 +58,17 @@ The button names below refer to actions in the controls profile. The on-screen h
 | Spell or item | Select the command and press **Confirm** to open its list. Pick an entry and confirm the target. |
 | Choosing a target | Move between targets with the direction buttons. Confirm to act or cancel to go back. |
 | Another party member is ready | When the next character's name appears beside **Menu**, press **Menu** to switch without spending a turn. |
+| Reading a command, ability, item or target | Press **Select** to toggle help. Use the shoulder buttons to page through a list. |
+| Automatic attacks | Press **Camera Right** (F or right trigger by default) during battle. Press again to resume manual control. |
+| Hiding the interface | Hold **Card** when it is not assigned to a group target. |
 | Choosing a target from the list | Press **Card** or one shoulder button to toggle single and group targeting for a compatible spell. Press **Cancel** to return to the list. |
 | Attempt to flee | Hold both shoulder buttons together during an encounter that allows escape. |
+
+After a victory, use **Confirm** to start or speed up EXP and AP, advance to items and gil, and finish the payout.
+
+### Pause
+
+Press **Pause** or **Cancel** to resume. The pause screen shows the active bindings for four toggles. The right shoulder controls speed, the left shoulder enables battle assistance, the left trigger enables 9,999 damage and the right trigger disables random encounters. Their default keyboard equivalents are G, H, D and F respectively. Some scripted battles prohibit assistance. F2 still opens the Debug Room.
 
 ## Command line
 

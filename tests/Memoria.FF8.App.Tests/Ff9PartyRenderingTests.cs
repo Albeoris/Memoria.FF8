@@ -43,6 +43,8 @@ public sealed class Ff9PartyRenderingTests
 
         Confirm();
         Assert.Equal(PartyPage.Character, session.State.Menu?.Page);
+        session.Tick(new FieldInput(0x40));
+        session.Tick();
         int row = hero.Row;
         Color[] first = DrawAvatar();
         Confirm();

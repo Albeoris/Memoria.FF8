@@ -71,7 +71,7 @@ public sealed record PartySettings(bool Music = true, bool Effects = true, bool 
 }
 
 /// <summary>Preferences belong to the current host. Only the open page and selection travel in a game save.</summary>
-public sealed class PartyConfiguration
+public sealed partial class PartyConfiguration
 {
     public PartySettings Settings { get; set; } = new();
     public Func<PartySettings, bool>? Save { get; set; }
@@ -223,6 +223,16 @@ public sealed partial class PartyMenu
                 return;
             }
             PlayMenuSound(sound, 103);
+            return;
+        }
+        if ((input.Buttons & 0xc00) != 0)
+        {
+            int next = input.MovePage(ConfigurationIndex, SettingsOrder.Length, 6);
+            if (next != ConfigurationIndex)
+            {
+                Cursor = (int)SettingsOrder[next];
+                PlayMenuSound(sound, 103);
+            }
             return;
         }
         if (input.Vertical != 0)

@@ -63,7 +63,7 @@ public sealed partial class Ff9Battle
                 return 0;
             }
             int cost = actor.MaxHp / 8;
-            actor.Hp = Math.Max(0, actor.Hp - cost);
+            ApplyHpDamage(actor, cost);
             actor.UpdateHealth();
             actor.ShowImpact(Frame, cost, false, 0);
         }

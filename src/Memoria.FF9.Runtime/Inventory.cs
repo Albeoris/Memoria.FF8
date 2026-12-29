@@ -6,6 +6,13 @@ public sealed partial class GameProgress
     private const int CardBase = 512;
 
     public HashSet<int> ImportantItems { get; set; } = [];
+    private HashSet<int>? viewedImportantItems;
+
+    public HashSet<int> ViewedImportantItems
+    {
+        get => viewedImportantItems ??= Ff9NativeSave.ViewedImportantItems(NativeSaveData);
+        set => viewedImportantItems = value;
+    }
 
     public int ItemCount(int id)
     {
@@ -32,6 +39,7 @@ public sealed partial class GameProgress
         else if (id >= ImportantItemBase)
         {
             ImportantItems.Add(id - ImportantItemBase);
+            ViewedImportantItems.Remove(id - ImportantItemBase);
         }
         else if (id is >= 0 and < byte.MaxValue && quantity > 0)
         {
@@ -81,6 +89,7 @@ public sealed partial class GameProgress
             if (id < CardBase)
             {
                 ImportantItems.Remove(id - ImportantItemBase);
+                ViewedImportantItems.Remove(id - ImportantItemBase);
             }
             return;
         }
@@ -100,7 +109,8 @@ public sealed partial class GameProgress
     {
         if (Gil is < 0 or > 9999999 || Inventory == null || ImportantItems == null ||
             Inventory.Any(item => item.Key is < 0 or >= byte.MaxValue || item.Value is < 0 or > 99) ||
-            ImportantItems.Any(id => (uint)id >= CardBase - ImportantItemBase))
+            ImportantItems.Any(id => (uint)id >= CardBase - ImportantItemBase) ||
+            ViewedImportantItems.Any(id => (uint)id >= CardBase - ImportantItemBase))
         {
             throw new InvalidDataException("Invalid FFIX item stack, key item or gil balance.");
         }

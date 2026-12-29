@@ -59,7 +59,7 @@ public sealed partial class Ff9Battle
             {
                 actor.Queued = false;
                 actor.CancelStance();
-                if (actor.IsPlayer)
+                if (actor.IsPlayer && !Assisted(actor))
                 {
                     actor.Atb = 0;
                 }
@@ -77,7 +77,7 @@ public sealed partial class Ff9Battle
             }
 
             int damage = ally.Has(BattleCondition.Petrify) ? 0 : amount / 2;
-            ally.Hp = Math.Max(0, ally.Hp - damage);
+            ApplyHpDamage(ally, damage);
             ally.UpdateHealth();
             ally.ShowImpact(Frame, damage, false, 0, showZeroHp: damage == 0);
         }
@@ -136,8 +136,8 @@ public sealed partial class Ff9Battle
                     bool restore = condition == BattleCondition.Regen && !actor.Has(BattleCondition.Zombie) && (actor.Monster?.Category & 16) is null or 0;
                     int hp = (restore ? -actor.MaxHp : actor.MaxHp) / 16;
                     int? mp = condition == BattleCondition.Venom ? actor.MaxMp / 16 : null;
-                    actor.Hp = Math.Clamp(actor.Hp - hp, 0, actor.MaxHp);
-                    actor.Mp = Math.Max(0, actor.Mp - mp.GetValueOrDefault());
+                    ApplyHpDamage(actor, hp, direct: condition == BattleCondition.Regen);
+                    ApplyMpDamage(actor, mp.GetValueOrDefault());
                     ShowPeriodicChange(actor, hp, mp);
                     actor.UpdateHealth();
                     if (!actor.Alive)

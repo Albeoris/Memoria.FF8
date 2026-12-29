@@ -9,11 +9,13 @@ internal static class BattleTrance
         return globals[16] != 0 && (member.Category & 16) == 0 && (member.Slot != 2 || globals[17] == 0);
     }
 
-    public static bool CanCharge(int spirit, BattleCondition statuses)
+    public static bool CanEnter(BattleCondition statuses)
     {
         const BattleCondition blocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Zombie | BattleCondition.Stop | BattleCondition.Trance | BattleCondition.Freeze | BattleCondition.Death;
-        return spirit > 0 && (statuses & blocked) == 0;
+        return (statuses & blocked) == 0;
     }
+
+    public static bool CanCharge(int spirit, BattleCondition statuses) => spirit > 0 && CanEnter(statuses);
 
     public static int Charge(int current, int spirit, bool highTide, Func<int> randomWord)
     {

@@ -126,10 +126,12 @@ internal static class BattleGuestTests
         caster.Mp = caster.MaxMp = 99;
         caster.Hp = 1;
         session.State.Menu = new PartyMenu { Action = PartyAction.Magic, Page = PartyPage.MagicTarget, Character = 1 };
+        int[] spells = session.State.Menu.Choices(resources.Party, progress);
+        session.State.Menu.Cursor = Array.IndexOf(spells, 5);
         Confirm();
         Require(caster.Mp == 91 && hero.Hp > 0 && selection.CanAccept(party), "field Life revives a guest with one native MP payment");
         int revived = hero.Hp;
-        session.State.Menu.Cursor = 1;
+        session.State.Menu.Cursor = Array.IndexOf(spells, 1);
         session.State.Menu.AllTargets = true;
         Confirm();
         Require(caster.Mp == 85 && caster.Hp > 1 && hero.Hp > revived && visitors.LastFieldChange.Hp == hero.Hp, "split healing reaches both worlds and charges the caster once");

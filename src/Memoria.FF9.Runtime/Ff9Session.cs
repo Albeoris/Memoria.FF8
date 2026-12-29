@@ -187,7 +187,7 @@ public sealed partial class Ff9Session : IEventHost
         {
             // Field input masks gate event commands. A modal menu owns the controller until it closes.
             int pressed = controls.Buttons & ~State.LastButtons;
-            MenuInput action = new(pressed);
+            MenuInput action = new(pressed | (controls.MenuDirections & 0xf0));
             bool save = false;
             if (State.QuadMist is { } cards)
             {
@@ -204,7 +204,7 @@ public sealed partial class Ff9Session : IEventHost
             }
             else if (State.Selection is { } selection)
             {
-                if (!selection.Handle(action, Progress.Party))
+                if (!selection.Handle(action, Progress.Party, Sound))
                 {
                     State.Selection = null;
                 }
@@ -232,7 +232,7 @@ public sealed partial class Ff9Session : IEventHost
             {
                 State.Menu = OpenPartyMenu();
             }
-            else if (!State.Menu.Handle(action, resources, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost, Sound, Configuration))
+            else if (!State.Menu.Handle(action, resources, this, Sound))
             {
                 State.Menu = null;
             }
@@ -290,6 +290,7 @@ public sealed partial class Ff9Session : IEventHost
         {
             AdvanceGaze();
         }
+        ApplyEncounterBooster();
         Machine.Tick();
         UpdateChocoboHuntHud();
         if (World == null && State.Actors.ContainsKey(Machine.ControlId))

@@ -17,7 +17,8 @@ public sealed partial class Ff9Battle
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RequestedGem = null);
 
     internal sealed record Controls(int Buttons, int X, int? Ready, BattleActionKind Action, int Target, BattleChoice[] Choices,
-        int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming, int[]? ReadyOrder = null, bool CommandPanel = false, int? ReturnChoice = null);
+        int ChoiceIndex, Command? FirstCast, bool Group, bool Aiming, int[]? ReadyOrder = null, bool CommandPanel = false, int? ReturnChoice = null,
+        MenuCursor[]? Cursors = null, bool InteractiveMenu = false, bool HelpVisible = false, bool HudHidden = false, bool AutoAttack = false, int ListStart = 0);
 
     internal sealed record Messages(DialogState? Dialog, DialogWait? Owner, string? Message, bool Title, int Priority, int Duration,
         Dictionary<int, int> Values, int? ScannedSlot, bool Detect, int Page, int Signal, int Choice);
@@ -39,7 +40,8 @@ public sealed partial class Ff9Battle
         // Both event machines refer to the same global storage in the field save.
         EventSnapshot machine = _machine.Capture() with { Globals = [] };
         Controls input = new(_previousButtons, _previousX, ReadySlot, SelectedAction, SelectedTarget, [.. _choices],
-            ChoiceIndex, _firstCast, _group, _aiming, [.. _readyOrder], _commandPanel, _returnChoice);
+            ChoiceIndex, _firstCast, _group, _aiming, [.. _readyOrder], _commandPanel, _returnChoice,
+            [.. _menuCursors], _interactiveMenu, HelpVisible, HudHidden, AutoAttack, ListStart);
         Messages text = new(Dialog, _messageOwner, BattleMessage, BattleTitle, _messagePriority, _messageDuration,
             new(MessageValues), ScannedSlot, _detectItems, _inspectionPage, _signal, _choice);
         Presentation visuals = new(Camera, cameraSamples.Skip(cameraIndex).ToArray(), Fade,
@@ -203,6 +205,20 @@ public sealed partial class Ff9Battle
         _aiming = input.Aiming;
         _commandPanel = input.CommandPanel;
         _returnChoice = input.ReturnChoice;
+        if (input.Cursors is { } cursors)
+        {
+            if (cursors.Length != _menuCursors.Length || cursors.Any(cursor => (uint)cursor.Row >= CommandRowCount || cursor.Side is not (0 or 4 or 7) || cursor.FirstAbility < 0 || cursor.SecondAbility < 0 || cursor.Item < 0))
+            {
+                throw new InvalidDataException("Invalid battle cursor memory.");
+            }
+            cursors.CopyTo(_menuCursors, 0);
+        }
+        _interactiveMenu = input.InteractiveMenu || input.CommandPanel;
+        _tranceMenu = TranceMenu;
+        HelpVisible = input.HelpVisible;
+        HudHidden = input.HudHidden;
+        AutoAttack = input.AutoAttack;
+        ListStart = Math.Clamp(input.ListStart, 0, ChoiceIndex);
     }
 
     private void RestoreText(Messages text)

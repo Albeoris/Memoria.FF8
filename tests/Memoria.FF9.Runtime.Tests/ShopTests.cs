@@ -46,23 +46,57 @@ internal static class ShopTests
         Require(selling.Offers(catalog, restored).Select(offer => offer.Item).SequenceEqual([8, 7, 2]), "sales follow occupied inventory slots after loading");
         Require(catalog.Shops.Length == 32 && catalog.Recipes.Length == 64, "installed shop tables");
         Require(resources.ItemNames.Count >= 255 && resources.ItemHelp.Count >= 255, "localized item banks");
+        GameProgress roster = new();
+        PartyState.Initialize(catalog, roster);
         for (int id = 0; id < 40; id++)
         {
-            ShopMenu menu = new() { Shop = id };
+            ShopMenu menu = ShopMenu.Open(id, catalog);
+            Require(menu.ChoosingMode == (id < 32), "ordinary and synthesis shop entry");
             foreach (ShopOffer offer in menu.Offers(catalog, progress))
             {
                 Require(offer.Item < 255 && offer.Price >= 0 && offer.Ingredients.All(i => i < 255), "shop item references");
+                int slot = offer.EquipmentSlot(catalog);
+                foreach (PartyMember member in roster.Party.Members)
+                {
+                    int[] equipment = member.Equipment.ToArray();
+                    var comparison = offer.Compare(catalog, member);
+                    Require(equipment.SequenceEqual(member.Equipment), "shop preview leaves actual equipment alone");
+                    if (comparison is not { } values)
+                    {
+                        continue;
+                    }
+                    PartyMember preview = member.PreviewEquipment(catalog, slot, offer.Item, 0);
+                    int Parameter(PartyMember hero) => slot switch
+                    {
+                        0 => hero.Attack,
+                        1 => hero.MagicDefense,
+                        2 => hero.Evasion,
+                        3 => hero.Defense,
+                        _ => 0
+                    };
+                    Require(values == (Parameter(member), Parameter(preview)), $"shop {id} preview of item {offer.Item} for member {member.Slot}");
+                }
             }
         }
 
         Ff9Session game = Ff9Session.NewGame(resources);
-        game.State.Shop = new ShopMenu { Shop = 0 };
+        game.State.Shop = ShopMenu.Open(0, catalog);
         game.Progress.Gil = 5000;
         ShopOffer buy = game.State.Shop.Offers(catalog, game.Progress)[0];
         game.Progress.Inventory.Clear();
         int frame = game.State.Frame;
         List<int> cues = [];
         game.Sound += RecordCue;
+        Press(0x20);
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Shop.ChoosingMode && cues[^1] == 102, "empty inventory cannot open a sale");
+        Press(0x80);
+        Press(Ff9Session.ConfirmButton);
+        Require(!game.State.Shop.ChoosingMode && game.State.Shop.Quantity == 0, "buy opens the list before accepting a quantity");
+        Press(Ff9Session.SelectButton);
+        Require(game.State.Shop.HelpVisible, "shop help opens");
+        Press(Ff9Session.SelectButton);
+        cues.Clear();
         Press(0x40);
         Press(0x10);
         Press(Ff9Session.ConfirmButton);
@@ -76,13 +110,35 @@ internal static class ShopTests
         cues.Clear();
         Press(Ff9Session.ConfirmButton);
         Require(game.Progress.ItemCount(buy.Item) == 2 && game.Progress.Gil == 5000 - 2 * buy.Price, "restored purchase charges once");
+        Press(Ff9Session.CancelButton);
         Press(0x20);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
         Require(game.Progress.ItemCount(buy.Item) == 1 && game.Progress.Gil == 5000 - 2 * buy.Price + buy.Price / 2, "sale rounds down");
-        Require(cues.SequenceEqual([1045, 103, 103, 1045]), "purchase, switch and sale feedback after restore");
+        Require(cues.SequenceEqual([1045, 101, 103, 103, 103, 1045]), "purchase, switch and sale feedback after restore");
+        game.Progress.AddItem(253, 1);
+        Press(0x20);
+        Require(game.State.Shop!.Selling && game.State.Shop.Cursor == 1, "horizontal sale navigation stays in the inventory");
+        Press(0x80);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        game = Ff9Session.Restore(resources, game.Capture());
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Shop!.Offers(catalog, game.Progress)[0].Item == buy.Item && game.State.Shop.Quantity == 0, "a sold-out row stays in place and cannot be sold again");
+        Press(Ff9Session.CancelButton);
+        Press(0x80);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Require(game.State.Shop.SoldSlots.Count == 0 && game.Progress.ItemCount(buy.Item) == 1, "buying back removes the sold-out row");
+        Press(Ff9Session.CancelButton);
+        Press(Ff9Session.CancelButton);
+        Require(game.State.Shop == null, "cancel from the shop commands closes the shop");
 
-        game.State.Shop = new ShopMenu { Shop = catalog.Shops.Length };
+        game.State.Shop = ShopMenu.Open(catalog.Shops.Length, catalog);
+        game.Sound += RecordCue;
+        Require(!game.State.Shop.ChoosingMode, "synthesis opens directly on the recipes");
         ShopOffer[] offers = game.State.Shop.Offers(catalog, game.Progress);
         int index = Array.FindIndex(offers, o => o.Ingredients.Length == 2 && o.Ingredients[0] == o.Ingredients[1]);
         game.State.Shop.Cursor = index;
@@ -155,7 +211,7 @@ internal static class ShopTests
         {
             BinaryPrimitives.WriteUInt16LittleEndian(game.Machine.Globals, scenario);
             game.ChangeField(field);
-            game.State.Shop = new ShopMenu { Shop = shop };
+            game.State.Shop = ShopMenu.Open(shop, resources.Party);
             Ff9AutoPlayController controller = new(game);
             for (int tick = 0; tick < 512 && game.State.Shop != null; tick++)
             {

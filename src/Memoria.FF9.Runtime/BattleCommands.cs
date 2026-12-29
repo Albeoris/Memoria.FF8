@@ -313,7 +313,7 @@ public sealed partial class Ff9Battle
                 }
                 if (_guestCast == null)
                 {
-                    actor.Mp -= cost;
+                    ApplyMpDamage(actor, cost);
                     FinishWithoutPerformance(command, actor, executed: true);
                     return;
                 }
@@ -352,7 +352,7 @@ public sealed partial class Ff9Battle
                 {
                     command = command with { ShortSummon = UseShortSummon(actor, command.Ability, ability) };
                 }
-                actor.Mp -= cost;
+                ApplyMpDamage(actor, cost);
                 if (!actor.Supports(SupportAbility.ReflectNull))
                 {
                     reflection = ReflectSpell(command.TargetMask, ability);
@@ -443,7 +443,7 @@ public sealed partial class Ff9Battle
         if (command.PlayerOrder || kind == BattleActionKind.EnemyCommand)
         {
             actor.Queued = false;
-            actor.Atb = 0;
+            actor.Atb = Assisted(actor) ? actor.MaxAtb - 1 : 0;
         }
     }
 
@@ -476,6 +476,10 @@ public sealed partial class Ff9Battle
 
     private void FinishOrder(Command current, BattleUnit actor, bool executed)
     {
+        if (Assisted(actor))
+        {
+            actor.Atb = actor.MaxAtb - 1;
+        }
         if (current.CommandId == 57)
         {
             StartEidolon(actor, current);
@@ -488,7 +492,10 @@ public sealed partial class Ff9Battle
         ReleaseGauge(current, actor);
         if (actor.IsPlayer && current.PlayerOrder && current.Kind != BattleActionKind.Jump && actor.Has(BattleCondition.Trance))
         {
-            actor.Trance = BattleTrance.Remaining(actor.Trance, actor.Level, actor.Spirit, DoubleCast(current.CommandId));
+            if (!Assisted(actor))
+            {
+                actor.Trance = BattleTrance.Remaining(actor.Trance, actor.Level, actor.Spirit, DoubleCast(current.CommandId));
+            }
             if (executed && current.CommandId == 18 && actor.Trance > 0)
             {
                 StartEidolon(actor, current);
@@ -615,6 +622,7 @@ public sealed partial class Ff9Battle
             int stolen = byte.MaxValue;
             int? mpDamage = null;
             bool directHp = false;
+            bool damageAtZero = false;
             BattleImpactSymbol symbols = BattleImpactSymbol.None;
             bool trouble = program is 1 or 2 or 3 or 4 or 5 or 7 or 8 && target.Has(BattleCondition.Trouble);
             bool targetCritical = false;
@@ -626,10 +634,12 @@ public sealed partial class Ff9Battle
             else if (breath.HasValue)
             {
                 result = breath;
+                damageAtZero = true;
             }
             else if (command.Kind == BattleActionKind.Steal || _guestCast?.Current is { Steal: true, UseWeapon: false, Attack.Program: 0 })
             {
                 result = Steal(actor, target, out stolen);
+                damageAtZero = result.HasValue;
                 missed = stolen == byte.MaxValue;
             }
             else if (program == 6 && (target == actor || target.Has(BattleCondition.Petrify | BattleCondition.Death)))
@@ -657,7 +667,7 @@ public sealed partial class Ff9Battle
             }
             else if (!weaponStrike && program is not (8 or 100 or 107))
             {
-                result = ApplyAbility(actor, target, ability, out mpDamage, out symbols, out directHp);
+                result = ApplyAbility(actor, target, ability, out mpDamage, out symbols, out directHp, out damageAtZero);
             }
             else if (program is 100 or 107 || command.Kind == BattleActionKind.Attack && actor.Supports(SupportAbility.Accuracy) || Hits(actor, target))
             {
@@ -675,7 +685,7 @@ public sealed partial class Ff9Battle
                     critical |= targetCritical;
                     if (program == 6)
                     {
-                        actor.Hp = Math.Clamp(actor.Hp + result.Value, 0, actor.MaxHp);
+                        ApplyHpDamage(actor, -result.Value);
                         actor.UpdateHealth();
                         actor.ShowImpact(Frame, -result.Value, false, 0);
                     }
@@ -712,7 +722,7 @@ public sealed partial class Ff9Battle
             if (result is int amount)
             {
                 missed = false;
-                amount = ResolveContactAmount(actor, target, ability, amount, directHp, ref mpDamage, out showZeroHp);
+                amount = ResolveContactAmount(actor, target, ability, amount, directHp, damageAtZero, ref mpDamage, out showZeroHp);
                 if (!directHp && amount > 0 && target != actor)
                 {
                     // A rear hit turns its recipient at contact, before a second
@@ -727,11 +737,11 @@ public sealed partial class Ff9Battle
                 (int hp, int mp) = _guestCast?.ActiveLinks?.Absorb?.Invoke(amount, target.Hp, target.Mp) ?? default;
                 if (amount <= 0 || directHp || !AbsorbChargeDamage(target, amount))
                 {
-                    target.Hp = Math.Clamp(target.Hp - amount, 0, target.MaxHp);
+                    ApplyHpDamage(target, amount, directHp);
                 }
                 if (mpDamage is int mana)
                 {
-                    target.Mp = Math.Clamp(target.Mp - mana, 0, target.MaxMp);
+                    ApplyMpDamage(target, mana);
                 }
                 target.UpdateHealth();
                 if (alive && !target.Alive && !target.IsPlayer)
@@ -771,6 +781,10 @@ public sealed partial class Ff9Battle
             if (weaponStatus != 0 && target.Alive && ((weaponStatus & (uint)BattleCondition.Death) == 0 || !target.Has(BattleCondition.EasyKill)))
             {
                 symbols |= AlterStatus(target, weaponStatus) & BattleImpactSymbol.Death;
+            }
+            if (result.HasValue || symbols == BattleImpactSymbol.None)
+            {
+                RestoreAssistedVitals(target);
             }
             if (command.Kind != BattleActionKind.Steal || result.HasValue)
             {
@@ -871,7 +885,7 @@ public sealed partial class Ff9Battle
         return RandomTarget(alternatives);
     }
 
-    private int ResolveContactAmount(BattleUnit actor, BattleUnit target, BattleAttack ability, int amount, bool directHp, ref int? mpDamage, out bool showZeroHp)
+    private int ResolveContactAmount(BattleUnit actor, BattleUnit target, BattleAttack ability, int amount, bool directHp, bool damageAtZero, ref int? mpDamage, out bool showZeroHp)
     {
         showZeroHp = false;
         int? contactLimit = directHp ? null : _guestCast?.Current.DamageLimit;
@@ -904,6 +918,10 @@ public sealed partial class Ff9Battle
         if (!directHp && target.Guest is { } recipient)
         {
             amount = recipient.Modifiers.Incoming(amount);
+        }
+        if (!directHp && _currentCommand is { } action)
+        {
+            amount = FinalHpDamage(actor, action.CommandId, amount, damageAtZero);
         }
         if (!directHp && target.Has(BattleCondition.Petrify))
         {

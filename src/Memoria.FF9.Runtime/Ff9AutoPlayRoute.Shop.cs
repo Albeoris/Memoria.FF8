@@ -354,7 +354,7 @@ internal static partial class Ff9AutoPlayRoute
 
         if (menu.Selling != (sale >= 0))
         {
-            return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x20);
+            return Press(menu.ChoosingMode ? 0x20 : Ff9Session.CancelButton);
         }
         ShopOffer[] offers = menu.Offers(session.Catalog, session.Progress);
         int target = Array.FindIndex(offers, offer => offer.Item == item);
@@ -362,8 +362,16 @@ internal static partial class Ff9AutoPlayRoute
         {
             return Press(Ff9Session.CancelButton);
         }
+        if (menu.ChoosingMode)
+        {
+            return Press(Ff9Session.ConfirmButton);
+        }
         if (menu.Cursor != target)
         {
+            if (menu.Selling && menu.Quantity == 0 && target % 2 != menu.Cursor % 2)
+            {
+                return Press(menu.Cursor % 2 != 0 || menu.Cursor + 1 == offers.Length ? 0x80 : 0x20);
+            }
             return Press(menu.Quantity > 0 ? Ff9Session.CancelButton : 0x40);
         }
         int needed = sale >= 0 ? 1 : Math.Min(MissingStock(session.Progress, menu.Shop, item, field.Map, scenario), offers[target].Limit(session.Progress));

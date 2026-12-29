@@ -107,11 +107,15 @@ internal sealed partial class Ff9Scene
                 };
                 help = labels[key];
             }
+            else if (selected < 0)
+            {
+                help = string.Empty;
+            }
             else
             {
                 help = keys ? progress.MessageText(resources, session.Field, resources.ImportantItemHelp[selected], session.State.MessageValues) : resources.ItemHelp[selected];
             }
-            if (menu.Page is PartyPage.Inventory or PartyPage.KeyItems && progress.ImportantItems.Count > 0 && progress.Inventory.Values.Any(count => count > 0))
+            if (menu.Page is PartyPage.Inventory or PartyPage.KeyItems && PartyMenu.HasKeyItems(progress) && progress.Inventory.Values.Any(count => count > 0))
             {
                 string toggle = labels[keys ? "Item" : "KeyItem"];
                 help = $"{ButtonLabel(keyboard, "SQUARE")}  {toggle}     {help}";
@@ -125,16 +129,43 @@ internal sealed partial class Ff9Scene
             {
                 DrawPartyArrows(view, root["Character Panel"]);
             }
-            help = selected < 0 || tab ? labels[magic ? "UseAbilityHelp" : "EquipAbilityHelp"] : magic ? resources.AbilityHelp[selected] : resources.SupportHelp.ElementAtOrDefault(selected) ?? resources.SupportNames[selected];
+            if (tab)
+            {
+                string detail = magic
+                    ? session.FieldMagicSealed ? "UseAbilityNoMagic" : options.Length == 0 ? "UseAbilityHelpForever" : "UseAbilityHelpStatus"
+                    : hero.UsesAbilityPoints ? "EquipAbilityPlayer" : (hero.Category & 16) != 0 ? "EquipAbilityHelpNow" : "EquipAbilityForever";
+                help = labels[magic ? "UseAbilityHelp" : "EquipAbilityHelp"].Replace("[ENDN]", string.Empty, StringComparison.Ordinal) + labels[detail];
+            }
+            else
+            {
+                help = selected < 0 ? string.Empty : magic ? resources.AbilityHelp[selected] : resources.SupportHelp.ElementAtOrDefault(selected) ?? resources.SupportNames[selected];
+            }
         }
         DrawPartyCells(view, list, options.Length, cursor, !targeting && !tab, (cell, index, offset) =>
         {
             int id = options[index];
+            if (id < 0)
+            {
+                return;
+            }
             if (keys)
             {
                 HudLabel name = cell["Name"].Label;
                 HudBox box = name.Bounds;
                 float width = cell.Bounds.Size.X - 168;
+                if (!progress.ViewedImportantItems.Contains(id))
+                {
+                    PartyWidget badge = cell["New Icon"];
+                    HudBox marker = badge.Children[0].Sprite.Bounds;
+                    HudBox text = badge.Children[1].Sprite.Bounds;
+                    float right = cell.Bounds.Size.X / 2 - 20;
+                    Point2 shift = new(right - text.Center.X - text.Size.X / 2, 0);
+                    width = shift.X + marker.Center.X - marker.Size.X / 2 - (box.Center.X - box.Size.X / 2);
+                    foreach (PartyWidget sprite in badge.Children)
+                    {
+                        DrawPartyIcon(view, sprite, offset: offset + shift);
+                    }
+                }
                 box = new(box.Center + new Point2((width - box.Size.X) / 2, 0), new Point2(width, box.Size.Y));
                 DrawHudLabel(view, name with { Bounds = box }, offset, FieldMessages.PlainText(resources.ImportantItemNames[id]));
                 return;
@@ -148,7 +179,7 @@ internal sealed partial class Ff9Scene
             {
                 label = ItemName(id);
                 amount = progress.ItemCount(id);
-                available = PartyMenu.IsFieldItem(id, catalog);
+                available = amount > 0 && PartyMenu.IsFieldItem(id, catalog);
                 DrawItemIcon(id, view.Area(content["Icon"].Sprite.Bounds, offset));
             }
             else if (magic)
@@ -156,7 +187,7 @@ internal sealed partial class Ff9Scene
                 label = FieldMessages.PlainText(resources.AbilityNames[id]);
                 BattleAttack spell = catalog.Abilities[id];
                 amount = FieldMagic.Cost(spell, session.HighSpellCost);
-                available = FieldMagic.CanCast(hero, spell, session.HighSpellCost);
+                available = !session.FieldMagicSealed && FieldMagic.CanCast(hero, spell, session.HighSpellCost);
             }
             else
             {
@@ -164,11 +195,20 @@ internal sealed partial class Ff9Scene
                 amount = catalog.Support[id].Cost;
                 bool equipped = hero.HasSupport((SupportAbility)id);
                 available = equipped || amount <= hero.Capacity;
-                DrawPartyIcon(view, content["Icon"], equipped ? "skill_stone_on" : "skill_stone_off", offset);
+                PartyWidget icon = content["Icon"];
+                if (equipped)
+                {
+                    long frame = progress.Ticks * 8 / Ff9Session.FieldTicksPerSecond % 7;
+                    DrawPartyIcon(view, icon, $"skill_stone_gem_{frame:D2}", offset);
+                }
+                else
+                {
+                    windows.DrawPadded(batch, available ? "skill_stone_gem_slot" : "skill_stone_gem_null", view.Area(icon.Sprite.Bounds, offset));
+                }
             }
             Color? color = available ? null : Color.Gray;
             DrawPartyLabel(view, content["Name"], label, color, offset);
-            DrawPartyLabel(view, content["Amount"], amount.ToString(), color, offset);
+            DrawPartyLabel(view, content["Amount"], magic && amount == 0 ? string.Empty : amount.ToString(), color, offset);
         }, visibleColumn: targeting ? menu.Cursor % 2 : null, stones: !magic && !items, source: menu.Page == PartyPage.ArrangeTarget ? menu.Cursor : null);
         if (targeting)
         {
@@ -196,13 +236,11 @@ internal sealed partial class Ff9Scene
             }
             DrawPartyPointer(view, view.Area(choices[menu.Cursor].Label.Bounds, new Point2(-20, 10)));
         }
-        if (tab)
+        bool modal = menu.Page == PartyPage.KeyItemDetails || menu.ChocoboCallTicks > 0;
+        DrawPartyCommands(view, root, menu, progress, keyboard, modal ? null : help, session.FieldMagicSealed);
+        if (menu.ChocoboCallTicks > 0)
         {
-            DrawPartyCommands(view, root, menu, progress, keyboard, help);
-        }
-        else
-        {
-            DrawPartyControls(view, root, keyboard, progress, FieldMessages.PlainText(help));
+            DrawPartyHelp(view, progress, keyboard, labels["UseChocoboItem"], Point2.Zero, 800);
         }
     }
 
@@ -213,7 +251,17 @@ internal sealed partial class Ff9Scene
         DrawPartyFrame(view, character["Thin Background"]);
         if (visibleColumn != 1)
         {
-            DrawPartyCharacter(view, character["Content"], progress, hero, targetStatuses: visibleColumn == 0 ? false : null);
+            DrawPartyCharacter(view, character["Content"], progress, hero, targetStatuses: visibleColumn == 0 ? false : null, showStones: !magic);
+            if (magic)
+            {
+                PartyWidget command = character["Command Panel"];
+                DrawPartyFrame(view, command["Frame Background"]);
+                if (selected >= 0)
+                {
+                    int id = hero.Commands.Skip(1).Take(2).FirstOrDefault(index => resources.Party.Commands[index] is { Type: 1 } action && action.Abilities.Contains(selected));
+                    DrawPartyLabel(view, command["Name Text"], FieldMessages.PlainText(resources.CommandNames[id]));
+                }
+            }
         }
         PartyWidget info = root["Info Panel"];
         DrawPartyFrame(view, info["Frame Background"]);
@@ -227,7 +275,7 @@ internal sealed partial class Ff9Scene
             PartyWidget ap = info["AP Panel"];
             DrawPartyLabel(view, ap["Label"]);
             DrawPartyLabel(view, ap["Colon"], ":");
-            DrawPartyAp(view, ap["AP Bar"], skill);
+            DrawPartyAp(view, ap["AP Bar"], skill, showText: !magic || (resources.Party.Abilities[selected].Type & 2) == 0);
         }
         PartyWidget equipment = info["Equipment Panel"];
         DrawPartyLabel(view, equipment["Label"]);
@@ -282,7 +330,7 @@ internal sealed partial class Ff9Scene
                 DrawPartyPointer(view, view.Area(row["Highlight"].Sprite.Bounds));
             }
         }
-        if (spell != null && FieldMagic.CanSplit(spell))
+        if (spell != null && members.Length > 1 && FieldMagic.CanSplit(spell))
         {
             PartyWidget all = panel["All Target Button"];
             if (menu.AllTargets)

@@ -8,6 +8,7 @@ namespace Memoria.FF9.Runtime;
 public readonly record struct FieldInput(int Buttons, int X = 0, int Z = 0)
 {
     public bool BattleMenu { get; init; }
+    public int MenuDirections { get; init; }
 }
 
 public readonly record struct FieldSound(int Command, int Id, int Parameter, int Value, int Balance)

@@ -23,14 +23,14 @@ public sealed partial class Ff9Battle
         actor.Hidden = true;
     }
 
-    private static void Land(BattleUnit actor)
+    private void Land(BattleUnit actor)
     {
         actor.Status &= ~(uint)BattleCondition.Jump;
         actor.Hidden = false;
         actor.Targetable = true;
         actor.JumpTargets = 0;
         actor.StatusTime[30] = 0;
-        actor.Atb = 0;
+        actor.Atb = Assisted(actor) ? actor.MaxAtb - 1 : 0;
         actor.Queued = false;
     }
 

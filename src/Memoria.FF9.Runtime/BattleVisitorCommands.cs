@@ -6,7 +6,7 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Battle
 {
-    internal static void AddWeaponChoices(List<BattleChoice> choices, PartyCatalog catalog, ReadOnlySpan<int> active, bool mug, Func<int, int> available)
+    internal static void AddWeaponChoices(List<BattleChoice> choices, PartyCatalog catalog, ReadOnlySpan<int> active, bool mug, Func<int, int> available, IEnumerable<int>? inventory = null)
     {
         if (active.Contains(3) || active.Contains(12))
         {
@@ -21,9 +21,9 @@ public sealed partial class Ff9Battle
 
         if (active.Contains(15))
         {
-            for (int id = 0; id < catalog.Weapons.Length; id++)
+            foreach (int id in inventory ?? Enumerable.Range(0, catalog.Weapons.Length))
             {
-                if ((catalog.Weapons[id].Category & 4) == 0)
+                if ((uint)id >= catalog.Weapons.Length || (catalog.Weapons[id].Category & 4) == 0)
                 {
                     continue;
                 }

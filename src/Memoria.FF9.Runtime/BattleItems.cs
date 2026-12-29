@@ -96,12 +96,12 @@ public sealed partial class Ff9Battle
                     int damage = undead ? amount : -amount;
                     if (item.Program == 69)
                     {
-                        target.Hp = Math.Clamp(target.Hp - damage, 0, target.MaxHp);
-                        displayHp = damage;
+                        displayHp = FinalHpDamage(Unit(command.Slot), command.CommandId, damage);
+                        ApplyHpDamage(target, displayHp.Value);
                     }
                     else
                     {
-                        target.Mp = Math.Clamp(target.Mp - damage, 0, target.MaxMp);
+                        ApplyMpDamage(target, damage);
                         displayMp = damage;
                     }
                 }
@@ -147,8 +147,8 @@ public sealed partial class Ff9Battle
                     {
                         amount = 0;
                     }
-                    displayHp = item.Program == 74 ? -amount : amount;
-                    target.Hp = Math.Clamp(target.Hp - displayHp.Value, 0, target.MaxHp);
+                    displayHp = FinalHpDamage(Unit(command.Slot), command.CommandId, item.Program == 74 ? -amount : amount);
+                    ApplyHpDamage(target, displayHp.Value);
                 }
                 break;
             case 76:
@@ -184,6 +184,10 @@ public sealed partial class Ff9Battle
 
         bool hitMotion = displayHp > 0 && target.CanPlayHitMotion(Unit(command.Slot));
         target.UpdateHealth();
+        if (!miss)
+        {
+            RestoreAssistedVitals(target);
+        }
         int hp = displayHp ?? previousHp - target.Hp;
         if (displayHp > 0 && command.Slot != target.Slot)
         {

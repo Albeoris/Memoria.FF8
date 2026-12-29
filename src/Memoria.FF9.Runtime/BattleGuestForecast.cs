@@ -27,6 +27,7 @@ public sealed partial class Ff9Battle
         _program = owner._program;
         _machine = owner._machine;
         _progress = owner._progress;
+        Configuration = owner.Configuration;
         _abilities = owner._abilities;
         Resources = owner.Resources;
         Rig = owner.Rig;
@@ -60,12 +61,12 @@ public sealed partial class Ff9Battle
         {
             BattleUnit recipient = target.ForContact();
             BattleUnit caster = actor == target ? recipient : actor.ForContact();
-            int? result = evaluator.ApplyAbility(caster, recipient, ability, out int? mp, out BattleImpactSymbol symbols, out bool direct);
+            int? result = evaluator.ApplyAbility(caster, recipient, ability, out int? mp, out BattleImpactSymbol symbols, out bool direct, out bool damageAtZero);
             int amount = 0;
             if (result.HasValue)
             {
-                amount = evaluator.ResolveContactAmount(caster, recipient, ability, result.Value, direct, ref mp, out _);
-                recipient.Hp = Math.Clamp(recipient.Hp - amount, 0, recipient.MaxHp);
+                amount = evaluator.ResolveContactAmount(caster, recipient, ability, result.Value, direct, damageAtZero, ref mp, out _);
+                evaluator.ApplyHpDamage(recipient, amount, direct);
                 recipient.UpdateHealth();
             }
             blocked |= symbols == BattleImpactSymbol.Guard || amount < 0 && contact.Effect.Operation == CombatOperation.Damage;

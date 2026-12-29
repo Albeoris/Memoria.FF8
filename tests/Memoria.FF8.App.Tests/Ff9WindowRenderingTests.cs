@@ -228,7 +228,11 @@ public sealed class Ff9WindowRenderingTests
         using Frame frame = new(resources);
         session.State.Menu = new PartyMenu();
         Color[] main = frame.Draw(session);
-        Assert.False(main.AsSpan().SequenceEqual(frame.Draw(session, paused: true)));
+        Color[] paused = frame.Draw(session, paused: true);
+        Assert.False(main.AsSpan().SequenceEqual(paused));
+        session.Configuration.Attack9999 = true;
+        Assert.False(paused.AsSpan().SequenceEqual(frame.Draw(session, paused: true)));
+        session.Configuration.Attack9999 = false;
         foreach (PartyPage page in new[] { PartyPage.Inventory, PartyPage.Status, PartyPage.Gear })
         {
             session.State.Menu.Page = page;

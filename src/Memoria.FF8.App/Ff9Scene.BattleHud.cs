@@ -77,11 +77,22 @@ internal sealed partial class Ff9Scene
         {
             return;
         }
-        Point2 origin = hud.PartyOrigin + hud.Rows[hud.Rows.Length - count].Center - hud.Rows[0].Center;
+        Point2 offset = hud.Rows[hud.Rows.Length - count].Center - hud.Rows[0].Center;
+        Point2 origin = hud.PartyOrigin + offset;
+        int display = battle.TargetDisplay;
+        BattleTargetPanel? detail = display == 0 ? null : resources.TargetPanel(display);
         general.DrawSliced(batch, hud.Border.Sprite, viewport.Area(hud.Border.Bounds, origin), viewport.Scale);
-        foreach (HudLabel caption in hud.Captions)
+        if (detail != null)
         {
-            DrawHudLabel(viewport, caption, origin, caption.Caption!);
+            DrawHudLabel(viewport, hud.Captions[0], origin, hud.Captions[0].Caption!);
+            DrawHudLabel(viewport, detail.Caption, offset, detail.Caption.Caption!);
+        }
+        else
+        {
+            foreach (HudLabel caption in hud.Captions)
+            {
+                DrawHudLabel(viewport, caption, origin, caption.Caption!);
+            }
         }
         float phase = battle.Frame * 3f / Ff9Session.BattleTicksPerSecond % 2;
         float pulse = MathF.Abs(phase - 1);
@@ -95,7 +106,7 @@ internal sealed partial class Ff9Scene
 
             BattleHudRow row = hud.Rows[index++];
             Point2 center = origin + row.Center;
-            if (battle.ReadySlot == unit.Slot)
+            if (!battle.AutoAttack && battle.ReadySlot == unit.Slot)
             {
                 general.Draw(batch, row.Highlight.Sprite, viewport.Area(row.Highlight.Bounds, center));
             }
@@ -103,14 +114,19 @@ internal sealed partial class Ff9Scene
             int hp = health[unit.Slot].Update(battle.Frame, unit.Hp, unit.MaxHp);
             int mp = magic[unit.Slot].Update(battle.Frame, unit.Mp, unit.MaxMp);
             DrawHudLabel(viewport, row.Name, center, battle.CharacterName(unit.Member), warning);
+            if (detail != null)
+            {
+                DrawTargetDetails(viewport, detail.Rows[index - 1], offset, display, unit, warning);
+                continue;
+            }
             DrawHudLabel(viewport, row.Hp, center, hp.ToString(CultureInfo.InvariantCulture), warning);
             DrawHudLabel(viewport, row.Mp, center, mp.ToString(CultureInfo.InvariantCulture), unit.Mp * 6 <= unit.MaxMp ? Color.Yellow : null);
 
             string gauge = (unit.Status & (1u << 19)) != 0 ? "battle_bar_haste" : (unit.Status & (1u << 20)) != 0 ? "battle_bar_slow" : row.Atb.Fill.Sprite;
-            Bar(row.Atb, center, gauge, unit.Alive ? unit.Atb / (float)unit.MaxAtb : 0, unit.CanAct && unit.Atb >= unit.MaxAtb);
+            Bar(row.Atb, center, gauge, unit.Alive ? unit.Atb / (float)unit.MaxAtb : 0, !battle.AutoAttack && unit.CanAct && unit.Atb >= unit.MaxAtb);
             if (unit.GaugeEnabled)
             {
-                Bar(row.Trance, center, row.Trance.Fill.Sprite, unit.Trance / 256f, unit.Alive && unit.Trance == 255);
+                Bar(row.Trance, center, row.Trance.Fill.Sprite, unit.Trance / 256f, !battle.AutoAttack && unit.Alive && unit.Trance == 255);
             }
         }
 
@@ -122,6 +138,33 @@ internal sealed partial class Ff9Scene
                 general.Draw(batch, bar.Highlight.Sprite, viewport.Area(bar.Highlight.Bounds, center), opacity: 0.6f);
             }
             general.Draw(batch, sprite, viewport.Area(bar.Fill.Bounds, center), fraction, blink ? pulse : 1);
+        }
+    }
+
+    private void DrawTargetDetails(HudViewport viewport, BattleTargetRow row, Point2 offset, int display, BattleUnit unit, Color? warning)
+    {
+        if (display is 1 or 2)
+        {
+            int current = display == 1 ? unit.Hp : unit.Mp;
+            int maximum = display == 1 ? unit.MaxHp : unit.MaxMp;
+            Color color = display == 1 ? warning ?? Color.White : current * 6 <= maximum ? Color.Yellow : Color.White;
+            DrawHudLabel(viewport, row.Values[0], offset, current.ToString(CultureInfo.InvariantCulture), color);
+            DrawHudLabel(viewport, row.Values[1], offset, "/", color);
+            DrawHudLabel(viewport, row.Values[2], offset, maximum.ToString(CultureInfo.InvariantCulture), color);
+            return;
+        }
+        IReadOnlyDictionary<int, int> icons = display == 3 ? resources.Catalog.BattleDebuffIcons : resources.Catalog.BattleBuffIcons;
+        int index = 0;
+        foreach (var (mask, id) in icons)
+        {
+            if (index >= row.Icons.Length)
+            {
+                break;
+            }
+            if (((unit.Status | unit.PermanentStatuses) & (uint)mask) != 0)
+            {
+                IconSheet().Draw(batch, resources.Catalog.Icons[id], viewport.Area(row.Icons[index++], offset));
+            }
         }
     }
 

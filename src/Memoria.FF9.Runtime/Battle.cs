@@ -247,6 +247,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
 
         // A direct simulation step (including a headless resume) leaves the camera.
         entryStage = EntryStage.None;
+        HudHidden = input.BattleMenu && (input.Buttons & Ff9Session.SpecialButton) != 0 && !(_aiming && CanGroup) && Interaction == null && ActiveSeries == null && Dialog == null;
         UpdateVoiceStatuses();
         if (TickGuestInteraction(input))
         {
@@ -271,8 +272,25 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             {
                 TickDialog(dialog, pressed);
             }
-            else if (ReadySlot is int slot)
+            else if (!HudHidden && input.BattleMenu && Phase == ActivePhase && (pressed & AutoAttackButton) != 0)
             {
+                AutoAttack = !AutoAttack;
+                ResetSelection();
+            }
+            else if (AutoAttack)
+            {
+                if (!_escapeHeld && ReadySlot is int ready && Units.FirstOrDefault(IsEnemyTarget) is { } target)
+                {
+                    SelectedTarget = target.Slot;
+                    CommitTarget(Unit(ready), _catalog.Commands[1].Ability, 1);
+                }
+            }
+            else if (!HudHidden && ReadySlot is int slot)
+            {
+                if (input.BattleMenu)
+                {
+                    pressed |= input.MenuDirections & 0xf0;
+                }
                 SelectCommand(Unit(slot), pressed, Math.Sign(input.X), Math.Sign(input.Z), input.Buttons, input.BattleMenu);
             }
         }
@@ -352,7 +370,8 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             }
             if (Phase == ActivePhase)
             {
-                AdvanceGauges();
+                StartAssistedTrance();
+                AdvanceGauges(input.BattleMenu);
             }
         }
 
@@ -469,7 +488,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         }
     }
 
-    private void AdvanceGauges()
+    private void AdvanceGauges(bool menu)
     {
         int? current = ReadySlot;
         if (!WaitingForInput)
@@ -490,8 +509,12 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         {
             ResetSelection();
         }
-        if (ReadySlot.HasValue)
+        if (ReadySlot is int slot)
         {
+            if (menu && !AutoAttack)
+            {
+                RefreshMenu(Unit(slot));
+            }
             UpdateTarget(0);
         }
     }

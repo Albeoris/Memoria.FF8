@@ -60,6 +60,10 @@ public sealed partial class PartyMenu
     private static void ChangeEquipment(GameProgress progress, PartyMember member, int slot, int next)
     {
         int previous = member.Equipment[slot];
+        if (previous == next)
+        {
+            return;
+        }
         if (previous != 255)
         {
             progress.AddItem(previous, 1);
@@ -98,7 +102,7 @@ public sealed partial class Ff9Session
     {
         PartyMember caster = InventoryMember(character);
         PartyMenu menu = new() { Action = PartyAction.Magic };
-        return menu.ChoicesFor(Catalog, Progress, caster).Contains(spell) && FieldMagic.Recover(Catalog, Progress, caster, Catalog.Abilities[spell], transfers, HighSpellCost);
+        return !FieldMagicSealed && menu.ChoicesFor(Catalog, Progress, caster).Contains(spell) && FieldMagic.Recover(Catalog, Progress, caster, Catalog.Abilities[spell], transfers, HighSpellCost, Configuration.BattleAssistance);
     }
 
     public bool UseVisitorItem(int character, int item)
@@ -118,10 +122,10 @@ public sealed partial class Ff9Session
     {
         PartyMember caster = InventoryMember(character);
         PartyMenu menu = new() { Action = PartyAction.Magic };
-        if (targets.Count == 0 || targets.Count > Progress.Party.Slots.Length || targets.Distinct().Count() != targets.Count || !menu.ChoicesFor(Catalog, Progress, caster).Contains(spell))
+        if (FieldMagicSealed || targets.Count == 0 || targets.Count > Progress.Party.Slots.Length || targets.Distinct().Count() != targets.Count || !menu.ChoicesFor(Catalog, Progress, caster).Contains(spell))
         {
             return false;
         }
-        return FieldMagic.Cast(Catalog, Progress, caster, Catalog.Abilities[spell], targets.Select(InventoryMember).ToArray(), 0, targets.Count > 1, HighSpellCost);
+        return FieldMagic.Cast(Catalog, Progress, caster, Catalog.Abilities[spell], targets.Select(InventoryMember).ToArray(), 0, targets.Count > 1, HighSpellCost, Configuration.BattleAssistance);
     }
 }

@@ -516,7 +516,7 @@ internal static class SessionTests
         }
     }
 
-    private static void TestPartySelection(Ff9Resources resources)
+    internal static void TestPartySelection(Ff9Resources resources)
     {
         Ff9Session session = Ff9Session.NewGame(resources);
         PartyState party = session.Progress.Party;
@@ -525,12 +525,38 @@ internal static class SessionTests
         party.Members[0].Hp = 0;
         session.State.Selection = PartySelection.Open(party, 4, 1);
         session.State.InputMasks[0] = 0xffff;
+        List<int> cues = [];
+        session.Sound += sound => cues.Add(sound.Id);
+        session.Tick(new FieldInput(Ff9Session.CancelButton));
         session.Tick(new FieldInput(Ff9Session.ConfirmButton));
         session.Tick(new FieldInput(0x20));
-        session.Tick(new FieldInput(Ff9Session.ConfirmButton));
-        Require(session.State.Selection.Picked == 0 && session.State.Selection.Slots[0] == 0, "locked member cannot move to the reserve");
+        Require(session.State.Selection is { Picked: 0, Cursor: 0 } && session.State.Selection.Slots[0] == 0, "reserve positions are disabled while holding a locked member");
+        session.Tick(new FieldInput(0x40));
+        Require(cues.SequenceEqual([102, 103, 103]), "invalid completion, pick and move play their menu sounds once");
         session = Ff9Session.Restore(resources, session.Capture());
-        Require(session.State.Selection?.Picked == 0 && session.State.Selection.Cursor == 4, "party selection retains the held party member");
+        Require(session.State.Selection is { Picked: 0, Cursor: 1 }, "party selection retains the held party member");
+        session.Tick(new FieldInput(Ff9Session.CancelButton));
+        Require(session.State.Selection is { Picked: null, Cursor: 0 }, "cancel returns to the original selection");
+        Press(0x10, 0);
+        Press(0x20, 4);
+        Press(0x20, 5);
+        Press(0x40, 9);
+        Press(0x40, 9);
+        Press(0x80, 8);
+        Press(0x80, 3);
+        Press(0x20, 8);
+        Press(0x10, 4);
+        Press(Ff9Session.ConfirmButton, 4);
+        Press(0x80, 2);
+        Press(0x10, 1);
+        Press(0x10, 0);
+        Press(Ff9Session.ConfirmButton, 0);
+        Require(session.State.Selection is { Picked: 4 } draft && draft.Slots[0] == 0 && draft.Slots[4] == 1, "a reserve member cannot replace a fixed party member");
+        Press(Ff9Session.SelectButton, 0);
+        session = Ff9Session.Restore(resources, session.Capture());
+        Require(session.State.Selection is { Picked: 4, Cursor: 0, HelpVisible: true }, "reserve source and help survive a round trip");
+        Press(Ff9Session.CancelButton, 4);
+        Press(Ff9Session.SelectButton, 4);
         Ff9AutoPlayController driver = new(session);
         for (int i = 0; i < 80 && session.State.Selection != null; i++)
         {
@@ -543,6 +569,13 @@ internal static class SessionTests
             party.Members[slot].Status = 2;
         }
         Require(!PartySelection.Open(party, 4, 1).CanAccept(party), "a full party still needs a fit member");
+
+        void Press(int button, int expected)
+        {
+            session.Tick(new FieldInput(button));
+            session.Tick();
+            Require(session.State.Selection?.Cursor == expected, $"party cursor after button {button:X} should be {expected}");
+        }
     }
 
     internal static void TestNamePrompts(Ff9Resources resources)

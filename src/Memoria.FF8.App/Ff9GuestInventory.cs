@@ -70,7 +70,7 @@ internal sealed class Ff9GuestInventory(CombinedSessionSave source, CharacterApp
         return GroupSpells().Select(spell =>
         {
             var action = Session.Catalog.Abilities[spell];
-            bool eligible = FieldMagic.CanCast(Member, action, Session.HighSpellCost) && members.Any(member => FieldMagic.CanRecover(Session.Catalog, action, member.Target));
+            bool eligible = !Session.FieldMagicSealed && FieldMagic.CanCast(Member, action, Session.HighSpellCost) && members.Any(member => FieldMagic.CanRecover(Session.Catalog, action, member.Target));
             return TreatGroup(Session.SpellName(spell), $"MP {FieldMagic.Cost(action, Session.HighSpellCost)}", members,
                 transfers => Changed(Session.RecoverWithMagic(Character, spell, transfers)), eligible);
         }).ToArray();
@@ -90,7 +90,7 @@ internal sealed class Ff9GuestInventory(CombinedSessionSave source, CharacterApp
             var action = Session.Catalog.Abilities[spell];
             actions.Add(Treat(Session.SpellName(spell), $"MP {FieldMagic.Cost(action, Session.HighSpellCost)}", target,
                 transfer => Changed(Session.RecoverWithMagic(Character, spell, transfer)),
-                FieldMagic.CanCast(Member, action, Session.HighSpellCost) && FieldMagic.CanRecover(Session.Catalog, action, target)));
+                !Session.FieldMagicSealed && FieldMagic.CanCast(Member, action, Session.HighSpellCost) && FieldMagic.CanRecover(Session.Catalog, action, target)));
         }
         return actions.ToArray();
     }
@@ -115,7 +115,7 @@ internal sealed class Ff9GuestInventory(CombinedSessionSave source, CharacterApp
                     targets.Add(Action(Text("all", "All guests"), "FFIX", () => Changed(Session.CastVisitorMagic(Character, spell, Party)), targets.Any(entry => entry.Unavailable is null) ? null : Unavailable));
                 }
                 return targets.ToArray();
-            }, FieldMagic.CanCast(Member, action, Session.HighSpellCost) ? null : Unavailable);
+            }, !Session.FieldMagicSealed && FieldMagic.CanCast(Member, action, Session.HighSpellCost) ? null : Unavailable);
         }).ToArray();
     }
 
