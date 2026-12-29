@@ -27,6 +27,23 @@ internal static class Ff7CondorGeometry
         };
     }
 
+    internal static (short X, short Y) Velocity(int angle)
+    {
+        int component = (angle & 511) >> 1;
+        (int x, int y) = (angle & 3584) switch
+        {
+            0 => (-component, 256),
+            512 => (-256, 255 - component),
+            1024 => (-256, -component),
+            1536 => (component - 255, -256),
+            2048 => (component, -256),
+            2560 => (256, component - 255),
+            3072 => (256, component),
+            _ => (255 - component, 256)
+        };
+        return ((short)x, (short)y);
+    }
+
     internal static bool Contains(ReadOnlySpan<byte> cell, short x, short y) => ReadCell(cell).Contains(x, y);
 
     internal static TerrainCell ReadCell(ReadOnlySpan<byte> cell)
@@ -41,11 +58,24 @@ internal static class Ff7CondorGeometry
         short by = Word(cell, 0x32);
         short cx = Word(cell, 0x38);
         short cy = Word(cell, 0x3A);
-        return new(Word(cell, 0x40), Word(cell, 0x42), Word(cell, 0x44), Word(cell, 0x46), ax, ay, bx, by, Angle(ax, ay, bx, by), Angle(ax, ay, cx, cy) + 8, Angle(bx, by, cx, cy), Angle(bx, by, ax, ay));
+        return new(Word(cell, 0x40), Word(cell, 0x42), Word(cell, 0x44), Word(cell, 0x46), ax, ay, bx, by, Angle(ax, ay, bx, by), Angle(ax, ay, cx, cy) + 8, Angle(bx, by, cx, cy), Angle(bx, by, ax, ay))
+        {
+            FirstNeighbor = Word(cell, 0x20),
+            SecondNeighbor = Word(cell, 0x22),
+            ThirdNeighbor = Word(cell, 0x24),
+            LastEdge = Angle(cx, cy, ax, ay)
+        };
     }
 
     internal readonly record struct TerrainCell(short MinX, short MaxX, short MinY, short MaxY, short Ax, short Ay, short Bx, short By, int AFirstEdge, int ASecondEdge, int BFirstEdge, int BSecondEdge)
     {
+        internal int FirstNeighbor { get; init; }
+        internal int SecondNeighbor { get; init; }
+        internal int ThirdNeighbor { get; init; }
+        internal int LastEdge { get; init; }
+
+        internal int Boundary => FirstNeighbor == -1 ? AFirstEdge : SecondNeighbor == -1 ? BFirstEdge : ThirdNeighbor == -1 ? LastEdge : -1;
+
         internal bool Contains(short x, short y)
         {
             int px = unchecked((short)(x + 0x4000));

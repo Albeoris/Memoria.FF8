@@ -81,7 +81,7 @@ internal sealed partial class Ff7Scene
         sharedInput.NamingNavigationEnabled = error is null && (namingMenus?.IsOpen == true || menu?.IsEditingName == true);
         sharedInput.ModsManagerEnabled = menu is not null && (menu.IsModManager || ModWorkspaceInput.Handles(menu));
         semanticInput = sharedInput.Read(keys, pad, acceptsInput, mouse: pointerState);
-        if (sharedInput.PauseRequested && !ScriptedStartPrompt && ActivePlayerMenu?.IsCapturingControls != true)
+        if (sharedInput.PauseRequested && !CondorHandlesPause(Session?.Condor?.Frame) && !ScriptedStartPrompt && ActivePlayerMenu?.IsCapturingControls != true)
         {
             userPaused = !userPaused;
             SetAudioPaused(userPaused);

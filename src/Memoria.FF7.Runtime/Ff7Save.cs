@@ -159,7 +159,7 @@ public sealed record Ff7SessionSave
         {
             throw new InvalidDataException("The FFVII submarine snapshot requires its actual unfinished native departure and mission parameter.");
         }
-        if (Condor is { } condor && (Process.GlobalCommand != Ff7GlobalCommand.Minigame || Process.GlobalRequestId != condor.Request.Id || condor.Request.Command is not FieldMinigameCommand { Game: 3 } || Vm.PendingRequests?.Contains(condor.Request) != true || condor.Attack != Vm.PersistentVariables[0xA9] || condor.Funds != Progress.Gil))
+        if (Condor is { } condor && (Process.GlobalCommand != Ff7GlobalCommand.Minigame || Process.GlobalRequestId != condor.Request.Id || condor.Request.Command is not FieldMinigameCommand { Game: 3 } || Vm.PendingRequests?.Contains(condor.Request) != true || condor.Attack != Ff7CondorRuntime.AttackIndex(Vm.PersistentVariables[0xA9]) || (ulong)condor.Funds + condor.Spent != Progress.Gil))
         {
             throw new InvalidDataException("The FFVII Condor snapshot requires its actual unfinished field departure and native parameters.");
         }

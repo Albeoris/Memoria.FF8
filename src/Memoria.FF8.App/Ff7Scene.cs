@@ -652,6 +652,7 @@ internal sealed partial class Ff7Scene : IDisposable
         chocoboOwner = null;
         ReleaseChocoboVisuals();
         ReleaseSnowboardPresentation();
+        ReleaseCondorPresentation();
         ResetAutoPlay();
         DisposeNamingPresentation();
         DisposeReplacementArtwork();
@@ -1037,6 +1038,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ResetBattleEntry();
         ReleaseChocoboVisuals();
         ReleaseSnowboardPresentation();
+        ReleaseCondorPresentation();
         ResetAutoPlay();
         ResetMixedCombat();
         DisposeGuestCapabilityPreparation();
