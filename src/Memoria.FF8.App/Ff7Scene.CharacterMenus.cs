@@ -1,6 +1,8 @@
 using System.Globalization;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
@@ -12,10 +14,10 @@ internal sealed partial class Ff7Scene
     private void RegisterNativeCharacterMenus(MenuController menu)
     {
         RegisterStatusMenu(menu, character => ReadCharacterSheet(character));
-        AddCharacterMenu("magic", "Magic", "ff7.magic.select", "View spell costs or choose a recovery spell.", ReadNativeFieldMagic);
+        AddCharacterMenu("magic", "Magic", "ff7.magic.select", "View spell costs or choose a recovery spell.", ReadNativeFieldMagic, BuildNativeFieldMagic);
         RegisterNativeEquipmentMenu(menu);
-        AddCharacterMenu("order", "Order", "ff7.order.select", "Choose the first party member.", ReadNativeOrder, includeGuests: true);
-        AddCharacterMenu("limit", "Limit", "ff7.menu.limit.help", "View learned Limits or change the active level.", ReadNativeLimit, includeFlashbackAliases: false);
+        AddCharacterMenu("order", "Order", "ff7.order.select", "Choose the first party member.", ReadNativeOrder, (controller, panel) => panel.Children.Add(controller.BuildFf7PartySelection(NativeMenuMember(controller, selectedNativeMenuCharacter).Id)), includeGuests: true);
+        AddCharacterMenu("limit", "Limit", "ff7.menu.limit.help", "View learned Limits or change the active level.", ReadNativeLimit, BuildNativeLimits, includeFlashbackAliases: false);
         RegisterNativeLimitMenu(menu);
         menu.Register(new()
         {
@@ -24,6 +26,7 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.menu.phs", "PHS"),
             Help = "Choose the active member to replace.",
             HelpText = controller => controller.SystemText("ff7.phs.active", "Choose the active member to replace."),
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7PartySelection()),
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
                 int id = NativeMenuCharacterId(character.Id);
@@ -38,6 +41,7 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.menu.phs", "PHS"),
             Help = "Choose a reserve member.",
             HelpText = controller => controller.SystemText("ff7.phs.reserve", "Choose a reserve member."),
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7ReserveSelection(NativeMenuMember(controller, selectedNativeMenuCharacter))),
             Entries = controller => controller.Data.Characters.Where(character => !character.InParty).Select(character =>
             {
                 int id = NativeMenuCharacterId(character.Id);
@@ -48,7 +52,7 @@ internal sealed partial class Ff7Scene
             }).ToArray()
         });
 
-        void AddCharacterMenu(string command, string title, string helpId, string help, Func<MenuController, Ff7CharacterState, IReadOnlyList<MenuEntry>> details, bool includeGuests = false, bool includeFlashbackAliases = true)
+        void AddCharacterMenu(string command, string title, string helpId, string help, Func<MenuController, Ff7CharacterState, IReadOnlyList<MenuEntry>> details, Action<MenuController, UiPanel> buildDetails, bool includeGuests = false, bool includeFlashbackAliases = true)
         {
             string id = "ff7-" + command;
             string destination = id + "-character";
@@ -61,6 +65,7 @@ internal sealed partial class Ff7Scene
                 TitleText = ReadTitle,
                 Help = "Choose a party member.",
                 HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
+                BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7PartySelection()),
                 Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
                 {
                     int story = NativeMenuCharacterId(character.Id);
@@ -77,6 +82,7 @@ internal sealed partial class Ff7Scene
                 TitleText = ReadTitle,
                 Help = help,
                 HelpText = ReadHelp,
+                BuildContent = buildDetails,
                 Entries = controller => Ff7NativeCharacterIdentity.ActiveRecord(Session!.Progress, selectedNativeMenuCharacter) is { } character ? details(controller, character) : []
             });
         }
@@ -118,6 +124,21 @@ internal sealed partial class Ff7Scene
     {
         string? selected = controller.SelectedEntry?.Id;
         return controller.Data.Characters.FirstOrDefault(character => character.Id == selected && character.InParty);
+    }
+
+    private static MenuCharacter NativeMenuMember(MenuController controller, int id)
+    {
+        return controller.Data.Characters.Single(member => member.InParty && NativeMenuCharacterId(member.Id) == id);
+    }
+
+    private void BuildNativeFieldMagic(MenuController menu, UiPanel panel)
+    {
+        MenuCharacter caster = NativeMenuMember(menu, selectedNativeMenuCharacter);
+        IReadOnlyList<Ff7BattleSpell> spells = Session!.ReadFieldMagic(selectedNativeMenuCharacter);
+        string? selectedId = menu.SelectedEntry?.Id;
+        Ff7BattleSpell? selected = spells.FirstOrDefault(spell => $"spell-{spell.AttackId}" == selectedId);
+        string description = selected is null ? "" : Ff7BattleText.Plain(installation.KernelText.ReadSection(1).ElementAtOrDefault(selected.AttackId) ?? "");
+        panel.Children.Add(menu.BuildFf7Magic(caster, spells.Select(spell => (BattleSpellName(spell.AttackId), spell.Attack.CastingCost)).ToArray(), description));
     }
 
     private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState _)
@@ -173,7 +194,8 @@ internal sealed partial class Ff7Scene
         {
             if (Session!.TryChangeMenuOrder(selectedNativeMenuCharacter, NativeMenuCharacterId(action.SubjectId)))
             {
-                playerMenu!.Back();
+                playerMenu!.InvalidateLiveData();
+                playerMenu.BackCore(playSound: false);
             }
             return true;
         }
@@ -183,7 +205,8 @@ internal sealed partial class Ff7Scene
             if (!ConflictsWithActiveGuest(reserve) && Session!.TryReplaceMenuPartyMember(selectedNativeMenuCharacter, reserve))
             {
                 Session.PublishNativeMenuPartyStatistics();
-                playerMenu!.Back();
+                playerMenu!.InvalidateLiveData();
+                playerMenu.BackCore(playSound: false);
             }
             return true;
         }

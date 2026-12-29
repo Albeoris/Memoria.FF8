@@ -147,7 +147,12 @@ internal sealed partial class Ff7Scene
         {
             notes.Add(playerMenu!.FormatSystemText("ff7.sheet.unsupported-effects", "Special battle effects are not reflected for {0}.", string.Join(", ", unsupportedItems)));
         }
-        return new(character, sections) { MaximumHp = stats.MaximumHitPoints, Notes = notes };
+        return new(character, sections)
+        {
+            MaximumHp = stats.MaximumHitPoints,
+            Notes = notes,
+            MateriaSlots = [.. stats.Weapon?.MateriaSlots ?? [], .. stats.Armor?.MateriaSlots ?? []]
+        };
     }
 
     private List<string> ReturnedMateriaNotes(IReadOnlyList<Ff7MateriaState>? returned)

@@ -192,8 +192,8 @@ internal sealed partial class Ff7Scene
                 pendingNativeEquipmentChoice = null;
                 menu.InvalidateLiveData();
                 guestPlayerMenu?.InvalidateLiveData();
-                menu.Back();
-                menu.Back();
+                menu.BackCore(playSound: false);
+                menu.BackCore(playSound: false);
             }
             else
             {

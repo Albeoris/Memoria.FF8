@@ -329,7 +329,11 @@ public sealed partial class MenuController
 
         bool displayChanged = data.PlayTime?.Ticks / TimeSpan.TicksPerMinute != playTime.Ticks / TimeSpan.TicksPerMinute;
         data.PlayTime = playTime;
-        if (displayChanged && ScreenId == "main")
+        if (ScreenId == "main" && IsFf7PartyPage && ff7Time is not null)
+        {
+            ff7Time.Text = Ff7PlayTime(playTime);
+        }
+        else if (displayChanged && ScreenId == "main")
         {
             _view = null;
         }
@@ -500,13 +504,13 @@ public sealed partial class MenuController
             return;
         }
         UiView view = BuildView();
-        if (ScreenId is "item-battle-order" or "item-battle-position" && input is MenuInput.PageLeft or MenuInput.PageRight)
+        if (ScreenId is "item-battle-order" or "item-battle-position" or "ff7-items" or "ff7-item-move" or "ff7-item-swap" or "ff7-key-items" && input is MenuInput.PageLeft or MenuInput.PageRight)
         {
             view.Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
             return;
         }
         if (view.FocusedElement is UiList { Orientation: UiOrientation.Horizontal } navigation &&
-            (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic") &&
+            (navigation.Id == "inventory-navigation" || navigation.Id == "commands" && ScreenId is "item" or "magic" or "ff7-item-commands") &&
             input is MenuInput.Left or MenuInput.Right or MenuInput.Up or MenuInput.Down or MenuInput.Confirm)
         {
             bool rootNavigation = navigation.Id == "commands";
@@ -710,7 +714,7 @@ public sealed partial class MenuController
         BackCore(playSound: true);
     }
 
-    private void BackCore(bool playSound)
+    internal void BackCore(bool playSound)
     {
         CancelSliderRepeat();
         if (RequestRosterExit() || CancelMainPartyReorder())
@@ -864,7 +868,7 @@ public sealed partial class MenuController
         if (next != SelectedIndex)
         {
             CancelSliderRepeat();
-            if (ScreenId is "shop-junk" or "ability" || IsClassicJunctionScreen)
+            if (ScreenId is "shop-junk" or "ability" || IsClassicJunctionScreen || IsFf7PartyPage)
             {
                 Message = "";
             }
@@ -1027,7 +1031,7 @@ public sealed partial class MenuController
         if (!entry.Enabled)
         {
             Message = entry.DisabledReason ?? entry.Help;
-            if (ScreenId.StartsWith("ability", StringComparison.Ordinal) || IsClassicJunctionScreen)
+            if (ScreenId.StartsWith("ability", StringComparison.Ordinal) || IsClassicJunctionScreen || IsFf7PartyPage)
             {
                 SoundRequested?.Invoke(MenuSound.Error);
             }

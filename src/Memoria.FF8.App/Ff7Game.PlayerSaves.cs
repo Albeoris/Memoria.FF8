@@ -203,7 +203,7 @@ internal sealed partial class Ff7Scene
         {
             batch.Draw(pixel, bounds, Color.Black);
             view.Resize(bounds.Width, bounds.Height);
-            view.Draw(dialogueCanvas ?? throw new InvalidOperationException("FFVII saves require the shared presentation context."), SharedTheme());
+            view.Draw(dialogueCanvas ?? throw new InvalidOperationException("FFVII saves require the shared presentation context."), Ff7MenuTheme());
         }
         finally
         {

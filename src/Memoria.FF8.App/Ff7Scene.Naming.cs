@@ -140,8 +140,7 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        UiPreferences preferences = dialoguePreferences!();
-        UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
+        UiTheme theme = Ff7MenuTheme();
         UiView view = namingMenus.BuildView();
         view.Resize(bounds.Width, bounds.Height);
         view.Draw(dialogueCanvas!, theme);

@@ -10,6 +10,7 @@ internal sealed partial class Ff7Scene
 
     private void RegisterNativeFieldRecoveryMenus(MenuController menu)
     {
+        RegisterItemCommands(menu);
         menu.Register(new()
         {
             Id = "ff7-items",
@@ -18,7 +19,7 @@ internal sealed partial class Ff7Scene
             Help = "Choose an item to use, or browse the inventory.",
             HelpText = controller => controller.SystemText("ff7.items.choose", "Choose an item to use, or browse the inventory."),
             Entries = ReadNativeFieldItems,
-            Details = controller => [controller.SelectedEntry?.Help ?? ""]
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7Items())
         });
         menu.Register(new()
         {
@@ -27,7 +28,8 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.menu.items", "Item"),
             Help = "Choose a party member.",
             HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
-            Entries = controller => ReadNativeFieldRecoveryTargets(controller, magic: false)
+            Entries = controller => ReadNativeFieldRecoveryTargets(controller, magic: false),
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7PartySelection())
         });
         menu.Register(new()
         {
@@ -36,7 +38,8 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.menu.magic", "Magic"),
             Help = "Choose a party member.",
             HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
-            Entries = controller => ReadNativeFieldRecoveryTargets(controller, magic: true)
+            Entries = controller => ReadNativeFieldRecoveryTargets(controller, magic: true),
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7PartySelection())
         });
     }
 
@@ -126,6 +129,11 @@ internal sealed partial class Ff7Scene
         MenuController menu = playerMenu!;
         switch (action.Kind)
         {
+            case "ff7-item-sort":
+            case "ff7-item-move":
+            case "ff7-item-swap":
+                ArrangeFieldItems(menu, session, action);
+                return true;
             case "ff7-field-item-select":
                 nativeRecoveryId = int.Parse(action.SubjectId.AsSpan("ff7-item/".Length), CultureInfo.InvariantCulture);
                 if (session.Progress.Party.Any(target => session.CanUseFieldItem(nativeRecoveryId, target)))
@@ -144,15 +152,21 @@ internal sealed partial class Ff7Scene
                 int targetId = NativeMenuCharacterId(action.TargetId);
                 if (menu.ScreenId == "ff7-item-target" && session.TryUseFieldItem(nativeRecoveryId, targetId))
                 {
+                    menu.SetActionSound(MenuSound.Recovery);
                     menu.InvalidateLiveData();
                     if (!session.Progress.Inventory.Any(slot => slot.ItemId == nativeRecoveryId && slot.Quantity > 0))
                     {
-                        menu.Back();
+                        menu.BackCore(playSound: false);
                     }
                 }
                 else if (menu.ScreenId == "ff7-magic-target" && session.TryCastFieldMagic(selectedNativeMenuCharacter, nativeRecoveryId, targetId))
                 {
+                    menu.SetActionSound(MenuSound.Recovery);
                     menu.InvalidateLiveData();
+                }
+                else
+                {
+                    menu.SetActionSound(MenuSound.Error);
                 }
                 return true;
             default:

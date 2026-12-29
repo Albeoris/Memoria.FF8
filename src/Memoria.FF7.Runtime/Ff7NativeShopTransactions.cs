@@ -114,7 +114,7 @@ public static class Ff7NativeShopTransactions
         return selected;
     }
 
-    private static int EquippedCount(Ff7Progress progress, int nativeId)
+    public static int EquippedCount(Ff7Progress progress, int nativeId)
     {
         if (nativeId < 128)
         {

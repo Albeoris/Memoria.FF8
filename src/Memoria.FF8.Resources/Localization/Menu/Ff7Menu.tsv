@@ -16,3 +16,21 @@ ff7.title.return-ff8	Return to FFVIII	Retour à FFVIII	Zurück zu FFVIII	Torna a
 debug.names.key.hiragana	Hiragana	Hiragana	Hiragana	Hiragana	Hiragana	ひらがな	Хирагана
 debug.names.key.katakana	Katakana	Katakana	Katakana	Katakana	Katakana	カタカナ	Катакана
 language.ff7.help	Install a FINAL FANTASY VII translation from the mod catalog, then select it here.	Installez une traduction de FINAL FANTASY VII depuis le catalogue de mods, puis sélectionnez-la ici.	Installiere eine Übersetzung für FINAL FANTASY VII aus dem Mod-Katalog und wähle sie hier aus.	Installa una traduzione di FINAL FANTASY VII dal catalogo delle mod, poi selezionala qui.	Instala una traducción de FINAL FANTASY VII desde el catálogo de mods y selecciónala aquí.	MODカタログからFINAL FANTASY VIIの翻訳をインストールし、ここで選択してください。	Установите перевод FINAL FANTASY VII из каталога модов и выберите его здесь.
+ff7.menu.gil	Gil	Gils	Gil	Guil	Guiles	ギル	Гил
+ff7.menu.next	Next level	Prochain niveau	Nächste Stufe	Prossimo livello	Siguiente nivel	次のレベル	Следующий уровень
+ff7.items.use	Use	Utiliser	Benutzen	Usa	Usar	つかう	Использовать
+ff7.items.arrange	Arrange	Trier	Sortieren	Ordina	Ordenar	せいとん	Сортировка
+ff7.items.arrange.help	Change the order of items.	Changez l’ordre des objets.	Ändere die Reihenfolge der Gegenstände.	Cambia l’ordine degli oggetti.	Cambia el orden de los objetos.	アイテムの順番を変えます。	Измените порядок предметов.
+ff7.items.key	Key items	Objets clés	Schlüsselobjekte	Oggetti chiave	Objetos clave	だいじなもの	Ключевые предметы
+ff7.items.key.help	View key items.	Consultez les objets clés.	Schlüsselobjekte ansehen.	Visualizza gli oggetti chiave.	Ver objetos clave.	だいじなものを確認します。	Просмотрите ключевые предметы.
+ff7.items.move	Customize	Manuel	Manuell	Manuale	Manual	じぶんで	Вручную
+ff7.items.move.help	Choose two items to swap.	Choisissez deux objets à échanger.	Wähle zwei Gegenstände zum Tauschen.	Scegli due oggetti da scambiare.	Elige dos objetos para intercambiarlos.	入れ替えるアイテムを２つ選びます。	Выберите два предмета, чтобы поменять их местами.
+ff7.items.swap	Swap {0} with which item?	Avec quel objet échanger {0} ?	Womit möchtest du {0} tauschen?	Con quale oggetto scambiare {0}?	¿Por qué objeto quieres cambiar {0}?	{0}と入れ替えるアイテムを選んでください。	С каким предметом поменять {0} местами?
+ff7.items.type	Type	Type	Typ	Tipo	Tipo	しゅるい	Тип
+ff7.items.type.help	Sort by item type.	Triez les objets par type.	Nach Typ sortieren.	Ordina per tipo.	Ordenar por tipo.	種類順に並べます。	Сортировать по типу предмета.
+ff7.items.name	Name	Nom	Name	Nome	Nombre	なまえ	Название
+ff7.items.name.help	Sort by name.	Triez les objets par nom.	Nach Namen sortieren.	Ordina per nome.	Ordenar por nombre.	名前順に並べます。	Сортировать по названию.
+ff7.items.most	Most	Quantité décroissante	Größte Menge	Quantità decrescente	Mayor cantidad	おおいじゅん	Сначала много
+ff7.items.most.help	Put larger stacks first.	Placez les grandes quantités en premier.	Größere Mengen zuerst.	Prima le quantità maggiori.	Primero las cantidades mayores.	数が多い順に並べます。	Сначала показать предметы, которых больше.
+ff7.items.least	Least	Quantité croissante	Kleinste Menge	Quantità crescente	Menor cantidad	すくないじゅん	Сначала мало
+ff7.items.least.help	Put smaller stacks first.	Placez les petites quantités en premier.	Kleinere Mengen zuerst.	Prima le quantità minori.	Primero las cantidades menores.	数が少ない順に並べます。	Сначала показать предметы, которых меньше.

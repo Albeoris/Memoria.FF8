@@ -22,3 +22,12 @@ ff7.hud.rewards	{0} EXP   {1} Gil	{0} EXP   {1} Gils	{0} EXP   {1} Gil	{0} ESP  
 ff7.hud.miss	Miss	Raté	Verfehlt	Mancato	Fallo	ミス	Промах
 ff7.hud.full-cure	Full Cure	Soin total	Vollheilung	Cura totale	Cura total	全回復	Полное лечение
 ff7.hud.death	Death	Mort	Tod	Morte	Muerte	戦闘不能	Смерть
+ff7.hud.name	Name	Nom	Name	Nome	Nombre	名前	Имя
+ff7.hud.barrier	Barrier	Barrière	Barriere	Barriera	Barrera	バリア	Барьер
+ff7.hud.mp	MP	MP	MP	MP	PM	MP	МП
+ff7.hud.limit	Limit	Limite	Limit	Limite	Límite	リミット	Лимит
+ff7.hud.time	Time	Temps	Zeit	Tempo	Tiempo	時間	Время
+ff7.hud.single	Single target	Une cible	Ein Ziel	Un bersaglio	Un objetivo	単体	Одна цель
+ff7.hud.all	All targets	Toutes les cibles	Alle Ziele	Tutti i bersagli	Todos los objetivos	全体	Все цели
+ff7.hud.pending	Checking selection…  {0} to cancel	Vérification…  {0} pour annuler	Auswahl wird geprüft…  Abbrechen mit {0}	Verifica in corso…  {0} per annullare	Comprobando…  {0} para cancelar	確認中…  {0}でキャンセル	Проверка…  {0} для отмены
+ff7.hud.escape-blocked	Can't escape!	Fuite impossible !	Flucht unmöglich!	Impossibile fuggire!	¡No puedes escapar!	逃げられない！	Нельзя сбежать!

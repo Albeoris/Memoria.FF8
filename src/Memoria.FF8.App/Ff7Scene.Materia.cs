@@ -2,6 +2,7 @@ using System.Globalization;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources.Localization;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
@@ -19,6 +20,7 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.menu.materia", "Materia"),
             Help = "Choose a party member.",
             HelpText = controller => controller.SystemText("ff7.equip.choose-character.help", "Choose a party member."),
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7PartySelection()),
             Entries = controller => controller.Data.Characters.Where(character => character.InParty).Select(character =>
             {
                 bool guest = IsGuestStoryCharacter(NativeMenuCharacterId(character.Id));
@@ -33,6 +35,7 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.materia.slots", "Materia slots"),
             Help = "Adjacent linked slots share support materia.",
             HelpText = controller => controller.SystemText("ff7.materia.slots.help", "Adjacent linked slots share support materia."),
+            BuildContent = BuildMateriaMenu,
             Entries = ReadMateriaSlots
         });
         menu.Register(new()
@@ -42,8 +45,34 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.materia.stock", "Materia stock"),
             Help = "Choose materia to equip in this slot.",
             HelpText = controller => controller.SystemText("ff7.materia.stock.help", "Choose materia to equip in this slot."),
+            BuildContent = BuildMateriaMenu,
             Entries = ReadMateriaStock
         });
+    }
+
+    private void BuildMateriaMenu(MenuController menu, UiPanel panel)
+    {
+        Ff7Session session = Session!;
+        MenuCharacter member = NativeMenuMember(menu, materiaCharacter);
+        Ff7CharacterState native = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, materiaCharacter)!;
+        IReadOnlyList<Ff7EquippedMateriaSlot> slots = session.EquippedMateria(materiaCharacter);
+        string? selected = menu.SelectedEntry?.Id;
+        bool stock = menu.ScreenId == "ff7-materia-stock";
+        int slot = stock ? materiaEquippedSlot : int.TryParse(selected, CultureInfo.InvariantCulture, out int index) ? index : -1;
+        int? materia = slots.FirstOrDefault(entry => entry.Slot == slot)?.MateriaId;
+        if (stock)
+        {
+            materia = int.TryParse(selected, CultureInfo.InvariantCulture, out int source)
+                ? Ff7NativeMateriaInventory.Normalize(session.Progress.Materia).Single(entry => entry.NativeSlot == source).MateriaId
+                : null;
+        }
+        string description = materia is int id && id != byte.MaxValue ? installation.KernelText.MateriaDescriptions[id] : "";
+        panel.Children.Add(menu.BuildFf7Materia(member, Gear(Ff7EquipmentSlot.Weapon), Gear(Ff7EquipmentSlot.Armor), slots, slot, description));
+
+        string Gear(Ff7EquipmentSlot type)
+        {
+            return session.EquippedMenuItem(native, type) is int item ? menuText!.ItemNames[item] : menu.SystemText("ff7.equip.empty-slot", "None");
+        }
     }
 
     private IReadOnlyList<MenuEntry> ReadMateriaSlots(MenuController menu)
@@ -112,7 +141,7 @@ internal sealed partial class Ff7Scene
                 if (Session!.EquipMateria(materiaCharacter, materiaEquippedSlot, slot))
                 {
                     playerMenu!.InvalidateLiveData();
-                    playerMenu.Back();
+                    playerMenu.BackCore(playSound: false);
                 }
                 return true;
             default:

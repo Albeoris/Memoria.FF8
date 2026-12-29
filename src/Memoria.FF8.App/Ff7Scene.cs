@@ -144,6 +144,7 @@ internal sealed partial class Ff7Scene : IDisposable
         sharedInput.SuppressHeldUiInput();
         pendingPressedKeys = 0;
         battlePointerRows.Clear();
+        titleMenuBounds = default;
     }
 
     public void ShowNotice(string message, double durationSeconds = NoticeWindow.DefaultDurationSeconds)
@@ -268,6 +269,7 @@ internal sealed partial class Ff7Scene : IDisposable
             bool previousAcceptsInput = acceptsInput;
             acceptsInput = inputActive && !focusPaused;
             menuWheelDelta = previousAcceptsInput && acceptsInput ? mouse.ScrollWheelValue - pointerState.ScrollWheelValue : 0;
+            MouseState previousPointer = pointerState;
             pointerState = mouse;
             SampleSharedInput(keys, pad);
             if (focusPaused || userPaused)
@@ -333,7 +335,7 @@ internal sealed partial class Ff7Scene : IDisposable
                 UpdateTitleAudio();
                 if (!UpdateTitleConfig(keys, pad))
                 {
-                    UpdateTitle();
+                    UpdateTitle(previousPointer, previousAcceptsInput && acceptsInput);
                 }
                 return;
             }
@@ -884,16 +886,25 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private ReadOnlySpan<TitleCommand> CurrentTitleCommands => TitleCommands(WorldSwitchRequested is not null, CanResumeMixedOrigin);
 
-    private void UpdateTitle()
+    private UiRect titleMenuBounds;
+
+    private void UpdateTitle(MouseState previous, bool pointerActive)
     {
         ReadOnlySpan<TitleCommand> choices = CurrentTitleCommands;
         int count = choices.Length;
         titleSelection = Math.Min(titleSelection, count - 1);
-        if (semanticInput.MenuVertical != 0)
+        bool clicked = pointerActive && previous.LeftButton == ButtonState.Released && pointerState.LeftButton == ButtonState.Pressed;
+        bool moved = pointerActive && (previous.X != pointerState.X || previous.Y != pointerState.Y);
+        bool overMenu = titleMenuBounds.Contains(pointerState.X, pointerState.Y);
+        if (overMenu && (clicked || moved))
+        {
+            titleSelection = Math.Clamp((int)((pointerState.Y - titleMenuBounds.Y) * count / titleMenuBounds.Height), 0, count - 1);
+        }
+        else if (semanticInput.MenuVertical != 0)
         {
             titleSelection = (titleSelection + Math.Sign(semanticInput.MenuVertical) + count) % count;
         }
-        if (semanticInput.Confirm)
+        if (semanticInput.Confirm || clicked && overMenu)
         {
             choices[titleSelection].Confirm(this);
         }
@@ -903,22 +914,33 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         SystemTextRenderer text = dialogueText ?? throw new InvalidOperationException("FFVII title requires shared text presentation.");
         ReadOnlySpan<TitleCommand> choices = CurrentTitleCommands;
+        const string family = "Times New Roman";
         // The FFVII wordmark underline ends at y = 568 in the artwork's 900-unit design height.
         float blackAreaTop = windowBounds.Y + windowBounds.Height * (568f / 900f);
         float rowHeight = Math.Min(windowBounds.Height * 0.058f, (windowBounds.Bottom - blackAreaTop) / (choices.Length + 0.5f));
         float size = Math.Min(rowHeight * 0.76f, windowBounds.Width * 0.06f);
-        float groupHeight = rowHeight * (choices.Length - 1) + text.MeasureWrapped(choices[^1].Label(this), size, float.PositiveInfinity, "Times New Roman").Y;
-        float top = (blackAreaTop + windowBounds.Bottom - groupHeight) / 2;
+        float width = 0;
+        foreach (TitleCommand choice in choices)
+        {
+            width = Math.Max(width, text.MeasureWrapped(choice.Label(this), size, float.PositiveInfinity, family).X);
+        }
+        float scale = Math.Min(1, windowBounds.Width / Math.Max(1, width + 4 * size));
+        width *= scale;
+        size *= scale;
+        float left = windowBounds.Center.X - width / 2;
+        float top = (blackAreaTop + windowBounds.Bottom - rowHeight * choices.Length) / 2;
+        float pointerHeight = size * 0.85f;
+        float pointerWidth = pointerHeight * 1.8f;
+        titleMenuBounds = new UiRect(left - pointerWidth, top, width + pointerWidth, rowHeight * choices.Length);
         for (int index = 0; index < choices.Length; index++)
         {
             string label = choices[index].Label(this);
-            float y = top + rowHeight * index;
-            text.DrawCentered(batch, label, size, new Vector2(windowBounds.Center.X, y), Color.White, "Times New Roman");
+            float center = top + rowHeight * (index + 0.5f);
+            float height = text.MeasureWrapped(label, size, float.PositiveInfinity, family).Y;
+            text.DrawLine(batch, label, size, new Vector2(left, center - height / 2), Color.White, family);
             if (index == titleSelection)
             {
-                Vector2 measured = text.MeasureWrapped(label, size, float.PositiveInfinity, "Times New Roman");
-                float pointerHeight = size * 0.85f;
-                dialogueCanvas?.MenuPointer(new UiRect(windowBounds.Center.X - measured.X / 2 - pointerHeight * 1.8f, y + (measured.Y - pointerHeight) / 2, pointerHeight * 1.5f, pointerHeight));
+                dialogueCanvas?.MenuPointer(new UiRect(left - pointerWidth, center - pointerHeight / 2, pointerHeight * 1.5f, pointerHeight));
             }
         }
     }

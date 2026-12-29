@@ -297,6 +297,9 @@ public sealed class Ff7PlayerMenuTests
         Assert.Equal(350, characters[0].CurrentHp);
         Assert.Equal(500, characters[0].MaximumHp);
         Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, 0), characters[0].Portrait);
+        Assert.Null(characters[0].Ff7LimitLevel);
+        Assert.Null(characters[0].Ff7LimitGauge);
+        Assert.Null(characters[0].Ff7LevelProgress);
         Assert.DoesNotContain("MP", characters[0].Stats.Keys);
         Assert.DoesNotContain("Max MP", characters[0].Stats.Keys);
         Assert.Equal(120L, characters[1].Experience);
@@ -333,6 +336,80 @@ public sealed class Ff7PlayerMenuTests
         {
             Assert.True(readout.Bounds.Width > 0 && readout.Bounds.Height > 0);
         }
+    }
+
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void ActivePartyUsesPhysicalSlotsNativeGrowthAndLiveSeconds(MenuPresentation presentation)
+    {
+        byte[] record = new byte[132];
+        record[14] = 2;
+        record[15] = 127;
+        record[32] = 1;
+        record[33] = 30;
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(128), 321);
+        Ff7Progress progress = new()
+        {
+            InitialKernelData = [1],
+            Characters = [new(0, "First", 12, 1320, 100, 54, record), new(1, "Second", 10, 1120, 250, 44, new byte[132]), new(2, "Reserve", 1, 0, 50, 0, new byte[132])],
+            Party = [0, 255, 1],
+            AvailableCharacters = 7,
+            Inventory = [],
+            Materia = []
+        };
+        MenuData data = Ff7PlayerMenuProjection.Create(progress, progress.Party, new([]), new Dictionary<int, string>(), new Dictionary<int, string>(), "Station", TimeSpan.FromSeconds(59), true, _ => new(UiImageKind.HostArtwork, 0));
+        Assert.Equal(321, data.Characters[0].NextLevelExperience);
+        Assert.Equal((byte)30, data.Characters[0].Ff7LevelProgress);
+        Assert.Equal((byte)127, data.Characters[0].Ff7LimitGauge);
+        Assert.Equal((byte)2, data.Characters[0].Ff7LimitLevel);
+        Assert.False(data.Characters[0].Ff7BackRow);
+        Assert.True(data.Characters[1].Ff7BackRow);
+        MenuController menu = new(() => data) { Presentation = presentation, Ff7Settings = true };
+        menu.Open();
+        UiView view = menu.BuildView();
+        view.Resize(2560, 1080);
+        Assert.Equal(UiViewportMode.Fit, view.ViewportMode);
+        Assert.Equal(4f / 3, view.DesignWidth / view.DesignHeight);
+        UiElement[] elements = Descendants(view.Root).ToArray();
+        UiElement first = Assert.Single(elements, item => item.Id == "portrait-ff7-character/0");
+        UiElement last = Assert.Single(elements, item => item.Id == "portrait-ff7-character/1");
+        Assert.True(last.Bounds.Y > first.Bounds.Bottom + first.Bounds.Height);
+        Assert.True(first.Bounds.X > last.Bounds.X);
+        Assert.DoesNotContain(elements, item => item.Id is "party-status-1" or "portrait-ff7-character/2");
+        Assert.Contains(elements, item => item.Id == "ff7-gauge-limit");
+        Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == "00:00:59");
+        menu.RefreshCachedPlayTime(TimeSpan.FromSeconds(60));
+        Assert.Same(view, menu.BuildView());
+        Assert.Contains(elements.OfType<UiLabel>(), label => label.Text == "00:01:00");
+
+        static IEnumerable<UiElement> Descendants(UiElement element)
+        {
+            yield return element;
+            foreach (UiElement child in element.Children.SelectMany(Descendants))
+            {
+                yield return child;
+            }
+        }
+    }
+
+    [Fact]
+    public void Ff7ClassicWindowsRespectSelectedPresetsAndOtherGames()
+    {
+        UiPreferences preferences = new() { MenuPresentation = MenuPresentation.Classic };
+        MenuController menu = new(() => new MenuData()) { Presentation = MenuPresentation.Classic, Ff7Settings = true };
+        menu.ConnectPreferences(() => preferences);
+        menu.Open();
+        Assert.IsType<Ff7WindowTheme>(menu.CreateTheme());
+        preferences = preferences with { SelectedAppearancePresetId = "slate-blue" };
+        Assert.IsNotType<Ff7WindowTheme>(menu.CreateTheme());
+        preferences = preferences with { SelectedAppearancePresetId = UiPreferences.GraphiteId };
+        menu.Presentation = MenuPresentation.Vector;
+        Assert.IsType<VectorUiTheme>(menu.CreateTheme());
+        MenuController other = new(() => new MenuData()) { Presentation = MenuPresentation.Classic };
+        other.ConnectPreferences(() => preferences);
+        other.Open();
+        Assert.IsNotType<Ff7WindowTheme>(other.CreateTheme());
     }
 
     [Fact]

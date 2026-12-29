@@ -1,4 +1,4 @@
-﻿using Memoria.FF8.GameUi;
+using Memoria.FF8.GameUi;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
@@ -10,16 +10,29 @@ internal sealed partial class Ff7Scene
 
     private void RegisterNativeSaveMenu(MenuController menu)
     {
+        RegisterNativeSavePrompt(menu, () => CanSaveMemoria && SaveRequested is not null);
+    }
+
+    internal static void RegisterNativeSavePrompt(MenuController menu, Func<bool> canSave)
+    {
         menu.Register(new()
         {
             Id = "ff7-native-save",
             Title = "Save",
+            TitleText = controller => controller.SystemText("ff7.menu.save", "Save"),
             Help = "Save the current continuation or return to the game.",
-            Entries = _ =>
-            [
-                new("save", "Save", "Save the current continuation.", Action: new("ff7-native-save"), Enabled: CanSaveMemoria && SaveRequested is not null),
-                new("cancel", "Cancel", "Return without saving.", Action: new("ff7-native-save-cancel"))
-            ]
+            HelpText = controller => controller.SystemText("ff7.save.prompt", "Save the current continuation or return to the game."),
+            Entries = controller =>
+            {
+                bool enabled = canSave();
+                string help = enabled ? controller.SystemText("ff7.menu.save.help", "Save the current continuation.") : controller.SystemText("ff7.save.unavailable", "Saving is unavailable right now.");
+                return
+                [
+                    new("save", controller.SystemText("ff7.menu.save", "Save"), help, Action: new("ff7-native-save"), Enabled: enabled),
+                    new("cancel", controller.SystemText("common.cancel", "Cancel"), controller.SystemText("ff7.save.cancel", "Return without saving."), Action: new("ff7-native-save-cancel"))
+                ];
+            },
+            BuildContent = (controller, panel) => panel.Children.Add(controller.BuildFf7SavePrompt())
         });
     }
 

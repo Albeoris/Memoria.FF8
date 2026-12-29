@@ -71,6 +71,11 @@ public sealed partial class MenuController
         bool useModViewport = UsesSettingsWorkspace || modWorkspace || IsTurnOrderEditor;
         UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : classicJunction || IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
         _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = classicJunction ? ClassicJunctionDesignWidth : modWorkspace ? Math.Min(1280, junctionViewportWidth) : useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = classicJunction ? ClassicJunctionDesignHeight : modWorkspace ? Math.Min(720, junctionViewportHeight) : useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
+        if (IsFf7PartyPage && PresentationProvider is ClassicMenuPresentation or VectorMenuPresentation)
+        {
+            _view.ViewportMode = UiViewportMode.Fit;
+            _view.DesignHeight = 720;
+        }
         _view.Resize(useModViewport ? junctionViewportWidth : _view.DesignWidth, useModViewport ? junctionViewportHeight : _view.DesignHeight);
         if (IsCatalogOverlayScreen)
         {
@@ -167,7 +172,7 @@ public sealed partial class MenuController
         }
         else if (CurrentScreen.Layout == MenuLayout.Main)
         {
-            container.Children.Add(BuildMain());
+            container.Children.Add(IsFf7PartyPage ? BuildFf7Main() : BuildMain());
         }
         else if (ScreenId.StartsWith("junction", StringComparison.Ordinal))
         {

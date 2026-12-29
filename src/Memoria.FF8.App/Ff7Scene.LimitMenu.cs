@@ -1,8 +1,9 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
@@ -20,6 +21,7 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.limit.set.title", "Set Limit Level"),
             Help = "Choose a level with a learned Limit.",
             HelpText = controller => controller.SystemText("ff7.limit.set.help", "Choose a level with a learned Limit."),
+            BuildContent = BuildNativeLimits,
             Entries = controller => ReadNativeLimitLevels(controller, set: true)
         });
         menu.Register(new()
@@ -29,6 +31,7 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.limit.check.title", "Check Limits"),
             Help = "Review learned Limits at each level.",
             HelpText = controller => controller.SystemText("ff7.limit.check.help", "Review learned Limits at each level."),
+            BuildContent = BuildNativeLimits,
             Entries = controller => ReadNativeLimitLevels(controller, set: false)
         });
         menu.Register(new()
@@ -38,12 +41,21 @@ internal sealed partial class Ff7Scene
             TitleText = controller => controller.SystemText("ff7.limit.change.title", "Change Limit Level"),
             Help = "Setting a Limit level resets the gauge to 0.",
             HelpText = controller => controller.SystemText("ff7.limit.change.help", "Setting a Limit level resets the gauge to 0."),
+            BuildContent = BuildNativeLimits,
             Entries = controller =>
             [
                 new("no", controller.SystemText("ff7.limit.no", "No"), ConfirmNativeLimitLevelHelp(controller), Action: new("menu-back")),
                 new("yes", controller.SystemText("ff7.limit.yes", "Yes"), ConfirmNativeLimitLevelHelp(controller), Action: new("ff7-limit-apply"))
             ]
         });
+    }
+
+    private void BuildNativeLimits(MenuController menu, UiPanel panel)
+    {
+        MenuCharacter member = NativeMenuMember(menu, selectedNativeMenuCharacter);
+        IReadOnlyList<MenuEntry> levels = menu.ScreenId is "ff7-limit-set" or "ff7-limit-check" ? menu.Entries : ReadNativeLimitLevels(menu, set: false);
+        string? highlighted = menu.ScreenId == "ff7-limit-confirm" ? $"level-{pendingNativeLimitLevel}" : menu.SelectedEntry?.Id;
+        panel.Children.Add(menu.BuildFf7Limits(member, levels, highlighted));
     }
 
     private string ConfirmNativeLimitLevelHelp(MenuController menu) => menu.FormatSystemText("ff7.limit.confirm", "Set Limit level {0} and reset the gauge to 0?", pendingNativeLimitLevel);
@@ -93,8 +105,9 @@ internal sealed partial class Ff7Scene
         {
             if (Session!.TrySetMenuLimitLevel(selectedNativeMenuCharacter, pendingNativeLimitLevel))
             {
-                playerMenu!.Back();
-                playerMenu.Back();
+                playerMenu!.InvalidateLiveData();
+                playerMenu.BackCore(playSound: false);
+                playerMenu.BackCore(playSound: false);
             }
             return true;
         }

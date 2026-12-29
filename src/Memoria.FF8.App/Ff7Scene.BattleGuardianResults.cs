@@ -5,13 +5,15 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
-internal sealed class Ff7BattleResultPages(Ff7BattleReward reward, string[] partyRows, CrossoverGuestBattleRewardPreview? guestRewards)
+internal readonly record struct Ff7BattleResultRow(string Label, string Value = "", Ff7CharacterDisplayIdentity? Character = null, bool Highlight = false);
+
+internal sealed class Ff7BattleResultPages(Ff7BattleReward reward, Ff7BattleResultRow[] partyRows, CrossoverGuestBattleRewardPreview? guestRewards)
 {
     private readonly BattleResultPager partyPager = new(6);
     private readonly BattleResultPager guardianPager = new(8);
 
     internal Ff7BattleReward Reward => reward;
-    internal IEnumerable<string> PartyRows => partyPager.Rows(partyRows);
+    internal IEnumerable<Ff7BattleResultRow> PartyRows => partyPager.Rows(partyRows);
     internal ushort GuardianAbilityPoints => guestRewards?.GuardianAbilityPoints ?? 0;
     internal IEnumerable<Ff7GuardianResultRow> GuardianRows => guardianPager.Rows(guestRewards?.Guardians ?? []);
     internal bool ShowingGuardians { get; private set; }

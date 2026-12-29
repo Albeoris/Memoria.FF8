@@ -38,7 +38,7 @@ public sealed class Ff7GuestCharacterMenuTests
         menu.Navigate(MenuInput.Confirm);
         menu.SelectEntry("ff7-status", "ff7-character/0");
         menu.BuildView().Resize(960, 720);
-        Assert.Null(menu.Data.Characters.Single(character => character.Id == "ff7-character/0").MagicPointsReadout);
+        Assert.Null(menu.Ff7SheetMagicPoints(menu.Data.Characters.Single(character => character.Id == "ff7-character/0")));
         menu.Navigate(MenuInput.Cancel);
         menu.SelectEntry("main", "equip");
         menu.Navigate(MenuInput.Confirm);

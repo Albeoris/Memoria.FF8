@@ -37,10 +37,11 @@ internal static class Ff7PlayerMenuProjection
     {
         MenuData data = new() { Location = location, Currency = progress.Gil, PlayTime = elapsed, SaveAvailable = canSave, ShowSeeDRank = false };
         data.SupportedActions.UnionWith(["ff7-save", "ff7-load", "ff7-world", "ff7-close", "ff7-materia-character", "ff7-materia-slot", "ff7-materia-equip", "ff7-character-menu-select", "ff7-order-apply", "ff7-phs-apply"]);
-        data.SupportedActions.UnionWith(["ff7-equip-slot", "ff7-equip-apply", "ff7-limit-select-level", "ff7-limit-apply", "ff7-field-item-select", "ff7-field-magic-select", "ff7-field-recovery-apply"]);
+        data.SupportedActions.UnionWith(["ff7-equip-slot", "ff7-equip-apply", "ff7-limit-select-level", "ff7-limit-apply", "ff7-field-item-select", "ff7-field-magic-select", "ff7-field-recovery-apply", "ff7-item-sort", "ff7-item-move", "ff7-item-swap"]);
         data.SupportedActions.UnionWith(["ff7-story-party-slot", "ff7-story-party-member", "ff7-story-party-confirm"]);
         data.SupportedActions.UnionWith(["ff7-native-save", "ff7-native-save-cancel", "ff7-enemy-integration"]);
-        int[] partyOrder = party.Where(character => character != 255).Distinct().ToArray();
+        int[] slots = party.ToArray();
+        int[] partyOrder = slots.Where(character => character != 255).Distinct().ToArray();
         IEnumerable<int> reserves = progress.Characters.Where(character => !Ff7NativeCharacterIdentity.IsPartyMember(partyOrder, character.Id) && (progress.AvailableCharacters & (1 << character.Id)) != 0).Select(character => character.Id);
         foreach (int story in partyOrder.Concat(reserves))
         {
@@ -48,7 +49,16 @@ internal static class Ff7PlayerMenuProjection
             Ff7CharacterState character = progress.Characters.Single(character => character.Id == recordId);
             string nativeName = Ff7CharacterDisplayName.Resolve(progress.Characters, story, japaneseText, installation);
             Ff7CharacterDisplayIdentity identity = identities.Resolve(story, nativeName);
-            MenuCharacter display = new() { Id = "ff7-character/" + story, Name = identity.Name, InParty = partyOrder.Contains(story), Portrait = portrait(identity) };
+            int slot = Array.IndexOf(slots, story);
+            MenuCharacter display = new()
+            {
+                Id = "ff7-character/" + story,
+                Name = identity.Name,
+                InParty = partyOrder.Contains(story),
+                Portrait = portrait(identity),
+                Ff7PartySlot = slot >= 0 ? slot : null,
+                Ff7BackRow = (character.NativeRecord[32] & 1) == 0
+            };
             if (guests?.SingleOrDefault(guest => guest.StoryCharacter == story) is { } guest)
             {
                 display.Level = guest.Level;
@@ -61,6 +71,17 @@ internal static class Ff7PlayerMenuProjection
                 display.Level = character.Level;
                 display.CurrentHp = character.HitPoints;
                 display.Experience = character.Experience;
+                display.Ff7LevelProgress = character.NativeRecord[0x21];
+                uint remaining = BinaryPrimitives.ReadUInt32LittleEndian(character.NativeRecord.AsSpan(0x80));
+                if (remaining is > 0 and <= int.MaxValue)
+                {
+                    display.NextLevelExperience = (int)remaining;
+                }
+                if (!Ff7NativeCharacterIdentity.IsFlashbackAlias(story))
+                {
+                    display.Ff7LimitLevel = character.NativeRecord[14];
+                    display.Ff7LimitGauge = character.NativeRecord[15];
+                }
                 ushort maximumHp = BinaryPrimitives.ReadUInt16LittleEndian(character.NativeRecord.AsSpan(56));
                 display.MaximumHp = maximumHp is 0 or ushort.MaxValue ? null : maximumHp;
                 display.Stats["MP"] = character.MagicPoints;
@@ -73,7 +94,7 @@ internal static class Ff7PlayerMenuProjection
             display.HpDisplay = display.CurrentHp?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
             data.Characters.Add(display);
         }
-        foreach (Ff7InventorySlot item in progress.Inventory.Where(item => item.Quantity > 0))
+        foreach (Ff7InventorySlot item in Ff7NativeInventory.Normalize(progress.Inventory).Where(item => item.Quantity > 0))
         {
             if (!itemNames.TryGetValue(item.ItemId, out string? name) || string.IsNullOrWhiteSpace(name) || !itemDescriptions.TryGetValue(item.ItemId, out string? description))
             {

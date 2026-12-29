@@ -28,20 +28,7 @@ internal sealed partial class Ff7Scene
         DisposeShopMenu();
         shopRequest = state.RequestId;
         shopMenu = new(() => Ff7ShopMenuProjection.Create(Session!, PlayerMenuLocation(Session!, shopMenu!)), ApplyShopAction);
-        shopMenu.Register(new()
-        {
-            Id = "shop",
-            Title = "Shop",
-            TitleText = controller => controller.SystemText("ff7.shop.title", "Shop"),
-            Help = "Select a command.",
-            HelpText = controller => controller.SystemText("ff7.menu.choose", "Select a command."),
-            Entries = controller =>
-            [
-                new("buy", controller.SystemText("ff7.shop.buy", "Buy"), controller.SystemText("ff7.shop.buy.help", "Choose an item to purchase."), "shop-buy"),
-                new("sell", controller.SystemText("ff7.shop.sell", "Sell"), controller.SystemText("ff7.shop.sell.help", "Choose an item to sell."), "shop-sell"),
-                new("exit", controller.SystemText("ff7.shop.exit", "Exit"), controller.SystemText("ff7.menu.return.help", "Return to the game."), Action: new("ff7-shop-exit"))
-            ]
-        });
+        shopMenu.RegisterFf7Shop();
         shopMenu.ConnectReadOnlyTutorialControls(() => sharedInput.Profile, () => sharedInput.ControllerPresentation, () => sharedInput.LastInputDevice);
         shopMenu.ConnectPreferences(() => PresentationPreferences);
         ConnectMenuLanguage(shopMenu);
@@ -84,7 +71,7 @@ internal sealed partial class Ff7Scene
         }
         int nativeSound = sound switch
         {
-            MenuSound.Confirm => 1,
+            MenuSound.Move or MenuSound.Confirm => 1,
             MenuSound.Cancel when shopMenu!.ScreenId != "shop" => 4,
             MenuSound.Error => 3,
             _ => 0
@@ -150,7 +137,7 @@ internal sealed partial class Ff7Scene
         shopMenu.PrepareViewport(bounds.Width, bounds.Height);
         UiView view = shopMenu.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(dialogueCanvas!, SharedTheme());
+        view.Draw(dialogueCanvas!, Ff7MenuTheme());
         if (state.DisplayedAlpha != 0)
         {
             batch.Draw(pixel, bounds, Color.Black * (state.DisplayedAlpha / 255f));

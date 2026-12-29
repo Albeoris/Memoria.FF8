@@ -11,6 +11,12 @@ public enum MenuPresentation
 internal sealed class MenuTheme(Func<int, int, string>? listPageLabel = null)
 {
     private readonly Dictionary<(float FontSize, byte Alpha), UiTheme> sizes = [];
+
+    internal static UiAppearanceStyle? Ff7Appearance(UiPreferences preferences)
+    {
+        return preferences.AppearanceDraft is null && preferences.SelectedAppearancePresetId == UiPreferences.GraphiteId ? Ff7WindowTheme.DefaultStyle : null;
+    }
+
     private MenuPresentation? activeMode;
     private string? activeFont;
     private UiAppearanceStyle? activeStyle;
@@ -39,6 +45,10 @@ internal sealed class MenuTheme(Func<int, int, string>? listPageLabel = null)
     {
         MenuPresentation mode = presentation ?? preferences.MenuPresentation;
         string family = preferences.GetUiFontFamily(mode);
+        if (mode == MenuPresentation.Classic && ReferenceEquals(appearance, Ff7WindowTheme.DefaultStyle))
+        {
+            return new Ff7WindowTheme { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel };
+        }
         return mode == MenuPresentation.Vector
             ? new VectorUiTheme { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel }
             : new UiTheme(appearance ?? preferences.ActiveAppearanceStyle) { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel };

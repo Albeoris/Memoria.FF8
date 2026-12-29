@@ -4,7 +4,19 @@ using Memoria.FF7.Events;
 
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7EquippedMateriaSlot(int Slot, bool Linked, int MateriaId, uint AbilityPoints);
+public enum Ff7MateriaClass : byte
+{
+    Magic = 4,
+    Support = 5,
+    Command = 8,
+    Independent = 9,
+    Summon = 10
+}
+
+public sealed record Ff7EquippedMateriaSlot(int Slot, bool Linked, int MateriaId, uint AbilityPoints)
+{
+    public Ff7MateriaClass? MateriaClass { get; init; }
+}
 
 public sealed partial class Ff7Session
 {
@@ -40,7 +52,15 @@ public sealed partial class Ff7Session
             if (kind != 0)
             {
                 uint materia = BinaryPrimitives.ReadUInt32LittleEndian(record[(64 + slot * 4)..]);
-                slots.Add(new(slot, kind is 2 or 3, (byte)materia, materia >> 8));
+                byte id = (byte)materia;
+                if (id != byte.MaxValue && id >= materiaTypes.Length)
+                {
+                    throw new InvalidDataException("The equipped materia references an absent kernel record.");
+                }
+                slots.Add(new(slot, kind is 2 or 3, id, materia >> 8)
+                {
+                    MateriaClass = id == byte.MaxValue ? null : (Ff7MateriaClass)executable.NativeMateriaClasses[materiaTypes[id] & 15]
+                });
             }
         }
         return slots.AsReadOnly();

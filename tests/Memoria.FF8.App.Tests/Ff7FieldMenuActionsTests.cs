@@ -318,8 +318,10 @@ public sealed class Ff7FieldMenuActionsTests
         }
     }
 
-    [Fact]
-    public void Resident_field_actions_apply_through_the_menu_and_survive_a_cold_save()
+    [Theory]
+    [InlineData(MenuPresentation.Classic, 960, 720)]
+    [InlineData(MenuPresentation.Vector, 1680, 720)]
+    public void Resident_field_actions_apply_through_the_menu_and_survive_a_cold_save(MenuPresentation presentation, int width, int height)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -350,6 +352,8 @@ public sealed class Ff7FieldMenuActionsTests
         Assert.Equal(300, Assert.Single(opening.Progress.CompletedBattles).Formation);
 
         Ff7SessionSave source = opening.Capture();
+        source.Vm.PersistentVariables[0x45] |= 0x10;
+        source.Vm.PersistentVariables[0x46] |= 0x04;
         Ff7CharacterState cloud = source.Progress.Characters.Single(character => character.Id == 0);
         byte[] native = cloud.NativeRecord.ToArray();
         BinaryPrimitives.WriteUInt16LittleEndian(native.AsSpan(44), 1);
@@ -362,13 +366,19 @@ public sealed class Ff7FieldMenuActionsTests
         Ff7Progress progress = source.Progress with
         {
             Characters = source.Progress.Characters.Select(character => character.Id == 0 ? cloud with { NativeRecord = native, HitPoints = 1, MagicPoints = 20 } : character).ToArray(),
-            Inventory = [.. source.Progress.Inventory.Where(item => item.ItemId is not (0 or 129)), new(0, 2), new(129, 1)],
+            Inventory = [.. source.Progress.Inventory.Where(item => item.ItemId is not (0 or 129)), new(0, 2, 200), new(129, 1, 317)],
             Materia = Ff7NativeMateriaInventory.Acquire(source.Progress.Materia, underwater, 4800)
         };
         using GpuTestDevice device = new();
         using SpriteBatch batch = new(device.Device);
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException("The post-battle menu fixture cannot request a movie."), audioEnabled: false);
-        scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        using Texture2D pixel = new(device.Device, 1, 1);
+        pixel.SetData([Color.White]);
+        using SystemTextRenderer text = new(device.Device);
+        using MonoGameUiCanvas canvas = new(device.Device, batch, pixel, text, ff8Root!) { ReadFf7MenuResources = () => scene.MenuResources };
+        using RenderTarget2D target = device.CreateTarget(width, height);
+        UiPreferences preferences = new() { MenuPresentation = presentation };
+        scene.ConfigureDialoguePresentation(() => preferences, text, canvas);
         scene.Continue(new() { ActiveGame = SessionGame.Ff7, Ff7 = source with { Progress = progress } });
 
         Press(Keys.V);
@@ -379,9 +389,55 @@ public sealed class Ff7FieldMenuActionsTests
         Assert.Equal(Ff7EnemyIntegrationPreference.Disabled, scene.Capture().EnemyIntegration!.Preference);
         Root();
         int startingMp = Resident().MagicPoints;
+        List<Ff7NativeSoundRequest> sounds = [];
+        scene.Session!.Host.NativeSoundRequested += sounds.Add;
+        Assert.Equal(new[] { "items", "magic", "materia", "equip", "status", "order", "limit", "config", "phs", "save" }, menu.Entries.Take(10).Select(entry => entry.Id));
         Choose("main", "items");
+        Assert.Equal("ff7-item-commands", menu.ScreenId);
+        Ff7InventorySlot[] original = scene.Session.Progress.Inventory.ToArray();
+        Assert.False(scene.Session.TryArrangeMenuItems(original.Select(_ => 0).ToArray()));
+        Assert.Equal(original, scene.Session.Progress.Inventory);
+        int?[] occupiedSlots = Ff7NativeInventory.Normalize(original).Select(item => item.NativeSlot).ToArray();
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("arrange", menu.SelectedEntry?.Id);
+        Assert.Equal(new Ff7NativeSoundRequest(5, 1), sounds[^1]);
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "least");
+        Assert.Equal(0, scene.Session.Progress.Inventory[^1].ItemId);
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "name");
+        string[] names = menu.Data.Items.Select(item => item.Name).ToArray();
+        Assert.Equal(names.Order(StringComparer.CurrentCultureIgnoreCase), names);
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "type");
+        Assert.Equal(original.Select(item => item.ItemId).Order(), scene.Session.Progress.Inventory.Select(item => item.ItemId));
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "most");
+        Assert.Equal(0, scene.Session.Progress.Inventory[0].ItemId);
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "move");
+        Choose("ff7-item-move", "ff7-item/0");
+        int[] beforeSwap = scene.Session.Progress.Inventory.Select(item => item.ItemId).ToArray();
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal(new Ff7NativeSoundRequest(5, 4), sounds[^1]);
+        Assert.Equal(beforeSwap, scene.Session.Progress.Inventory.Select(item => item.ItemId));
+        Choose("ff7-item-move", "ff7-item/0");
+        Choose("ff7-item-swap", "ff7-item/129");
+        Assert.Equal(129, scene.Session.Progress.Inventory[0].ItemId);
+        Assert.Equal(occupiedSlots, scene.Session.Progress.Inventory.Select(item => item.NativeSlot));
+        Assert.Equal(2, scene.Session.Progress.Inventory.Single(item => item.ItemId == 0).Quantity);
+        menu.Navigate(MenuInput.Cancel);
+        menu.Navigate(MenuInput.Cancel);
+        Choose("ff7-item-commands", "key");
+        Assert.Equal("ff7-key-items", menu.ScreenId);
+        Assert.Contains(menu.Entries, entry => entry.Id == "key-44" && entry.Label == installation.KernelText.ReadSection(15)[44] && entry.Help == installation.KernelText.ReadSection(7)[44]);
+        Assert.Contains(menu.Entries, entry => entry.Id == "key-50" && entry.Label == installation.KernelText.ReadSection(15)[50]);
+        menu.Navigate(MenuInput.Cancel);
+        Choose("ff7-item-commands", "use");
         Choose("ff7-items", "ff7-item/0");
+        sounds.Clear();
         Choose("ff7-item-target", "ff7-character/0");
+        Assert.Equal(new Ff7NativeSoundRequest(5, 263), Assert.Single(sounds));
         Assert.Equal(101, Resident().HitPoints);
         Assert.Equal(1, scene.Session!.Progress.Inventory.Single(item => item.ItemId == 0).Quantity);
 
@@ -528,7 +584,27 @@ public sealed class Ff7FieldMenuActionsTests
         void Choose(string screen, string entry)
         {
             menu.SelectEntry(screen, entry);
-            Press(Keys.X);
+            device.Device.SetRenderTarget(target);
+            device.Device.Clear(Color.Black);
+            text.BeginFrame();
+            canvas.BeginFrame(TimeSpan.Zero);
+            batch.Begin(samplerState: SamplerState.PointClamp);
+            menu.Presentation = preferences.MenuPresentation;
+            UiView view = menu.BuildView();
+            view.Resize(target.Width, target.Height);
+            view.Draw(canvas, menu.CreateTheme());
+            batch.End();
+            device.Device.SetRenderTarget(null);
+            if (presentation == MenuPresentation.Vector && screen == "ff7-item-commands")
+            {
+                UiList commands = Assert.IsType<UiList>(view.FocusedElement);
+                float x = (target.Width - view.DesignWidth) / 2 + commands.Bounds.X + commands.Bounds.Width * (commands.SelectedIndex + 0.5f) / commands.Items.Count;
+                view.Pointer(x, commands.Bounds.Y + commands.Bounds.Height / 2, true);
+            }
+            else
+            {
+                Press(Keys.X);
+            }
         }
 
         void Root()

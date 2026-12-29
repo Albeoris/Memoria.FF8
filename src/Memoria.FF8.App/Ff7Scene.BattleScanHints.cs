@@ -130,8 +130,7 @@ internal sealed partial class Ff7Scene
         float heightScale = viewport.Height / triangles.Target.Height;
         float scale = layout.Scale;
         float padding = 3 * scale;
-        BattleHudPartyRow partyRow = BattleHudLayout.PartyRow(0, 3, textScale, theme is VectorUiTheme && PresentationPreferences.ShowBattleHpGauges);
-        List<UiRect> placed = [commandPanel, layout.MessagePanel, layout.PartyRowBounds(partyRow with { Height = 3 * partyRow.Height })];
+        List<UiRect> placed = [commandPanel, layout.MessagePanel, BattlePartyPanel(layout)];
         foreach ((int slot, Ff7TargetScan scan) in scans)
         {
             if ((targets & (1 << slot)) == 0 || !battleRenderer.TryGetActorBounds(slot, out System.Numerics.Vector4 model))

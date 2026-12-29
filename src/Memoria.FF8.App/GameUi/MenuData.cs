@@ -97,6 +97,11 @@ public sealed class MenuCharacter
         }
     }
 
+    internal int? Ff7PartySlot { get; init; }
+    internal bool Ff7BackRow { get; init; }
+    internal byte? Ff7LevelProgress { get; set; }
+    internal byte? Ff7LimitLevel { get; set; }
+    internal byte? Ff7LimitGauge { get; set; }
     public int? JunctionRank { get; init; }
     public UiImageSource? Portrait { get; set; }
     public bool NativeFieldItemTargetAllowed { get; set; }
@@ -111,17 +116,6 @@ public sealed class MenuCharacter
     public bool InclusiveLowHitPointThreshold { get; set; }
     public bool HasCriticalHitPoints => CurrentHp is > 0 && MaximumHp is > 0 && (InclusiveLowHitPointThreshold ? CurrentHp <= MaximumHp >> 2 : CurrentHp < MaximumHp >> 2);
     public int? MaximumHp { get; set; }
-    internal string? MagicPointsReadout
-    {
-        get
-        {
-            if (!Stats.TryGetValue("MP", out int current))
-            {
-                return null;
-            }
-            return Stats.TryGetValue("Max MP", out int maximum) ? $"MP {current}/{maximum}" : $"MP {current.ToString(CultureInfo.CurrentCulture)}";
-        }
-    }
     public long? Experience { get; set; }
     public int? NextLevelExperience { get; set; }
     public string Weapon { get; set; } = "Unavailable";
@@ -217,6 +211,7 @@ public sealed record MenuAbilityChoice(string Id, string Name, bool Learned = fa
 
 public sealed class MenuItem
 {
+    public int? EquippedQuantity { get; init; }
     internal bool SupportsVisitorRecovery { get; init; }
     public UiColor? TextColor { get; init; }
     public int MaximumQuantity { get; set; } = 100;

@@ -240,6 +240,37 @@ public sealed class Ff7TitleConfigTests
         Assert.Null(scene.Error);
     }
 
+    [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void TitlePointerUsesDisplayedRowsAndRequiresANewPress(MenuPresentation presentation)
+    {
+        Ff7Scene scene = CreateTitle(out _, presentation: presentation);
+        typeof(Ff7Scene).GetField("titleMenuBounds", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, new Ui.UiRect(340, 450, 280, 200));
+        int continues = 0;
+        scene.ContinueRequested += () => continues++;
+
+        PointAt(410, 525, ButtonState.Pressed, active: false);
+        PointAt(410, 525, ButtonState.Pressed);
+        PointAt(410, 525, ButtonState.Released);
+        PointAt(320, 525, ButtonState.Pressed);
+        Assert.Equal(0, continues);
+        PointAt(410, 525, ButtonState.Released);
+        PointAt(410, 525, ButtonState.Pressed);
+        PointAt(410, 525, ButtonState.Pressed);
+        Assert.Equal(1, continues);
+        PointAt(410, 575, ButtonState.Released);
+        Press(scene, Keys.J);
+        Assert.Equal("config", scene.ActivePlayerMenu?.ScreenId);
+        Assert.Null(scene.Error);
+
+        void PointAt(int x, int y, ButtonState button, bool active = true)
+        {
+            MouseState mouse = new(x, y, 0, button, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+            scene.Update(new GameTime(), default, mouse: mouse, inputActive: active);
+        }
+    }
+
     private static void Press(Ff7Scene scene, Keys key)
     {
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(1d / 60)), new KeyboardState());

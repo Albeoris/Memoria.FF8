@@ -13,34 +13,28 @@ internal static class Ff7ShopMenuProjection
         Ff7ShopDefinition shop = session.ShopResources.Get(state.ShopId);
         MenuData data = new() { Location = location, Currency = session.Progress.Gil, ShowSeeDRank = false, SourceDescription = "Shop" };
         data.SupportedActions.UnionWith(["shop-buy", "shop-sell", "ff7-shop-exit"]);
-        int[] itemIds = shop.Stock.Where(entry => entry.Kind == Ff7ShopStockKind.Item).Select(entry => entry.NativeId).Concat(session.Progress.Inventory.Select(entry => entry.ItemId)).Distinct().ToArray();
-        foreach (int id in itemIds)
+        Dictionary<int, Ff7InventorySlot> inventory = Ff7NativeInventory.Normalize(session.Progress.Inventory).ToDictionary(slot => slot.ItemId);
+        HashSet<int> stockItems = shop.Stock.Where(entry => entry.Kind == Ff7ShopStockKind.Item).Select(entry => entry.NativeId).ToHashSet();
+        IEnumerable<Ff7ShopStockEntry> carried = inventory.Keys.Where(id => !stockItems.Contains(id)).Select(session.ShopResources.DescribeItem);
+        foreach (Ff7ShopStockEntry item in shop.Stock.Concat(carried))
         {
-            Ff7ShopStockEntry item = session.ShopResources.DescribeItem(id);
-            int owned = session.Progress.Inventory.SingleOrDefault(entry => entry.ItemId == id)?.Quantity ?? 0;
-            bool inStock = shop.Stock.Any(entry => entry.Kind == Ff7ShopStockKind.Item && entry.NativeId == id);
+            int id = item.NativeId;
+            bool materia = item.Kind == Ff7ShopStockKind.Materia;
+            bool inStock = materia || stockItems.Contains(id);
+            Ff7InventorySlot? slot = materia ? null : inventory.GetValueOrDefault(id);
+            int owned = materia ? session.Progress.Materia.Count(entry => entry.MateriaId == id) : slot?.Quantity ?? 0;
             data.Items.Add(new()
             {
-                Id = ItemId(id),
+                Id = materia ? MateriaId(id, -1) : ItemId(id),
+                NativeItemSlot = slot?.NativeSlot,
                 Name = item.Name,
                 Description = item.Description,
                 Quantity = owned,
-                Price = inStock ? checked((int)session.ShopUnitPrice(Ff7ShopTransactionKind.Buy, Ff7ShopStockKind.Item, id)) : null,
-                SalePrice = checked((int)session.ShopUnitPrice(Ff7ShopTransactionKind.Sell, Ff7ShopStockKind.Item, id)),
-                CanSell = item.CanSell,
-                MaximumQuantity = inStock ? checked(owned + session.ShopMaximumQuantity(Ff7ShopTransactionKind.Buy, Ff7ShopStockKind.Item, id)) : owned
-            });
-        }
-        foreach (Ff7ShopStockEntry item in shop.Stock.Where(entry => entry.Kind == Ff7ShopStockKind.Materia))
-        {
-            data.Items.Add(new()
-            {
-                Id = MateriaId(item.NativeId, -1),
-                Name = item.Name,
-                Description = item.Description,
-                Price = checked((int)session.ShopUnitPrice(Ff7ShopTransactionKind.Buy, Ff7ShopStockKind.Materia, item.NativeId)),
-                CanSell = false,
-                MaximumQuantity = session.ShopMaximumQuantity(Ff7ShopTransactionKind.Buy, Ff7ShopStockKind.Materia, item.NativeId)
+                EquippedQuantity = !materia && id >= 128 ? Ff7NativeShopTransactions.EquippedCount(session.Progress, id) : null,
+                Price = inStock ? checked((int)session.ShopUnitPrice(Ff7ShopTransactionKind.Buy, item.Kind, id)) : null,
+                SalePrice = materia ? null : checked((int)session.ShopUnitPrice(Ff7ShopTransactionKind.Sell, item.Kind, id)),
+                CanSell = !materia && item.CanSell,
+                MaximumQuantity = inStock ? checked(owned + session.ShopMaximumQuantity(Ff7ShopTransactionKind.Buy, item.Kind, id)) : owned
             });
         }
         foreach (Ff7ShopMateriaEntry materia in session.ShopMateriaInventory)
@@ -58,6 +52,8 @@ internal static class Ff7ShopMenuProjection
         }
         return data;
     }
+
+    internal static bool IsMateria(MenuItem item) => item.Id.StartsWith("ff7-shop/materia/", StringComparison.Ordinal);
 
     internal static Ff7ShopTransaction Transaction(Ff7ShopState state, MenuAction action)
     {

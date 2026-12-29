@@ -84,6 +84,7 @@ internal sealed partial class Ff7Scene
         playerMenu.HasNewGamePlusLevelRules = () => ReadGuestGameplayDocument()?.NewGamePlus is not null;
         playerMenu.ConnectPreferences(() => PresentationPreferences, ApplyPlayerMenuAction);
         ConnectMenuControls(playerMenu);
+        playerMenu.SoundRequested += PlayPlayerMenuSound;
         playerMenu.Register(new()
         {
             Id = "main",
@@ -94,7 +95,7 @@ internal sealed partial class Ff7Scene
             Layout = MenuLayout.Main,
             Entries = controller =>
             [
-                new("items", controller.SystemText("ff7.menu.items", "Item"), controller.SystemText("ff7.menu.items.help", "View inventory and use available recovery items."), "ff7-items"),
+                new("items", controller.SystemText("ff7.menu.items", "Item"), controller.SystemText("ff7.menu.items.help", "View inventory and use available recovery items."), "ff7-item-commands"),
                 PartyCommand(controller, "magic", "Magic", "View spells granted by equipped materia and cast recovery magic."),
                 PartyCommand(controller, "materia", "Materia", "Equip and link materia in the current party."),
                 PartyCommand(controller, "equip", "Equip", "Choose weapons, armor or accessories."),
@@ -102,9 +103,9 @@ internal sealed partial class Ff7Scene
                 new("order", controller.SystemText("ff7.menu.order", "Order"), controller.SystemText("ff7.menu.order.help", "Change the party order or battle row."), "ff7-order"),
                 PartyCommand(controller, "limit", "Limit", "View learned Limits or change the active level."),
                 new("config", controller.SystemText("title.config", "Config"), controller.SystemText("ff7.menu.config.help", "Configure controls, presentation, saves and gameplay rules."), "config"),
-                new("mods", controller.SystemText("ff7.menu.mods", "Mods"), controller.SystemText("ff7.menu.mods.help", "Configure FFVII enemy integration and installed packages."), "ff7-enemy-integration"),
                 new("phs", controller.SystemText("ff7.menu.phs", "PHS"), CanUsePlayerMenuPhs ? controller.SystemText("ff7.menu.phs.help", "Exchange active and reserve party members.") : controller.SystemText("ff7.menu.phs.unavailable", "PHS is unavailable at this location."), "ff7-phs", Enabled: CanUsePlayerMenuPhs),
                 new("save", controller.SystemText("ff7.menu.save", "Save"), controller.SystemText("ff7.menu.save.help", "Save the current continuation."), Action: new("ff7-save"), Enabled: CanSave && SaveRequested is not null),
+                new("mods", controller.SystemText("ff7.menu.mods", "Mods"), controller.SystemText("ff7.menu.mods.help", "Configure FFVII enemy integration and installed packages."), "ff7-enemy-integration"),
                 new("load", controller.SystemText("ff7.menu.load", "Load"), controller.SystemText("ff7.menu.load.help", "Load a saved continuation."), Action: new("ff7-load"), Enabled: ContinueRequested is not null),
                 .. PartyMenuSwitchEntry(controller, toGuests: true),
                 new("world", controller.SystemText("crossworld.menu", "Cross-world"), WorldMenuHelp(controller), Action: new("ff7-world"), Enabled: CanSwitchWorld),
@@ -118,6 +119,26 @@ internal sealed partial class Ff7Scene
         RegisterStoryPartyMenu(playerMenu);
         RegisterNativeSaveMenu(playerMenu);
         RegisterPlayerCombatSettings(playerMenu);
+    }
+
+    private void PlayPlayerMenuSound(MenuSound sound)
+    {
+        if (Session is not { } session || playerMenu is not { } menu)
+        {
+            return;
+        }
+        int sample = sound switch
+        {
+            MenuSound.Confirm when menu.ScreenId == "ff7-phs" => 451,
+            MenuSound.Move or MenuSound.Confirm => 1,
+            MenuSound.Cancel => 4,
+            MenuSound.Error => 3,
+            _ => 0
+        };
+        if (sample != 0)
+        {
+            session.Host.SubmitNativeSound(new(5, sample));
+        }
     }
 
     private MenuEntry PartyCommand(MenuController menu, string id, string title, string help)
@@ -487,6 +508,16 @@ internal sealed partial class Ff7Scene
         SetAudioPaused(focusPaused || userPaused || debugMenu || error is not null);
     }
 
+    private readonly MenuTheme ff7MenuTheme = new();
+
+    private UiTheme Ff7MenuTheme()
+    {
+        UiPreferences preferences = PresentationPreferences;
+        return MenuTheme.Ff7Appearance(preferences) is { } appearance && preferences.MenuPresentation == MenuPresentation.Classic
+            ? ff7MenuTheme.Resolve(preferences, appearance: appearance)
+            : SharedTheme();
+    }
+
     private void DrawPlayerMenu(SpriteBatch batch, Rectangle bounds)
     {
         if (ActivePlayerMenu is not { } menu)
@@ -498,7 +529,7 @@ internal sealed partial class Ff7Scene
         menu.PrepareViewport(bounds.Width, bounds.Height);
         UiView view = menu.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(dialogueCanvas!, menu.UsesFf7CharacterSheetTheme ? menu.CreateTheme() : SharedTheme());
+        view.Draw(dialogueCanvas!, menu.IsFf7PartyPage ? menu.CreateTheme() : SharedTheme());
     }
 
     private void DisposePlayerMenu()
@@ -509,8 +540,12 @@ internal sealed partial class Ff7Scene
         titleModServices = null;
         nativePlayerMenuActive = false;
         storyPlayerMenuRequest = null;
-        playerMenu?.Close();
-        playerMenu?.DisconnectMods();
+        if (playerMenu is not null)
+        {
+            playerMenu.SoundRequested -= PlayPlayerMenuSound;
+            playerMenu.Close();
+            playerMenu.DisconnectMods();
+        }
         menuModServices = null;
         playerMenu = null;
         storyPartyMenuRequest = null;
