@@ -107,6 +107,92 @@ public sealed class CrossoverFf9FieldPoseTests
         }
     }
 
+    [Theory]
+    [InlineData(SessionGame.Ff7)]
+    [InlineData(SessionGame.Ff8)]
+    public void EveryVisitingFieldRigFollowsTheInstalledPartyAnimations(SessionGame origin)
+    {
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions();
+        Assert.SkipUnless(Directory.Exists(options.Ff9GameDirectory) && Directory.Exists(origin == SessionGame.Ff7 ? options.Ff7GameDirectory : options.GameDirectory), "Select installed FFIX and visiting resources.");
+        using Ff9Resources resources = new(options.Ff9GameDirectory!);
+        CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff9 };
+        if (origin == SessionGame.Ff8)
+        {
+            using GameAssets assets = new(options.GameDirectory);
+            saved = CrossoverSaveAdapter.WithFf8(saved, GameplaySaveSessionLoaderTests.Document(assets, world: false));
+        }
+        else
+        {
+            using Ff7Session original = Ff7Session.NewGame(Ff7Installation.Discover(options.Ff7GameDirectory!));
+            saved = saved with { Ff7 = original.Capture() };
+        }
+
+        GeometryCatalog geometry = resources.Catalog.Geometry;
+        var files = geometry.Names.Where(pair => geometry.FieldPartySlot(pair.Key, resources.Party) >= 0 && !pair.Value.Contains("_W0_", StringComparison.Ordinal)).GroupBy(pair => geometry.Resolve(pair.Key)).ToArray();
+        Assert.NotEmpty(files);
+        // Costume names and animation banks can differ. Include clips assigned by the field scripts.
+        var bound = resources.Catalog.Backgrounds.Keys.Where(resources.Catalog.Locations.ContainsKey).Where(resources.Catalog.Events.ContainsKey)
+            .SelectMany(id => resources.ReadFieldAnimations(id).Bindings)
+            .ToLookup(pair => pair.Key, pair => pair.Value);
+        int capacity = WorldRoster.Count(SessionGame.Ff9);
+        for (int first = 0; first < WorldRoster.Count(origin); first += capacity)
+        {
+            CharacterAppearanceMapping[] mappings = [];
+            for (int guest = first; guest < Math.Min(first + capacity, WorldRoster.Count(origin)); guest++)
+            {
+                mappings = CharacterMappingAssociations.Assign(mappings, SessionGame.Ff9, guest - first, origin, guest);
+            }
+            using CrossoverAppearance? appearance = CrossoverAppearance.Create(saved with { Mappings = mappings }, options);
+            Assert.NotNull(appearance);
+            foreach (var group in files)
+            {
+                string name = geometry.Names[group.Key];
+                UnityModel model = resources.ReadModel(group.Key);
+                string[] prefixes = group.Select(entry => "ANH_" + entry.Value[4..] + "_").Distinct().ToArray();
+                var scripts = group.SelectMany(entry => bound[entry.Value]).SelectMany(clips => clips).ToHashSet();
+                var animations = resources.Catalog.Animations.Where(pair => (scripts.Contains(pair.Value) || prefixes.Any(prefix => pair.Value.StartsWith(prefix, StringComparison.Ordinal))) && resources.HasAnimation(pair.Key)).DistinctBy(pair => pair.Value);
+                bool[] moved = new bool[mappings.Length];
+                foreach ((int id, string clipName) in animations)
+                {
+                    UnityAnimationClip clip = resources.ReadAnimation(id);
+                    Matrix4x4[] start = model.Transforms(clip);
+                    Matrix4x4[] middle = model.Transforms(clip, clip.DurationSeconds / 2);
+                    foreach (CharacterAppearanceMapping mapping in mappings)
+                    {
+                        int role = mapping.StoryCharacter;
+                        CrossoverActorMesh a = Sample(start);
+                        CrossoverActorMesh b = Sample(middle);
+                        for (int part = 0; part < a.Parts.Length; part++)
+                        {
+                            moved[role] |= !a.Parts[part].Positions.AsSpan().SequenceEqual(b.Parts[part].Positions);
+                        }
+
+                        CrossoverActorMesh Sample(Matrix4x4[] frame)
+                        {
+                            FieldActorPose pose = new(model, (Matrix4x4[])frame.Clone(), Matrix4x4.Identity);
+                            CrossoverActorMesh mesh = appearance.Sample(role, new CrossoverPose(CrossoverMotion.Standing, 0) { Field = new(name, pose) });
+                            foreach (CrossoverActorPart part in mesh.Parts)
+                            {
+                                foreach (Vector3 point in part.Positions)
+                                {
+                                    if (!float.IsFinite(point.LengthSquared()))
+                                    {
+                                        Assert.Fail($"Invalid {origin} guest {mapping.AppearanceCharacter} pose for {name} and {clipName}.");
+                                    }
+                                }
+                            }
+                            return mesh;
+                        }
+                    }
+                }
+                foreach (CharacterAppearanceMapping mapping in mappings)
+                {
+                    Assert.True(moved[mapping.StoryCharacter], $"No scripted movement for {origin} guest {mapping.AppearanceCharacter} on {name}.");
+                }
+            }
+        }
+    }
+
     [Fact]
     public void InstalledPartyCostumesHaveArticulatedFieldSkeletons()
     {

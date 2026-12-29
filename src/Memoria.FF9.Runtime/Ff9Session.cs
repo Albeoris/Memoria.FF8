@@ -216,7 +216,7 @@ public sealed partial class Ff9Session : IEventHost
             }
             else if (State.Shop is { } menu)
             {
-                if (!menu.Handle(action, resources.Party, Progress))
+                if (!menu.Handle(action, resources.Party, Progress, Sound))
                 {
                     State.Shop = null;
                 }
@@ -230,9 +230,9 @@ public sealed partial class Ff9Session : IEventHost
             }
             else if (State.Menu == null)
             {
-                State.Menu = new PartyMenu();
+                State.Menu = Configuration.OpenMenu();
             }
-            else if (!State.Menu.Handle(action, resources, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost, Sound))
+            else if (!State.Menu.Handle(action, resources, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost, Sound, Configuration))
             {
                 State.Menu = null;
             }

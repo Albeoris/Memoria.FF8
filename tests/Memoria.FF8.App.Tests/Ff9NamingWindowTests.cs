@@ -39,6 +39,8 @@ public sealed class Ff9NamingWindowTests
         using Ff9Scene scene = new(device.Device, output, resources, "", new UiPreferences(), false);
         Ff9Session session = Ff9Session.NewGame(resources);
         KeyboardInput keyboard = new();
+        List<MenuSound> cues = [];
+        scene.MenuSoundRequested += cues.Add;
         session.OpenNamePrompt(0);
         string original = session.State.NameDraft!;
         Step(default);
@@ -51,8 +53,10 @@ public sealed class Ff9NamingWindowTests
         }
         Assert.True(scene.IsTypingName);
         Color[] typing = Draw();
+        cues.Clear();
         scene.EnterNameCharacter(session, '\b');
         scene.EnterNameCharacter(session, 'X');
+        Assert.Equal([MenuSound.Cancel, MenuSound.Confirm], cues);
         string edited = original[..^1] + "X";
         Assert.Equal(edited, session.State.NameDraft);
         Step(new InputFrame { MenuHorizontal = -1 });
@@ -60,7 +64,9 @@ public sealed class Ff9NamingWindowTests
         Step(new InputFrame { Confirm = true });
         Assert.False(scene.IsTypingName);
         Color[] pad = Draw();
+        cues.Clear();
         Step(new InputFrame { MenuHorizontal = 1 });
+        Assert.Equal([MenuSound.Move], cues);
         Color[] moved = Draw();
         Assert.False(pad.AsSpan().SequenceEqual(moved));
         Assert.False(typing.AsSpan().SequenceEqual(pad));
@@ -77,6 +83,7 @@ public sealed class Ff9NamingWindowTests
         Step(new InputFrame { Confirm = true });
         Assert.Equal(edited + "B", session.State.NameDraft);
         Step(new InputFrame { Cancel = true });
+        Assert.Equal(MenuSound.Cancel, cues[^1]);
         Assert.Equal(edited, session.State.NameDraft);
         Step(new InputFrame { MenuHorizontal = -1 });
         Step(new InputFrame { MenuHorizontal = -1 });
@@ -86,6 +93,7 @@ public sealed class Ff9NamingWindowTests
         }
         Step(new InputFrame { Confirm = true });
         Assert.Null(session.State.Naming);
+        Assert.Equal(MenuSound.Confirm, cues[^1]);
         Assert.Equal(edited, session.Progress.Names[0]);
 
         void Step(InputFrame input)

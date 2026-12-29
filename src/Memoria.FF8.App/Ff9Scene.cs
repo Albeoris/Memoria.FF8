@@ -237,6 +237,7 @@ internal sealed partial class Ff9Scene : IDisposable
             return;
         }
 
+        UpdatePartyTransition(session.State.Menu, paused ? TimeSpan.Zero : elapsed);
         bool cards = session.State.QuadMist != null;
         if (!cards && session.State.Menu?.Page != PartyPage.Card && cardFrames != null)
         {

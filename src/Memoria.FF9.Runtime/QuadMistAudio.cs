@@ -48,7 +48,6 @@ public sealed partial class QuadMistMatch
         Flash = 1861,
         Combo = 1862,
         Impact = 1863,
-        CardLost = 1864,
         Win = 2331,
         Loss = 2332,
         Draw = 2333
@@ -62,6 +61,22 @@ public sealed partial class QuadMistMatch
 
     private void PlayAnimationSounds(Action<FieldSound>? sound, int previousTick, bool skip)
     {
+        if (Phase is QuadMistPhase.Blocks or QuadMistPhase.Coin && DealTick is >= 15 and <= 39 && (DealTick - 15) % 6 == 0)
+        {
+            Play(sound, Cue.CardMove);
+        }
+        if (Phase == QuadMistPhase.Blocks && DealTick > 0 && Delay % BlockSteps == 0)
+        {
+            Play(sound, Cue.Wall);
+        }
+        if (Phase == QuadMistPhase.Opponent && SelectionTick >= 0 && SelectionTick / 8 * 4 < FakeSelections && SelectionTick % 8 < TicksPerStep)
+        {
+            Play(sound, Cue.CardMove);
+        }
+        if (Phase == QuadMistPhase.Score && (Delay == 0 || skip))
+        {
+            Play(sound, ResultSound);
+        }
         if (Phase == QuadMistPhase.Coin && (Delay == CoinLandingDelay || skip && Delay > CoinLandingDelay))
         {
             sound?.Invoke(new FieldSound(0x5100, (int)Cue.Coin, 0, 0, 0));

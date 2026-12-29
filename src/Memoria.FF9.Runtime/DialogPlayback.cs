@@ -4,11 +4,15 @@ using static Memoria.FF9.Runtime.Ff9Session;
 
 namespace Memoria.FF9.Runtime;
 
-internal readonly record struct DialogContext(GameProgress Progress, Ff9Resources Resources, FieldResources? Field, IReadOnlyDictionary<int, int> Values, int ChoiceMask);
+internal readonly record struct DialogContext(GameProgress Progress, Ff9Resources Resources, FieldResources? Field, IReadOnlyDictionary<int, int> Values, int ChoiceMask, int MessageSpeed = DialogPage.DefaultMessageSpeed);
 
 public sealed partial class DialogState
 {
     private bool voiceFinished;
+
+    // Keep an in-progress page on its original signal timeline after a host preference change.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? MessageSpeed { get; set; }
 
     public void CompleteVoice(int page)
     {
@@ -21,6 +25,7 @@ public sealed partial class DialogState
     internal void BeginPage(DialogPage page, DialogContext context, ref int signal, ref int choice)
     {
         voiceFinished = false;
+        MessageSpeed = context.MessageSpeed == DialogPage.DefaultMessageSpeed ? null : context.MessageSpeed;
         Timing = null;
         SubstitutionLengths = null;
         Timer = page.Timer;
@@ -59,15 +64,16 @@ public sealed partial class DialogState
         {
             return Timing;
         }
+        int speed = MessageSpeed ?? DialogPage.DefaultMessageSpeed;
         if (!page.HasSubstitutions)
         {
-            return Timing = page.Steps;
+            return Timing = page.ResolveTiming(static _ => 0, speed);
         }
 
         // Freeze the widths at opening. A script may change a message register
         // before a save, while a later signal still belongs to this sentence.
         List<int> lengths = [];
-        DialogStep[] timing = page.ResolveTiming(Length);
+        DialogStep[] timing = page.ResolveTiming(Length, speed);
         if (SubstitutionLengths is { } saved && saved.Length != lengths.Count)
         {
             throw new InvalidDataException($"Invalid substitution count in message {TextId}.");

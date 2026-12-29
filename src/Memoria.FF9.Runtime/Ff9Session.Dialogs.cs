@@ -109,7 +109,7 @@ public sealed partial class Ff9Session
         BeginPage(dialog);
     }
 
-    private DialogContext DialogContext => new(Progress, resources, Field, State.MessageValues, State.ChoiceMask);
+    private DialogContext DialogContext => new(Progress, resources, Field, State.MessageValues, State.ChoiceMask, Configuration.Settings.FieldMessageSpeed);
 
     private void BeginPage(DialogState dialog)
     {

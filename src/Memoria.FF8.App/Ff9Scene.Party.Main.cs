@@ -11,28 +11,19 @@ internal sealed partial class Ff9Scene
     private void DrawPartyMain(HudViewport view, PartyMenu menu, Ff9Session session, KeyboardInput keyboard)
     {
         PartyWidget main = resources.PartyHud("Main Menu Container");
-        PartyWidget commands = resources.PartyHud("Submenu Container")["SubMenu Panel"];
-        DrawPartyFrame(view, commands["Frame Background"]);
-        IReadOnlyList<PartyWidget> buttons = commands["Content Panel"]["Table"].Children;
-        for (int i = 0; i < buttons.Count; i++)
+        if (commandExpansion == 1)
         {
-            PartyWidget button = buttons[i];
-            if (i == menu.CommandIndex)
-            {
-                DrawPartyHighlight(view, button, menu.Page == PartyPage.Main);
-            }
-            if (button.Find("Spliter") is { } divider)
-            {
-                DrawPartyBorder(view, divider);
-            }
-            DrawPartyLabel(view, button["Label"], color: i < PartyMenu.Commands.Length ? null : Color.Gray);
+            DrawPartyCommandColumn(view, menu);
         }
-
         GameProgress progress = session.Progress;
         IReadOnlyList<PartyWidget> cards = main["Characters Panel"].Children;
         int selected = PartyMenu.Members(progress)[menu.Character].Slot;
+        HudViewport stationary = view;
         for (int i = 0; i < cards.Count; i++)
         {
+            Rectangle bounds = stationary.Bounds;
+            bounds.Offset((int)MathF.Round(resources.PartyTransitions.CharacterOffset(i, partyOpeningSeconds) * stationary.Scale), 0);
+            view = new HudViewport(bounds);
             PartyWidget card = cards[i];
             int slot = progress.Party.Slots[i];
             foreach (PartyWidget child in card.Children)
@@ -68,6 +59,7 @@ internal sealed partial class Ff9Scene
             }
         }
 
+        view = stationary;
         PartyWidget location = main["Location Panel"];
         DrawPartyFrame(view, location["Frame Background"]);
         DrawPartyLabel(view, location["Location Text"], session.MapName);
@@ -105,6 +97,7 @@ internal sealed partial class Ff9Scene
                 PartyAction.Status => "StatusHelp",
                 PartyAction.Row => "OrderHelp",
                 PartyAction.Card => "CardHelp",
+                PartyAction.Config => "ConfigHelp",
                 _ => "AbilityHelp"
             } : menu.Action == PartyAction.Row ? "OrderTargetHelp" : "TargetHelp";
             hint = FieldMessages.PlainText(labels[key]).Replace("\\n", " ", StringComparison.Ordinal);

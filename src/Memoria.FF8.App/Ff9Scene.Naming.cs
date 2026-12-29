@@ -12,6 +12,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff9Scene
 {
     private MenuController? namingMenu;
+    internal event Action<MenuSound>? MenuSoundRequested;
     private NameHud? namingHud;
     private PartyMember? namingMember;
     private string? namingGuestProfile;
@@ -50,6 +51,14 @@ internal sealed partial class Ff9Scene
     {
         if (session.State.Naming.HasValue && namingMenu?.EnterNameCharacter(character) == true)
         {
+            if (session.State.NameDraft != namingMenu.NameDraft)
+            {
+                MenuSoundRequested?.Invoke(character == '\b' ? MenuSound.Cancel : MenuSound.Confirm);
+            }
+            else if (!char.IsControl(character) && !char.IsHighSurrogate(character))
+            {
+                MenuSoundRequested?.Invoke(MenuSound.Error);
+            }
             session.State.NameDraft = namingMenu.NameDraft;
         }
     }
@@ -60,7 +69,11 @@ internal sealed partial class Ff9Scene
         {
             return false;
         }
-        namingMenu ??= new MenuController { Presentation = preferences.MenuPresentation };
+        if (namingMenu == null)
+        {
+            namingMenu = new MenuController { Presentation = preferences.MenuPresentation };
+            namingMenu.SoundRequested += sound => MenuSoundRequested?.Invoke(sound);
+        }
         if (!namingMenu.IsOpen)
         {
             PartyMember member = session.Progress.Party.Members[slot];
@@ -93,6 +106,10 @@ internal sealed partial class Ff9Scene
         if (input.Confirm || input.Cancel)
         {
             namingMenu.Navigate(input.Confirm ? MenuInput.Confirm : MenuInput.Cancel);
+            if (!input.Confirm)
+            {
+                MenuSoundRequested?.Invoke(before == namingMenu.NameDraft ? MenuSound.Error : MenuSound.Cancel);
+            }
         }
         if (!namingMenu.IsOpen)
         {

@@ -120,7 +120,7 @@ public sealed partial class QuadMistMatch
         if ((PlayerTurn || !initial) && duels.Length > 1)
         {
             Phase = QuadMistPhase.Target;
-            Cursor = duels[0];
+            Delay = Steps(16);
         }
         else
         {

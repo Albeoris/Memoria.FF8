@@ -21,27 +21,20 @@ public sealed partial class FieldRenderer
         int right = Math.Clamp((int)MathF.Ceiling(offsetX + Width * scale - 0.5f), 0, OutputWidth);
         float previousOffset = horizontalPresentationOffset;
         horizontalPresentationOffset = 0;
-        if (widescreen && field.Information is { ScreenBounds.Count: > 0 } information && (uint)cameraIndex < information.CameraBounds.Count)
+        if (wideViewport is { } viewport)
+        {
+            horizontalPresentationOffset = viewport.Shift * scale;
+            PixelBounds visible = FieldViewport.Pixels(new Vector4(viewport.Left, 0, viewport.Right, OutputHeight));
+            left = visible.X;
+            right = visible.X + visible.Width;
+        }
+        else if (widescreen && field.Information is { ScreenBounds.Count: > 0 } information && (uint)cameraIndex < information.CameraBounds.Count)
         {
             FieldBounds bounds = information.CameraBounds[cameraIndex];
-            // The selected INF camera clamp defines the reachable image. A
-            // parallax layer's tiles or wrap period do not extend that image.
             float imageLeft = offsetX + (drawingOrigin.X + bounds.Left + scroll.X) * scale;
             float imageWidth = (bounds.Right - bounds.Left) * scale;
-            if (OutputWidth > Width * scale && imageWidth > 0)
-            {
-                // Keep the visible camera inside the image, centering images
-                // narrower than the target instead of following past either edge.
-                horizontalPresentationOffset = viewportCameraShift * scale;
-                float clampedLeft = imageLeft + horizontalPresentationOffset;
-                left = Math.Clamp((int)MathF.Ceiling(imageLeft + horizontalPresentationOffset - 0.5f), 0, OutputWidth);
-                right = Math.Clamp((int)MathF.Ceiling(clampedLeft + imageWidth - 0.5f), left, OutputWidth);
-            }
-            else
-            {
-                left = Math.Min(left, Math.Clamp((int)MathF.Ceiling(imageLeft - 0.5f), 0, OutputWidth));
-                right = Math.Max(right, Math.Clamp((int)MathF.Ceiling(imageLeft + imageWidth - 0.5f), 0, OutputWidth));
-            }
+            left = Math.Min(left, Math.Clamp((int)MathF.Ceiling(imageLeft - 0.5f), 0, OutputWidth));
+            right = Math.Max(right, Math.Clamp((int)MathF.Ceiling(imageLeft + imageWidth - 0.5f), 0, OutputWidth));
         }
         bool changed = clipLeft != left || clipRight != right || previousOffset != horizontalPresentationOffset;
         clipLeft = left;

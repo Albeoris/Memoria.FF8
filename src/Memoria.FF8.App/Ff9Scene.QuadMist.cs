@@ -34,6 +34,7 @@ internal sealed partial class Ff9Scene
 
     private void DisposeQuadMist()
     {
+        cardInput.Begin(null, default);
         cardArt?.Dispose();
         cardFrames?.Dispose();
         cardLabels?.Dispose();
@@ -45,6 +46,7 @@ internal sealed partial class Ff9Scene
         cardArt ??= CardSheet(CardAtlas.QuadMistCards);
         cardFrames ??= CardSheet(CardAtlas.QuadMistInterface);
         cardLabels ??= CardSheet(CardAtlas.QuadMistText);
+        cardInput.Begin(match, bounds);
         var painter = new QuadMistPainter(this, match, progress, bounds, cardArt, cardFrames, cardLabels);
         painter.Draw(keyboard, confirm, cancel);
     }
@@ -91,6 +93,23 @@ internal sealed partial class Ff9Scene
             frame.Inflate(margin, margin);
             scene.DrawDialogFrame(frame, true);
             scene.PaintMessage(layout, content, size, match.Yes ? 0 : 1);
+            if (key == "DiscardNotice")
+            {
+                return;
+            }
+            scene.cardInput.Modal();
+            if (layout.Lines.Any(entry => entry.Line.IsChoice))
+            {
+                foreach (Ff9MessageLine entry in layout.Lines.Where(entry => entry.Line.IsChoice))
+                {
+                    Rectangle row = new(frame.Left, content.Top + (int)entry.Position.Y, frame.Width, (int)Math.Ceiling(layout.LineHeight));
+                    scene.cardInput.Add(row, entry.Line.SourceLineIndex == 0 ? QuadMistPointerAction.Yes : QuadMistPointerAction.No);
+                }
+            }
+            else
+            {
+                scene.cardInput.Add(bounds, QuadMistPointerAction.Confirm);
+            }
         }
 
         private void Text(string line, float x, float y, float w, float size, Color color)
@@ -102,10 +121,10 @@ internal sealed partial class Ff9Scene
             }
         }
 
-        private void Label(string key, float center, float top, int height)
+        private void Label(string key, float center, float top, int height, float opacity = 1)
         {
             int width = labels.WidthForHeight(key, height);
-            labels.Draw(scene.batch, key, Box(center - width * 0.5f, top, width, height));
+            labels.Draw(scene.batch, key, Box(center - width * 0.5f, top, width, height), opacity: opacity);
         }
 
         private void Pointer(float x, float y)
@@ -194,6 +213,7 @@ internal sealed partial class Ff9Scene
                 int y = 172 + 71 * (cell / QuadMistMatch.Columns);
                 string key = counts[i] == 0 ? "card_slot" : $"card_type{scene.resources.CardRules.Category(i)}_{(counts[i] > 1 ? "select" : "normal")}";
                 frames.Draw(scene.batch, key, Box(x, y, 67, 67));
+                scene.cardInput.Add(Box(x, y, 71, 71), QuadMistPointerAction.Stock, i);
                 if (counts[i] > 1)
                 {
                     Text(counts[i].ToString(), x + 17, y + 25, 52, 31, Color.White);
@@ -209,11 +229,16 @@ internal sealed partial class Ff9Scene
             if (copies.Length > 0)
             {
                 Card(stock.Pieces[copies[match.Offset]], false, 908, 254, 1.22f);
+                scene.cardInput.Add(Box(908, 254, 204 * 1.22f, 248 * 1.22f), QuadMistPointerAction.Confirm);
                 if (copies.Length > 1)
                 {
                     string previous = ButtonLabel(keyboard, "L1");
                     string next = ButtonLabel(keyboard, "R1");
-                    Text($"{previous}  {match.Offset + 1}/{copies.Length}  {next}", 906, 573, 480, 31, Color.LightBlue);
+                    Text(previous, 906, 573, 134, 31, Color.LightBlue);
+                    Text($"{match.Offset + 1}/{copies.Length}", 1050, 573, 128, 31, Color.White);
+                    Text(next, 1196, 573, 220, 31, Color.LightBlue);
+                    scene.cardInput.Add(Box(896, 560, 146, 62), QuadMistPointerAction.PreviousCopy);
+                    scene.cardInput.Add(Box(1186, 560, 234, 62), QuadMistPointerAction.NextCopy);
                 }
             }
             Text($"{Message("SelectWin")}  {stock.Wins}", 1192, 284, 257, 36, Color.White);
@@ -230,21 +255,25 @@ internal sealed partial class Ff9Scene
                 for (int i = 0; i < match.Selection.Count; i++)
                 {
                     Card(stock.Pieces[match.Selection[i]], false, 894 + 109 * i, 711, 0.51f);
+                    scene.cardInput.Add(Box(894 + 109 * i, 711, 104, 127), QuadMistPointerAction.Unselect, i);
                 }
             }
-            Text($"{confirm}   /   {cancel}", 899, 929, 550, 32, Color.LightBlue);
+            Text(confirm, 899, 929, 264, 32, Color.LightBlue);
+            Text(cancel, 1176, 929, 264, 32, Color.LightBlue);
+            scene.cardInput.Add(Box(890, 912, 276, 76), QuadMistPointerAction.Confirm);
+            scene.cardInput.Add(Box(1166, 912, 276, 76), QuadMistPointerAction.Cancel);
         }
 
         private void DrawBoard()
         {
-            frames.Draw(scene.batch, scene.resources.Language == "JP" ? "card_mg_jp" : "card_mg", Box(268, 0, 1008, 1080));
-            bool after = match.Phase is QuadMistPhase.Prize or QuadMistPhase.Transfer or QuadMistPhase.Rematch or QuadMistPhase.Insufficient;
+            bool after = match.Phase is QuadMistPhase.ReturnHands or QuadMistPhase.Prize or QuadMistPhase.Transfer or QuadMistPhase.ReturnPrize or QuadMistPhase.Rematch or QuadMistPhase.Insufficient;
             if (after)
             {
                 DrawPrizes();
                 return;
             }
 
+            frames.Draw(scene.batch, scene.resources.Language == "JP" ? "card_mg_jp" : "card_mg", Box(268, 0, 1008, 1080), opacity: match.Phase == QuadMistPhase.Blocks ? match.Fade : 1);
             bool duel = match.Phase == QuadMistPhase.Battle && match.Defender >= 0;
             int[] targets = match.Phase == QuadMistPhase.Target ? match.DuelTargets() : [];
             int redScore = 0;
@@ -254,9 +283,20 @@ internal sealed partial class Ff9Scene
                 int x = 352 + 205 * (cell % 4);
                 int y = 39 + 251 * (cell / 4);
                 int slot = match.Board[cell];
+                if (match.Phase is QuadMistPhase.Hand or QuadMistPhase.Place or QuadMistPhase.Target)
+                {
+                    scene.cardInput.Add(Box(x, y, 204, 248), QuadMistPointerAction.Cell, cell);
+                }
                 if (slot < QuadMistMatch.Empty)
                 {
-                    frames.Draw(scene.batch, slot == QuadMistMatch.BlockA ? "block_a" : "block_b", Box(x, y, 204, 248));
+                    int tick = match.BlockTick(cell);
+                    if (tick >= 0)
+                    {
+                        int size = tick < 9 ? 10 - tick : 0;
+                        float w = size * 4 / 3 * (204f / 42);
+                        float h = size * 5 / 3 * (248f / 51);
+                        frames.Draw(scene.batch, slot == QuadMistMatch.BlockA ? "block_a" : "block_b", Box(x - w, y - h, 204 + w * 2, 248 + h * 2));
+                    }
                 }
                 else if (slot >= 0)
                 {
@@ -271,7 +311,7 @@ internal sealed partial class Ff9Scene
                     if (!duel || cell != match.Origin && cell != match.Defender)
                     {
                         DrawPiece(cell, new Vector2(x, y));
-                        if (targets.Length != 0 && cell != match.Origin && !targets.Contains(cell))
+                        if (targets.Length != 0 && cell != match.Origin && (match.Delay > 0 || !targets.Contains(cell)))
                         {
                             scene.batch.Draw(scene.UiPixel, Box(x, y, 204, 248), Color.Black * 0.55f);
                         }
@@ -283,20 +323,35 @@ internal sealed partial class Ff9Scene
                 DrawDuel();
             }
             int[] enemy = match.Hand(false);
+            int thinking = match.OpponentSelection;
+            int dealTick = match.DealTick;
             for (int i = 0; i < enemy.Length; i++)
             {
-                frames.Draw(scene.batch, "card_back", Box(77, 125 + 68 * i, 204, 248));
+                int slide = Math.Max(0, 15 + i * 6 - dealTick);
+                frames.Draw(scene.batch, "card_back", Box(77 + (thinking == i ? 58 : 0), 125 + 68 * i + slide * slide * 4.82f, 204, 248));
             }
             int[] hand = match.Hand(true);
-            int yHand = 26;
+            float factor = hand.Length == 5 ? 0.8f : 1;
             for (int i = 0; i < hand.Length; i++)
             {
                 bool picked = match.HandSlot == hand[i] && match.Phase is QuadMistPhase.Hand or QuadMistPhase.Place;
-                int x = picked ? 1237 : 1260;
-                int y = yHand;
-                yHand += picked ? 228 : 202;
-                Card(match.Pieces[hand[i]], false, x, y, picked ? 0.9f : 0.8f);
-                if (picked && match.Phase == QuadMistPhase.Hand)
+                int x = 1254;
+                int y = 39 + i * (hand.Length == 5 ? 202 : 251);
+                Card(match.Pieces[hand[i]], false, x, y, factor);
+                Rectangle slot = Box(x, y, 204 * factor, 248 * factor);
+                if (match.Phase == QuadMistPhase.Hand)
+                {
+                    scene.cardInput.Add(slot, QuadMistPointerAction.Grab, hand[i]);
+                    if (scene.cardInput.Dragged == hand[i])
+                    {
+                        scene.batch.Draw(scene.UiPixel, slot, Color.Black * 0.65f);
+                    }
+                }
+                else if (match.Phase == QuadMistPhase.Place && !picked)
+                {
+                    scene.batch.Draw(scene.UiPixel, slot, Color.Black * 0.55f);
+                }
+                if (picked && match.Phase == QuadMistPhase.Hand && scene.cardInput.Dragged < 0)
                 {
                     Pointer(x, y + 96);
                     if (match.ShowHandName)
@@ -311,7 +366,16 @@ internal sealed partial class Ff9Scene
             Label($"card_score_digit_{redScore}_red", 163, 716, 106);
             Label($"card_score_digit_{blueScore}_blue", 234, 898, 106);
 
-            if (match.Phase is QuadMistPhase.Place or QuadMistPhase.Target)
+            if (scene.cardInput.Dragged >= 0)
+            {
+                if (scene.cardInput.Destination is int cell and >= 0)
+                {
+                    scene.batch.Draw(scene.UiPixel, Box(352 + 205 * (cell % 4), 39 + 251 * (cell / 4), 204, 248), Color.White * 0.4f);
+                }
+                Point point = scene.cardInput.Position;
+                Card(match.Pieces[scene.cardInput.Dragged], false, 771.5f + (point.X - bounds.Center.X) / scale - 102, 540 + (point.Y - bounds.Center.Y) / scale - 124);
+            }
+            if (match.Phase is QuadMistPhase.Place or QuadMistPhase.Target && match.Delay == 0)
             {
                 Pointer(380 + 205 * (match.Cursor % 4), 156 + 251 * (match.Cursor / 4));
             }
@@ -333,18 +397,19 @@ internal sealed partial class Ff9Scene
             }
             if (match.Phase == QuadMistPhase.Score)
             {
+                scene.cardInput.Add(bounds, QuadMistPointerAction.Confirm);
                 string result = match.Result switch
                 {
                     QuadMistResult.Win => "card_win",
                     QuadMistResult.Loss => "card_lose",
                     _ => "card_draw"
                 };
-                Label(result + "_shadow", 785, 458, 192);
-                Label(result, 771, 444, 192);
+                Label(result + "_shadow", 785, 458, 192, match.Fade);
+                Label(result, 771, 444, 192, match.Fade);
                 if (match.Perfect)
                 {
-                    Label("card_perfect_shadow", 785, 664, 160);
-                    Label("card_perfect", 771, 650, 160);
+                    Label("card_perfect_shadow", 785, 664, 160, match.Fade);
+                    Label("card_perfect", 771, 650, 160, match.Fade);
                 }
             }
         }
@@ -403,31 +468,84 @@ internal sealed partial class Ff9Scene
             {
                 return;
             }
-            bool choose = match.Phase == QuadMistPhase.Prize;
-            int[] slots = choose ? match.Prizes() : [match.Transferred[match.TransferIndex]];
-            int x = 772 - 113 * slots.Length;
-            frames.Draw(scene.batch, "card_tray_box", Box(133, 264, 1277, 551));
-            foreach (int slot in slots)
+            bool won = match.Result == QuadMistResult.Win;
+            bool moving = match.Phase is QuadMistPhase.Transfer or QuadMistPhase.ReturnPrize;
+            int current = moving ? match.Transferred[match.TransferIndex] : -1;
+            int selected = match.Phase == QuadMistPhase.Prize ? match.Cursor : -1;
+            int flash = match.Phase == QuadMistPhase.Transfer ? (QuadMistMatch.MoveSteps - match.Delay) * QuadMistMatch.TicksPerStep : 28;
+            DrawHand(false);
+            DrawHand(true);
+            if (selected >= 0)
             {
-                Card(match.Pieces[slot], match.Red[slot], x, 414);
-                if (choose && match.Cursor == slot)
-                {
-                    Pointer(x + 24, 548);
-                }
-                x += 226;
-            }
-            if (choose)
-            {
+                Vector2 position = InHand(false, selected - 5, 5) + new Vector2(58, 0);
+                Card(match.Pieces[selected], match.Red[selected], position.X, position.Y);
+                scene.cardInput.Add(Box(position.X, position.Y, 204, 248), QuadMistPointerAction.Prize, selected);
+                Pointer(position.X + 24, position.Y + 124);
                 Label("text_select", 772, 310, 63);
-                Text(scene.resources.CardNames[match.Pieces[match.Cursor].Id], 539, 698, 800, 41, Color.White);
-                int owned = progress.Cards.Count(id => id == match.Pieces[match.Cursor].Id);
-                Text($"{Message("SelectStock")} {owned}", 943, 698, 358, 41, Accent);
+                int id = match.Pieces[selected].Id;
+                int owned = progress.Cards.Count(card => card == id);
+                Text(scene.resources.CardNames[id], 540, 461, 665, 45, Color.White);
+                Text($"{Message("SelectStock")} {owned}", 540, 539, 665, 41, Accent);
             }
-            else
+            if (moving)
             {
-                string names = string.Join(", ", slots.Select(i => scene.resources.CardNames[match.Pieces[i].Id]));
-                string line = Message(match.Result == QuadMistResult.Win ? "Received" : "Lost").Replace("[CARD]", names, StringComparison.Ordinal);
-                scene.DrawPanel(line, Box(158, 259, 1227, 540), Box(0, 0, 1, 395).Bottom, Math.Max(1, (int)(14 * scale)), 39 * scale, Accent);
+                Vector2 center = new(670, 416);
+                Vector2 source = InHand(!won, match.Perfect ? 0 : current % 5, 5 - match.TransferIndex);
+                if (!match.Perfect && won)
+                {
+                    source.X += 58;
+                }
+                Vector2 destination = InHand(won, 4 + match.TransferIndex, 5 + match.TransferIndex);
+                Vector2 position = match.Phase == QuadMistPhase.Transfer
+                    ? Vector2.Lerp(source, center, match.CardTravel)
+                    : Vector2.Lerp(center, destination, match.CardTravel);
+                Card(match.Pieces[current], !won, position.X, position.Y);
+                if (match.Phase == QuadMistPhase.Transfer && match.Delay == 0)
+                {
+                    string name = scene.resources.CardNames[match.Pieces[current].Id];
+                    string line = Message(won ? "Received" : "Lost").Replace("[CARD]", name, StringComparison.Ordinal);
+                    scene.DrawPanel(line, Box(320, 675, 903, 358), Box(0, 0, 1, 711).Bottom, Math.Max(1, (int)(14 * scale)), 39 * scale, Accent, atTop: true, dialog: true);
+                    scene.cardInput.Add(bounds, QuadMistPointerAction.Confirm);
+                }
+            }
+
+            static Vector2 InHand(bool player, int index, int count) => new(player ? 1254 : 77, 120 + 617f * index / Math.Max(4, count - 1));
+
+            void DrawHand(bool player)
+            {
+                IEnumerable<int> slots = Enumerable.Range(player ? 0 : 5, 5);
+                if (moving)
+                {
+                    slots = player == won ? slots.Concat(match.Transferred.Take(match.TransferIndex)) : slots.Except(match.Transferred.Take(match.TransferIndex + 1));
+                }
+                int[] hand = slots.ToArray();
+                for (int i = 0; i < hand.Length; i++)
+                {
+                    int slot = hand[i];
+                    if (slot == selected)
+                    {
+                        continue;
+                    }
+                    Vector2 position = InHand(player, i, hand.Length);
+                    if (match.Phase == QuadMistPhase.ReturnHands)
+                    {
+                        int cell = Array.IndexOf(match.Board, slot);
+                        Vector2 from = new(352 + 205 * (cell % 4), 39 + 251 * (cell / 4));
+                        position = Vector2.Lerp(from, position, match.CardTravel);
+                    }
+                    bool restoring = moving && !match.Perfect;
+                    bool red = restoring && flash >= 9 ? !player : match.Red[slot];
+                    Card(match.Pieces[slot], red, position.X, position.Y);
+                    Rectangle area = Box(position.X, position.Y, 204, 248);
+                    if (restoring && flash < 28)
+                    {
+                        scene.batch.Draw(scene.UiPixel, area, Color.White * (Math.Min(flash * 30, (27 - flash) * 15) / 255f));
+                    }
+                    if (!player && selected >= 0)
+                    {
+                        scene.cardInput.Add(area, QuadMistPointerAction.Prize, slot);
+                    }
+                }
             }
         }
     }

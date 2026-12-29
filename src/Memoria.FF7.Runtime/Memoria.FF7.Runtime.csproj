@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Memoria.Battle/Memoria.Battle.csproj" />
+    <ProjectReference Include="../Memoria.Fields/Memoria.Fields.csproj" />
     <ProjectReference Include="../Memoria.AutoPlay/Memoria.AutoPlay.csproj" />
   </ItemGroup>
 </Project>

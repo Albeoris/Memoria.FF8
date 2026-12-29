@@ -4,6 +4,7 @@ using PixelBounds = Memoria.FF8.Runtime.PixelBounds;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 using Memoria.FF9.Runtime;
+using Memoria.Fields;
 using Memoria.Unity.Formats;
 
 namespace Memoria.FF8.Rendering;
@@ -74,15 +75,15 @@ public sealed partial class Ff9FieldRenderer(Ff9Resources resources)
 
         // IX stores the limits of the native camera centre. Include the two half screens
         // it can see, respecting scripted viewport changes and the actual image edges.
-        CameraBounds bounds = state.Viewports.GetValueOrDefault(state.Camera, new CameraBounds(camera.MinX, camera.MaxX, camera.MinY, camera.MaxY));
+        FieldCameraBounds bounds = FieldCameraView.Limits(camera, state);
         float left = Math.Max(0, bounds.MinX - ViewWidth / 2);
         float right = Math.Min(camera.Width, bounds.MaxX + ViewWidth / 2);
         if (right <= left)
         {
             return new View(camera, viewport.Center, output, scale);
         }
-        FieldViewport placement = FieldViewport.Place(width, output.X + (left - viewport.Center.X) * scale, (right - left) * scale);
-        Vector2 center = viewport.Center - new Vector2(placement.Shift / scale, 0);
+        FieldViewport placement = FieldViewport.Track(width, output.X, scale, left, right, new FieldCameraMotion(-viewport.Center));
+        Vector2 center = viewport.Center - new Vector2(placement.Shift, 0);
         return new View(camera, center, output, scale) { HalfSize = new Vector2((placement.Right - placement.Left) * 0.5f, output.Y) };
     }
 

@@ -25,15 +25,14 @@ public sealed partial class Ff7FieldRenderer
         }
 
         PcFieldTriggers bounds = field.Triggers;
-        float imageWidth = (bounds.CameraRight - bounds.CameraLeft) * scale;
-        if (imageWidth <= 0)
+        if (bounds.CameraRight <= bounds.CameraLeft)
         {
             throw new InvalidDataException("FFVII widescreen presentation requires ordered horizontal camera bounds.");
         }
 
-        float imageLeft = (width - 320 * scale) / 2 + (160 + bounds.CameraLeft + frame.CameraOffsetPixels.X) * scale;
-        FieldViewport viewport = FieldViewport.Place(width, imageLeft, imageWidth);
-        Vector2 correction = new(viewport.Shift / scale, 0);
+        FieldCameraMotion motion = frame.CameraMotion ?? new FieldCameraMotion(frame.CameraOffsetPixels);
+        FieldViewport viewport = FieldViewport.Track(width, width * 0.5f, scale, bounds.CameraLeft, bounds.CameraRight, motion);
+        Vector2 correction = new(viewport.Shift, 0);
         viewportLeft = viewport.Left;
         viewportRight = viewport.Right;
         return frame with

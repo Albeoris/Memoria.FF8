@@ -39,6 +39,9 @@ public readonly record struct DialogStep(int VisibleLength, int Wait, DialogSign
 /// <summary>One message page, with timed control commands in display order.</summary>
 public sealed class DialogPage
 {
+    public const int DefaultMessageSpeed = 3;
+    public const int MaximumMessageSpeed = 6;
+
     public required string Source { get; init; }
     public DialogTail Tail { get; private set; }
     public bool ForceTail { get; private set; }
@@ -59,9 +62,13 @@ public sealed class DialogPage
         return text.Split("[PAGE]", StringSplitOptions.None).Select(source => ParsePage(source, null)).ToArray();
     }
 
-    public DialogStep[] ResolveTiming(Func<string, int> measure)
+    public DialogStep[] ResolveTiming(Func<string, int> measure, int messageSpeed = DefaultMessageSpeed)
     {
-        return HasSubstitutions ? ParsePage(Source, measure).Steps : Steps;
+        if ((uint)messageSpeed > MaximumMessageSpeed)
+        {
+            throw new InvalidDataException("Invalid field message speed.");
+        }
+        return HasSubstitutions || messageSpeed != DefaultMessageSpeed ? ParsePage(Source, measure, messageSpeed).Steps : Steps;
     }
 
     public static int CharacterCount(string value)
@@ -69,13 +76,14 @@ public sealed class DialogPage
         return StringInfo.ParseCombiningCharacters(value.Replace("\n", "").Replace("\r", "")).Length;
     }
 
-    private static DialogPage ParsePage(string source, Func<string, int>? measure)
+    private static DialogPage ParsePage(string source, Func<string, int>? measure, int messageSpeed = DefaultMessageSpeed)
     {
         DialogPage page = new() { Source = source };
         List<DialogStep> steps = [];
         // A signal follows the text before it, even when there is no explicit WAIT.
         // SPED specifies half the number of characters per second.
-        const int defaultSpeed = 32;
+        ReadOnlySpan<int> animationTicks = [4, 7, 10, 16, 24, 40, 64];
+        int defaultSpeed = animationTicks[messageSpeed] * 2;
         int speed = defaultSpeed;
         bool immediate = source.Contains("[IMME]", StringComparison.Ordinal);
         List<DialogSignal> signals = [];

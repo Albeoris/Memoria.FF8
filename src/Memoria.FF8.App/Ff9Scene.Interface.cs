@@ -70,15 +70,7 @@ internal sealed partial class Ff9Scene
         }
         else if (session.State.Menu is { } menu)
         {
-            DrawBackdrop(bounds, menu.Page switch
-            {
-                PartyPage.EquipCommands or PartyPage.Gear or PartyPage.Equipment => "Equip Container",
-                PartyPage.ItemCommands or PartyPage.Arrange or PartyPage.ArrangeSource or PartyPage.ArrangeTarget or PartyPage.Inventory or PartyPage.Target or PartyPage.KeyItems or PartyPage.KeyItemDetails => "Item Container",
-                PartyPage.Ability or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget => "Ability Container",
-                PartyPage.Status => "Status Container",
-                PartyPage.Card => "Card Container",
-                _ => "Main Menu Container"
-            });
+            DrawBackdrop(bounds, PartyContainer(menu.Page));
             DrawParty(menu, session, bounds, keyboard);
         }
         else

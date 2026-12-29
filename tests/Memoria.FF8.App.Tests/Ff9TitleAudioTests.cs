@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Memoria.FF8.Audio;
+using Memoria.FF8.GameUi;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -7,6 +8,34 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff9TitleAudioTests
 {
+    [Fact]
+    public async Task BrowserNavigationReachesTheMixerWhileTheGameIsSuspended()
+    {
+        string? game = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        string? tools = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(game) || string.IsNullOrWhiteSpace(tools), "Select an FFIX installation and FFmpeg tools.");
+        using Ff9Resources resources = new(game);
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        using Ff9FieldAudio field = new(output, resources, tools, Fail);
+        using Ff9FieldAudio menu = new(output, resources, tools, Fail);
+        field.PlayTitleEffect(Ff9TitleSound.Select);
+        field.Update(TimeSpan.Zero, true);
+        string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        PlayerSaveStore store = new(Path.Combine(directory, "quick.ffsave"), directory: directory, discoverOriginalSaves: false, gameDirectory: game, game: FF7.Runtime.SessionGame.Ff9);
+        PlayerSaveMenu browser = new(store);
+        browser.SoundRequested += menu.PlayMenuSound;
+        browser.Open(PlayerSaveMenuMode.Save);
+        browser.Update(new() { MenuVertical = 1 }, _ => Assert.Fail(), _ => Assert.Fail());
+        Assert.Equal(2, browser.SelectedSlot);
+        AssertSilent(mixer);
+        await WaitForSound(menu, mixer);
+        menu.Update(TimeSpan.Zero, true);
+        field.Update(TimeSpan.Zero, true);
+        AssertSilent(mixer);
+        Assert.True(browser.IsOpen);
+    }
+
     [Fact]
     public async Task TitleMusicLoopsOnTheMusicBusAndStopsWithTheTitle()
     {

@@ -87,10 +87,11 @@ public sealed class ShopMenu
         }
     }
 
-    internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress)
+    internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress, Action<FieldSound>? sound = null)
     {
         if (input.Cancel)
         {
+            sound?.Invoke(FieldSound.MenuEffect(101));
             if (Quantity == 0)
             {
                 return false;
@@ -105,15 +106,22 @@ public sealed class ShopMenu
         {
             Selling = !Selling;
             Cursor = 0;
+            sound?.Invoke(FieldSound.MenuEffect(103));
             return true;
         }
 
         ShopOffer[] offers = Offers(catalog, progress);
         if (offers.Length == 0)
         {
+            if (input.Confirm)
+            {
+                sound?.Invoke(FieldSound.MenuEffect(102));
+            }
             return true;
         }
         bool confirm = input.Confirm;
+        int previousCursor = Cursor;
+        int previousQuantity = Quantity;
         if (Quantity > 0)
         {
             ShopOffer offer = offers[Cursor];
@@ -123,14 +131,25 @@ public sealed class ShopMenu
                 Quantity = 0;
                 Cursor = Math.Min(Cursor, Math.Max(0, Offers(catalog, progress).Length - 1));
             }
+            if (confirm)
+            {
+                sound?.Invoke(FieldSound.MenuEffect(Quantity == 0 ? 1045 : 102));
+                return true;
+            }
         }
         else
         {
             Cursor = input.Move(Cursor, offers.Length);
-            if (confirm && offers[Cursor].Limit(progress) > 0)
+            if (confirm)
             {
-                Quantity = 1;
+                Quantity = offers[Cursor].Limit(progress) > 0 ? 1 : 0;
+                sound?.Invoke(FieldSound.MenuEffect(Quantity > 0 ? 103 : 102));
+                return true;
             }
+        }
+        if (previousCursor != Cursor || previousQuantity != Quantity)
+        {
+            sound?.Invoke(FieldSound.MenuEffect(103));
         }
         return true;
     }

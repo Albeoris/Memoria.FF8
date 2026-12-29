@@ -1,6 +1,7 @@
 using System.Numerics;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
+using Memoria.Fields;
 
 namespace Memoria.FF9.Runtime;
 
@@ -51,16 +52,22 @@ public readonly record struct CameraScroll(int StartFrame, int X, int Y, int Dur
 
 public readonly record struct FieldCameraView(Vector2 Center, Vector2 Focus, Vector2 FollowTarget)
 {
-    public static FieldCameraView Resolve(FieldCamera camera, FieldState state, FieldActor? player, Vector2? offset = null)
+    public static FieldCameraBounds Limits(FieldCamera camera, FieldState state)
     {
         CameraBounds bounds = state.Viewports.GetValueOrDefault(state.Camera, new CameraBounds(camera.MinX, camera.MaxX, camera.MinY, camera.MaxY));
-        Vector2 start = new((bounds.MinX + bounds.MaxX) / 2, (bounds.MinY + bounds.MaxY) / 2);
+        return new FieldCameraBounds(bounds.MinX, bounds.MaxX, bounds.MinY, bounds.MaxY);
+    }
+
+    public static FieldCameraView Resolve(FieldCamera camera, FieldState state, FieldActor? player, Vector2? offset = null)
+    {
+        FieldCameraBounds bounds = Limits(camera, state);
+        Vector2 start = bounds.Midpoint;
         Vector2 focus = offset is { } delta ? new Vector2(camera.Width / 2 + camera.CenterX, camera.Height / 2 + camera.CenterY) + delta : start;
         if (player is { Model: >= 0 } && camera.TryProject(player.Position - Vector3.UnitY * state.AimHeight, out Vector3 projected))
         {
             focus = new Vector2(projected.X, projected.Y);
         }
-        Vector2 follow = state.CameraUnlocked ? focus : Vector2.Clamp(focus, new Vector2(bounds.MinX, bounds.MinY), new Vector2(bounds.MaxX, bounds.MaxY));
+        Vector2 follow = bounds.Follow(focus, state.CameraUnlocked);
         // The first event pass reads the initialized viewport before actor tracking runs.
         Vector2 center = state.CameraAtOrigin ? start : follow;
         if (!state.CameraActive)

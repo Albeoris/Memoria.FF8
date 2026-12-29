@@ -778,7 +778,8 @@ internal sealed partial class Ff7Scene : IDisposable
         Ff7FieldProcess state = session.Host.Process;
         PcFieldCamera? camera = CurrentMovieCamera();
         PcFieldCamera effectCamera = camera ?? session.Field.Cameras[0];
-        var (sampledActors, cameraOffset, cameraShake, presentation, springFraction) = SampleFieldPresentation(session, state, camera);
+        var (sampledActors, cameraMotion, cameraShake, presentation, springFraction) = SampleFieldPresentation(session, state, camera);
+        Vector2N cameraOffset = cameraMotion.Sample;
         PcFieldCamera? eligibilityCamera = state.Movie is { Playing: true } ? BlinkCamera() : effectCamera;
         Ff7ActorVisual[] actors = sampledActors.Where(actor => IsDrawableActor(actor, eligibilityCamera, cameraOffset, state.CameraFollowPlayer == false)).Select(actor => CreateFieldActorVisual(actor, state, springFraction) with
         {
@@ -786,6 +787,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }).ToArray();
         Ff7FieldRenderFrame frame = new(0, cameraOffset, actors, state.BackgroundStates, state.Movie is { Playing: true }, camera, state.MovieBackgroundEnabled, state.PaletteRows, state.PaletteVersion)
         {
+            CameraMotion = cameraMotion,
             Layer2Depth = state.BackgroundLayer2Depth,
             Layer3Depth = state.BackgroundLayer3Depth,
             Layer2ScrollX16 = state.BackgroundLayer2Scroll?.OffsetX16 ?? 0,

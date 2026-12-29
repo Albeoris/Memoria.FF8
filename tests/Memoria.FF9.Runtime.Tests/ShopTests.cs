@@ -61,16 +61,26 @@ internal static class ShopTests
         ShopOffer buy = game.State.Shop.Offers(catalog, game.Progress)[0];
         game.Progress.Inventory.Clear();
         int frame = game.State.Frame;
+        List<int> cues = [];
+        game.Sound += RecordCue;
+        Press(0x40);
+        Press(0x10);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.CancelButton);
         Press(Ff9Session.ConfirmButton);
         Press(0x20);
+        Require(cues.SequenceEqual([103, 103, 103, 101, 103, 103]), "one cue per list, quantity or cancel action");
         Require(game.State.Shop.Quantity == 2 && game.State.Frame == frame, "quantity selection suspends field scripts");
         game = Ff9Session.Restore(resources, game.Capture());
+        game.Sound += RecordCue;
+        cues.Clear();
         Press(Ff9Session.ConfirmButton);
         Require(game.Progress.ItemCount(buy.Item) == 2 && game.Progress.Gil == 5000 - 2 * buy.Price, "restored purchase charges once");
         Press(0x20);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
         Require(game.Progress.ItemCount(buy.Item) == 1 && game.Progress.Gil == 5000 - 2 * buy.Price + buy.Price / 2, "sale rounds down");
+        Require(cues.SequenceEqual([1045, 103, 103, 1045]), "purchase, switch and sale feedback after restore");
 
         game.State.Shop = new ShopMenu { Shop = catalog.Shops.Length };
         ShopOffer[] offers = game.State.Shop.Offers(catalog, game.Progress);
@@ -82,13 +92,22 @@ internal static class ShopTests
         game.Progress.AddItem(mix.Ingredients[0], 1);
         Press(Ff9Session.ConfirmButton);
         Require(game.State.Shop.Quantity == 0, "missing second ingredient");
+        Require(cues[^1] == 102, "unavailable recipe feedback");
         game.Progress.AddItem(mix.Ingredients[0], 1);
         Press(Ff9Session.ConfirmButton);
         Press(Ff9Session.ConfirmButton);
         Require(game.Progress.Gil == 0 && game.Progress.ItemCount(mix.Ingredients[0]) == 0 && game.Progress.ItemCount(mix.Item) == 1, "synthesis inventory exchange");
+        Require(cues[^1] == 1045, "synthesis complete feedback");
+        game.Sound -= RecordCue;
         Ff9AutoPlayController controller = new(game);
         controller.Advance(2);
         Require(game.State.Shop == null && game.State.Frame > frame, "resume field execution after closing a shop");
+
+        void RecordCue(FieldSound cue)
+        {
+            Require(cue.Command == 0xd000 && resources.FindAudio(Ff9SoundBank.Effect, cue.Id) != null, "installed shop sound");
+            cues.Add(cue.Id);
+        }
 
         void Press(int button)
         {

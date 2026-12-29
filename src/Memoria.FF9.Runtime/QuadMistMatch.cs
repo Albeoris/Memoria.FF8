@@ -19,7 +19,10 @@ public enum QuadMistPhase
     Discard,
     ConfirmDiscard,
     Rematch,
-    Insufficient
+    Insufficient,
+    Blocks,
+    ReturnHands,
+    ReturnPrize
 }
 
 /// <summary>Board slots reference the ten dealt pieces. Ownership can change without changing the piece or its original hand.</summary>
@@ -91,8 +94,16 @@ public sealed partial class QuadMistMatch
 
     public bool Handle(int buttons, GameProgress progress, QuadMistRules rules, Action<FieldSound>? sound = null)
     {
-        MenuInput input = new(buttons);
         QuadMistCollection stock = progress.CardCollection;
+        if (pointer is { } action)
+        {
+            pointer = null;
+            if (buttons == 0 || action.Action != QuadMistPointerAction.Aim)
+            {
+                buttons = ApplyPointer(action, stock, sound);
+            }
+        }
+        MenuInput input = new(buttons);
         bool tournament = rules.TournamentStages.Contains(Stage);
         if (Tutorial != 0)
         {
@@ -108,8 +119,17 @@ public sealed partial class QuadMistMatch
             int previousTick = DuelTick;
             Delay--;
             PlayAnimationSounds(sound, previousTick, input.Confirm);
-            if (Delay > 0 && !input.Confirm)
+            if (Phase == QuadMistPhase.Opponent && input.Confirm)
             {
+                Play(sound, Cue.Warning);
+            }
+            if (Delay > 0 && (!input.Confirm || Phase is QuadMistPhase.Target or QuadMistPhase.Opponent))
+            {
+                return true;
+            }
+            if (Phase is QuadMistPhase.Target or QuadMistPhase.Transfer)
+            {
+                Delay = 0;
                 return true;
             }
         }
@@ -160,9 +180,7 @@ public sealed partial class QuadMistMatch
                     Play(sound, Selection.Count == 0 && tournament ? Cue.Warning : Cue.Deselect);
                     if (Selection.Count != 0)
                     {
-                        Cursor = progress.Cards[Selection[^1]];
-                        Offset = 0;
-                        Selection.RemoveAt(Selection.Count - 1);
+                        Unselect(stock, Selection.Count - 1);
                     }
                     else if (!tournament)
                     {
@@ -185,11 +203,6 @@ public sealed partial class QuadMistMatch
                 else if (input.Confirm)
                 {
                     Start(stock, rules);
-                    if (Board.Any(cell => cell < Empty))
-                    {
-                        Play(sound, Cue.Wall);
-                    }
-                    Play(sound, Cue.Coin);
                 }
                 break;
             case QuadMistPhase.Quit:
@@ -204,6 +217,9 @@ public sealed partial class QuadMistMatch
                     Phase = QuadMistPhase.Select;
                 }
                 break;
+            case QuadMistPhase.Blocks:
+                StartCoin(sound);
+                break;
             case QuadMistPhase.Coin:
                 BeginTurn(stock);
                 break;
@@ -214,20 +230,19 @@ public sealed partial class QuadMistMatch
                     Play(sound, Cue.Cursor);
                 }
                 int[] hand = Hand(true);
-                HandSlot = Cycle(hand, HandSlot, input, sound);
+                HandSlot = MoveInHand(hand, HandSlot, input, sound);
                 if (input.Confirm)
                 {
                     Play(sound, Cue.Cursor);
                     Phase = QuadMistPhase.Place;
-                    Cursor = Array.IndexOf(Board, Empty);
+                    if ((uint)Cursor >= Board.Length)
+                    {
+                        Cursor = 0;
+                    }
                 }
                 break;
             case QuadMistPhase.Place:
-                if (input.Vertical != 0 || input.Horizontal != 0)
-                {
-                    Play(sound, Cue.Cursor);
-                }
-                Cursor = Grid(input, Cursor, 16, 4);
+                MoveBoardCursor(input, sound);
                 if (input.Cancel)
                 {
                     Play(sound, Cue.Cancel);
@@ -244,17 +259,13 @@ public sealed partial class QuadMistMatch
                 }
                 break;
             case QuadMistPhase.Opponent:
-                if (input.Confirm)
-                {
-                    Play(sound, Cue.Warning);
-                }
                 var move = OpponentMove(stock.Random, rules.Decks.Stages[Stage].Wisdom, rules.WisdomThresholds);
                 Place(move.Card, move.Cell, stock.Random);
                 PlayPlacement(sound);
                 break;
             case QuadMistPhase.Target:
-                Cursor = Cycle(Targets(Origin, Pieces[Board[Origin]], PlayerTurn).Duels, Cursor, input, sound);
-                if (input.Confirm)
+                MoveBoardCursor(input, sound);
+                if (input.Confirm && DuelTargets().Contains(Cursor))
                 {
                     Play(sound, Cue.CardMove);
                     Resolve(Cursor, stock.Random);
@@ -268,7 +279,6 @@ public sealed partial class QuadMistMatch
                 if (BlueScore + RedScore == 10)
                 {
                     Finish(stock);
-                    Play(sound, ResultSound);
                 }
                 else
                 {
@@ -279,53 +289,63 @@ public sealed partial class QuadMistMatch
             case QuadMistPhase.Score:
                 if (input.Confirm)
                 {
+                    Play(sound, Cue.CardMove);
                     if (Result == QuadMistResult.Draw)
                     {
-                        Play(sound, Cue.CardMove);
                         Phase = QuadMistPhase.Rematch;
                         Yes = tournament;
                     }
-                    else if (Perfect || Result == QuadMistResult.Loss || Prizes().Length == 1)
-                    {
-                        int[] prizes = Prizes();
-                        Transfer(progress, rules, Perfect ? prizes : [prizes[0]], sound);
-                    }
                     else
                     {
-                        Play(sound, Cue.Cursor);
-                        Phase = QuadMistPhase.Prize;
-                        Cursor = Prizes()[0];
+                        Phase = QuadMistPhase.ReturnHands;
+                        Delay = ReturnSteps;
                     }
                 }
                 break;
+            case QuadMistPhase.ReturnHands:
+                int[] prizes = Prizes();
+                Cursor = prizes[0];
+                if (Perfect || Result == QuadMistResult.Loss || prizes.Length == 1)
+                {
+                    Transfer(progress, rules, Cursor, sound);
+                }
+                else
+                {
+                    Play(sound, Cue.Cursor);
+                    Phase = QuadMistPhase.Prize;
+                }
+                break;
             case QuadMistPhase.Prize:
-                Cursor = Cycle(Prizes(), Cursor, input, sound);
+                Cursor = MoveInHand(Prizes(), Cursor, input, sound);
                 if (input.Confirm)
                 {
                     Play(sound, Cue.CardMove);
-                    Transfer(progress, rules, [Cursor], sound);
+                    Transfer(progress, rules, Cursor, sound);
                 }
                 break;
             case QuadMistPhase.Transfer:
                 if (input.Confirm)
                 {
-                    if (TransferIndex + 1 < Transferred.Length)
-                    {
-                        TransferIndex++;
-                        Play(sound, Result == QuadMistResult.Win ? Cue.CardGet : Cue.CardLost);
-                        break;
-                    }
                     Play(sound, Cue.CardMove);
-                    if (stock.Pieces.Count > 100)
-                    {
-                        Cursor = progress.Cards.Min();
-                        Offset = 0;
-                        Phase = QuadMistPhase.Discard;
-                    }
-                    else
-                    {
-                        return OfferRematch(stock, tournament, sound);
-                    }
+                    Phase = QuadMistPhase.ReturnPrize;
+                    Delay = MoveSteps;
+                }
+                break;
+            case QuadMistPhase.ReturnPrize:
+                if (Perfect && TransferIndex < 4)
+                {
+                    TransferIndex++;
+                    Transfer(progress, rules, Prizes()[TransferIndex], sound);
+                }
+                else if (stock.Pieces.Count > 100)
+                {
+                    Cursor = progress.Cards.Min();
+                    Offset = 0;
+                    Phase = QuadMistPhase.Discard;
+                }
+                else
+                {
+                    return OfferRematch(stock, tournament, sound);
                 }
                 break;
             case QuadMistPhase.ConfirmDiscard:
@@ -375,22 +395,22 @@ public sealed partial class QuadMistMatch
         return true;
     }
 
-    private static int Cycle(int[] choices, int current, MenuInput input, Action<FieldSound>? sound)
+    private static int MoveInHand(int[] choices, int current, MenuInput input, Action<FieldSound>? sound)
     {
-        int step = input.Vertical != 0 ? input.Vertical : input.Horizontal;
-        if (step != 0 && choices.Length > 1)
+        int next = choices[Math.Clamp(Array.IndexOf(choices, current) + input.Vertical, 0, choices.Length - 1)];
+        if (next != current)
         {
             Play(sound, Cue.Cursor);
         }
-        return choices[(Array.IndexOf(choices, current) + choices.Length + step) % choices.Length];
+        return next;
     }
 
     private static int Grid(MenuInput input, int cursor, int count, int columns)
     {
         int rows = (count + columns - 1) / columns;
-        int y = (cursor / columns + input.Vertical + rows) % rows;
+        int y = Math.Clamp(cursor / columns + input.Vertical, 0, rows - 1);
         int width = Math.Min(columns, count - y * columns);
-        return y * columns + (Math.Min(cursor % columns, width - 1) + input.Horizontal + width) % width;
+        return y * columns + Math.Clamp(cursor % columns + input.Horizontal, 0, width - 1);
     }
 
     private void Start(QuadMistCollection stock, QuadMistRules rules)
@@ -421,6 +441,7 @@ public sealed partial class QuadMistMatch
             Pieces[5 + random.Range(4)] = lost;
         }
         Board = Enumerable.Repeat(Empty, 16).ToArray();
+        BlockOrder = new int[blocks];
         for (int i = 0; i < blocks; i++)
         {
             int cell;
@@ -429,24 +450,45 @@ public sealed partial class QuadMistMatch
                 cell = random.Range(16);
             } while (Board[cell] != Empty);
             Board[cell] = random.Range(2) == 0 ? BlockA : BlockB;
+            BlockOrder[i] = cell;
         }
+        Cursor = 0;
+        HandSlot = 0;
+        ShowHandName = false;
         PlayerTurn = random.Range(2) == 0;
+        Phase = QuadMistPhase.Blocks;
+        Delay = FadeSteps + blocks * BlockSteps;
+    }
+
+    private void StartCoin(Action<FieldSound>? sound)
+    {
+        BlockOrder = [];
         Phase = QuadMistPhase.Coin;
         Delay = CoinDelay;
+        Play(sound, Cue.Coin);
     }
 
     private void BeginTurn(QuadMistCollection stock)
     {
         Flipped = Combo = 0;
         Defender = -1;
-        int[] hand = Hand(PlayerTurn);
-        HandSlot = hand[0];
-        if (PlayerTurn && hand.Length >= 4 && Novice(stock))
+        if (PlayerTurn)
         {
-            Tutorial = 7 - hand.Length;
+            int[] hand = Hand(true);
+            int selected = HandSlot < 5 ? HandSlot : 0;
+            HandSlot = hand.FirstOrDefault(slot => slot >= selected, hand[^1]);
+            if (hand.Length >= 4 && Novice(stock))
+            {
+                Tutorial = 7 - hand.Length;
+            }
         }
         Phase = PlayerTurn ? QuadMistPhase.Hand : QuadMistPhase.Opponent;
-        Delay = PlayerTurn ? 0 : 16;
+        if (!PlayerTurn)
+        {
+            ThinkTicks = 15 + stock.Random.Range(16);
+            FakeSelections = Math.Max(0, stock.Random.Range(23) - 2);
+            Delay = ThinkSteps;
+        }
     }
 
     private void Finish(QuadMistCollection stock)
@@ -469,45 +511,64 @@ public sealed partial class QuadMistMatch
                 break;
         }
         Phase = QuadMistPhase.Score;
+        Delay = FadeSteps;
     }
 
-    private void Transfer(GameProgress progress, QuadMistRules rules, int[] prizes, Action<FieldSound>? sound)
+    private void Transfer(GameProgress progress, QuadMistRules rules, int prize, Action<FieldSound>? sound)
     {
         QuadMistCollection stock = progress.CardCollection;
-        for (int i = 0; i < 5; i++)
+        if (TransferIndex == 0)
         {
-            QuadMistPiece piece = Pieces[i];
-            if (Result == QuadMistResult.Win && !Perfect)
+            for (int i = 0; i < 5; i++)
             {
-                piece = piece.Improve(rules.Decks.Cards[piece.Id], stock.Random);
+                QuadMistPiece piece = Pieces[i];
+                if (Result == QuadMistResult.Win && !Perfect)
+                {
+                    piece = piece.Improve(rules.Decks.Cards[piece.Id], stock.Random);
+                }
+                stock.Pieces[Selection[i]] = piece;
+                Pieces[i] = piece;
             }
-            stock.Pieces[Selection[i]] = piece;
         }
-        if (Result == QuadMistResult.Win)
+        // Earlier saves can have all five prizes booked while still displaying the first one.
+        if (TransferIndex == Transferred.Length)
         {
-            foreach (int i in prizes)
+            if (Result == QuadMistResult.Win)
             {
-                if (Pieces[i] == LostCard)
+                if (Pieces[prize] == LostCard)
                 {
                     LostCard = null;
                 }
-                progress.Cards.Add(Pieces[i].Id);
-                stock.Pieces.Add(Pieces[i]);
+                progress.Cards.Add(Pieces[prize].Id);
+                stock.Pieces.Add(Pieces[prize]);
+                Selection.Clear();
             }
-        }
-        else
-        {
-            LostCard = Pieces[prizes[^1]];
-            foreach (int index in prizes.Select(i => Selection[i]).OrderDescending())
+            else
             {
+                LostCard = Pieces[prize];
+                int index = Selection[Perfect ? 0 : prize];
                 progress.RemoveCardAt(index);
+                if (Perfect)
+                {
+                    Selection.RemoveAt(0);
+                    for (int i = 0; i < Selection.Count; i++)
+                    {
+                        if (Selection[i] > index)
+                        {
+                            Selection[i]--;
+                        }
+                    }
+                }
+                else
+                {
+                    Selection.Clear();
+                }
             }
+            Transferred = [.. Transferred, prize];
         }
-        Transferred = prizes;
-        TransferIndex = 0;
-        Selection.Clear();
         Phase = QuadMistPhase.Transfer;
-        Play(sound, Result == QuadMistResult.Win ? Cue.CardGet : Cue.CardLost);
+        Delay = MoveSteps;
+        Play(sound, Cue.CardGet);
     }
 
     private bool OfferRematch(QuadMistCollection stock, bool tournament, Action<FieldSound>? sound)

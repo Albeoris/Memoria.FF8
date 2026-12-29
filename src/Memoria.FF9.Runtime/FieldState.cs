@@ -10,7 +10,10 @@ public readonly record struct FieldInput(int Buttons, int X = 0, int Z = 0)
     public bool BattleMenu { get; init; }
 }
 
-public readonly record struct FieldSound(int Command, int Id, int Parameter, int Value, int Balance);
+public readonly record struct FieldSound(int Command, int Id, int Parameter, int Value, int Balance)
+{
+    internal static FieldSound MenuEffect(int id) => new(0xd000, id, 0x800000, 128, 127);
+}
 public readonly record struct ModelEffect(int Operation, int A, int B, int C);
 public readonly record struct ScreenFade(int Mode, int Frames, int Delay, int Red, int Green, int Blue)
 {

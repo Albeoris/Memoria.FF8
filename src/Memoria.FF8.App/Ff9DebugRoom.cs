@@ -13,6 +13,7 @@ internal sealed class Ff9DebugRoom(Action<ControlsProfile> writeControls, Action
     private bool pointerPressed;
 
     internal MenuController? Menu { get; private set; }
+    internal event Action<MenuSound>? SoundRequested;
 
     internal bool Update(HostMenuInput frame, Viewport viewport, Ff9Session? session, bool showingResult, string language, UiPreferences preferences)
     {
@@ -54,12 +55,27 @@ internal sealed class Ff9DebugRoom(Action<ControlsProfile> writeControls, Action
         return true;
     }
 
-    private MenuController Open(KeyboardInput keyboard, Ff9Session? session, bool inBattle, string language, UiPreferences preferences)
+    internal void OpenControls(KeyboardInput keyboard, bool controller, string language, UiPreferences preferences, MouseState mouse)
+    {
+        Menu = CreateMenu(keyboard, language, preferences);
+        Menu.Open(controller ? "config-controller" : "config-keyboard");
+        pointerPressed = mouse.LeftButton == ButtonState.Pressed;
+        keyboard.SuppressHeldUiInput();
+    }
+
+    private MenuController CreateMenu(KeyboardInput keyboard, string language, UiPreferences preferences)
     {
         MenuController menu = new() { ConnectedDebugToolsOnly = true, Presentation = preferences.MenuPresentation };
+        menu.SoundRequested += sound => SoundRequested?.Invoke(sound);
         menu.ConnectLocalizationText((key, original) => SystemTextCatalog.TranslateCatalogKey(null, key, original, language), () => language);
         menu.ConnectPreferences(() => preferences);
         menu.ConnectControls(keyboard, writeControls);
+        return menu;
+    }
+
+    private MenuController Open(KeyboardInput keyboard, Ff9Session? session, bool inBattle, string language, UiPreferences preferences)
+    {
+        MenuController menu = CreateMenu(keyboard, language, preferences);
         if (session != null && session.Battle?.HasGuests != true)
         {
             menu.ConnectDebugSessionSave(() => !session.GameOver && session.Battle?.HasGuests != true, () =>

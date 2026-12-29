@@ -1515,12 +1515,16 @@ public sealed class Ff9FieldRendererTests
         FieldState state = new() { Map = field.Id, Frame = 1 };
         Capture capture = new();
         state.Actors[1] = new FieldActor { Flags = 1, Model = 98, Idle = 2715 };
-        float left = Draw(160);
+        var camera = field.Background!.Cameras[0];
+        Assert.True(Matrix4x4.Invert(camera.WorldToCamera, out Matrix4x4 toWorld));
+        Assert.True(resources.Catalog.Geometry.TryPartyField(1, out int model, out _));
+        FieldActor player = new() { Model = model };
+        float left = Draw(0);
         Assert.Equal(0, renderer.ContentBounds.X);
         Assert.Equal(3440, renderer.ContentBounds.Width);
         Assert.Equal(left, Draw(240), 2);
         float middle = Draw(320);
-        float right = Draw(480);
+        float right = Draw(640);
         Assert.Equal(right, Draw(400), 2);
         Assert.InRange(left - middle, 337f, 338f);
         Assert.InRange(middle - right, 337f, 338f);
@@ -1532,7 +1536,12 @@ public sealed class Ff9FieldRendererTests
         float Draw(float x)
         {
             capture.Triangles.Clear();
-            renderer.DrawScene(capture, field, state, new FieldCameraView(new Vector2(x, 112), default, default), 3440, 1440);
+            Vector3 eye = new(x - camera.Width / 2f - camera.CenterX, 112 - camera.Height / 2f - camera.CenterY, camera.FocalLength);
+            player.Position = Vector3.Transform(eye, toWorld) + Vector3.UnitY * state.AimHeight;
+            FieldCameraView view = FieldCameraView.Resolve(camera, state, player);
+            Assert.InRange(Math.Abs(view.Focus.X - x), 0, 0.01f);
+            Assert.Equal(Math.Clamp(view.Focus.X, 160, state.Viewports.Count == 0 ? 480 : 160), view.Center.X);
+            renderer.DrawScene(capture, field, state, view, 3440, 1440);
             // The first visible tile changes as the camera scrolls. Track one fixed vertex of a stationary actor.
             return capture.Triangles.First(t => t.Material.Sampler == TriangleSampler.LinearWrap).Vertex.Position.X;
         }

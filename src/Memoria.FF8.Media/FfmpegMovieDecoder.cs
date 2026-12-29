@@ -6,6 +6,7 @@ using System.Threading.Channels;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.FF8.App.Tests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.FF8")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.Launcher")]
 
 namespace Memoria.FF8.Media;
 

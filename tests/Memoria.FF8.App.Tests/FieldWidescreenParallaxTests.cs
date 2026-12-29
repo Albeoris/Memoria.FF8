@@ -113,6 +113,32 @@ public sealed partial class FieldWidescreenTests
     }
 
     [Theory]
+    [InlineData(320, 1, 160)]
+    [InlineData(640, 1, 150)]
+    [InlineData(640, -1, -150)]
+    public void CameraCrossingTheImageEdgeInterpolatesItsVisibleEndpoints(int width, int direction, int expectedScroll)
+    {
+        List<BackgroundTile> tiles = [];
+        for (int x = -512; x < 512; x += 16)
+        {
+            tiles.AddRange(Tiles(x, x + 16, 0, Stripe((x + 512) / 16)));
+        }
+        FieldAssets field = Field(tiles, new FieldBounds(-112, 112, 480, -480));
+        FieldBackgroundSample previous = Sample(direction * 140);
+        FieldBackgroundSample current = Sample(direction * 180);
+        FieldBackgroundSample expected = Sample(expectedScroll);
+        byte[] reference = new FieldRenderer(field, width, 240).Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundScrollOffsets: expected.LayerOffsets, actorScrollOffset: expected.ActorOffset).ToArray();
+        byte[] actual = new FieldRenderer(field, width, 240).Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundScrollOffsets: current.LayerOffsets, actorScrollOffset: current.ActorOffset, backgroundBlend: new(previous, current, 0.5f)).ToArray();
+        Assert.Equal(reference, actual);
+
+        static FieldBackgroundSample Sample(int x)
+        {
+            Vector2 offset = new(x, 0);
+            return new FieldBackgroundSample(new Dictionary<int, Vector2> { [0] = offset }, offset, null);
+        }
+    }
+
+    [Theory]
     [InlineData(-320, -192)]
     [InlineData(320, 192)]
     public void ParallaxStopsAtTheExpandedViewportEdge(int center, int visibleCenter)

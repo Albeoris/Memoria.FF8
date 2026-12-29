@@ -19,7 +19,8 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     private readonly Dictionary<Key, Sample> samples = [];
     private readonly Queue<Key> cached = [];
     private int cachedBytes;
-    private readonly double movieGain;
+    private double movieGain;
+    private double movieVolume = 1;
     private FieldMusicState musicState;
     private int streamVolume = 127;
     private double time;
@@ -82,11 +83,28 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         return FormattableString.Invariant($"subfile,,start,{source.Offset},end,{end},,:file:{source.Path}");
     }
 
+    internal void SetMovieGain(double gain)
+    {
+        movieGain = gain;
+        output.Movie.Gain = movieVolume * movieGain;
+    }
+
     public int? MusicId => channels.Find(channel => channel.Key.Bank == Ff9SoundBank.Music && !channel.Held)?.Key.Id;
 
     internal void PlayMovieMusic(int id)
     {
         Play(Ff9SoundBank.Movie, id, 127);
+    }
+
+    internal void PlayMenuSound(GameUi.MenuSound sound)
+    {
+        PlayTitleEffect(sound switch
+        {
+            GameUi.MenuSound.Cancel => Ff9TitleSound.Cancel,
+            GameUi.MenuSound.Error => Ff9TitleSound.Unavailable,
+            GameUi.MenuSound.SaveLoadComplete => Ff9TitleSound.Continue,
+            _ => Ff9TitleSound.Select
+        });
     }
 
     internal void PlayTitleEffect(Ff9TitleSound sound)

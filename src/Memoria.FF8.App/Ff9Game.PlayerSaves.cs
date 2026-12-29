@@ -25,13 +25,7 @@ internal sealed partial class Ff9Game
             Ff9NativePath = options.IsolatedPlayerSaveDirectory == null && !options.ControlExclusive ? Ff9NativeSaveBank.FindPath(start.Resources.Language) : Path.Combine(directory, "SavedData_ww.dat")
         };
         saveMenu = new PlayerSaveMenu(playerSaves);
-        saveMenu.SoundRequested += sound => fieldAudio?.PlayTitleEffect(sound switch
-        {
-            MenuSound.Cancel => Ff9TitleSound.Cancel,
-            MenuSound.Error => Ff9TitleSound.Unavailable,
-            MenuSound.SaveLoadComplete => Ff9TitleSound.Continue,
-            _ => Ff9TitleSound.Select
-        });
+        saveMenu.SoundRequested += PlayMenuSound;
     }
 
     private void OpenContinue()

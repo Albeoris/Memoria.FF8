@@ -28,6 +28,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
     private ControllerFeedback? feedback;
     private Ff9Scene scene = null!;
     private Ff9FieldAudio? fieldAudio;
+    private Ff9FieldAudio? menuAudio;
     private readonly FixedStepClock simulation = new();
     private bool paused;
     private readonly LaunchOptions options;
@@ -53,6 +54,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
         preferences = UiPreferences.Load(paths.UiPreferencesPath);
         keyboard.Profile = ControlsProfile.Load(paths.ControlsPreferencesPath);
         debugRoom = new Ff9DebugRoom(profile => profile.Save(paths.ControlsPreferencesPath), OpenCrossWorld, QuickSave, message => scene.Notice(message));
+        debugRoom.SoundRequested += PlayMenuSound;
         keyboard.RecoveryNavigationEnabled = true;
         physicalInput = new HostPhysicalInput(!captureRun, () => IsActive, Keyboard.GetState, () => controller?.Read() ?? default, Mouse.GetState);
         clock.Configure(preferences.FastForwardMultiplier, preferences.BattleSpeedPercent);
@@ -147,6 +149,10 @@ internal sealed partial class Ff9Game : GamePresentationHost
             }
             else if (debugRoom.Menu == null)
             {
+                if (session != null)
+                {
+                    session.Configuration.Settings = Ff9Configuration.Read(preferences, keyboard.Profile);
+                }
                 ResetElapsedTime();
             }
         }
@@ -197,7 +203,25 @@ internal sealed partial class Ff9Game : GamePresentationHost
 
     private Ff9Scene CreateScene(Ff9Resources resources)
     {
-        return GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
+        menuAudio?.Dispose();
+        menuAudio = null;
+        Ff9Scene next = GraphicsHostReadiness.Initialize(() => new Ff9Scene(GraphicsDevice, audioOutput, resources, mediaToolsDirectory, preferences, options.AudioEnabled));
+        next.MenuSoundRequested += PlayMenuSound;
+        return next;
+    }
+
+    private void PlayMenuSound(MenuSound cue)
+    {
+        MenuAudio()?.PlayMenuSound(cue);
+    }
+
+    private Ff9FieldAudio? MenuAudio()
+    {
+        if (!options.AudioEnabled)
+        {
+            return null;
+        }
+        return menuAudio ??= CreateAudio();
     }
 
     private void PrepareGuests(Ff9Session candidate, CombinedSessionSave envelope)
@@ -218,6 +242,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
     private void AttachSession(Ff9Session session)
     {
         this.session = session;
+        AttachConfiguration(session);
         if (start.Envelope is { } envelope)
         {
             if (guests == null)
@@ -238,9 +263,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
 
     private Ff9FieldAudio CreateAudio()
     {
-        audioOutput.Music.Gain = preferences.MusicVolume / 100d;
-        audioOutput.Effects.Gain = preferences.SoundVolume / 100d;
-        audioOutput.Movie.Gain = preferences.SoundVolume / 100d;
+        ApplyConfigurationAudio();
         return new Ff9FieldAudio(audioOutput, start.Resources, mediaToolsDirectory, error =>
         {
             string message = $"Sound unavailable. {error.Message}";
@@ -292,6 +315,9 @@ internal sealed partial class Ff9Game : GamePresentationHost
         int wheelDelta = physicalInput.CanRead && previousScroll.HasValue ? mouse.ScrollWheelValue - previousScroll.Value : 0;
         previousScroll = physicalInput.CanRead ? mouse.ScrollWheelValue : null;
         HostMenuInput frame = new(keyboard, input, keys, pad, mouse, physicalInput.CanRead, ++menuInputFrame, wheelDelta);
+        bool focusLost = !captureRun && !IsActive && preferences.PauseOnFocusLoss;
+        // The save browser and Debug Room suspend the underlying scene, including its effects.
+        menuAudio?.Update(gameTime.ElapsedGameTime, focusLost);
         if (UpdatePlayerSaves(frame, gameTime) || UpdateOverlay(gameTime, frame))
         {
             scene.MovieSkip.Reset();
@@ -299,7 +325,6 @@ internal sealed partial class Ff9Game : GamePresentationHost
             base.Update(gameTime);
             return;
         }
-        bool focusLost = !captureRun && !IsActive && preferences.PauseOnFocusLoss;
         if (session == null)
         {
             ApplyPresentationSettings(preferences, preferences.MenuFps, scene.Invalidate);
@@ -327,7 +352,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
                 }
                 if (sound.HasValue)
                 {
-                    fieldAudio?.PlayTitleEffect(sound.Value);
+                    MenuAudio()?.PlayTitleEffect(sound.Value);
                 }
             }
             base.Update(gameTime);
@@ -393,6 +418,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
             }
             else if (!movie && automatic == null)
             {
+                scene.SampleQuadMist(session.State.QuadMist, frame, BackBufferBounds);
                 controls.Sample(input, keyboard.HeldControlButtons);
             }
             Advance(session, gameTime.ElapsedGameTime, pad.IsConnected);
@@ -530,6 +556,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
         }
         else
         {
+            scene.FastForward = clock.SpeedMultiplier > 1;
             scene.Draw(session, keyboard, BackBufferBounds, paused, automatic != null, gameTime.ElapsedGameTime);
         }
         crossWorld?.Draw(scene.Batch, BackBufferBounds, preferences.UiFontFamily);
@@ -560,6 +587,8 @@ internal sealed partial class Ff9Game : GamePresentationHost
         }
         fieldAudio?.Dispose();
         fieldAudio = null;
+        menuAudio?.Dispose();
+        menuAudio = null;
         feedback?.Stop();
         controller?.Dispose();
         start.OpenCrossWorld -= OpenCrossWorld;

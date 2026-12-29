@@ -94,11 +94,11 @@ internal sealed partial class Ff7Scene
         return interpolate ? CommittedPresentationTime.Fraction(tickRemainder, Ff7FieldTiming.CallbacksPerSecond) : 1;
     }
 
-    private (Ff7Actor[] Actors, Vector2 Camera, Vector2 Shake, Ff7FieldPresentationFrame Frame, float SpringFraction) SampleFieldPresentation(Ff7Session session, Ff7FieldProcess state, PcFieldCamera? movieCamera)
+    private (Ff7Actor[] Actors, FieldCameraMotion Camera, Vector2 Shake, Ff7FieldPresentationFrame Frame, float SpringFraction) SampleFieldPresentation(Ff7Session session, Ff7FieldProcess state, PcFieldCamera? movieCamera)
     {
         float fraction = PresentationFraction(PresentationPreferences.FieldFps);
         var (previous, current) = fieldHistory.Sample((session.Host, state.Tick), fraction, () => PrepareFieldPresentation(session, state), frame => Ff7FieldPresentation.Matches(frame.State, state));
-        Vector2 camera = current.Camera ?? FieldCameraOffset(state, movieCamera);
+        FieldCameraMotion camera = new(current.Camera ?? FieldCameraOffset(state, movieCamera));
         Vector2 shake = Ff7NativeCamera.PresentationShakeOffset(state);
         if (previous is null)
         {
@@ -106,7 +106,7 @@ internal sealed partial class Ff7Scene
         }
         if (previous.Camera is Vector2 before && Ff7FieldPresentation.CanInterpolateCamera(previous.State, current.State))
         {
-            camera = Vector2.Lerp(before, camera, fraction);
+            camera = new FieldCameraMotion(before, camera.Current, fraction);
             shake = Vector2.Lerp(Ff7NativeCamera.PresentationShakeOffset(previous.State), shake, fraction);
         }
         Ff7Actor[]? interpolated = null;
@@ -171,7 +171,7 @@ internal static class Ff7FieldPresentation
         {
             throw new ArgumentOutOfRangeException(nameof(fraction));
         }
-        return Vector2.Lerp(Ff7NativeCamera.PresentationOffset(previous), endpoint, Math.Clamp(fraction, 0, 1));
+        return new FieldCameraMotion(Ff7NativeCamera.PresentationOffset(previous), endpoint, Math.Clamp(fraction, 0, 1)).Sample;
     }
 
     internal static bool Matches(Ff7FieldProcess first, Ff7FieldProcess second)

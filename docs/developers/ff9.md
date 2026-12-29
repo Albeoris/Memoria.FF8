@@ -18,6 +18,18 @@ At a moogle, choose **Save** to open the same browser in save mode. The **Save M
 
 During story movies, press **Confirm** to show the skip prompt. Hold **Cancel** for one second to skip the movie.
 
+### Party settings
+
+Open **Config** in the party menu. Use Up and Down to select a row and Left or Right to adjust it. On **Controller**, choose the keyboard or gamepad and press **Confirm** to edit the bindings.
+
+Music and effects have separate mute switches for IX. Turning a muted channel back on restores its volume. If the shared volume was zero, enabling the channel sets it to 100%. The movement setting chooses the default pace. Hold **Cancel** to switch between walking and running when the field permits it. The field message slider affects newly opened pages unless the script supplies an explicit speed.
+
+Cursor memory, battle speed, vibration and input bindings use the shared host settings. Loading a slot keeps the current settings.
+
+### Tetra Master
+
+Use the direction buttons to move across the board. When a card can attack several opponents, move to a highlighted target and press **Confirm**. On a mouse, select a card in the collection and click its preview to add a copy. Drag a card from the hand to an empty cell. Click a prize to select it and click it again to take it. Right-click to cancel a selection.
+
 ### Battle controls
 
 The button names below refer to actions in the controls profile. The on-screen hints follow the active keyboard or controller bindings.

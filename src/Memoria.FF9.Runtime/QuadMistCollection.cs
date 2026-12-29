@@ -17,7 +17,7 @@ public sealed partial class GameProgress
     {
         if (CardCollection == null || Cards == null || CardCollection.Pieces == null || CardCollection.Random == null ||
             CardCollection.Wins < 0 || CardCollection.Losses < 0 || CardCollection.Draws < 0 || !Enum.IsDefined(CardCollection.Result) ||
-            Cards.Count > (field.QuadMist is { Discarding: true } or { Phase: QuadMistPhase.Transfer } ? 105 : 100) || Cards.Any(id => (uint)id >= 100) ||
+            Cards.Count > (field.QuadMist is { Discarding: true } or { Phase: QuadMistPhase.Transfer or QuadMistPhase.ReturnPrize } ? 105 : 100) || Cards.Any(id => (uint)id >= 100) ||
             CardCollection.Pieces.Count > Cards.Count || !CardCollection.Pieces.Select(x => (int)x.Id).SequenceEqual(Cards.Take(CardCollection.Pieces.Count)))
         {
             throw new InvalidDataException("Invalid Tetra Master collection.");

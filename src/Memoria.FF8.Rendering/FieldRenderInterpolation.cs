@@ -11,24 +11,26 @@ public sealed partial class FieldRenderer
     private FieldBackgroundBlend? presentationBackgroundBlend;
     private FieldBackgroundSample? viewportPrevious;
     private FieldBackgroundSample? viewportCurrent;
-    private float viewportFraction;
-    private float viewportCameraShift;
+    private FieldCameraMotion viewportMotion;
+    private FieldViewport? wideViewport;
+    private float ViewportFraction => viewportMotion.Fraction;
+    private float ViewportCameraShift => wideViewport?.Shift ?? 0;
     private readonly Dictionary<int, float> viewportLayerCorrections = [];
 
-    private float CameraPresentationShift(int cameraIndex, float scroll)
+    private FieldViewport? TrackViewport(int cameraIndex)
     {
         if (!widescreen || OutputWidth <= Width * scale || field.Information is not { ScreenBounds.Count: > 0 } information || (uint)cameraIndex >= information.CameraBounds.Count)
         {
-            return 0;
+            return null;
         }
         FieldBounds bounds = information.CameraBounds[cameraIndex];
-        float imageWidth = (bounds.Right - bounds.Left) * scale;
-        if (imageWidth <= 0)
+        if (bounds.Right <= bounds.Left)
         {
-            return 0;
+            return null;
         }
-        float imageLeft = offsetX + (drawingOrigin.X + bounds.Left + scroll) * scale;
-        return FieldViewport.Place(OutputWidth, imageLeft, imageWidth).Shift / scale;
+        // Only the selected INF camera defines the reachable image. Each layer
+        // keeps its own wrap period, parallax and scripted displacement.
+        return FieldViewport.Track(OutputWidth, offsetX, scale, drawingOrigin.X + bounds.Left, drawingOrigin.X + bounds.Right, viewportMotion);
     }
 
     private static float ScaledCamera(float center, short ratio)
@@ -43,14 +45,14 @@ public sealed partial class FieldRenderer
     {
         viewportPrevious = blend?.Previous ?? latest;
         viewportCurrent = blend?.Current ?? latest;
-        viewportFraction = blend?.Fraction ?? 1;
-        float previousShift = CameraPresentationShift(cameraIndex, viewportPrevious.ActorOffset.X);
-        float currentShift = CameraPresentationShift(cameraIndex, viewportCurrent.ActorOffset.X);
-        viewportCameraShift = float.Lerp(previousShift, currentShift, viewportFraction);
+        viewportMotion = new FieldCameraMotion(viewportPrevious.ActorOffset, viewportCurrent.ActorOffset, blend?.Fraction ?? 1);
+        wideViewport = TrackViewport(cameraIndex);
+        float previousShift = wideViewport?.PreviousShift ?? 0;
+        float currentShift = wideViewport?.CurrentShift ?? 0;
         // The shared origin already contributes the camera shift. Replace only each layer's camera term; scripted offsets and current words remain in its supplied offset.
         foreach (int layer in backgroundLayers)
         {
-            viewportLayerCorrections[layer] = float.Lerp(Correction(viewportPrevious, previousShift, layer), Correction(viewportCurrent, currentShift, layer), viewportFraction) - viewportCameraShift;
+            viewportLayerCorrections[layer] = float.Lerp(Correction(viewportPrevious, previousShift, layer), Correction(viewportCurrent, currentShift, layer), ViewportFraction) - ViewportCameraShift;
         }
 
         static float Correction(FieldBackgroundSample sample, float shift, int layer)
@@ -165,7 +167,7 @@ public sealed partial class FieldRenderer
         {
             FieldBackgroundSample sample = blend.Fraction == 0 ? blend.Previous : blend.Current;
             bool interpolate = blend.Fraction is > 0 and < 1;
-            actorOffset = interpolate ? Vector2.Lerp(blend.Previous.ActorOffset, blend.Current.ActorOffset, blend.Fraction) : sample.ActorOffset;
+            actorOffset = viewportMotion.Sample;
             frame = sample.NativeWrap;
             if (jitter == Vector2.Zero)
             {
@@ -224,7 +226,7 @@ public sealed partial class FieldRenderer
     private bool TryPresentationPlacement(BackgroundTile tile, out Vector2 origin)
     {
         origin = default;
-        if (viewportCurrent?.NativeWrap is not FieldNativeBackgroundWrapFrame current || viewportPrevious?.NativeWrap is not FieldNativeBackgroundWrapFrame previous || presentationBackgroundBlend is null && viewportCameraShift == 0 && viewportLayerCorrections.GetValueOrDefault(tile.Layer) == 0)
+        if (viewportCurrent?.NativeWrap is not FieldNativeBackgroundWrapFrame current || viewportPrevious?.NativeWrap is not FieldNativeBackgroundWrapFrame previous || presentationBackgroundBlend is null && ViewportCameraShift == 0 && viewportLayerCorrections.GetValueOrDefault(tile.Layer) == 0)
         {
             return false;
         }
@@ -233,16 +235,16 @@ public sealed partial class FieldRenderer
             return false;
         }
         FieldNativeBackgroundWrapLayer last = FindWrapLayer(previous, tile.Layer) ?? throw new InvalidDataException("Previous wrap sample lost its layer.");
-        float x = InterpolateWrappedCoordinate(checked((short)tile.X), last.OffsetX, next.OffsetX, next.PeriodX, viewportFraction);
-        float y = InterpolateWrappedCoordinate(checked((short)tile.Y), last.OffsetY, next.OffsetY, next.PeriodY, viewportFraction);
-        float left = float.Lerp(previous.Left, current.Left, viewportFraction);
-        float right = float.Lerp(previous.Right, current.Right, viewportFraction);
-        float top = float.Lerp(previous.Top, current.Top, viewportFraction);
-        float bottom = float.Lerp(previous.Bottom, current.Bottom, viewportFraction);
+        float x = InterpolateWrappedCoordinate(checked((short)tile.X), last.OffsetX, next.OffsetX, next.PeriodX, ViewportFraction);
+        float y = InterpolateWrappedCoordinate(checked((short)tile.Y), last.OffsetY, next.OffsetY, next.PeriodY, ViewportFraction);
+        float left = float.Lerp(previous.Left, current.Left, ViewportFraction);
+        float right = float.Lerp(previous.Right, current.Right, ViewportFraction);
+        float top = float.Lerp(previous.Top, current.Top, ViewportFraction);
+        float bottom = float.Lerp(previous.Bottom, current.Bottom, ViewportFraction);
         // Moving the cull window inversely is equivalent to moving the raw tile before relocation.
         // The shared origin also moves the central clip, so only the layer residual belongs here.
         float shift = viewportLayerCorrections.GetValueOrDefault(tile.Layer);
-        if ((viewportCameraShift != 0 || shift != 0) && next.PeriodX > 0)
+        if ((ViewportCameraShift != 0 || shift != 0) && next.PeriodX > 0)
         {
             // A changed presentation camera can place the authenticated raw word more than
             // one period from this strip. Choose its equivalent copy without changing that word.

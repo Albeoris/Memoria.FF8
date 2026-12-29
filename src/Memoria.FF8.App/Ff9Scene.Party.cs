@@ -131,6 +131,9 @@ internal sealed partial class Ff9Scene
         HudViewport view = new(bounds);
         switch (menu.Page)
         {
+            case PartyPage.Config:
+                DrawPartyConfiguration(view, menu, session, keyboard);
+                break;
             case PartyPage.Card:
                 DrawCardAlbum(menu, session.Progress, bounds, keyboard);
                 break;
@@ -158,6 +161,7 @@ internal sealed partial class Ff9Scene
                 DrawPartyMain(view, menu, session, keyboard);
                 break;
         }
+        DrawPartyTransition(view, menu);
     }
 
     private void DrawPartyFrame(HudViewport view, PartyWidget frame, bool showCaptions = true)

@@ -52,6 +52,7 @@ public sealed record Ff7FieldWaterSplashVisual(int TextureIndex, Vector2 Positio
 public sealed record Ff7FieldPointerVisual(PixelImage Image, Vector2 Position, bool FlipHorizontal, bool FlipVertical);
 public sealed record Ff7FieldRenderFrame(int CameraIndex, Vector2 CameraOffsetPixels, IReadOnlyList<Ff7ActorVisual> Actors, IReadOnlyList<ushort> BackgroundParameters, bool MovieActive = false, PcFieldCamera? CameraOverride = null, bool DrawBackgroundDuringMovie = false, IReadOnlyList<ushort[]>? PaletteRows = null, long PaletteVersion = 0)
 {
+    internal FieldCameraMotion? CameraMotion { get; init; }
     public bool FieldHidden { get; init; }
     public ushort Layer2Depth { get; init; } = 4095;
     public ushort Layer3Depth { get; init; } = 1;

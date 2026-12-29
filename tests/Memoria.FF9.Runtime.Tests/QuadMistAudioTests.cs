@@ -34,33 +34,51 @@ public static partial class QuadMistTests
         }
         sounds.Clear();
         match.Handle(Confirm, progress, rules, sounds.Add);
-        Require(sounds.Count(sound => sound.Id == 1859) == (match.Board.Any(cell => cell < QuadMistMatch.Empty) ? 1 : 0), "block setup sound");
+        int blocks = match.Board.Count(cell => cell < QuadMistMatch.Empty);
+        Require(match.Fade == 0, "board fades in before dealing");
+        for (int step = 0; step < QuadMistMatch.FadeSteps; step++)
+        {
+            match.Handle(0, progress, rules, sounds.Add);
+        }
+        Require(match.DealTick == 0 && match.Fade == 1, "board is visible when dealing starts");
+        for (int step = 0; step < blocks * QuadMistMatch.BlockSteps; step++)
+        {
+            Require(match.Phase == QuadMistPhase.Blocks && match.BlockTick(match.BlockOrder[step / QuadMistMatch.BlockSteps]) == step % QuadMistMatch.BlockSteps * QuadMistMatch.TicksPerStep, "blocks appear in deal order");
+            match.Handle(0, progress, rules, sounds.Add);
+            Require(sounds.Count(sound => sound.Id == 1859) == (step + 1) / QuadMistMatch.BlockSteps, "one sound when each block lands");
+        }
         Require(sounds[^1] == new FieldSound(0xd000, 1858, 0, 128, 127), "coin starts on toss");
+        int dealt = sounds.Count(sound => sound.Id == 1857);
         byte[] toss = JsonSerializer.SerializeToUtf8Bytes(match);
         FieldSound stop = new(0x5100, 1858, 0, 0, 0);
         sounds.Clear();
         for (int step = 1; step <= 30; step++)
         {
             match.Handle(0, progress, rules, sounds.Add);
-            Require(step < 14 ? sounds.Count == 0 : sounds.SequenceEqual([stop]), "coin stops once on landing");
+            Require(sounds.Count(sound => sound == stop) == (step < 14 ? 0 : 1), "coin stops once on landing");
         }
+        Require(dealt + sounds.Count(sound => sound.Id == 1857) == 5, "the five cards arrive once across board setup and the toss");
         match = JsonSerializer.Deserialize<QuadMistMatch>(toss)!;
         sounds.Clear();
         match.Handle(Confirm, progress, rules, sounds.Add);
-        Require(sounds.SequenceEqual([stop]), "skip stops the coin without replaying it");
+        Require(sounds.Where(sound => sound.Id == 1858).SequenceEqual([stop]), "skip stops the coin without replaying it");
 
         match = Board();
         match.Board[5] = QuadMistMatch.BlockA;
         Check(Confirm, 1854);
         Check(Cancel, 1855);
-        Check(0x20, 1853);
+        Check(0x40, 1853);
         Check(Confirm, 1853);
+        Check(0x10, 1853);
+        Check(0x80, 1853);
         match.Pieces[1] = new QuadMistPiece(0, 20, 0, 0, 0, 4);
         match.Board[1] = 5;
         Check(Confirm, 1857, 1861);
         Check(0);
         Check(Confirm);
-        Check(Confirm, 1854, 1857);
+        int delay = match.Delay;
+        match.Handle(Confirm, progress, rules, sounds.Add);
+        Require(match.Delay == delay - 1 && match.Phase == QuadMistPhase.Opponent && sounds[^1].Id == 1854, "confirmation warns without skipping the opponent");
 
         progress = new GameProgress();
         match = Board();
@@ -87,6 +105,11 @@ public static partial class QuadMistTests
             match.Board = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -1, -1, -1, -1, -1];
             match.Red = Enumerable.Range(0, 10).Select(i => i >= blue).ToArray();
             match.Phase = QuadMistPhase.Battle;
+            Check(0);
+            while (match.Delay > 1)
+            {
+                Check(0);
+            }
             Check(0, cue);
             Check(0);
         }

@@ -627,7 +627,7 @@ public sealed partial class Ff9Session
                 int index = args.Byte();
                 if (menu == 0)
                 {
-                    State.Menu = new PartyMenu();
+                    State.Menu = Configuration.OpenMenu();
                     return EventResult.Stop;
                 }
                 if (menu == 4 && index == 0)

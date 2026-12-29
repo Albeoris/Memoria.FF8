@@ -13,6 +13,34 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class CrossoverNameTests
 {
+    [Fact]
+    public void EveryDirectedRolePairPreservesOnlyItsOwnNameOnReload()
+    {
+        SessionGame[] worlds = [SessionGame.Ff7, SessionGame.Ff8, SessionGame.Ff9];
+        CombinedSessionSave original = new() { ActiveGame = SessionGame.Ff9, Ff9Payload = [1] };
+        foreach (SessionGame host in worlds)
+        {
+            foreach (SessionGame source in worlds.Where(game => game != host))
+            {
+                for (int role = 0; role < WorldRoster.Count(host); role++)
+                {
+                    for (int guest = 0; guest < WorldRoster.Count(source); guest++)
+                    {
+                        CharacterAppearanceMapping[] mappings = CharacterMappingAssociations.Assign([], host, role, source, guest);
+                        CombinedSessionSave assigned = original with { Mappings = mappings };
+                        CombinedSessionSave saved = Reload(CrossoverSaveAdapter.WithPresentationName(assigned, host, role, "Guest"));
+                        Assert.Equal(mappings, saved.Mappings);
+                        Assert.Equal("Guest", saved.CharacterNameOverride(host, role));
+                        Assert.Null(saved.CharacterNameOverride(source, role));
+                        int next = (guest + 1) % WorldRoster.Count(source);
+                        CharacterAppearanceMapping[] replacement = CharacterMappingAssociations.Assign(saved.Mappings, host, role, source, next);
+                        Assert.Null(CrossoverSaveAdapter.WithMappings(saved, replacement).CharacterNameOverride(host, role));
+                    }
+                }
+            }
+        }
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(1, 4)]

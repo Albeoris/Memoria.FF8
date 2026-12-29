@@ -18,6 +18,9 @@ public static partial class QuadMistTests
         CheckCollection(rules);
         CheckPrizes(rules);
         CheckAudio(rules);
+        CheckPresentation(rules);
+        CheckDuelRestore(rules);
+        CheckPerfectRestore(rules);
         if (gameRoot == null)
         {
             return;
@@ -79,12 +82,29 @@ public static partial class QuadMistTests
         match.Board[6] = 5;
         match.Board[1] = 6;
         match.Handle(Confirm, progress, rules);
-        Require(match.Phase == QuadMistPhase.Target && match.Cursor == 1, "clockwise duel selection");
+        Require(match.Phase == QuadMistPhase.Target && match.Cursor == 5, "duel cursor stays on placed card");
+        AdvanceAnimation(match, progress, rules);
+        match.Handle(0x10, progress, rules);
+        match.Handle(0x10, progress, rules);
+        Require(match.Cursor == 1, "target cursor stops at top edge");
         match.Handle(0x20, progress, rules);
+        ulong before = progress.CardCollection.Random.State;
+        match.Handle(Confirm, progress, rules);
+        Require(match.Cursor == 2 && match.Phase == QuadMistPhase.Target && progress.CardCollection.Random.State == before, "invalid target does not resolve a duel");
+        match.Handle(0x40, progress, rules);
         match.Handle(Confirm, progress, rules);
         Require(match.Defender == 6 && !match.Red[5] && match.Red[6], "selected target resolved first");
         match.Handle(Confirm, progress, rules);
         Require(match.Phase == QuadMistPhase.Battle && match.Defender == 1 && !match.Red[6], "remaining mutual arrow resolves after victory");
+    }
+
+    private static void AdvanceAnimation(QuadMistMatch match, GameProgress progress, QuadMistRules rules)
+    {
+        QuadMistPhase phase = match.Phase;
+        while (match.Phase == phase && match.Delay != 0)
+        {
+            match.Handle(0, progress, rules);
+        }
     }
 
     private static QuadMistMatch Board()
@@ -149,12 +169,16 @@ public static partial class QuadMistTests
         Array.Clear(match.Red);
         match.Handle(Confirm, progress, rules);
         match.Handle(Confirm, progress, rules);
-        Require(match.Phase == QuadMistPhase.Transfer && progress.Cards.Count == 105 && match.Transferred.Length == 5, "perfect transfers the whole hand");
+        Require(match.Phase == QuadMistPhase.ReturnHands && progress.Cards.Count == 100, "hands return before any prize changes owner");
+        AdvanceAnimation(match, progress, rules);
         Require(progress.CardCollection.Pieces[promoted] == match.Pieces[0], "perfect does not improve the winning hand");
         for (int i = 0; i < 5; i++)
         {
-            Require(match.TransferIndex == i, "each perfect prize is presented once");
+            Require(match.TransferIndex == i && match.Transferred.Length == i + 1 && progress.Cards.Count == 101 + i, "each perfect prize is transferred once");
+            AdvanceAnimation(match, progress, rules);
             match.Handle(Confirm, progress, rules);
+            Require(match.Phase == QuadMistPhase.ReturnPrize, "each prize travels to the winner");
+            AdvanceAnimation(match, progress, rules);
         }
         for (int i = 0; i < 30 && match.Discarding; i++)
         {
@@ -176,8 +200,11 @@ public static partial class QuadMistTests
         loss.Phase = QuadMistPhase.Battle;
         loss.Handle(Confirm, loser, rules);
         loss.Handle(Confirm, loser, rules);
+        AdvanceAnimation(loss, loser, rules);
         Require(loss.Transferred.SequenceEqual([1]) && loser.Cards.Count == 4 && loss.LostCard.HasValue, "opponent takes first eligible prize");
+        AdvanceAnimation(loss, loser, rules);
         loss.Handle(Confirm, loser, rules);
+        AdvanceAnimation(loss, loser, rules);
         Require(loss.Phase == QuadMistPhase.Insufficient && !loss.Handle(Confirm, loser, rules), "insufficient stock ends challenge");
     }
 
@@ -196,6 +223,10 @@ public static partial class QuadMistTests
             while (match.Handle(match.NextButton(progress), progress, rules))
             {
                 Require(++steps < 4096, "opponent progression");
+                if (match.Delay <= 1)
+                {
+                    match.Validate(progress, rules);
+                }
             }
             QuadMistCollection stock = progress.CardCollection;
             Require(stock.Wins + stock.Losses + stock.Draws >= 1 && stock.Result == match.Result, "tally per opponent");

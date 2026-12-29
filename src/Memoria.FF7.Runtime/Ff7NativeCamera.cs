@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF7.Formats;
+using Memoria.Fields;
 
 namespace Memoria.FF7.Runtime;
 
@@ -42,18 +43,14 @@ public sealed class Ff7NativeCamera(PcFieldCamera camera, PcFieldTriggers trigge
         {
             throw new NotSupportedException("FFVII camera target projects onto an undefined native screen coordinate.");
         }
-        short x = unchecked((short)(int)projected.X);
-        short y = unchecked((short)(int)projected.Y);
-        x = unchecked((short)Math.Min(x, triggers.CameraRight - 160));
-        x = unchecked((short)Math.Max(x, triggers.CameraLeft + 160));
-        y = unchecked((short)Math.Min(y, triggers.CameraTop - 120));
-        y = unchecked((short)Math.Max(y, triggers.CameraBottom + 120));
+        FieldCameraBounds bounds = FieldCameraBounds.FromImage(triggers.CameraLeft, triggers.CameraRight, triggers.CameraBottom, triggers.CameraTop, 160, 120);
+        (short x, short y) = bounds.Follow(unchecked((short)(int)projected.X), unchecked((short)(int)projected.Y));
         if (triggers.CameraScrollConstraint is 1 or 2)
         {
-            int startX = triggers.CameraLeft + 160;
-            int startY = triggers.CameraScrollConstraint == 1 ? triggers.CameraBottom + 120 : triggers.CameraTop - 120;
-            int dx = triggers.CameraRight - 160 - startX;
-            int dy = (triggers.CameraScrollConstraint == 1 ? triggers.CameraTop - 120 : triggers.CameraBottom + 120) - startY;
+            int startX = bounds.MinX;
+            int startY = triggers.CameraScrollConstraint == 1 ? bounds.MinY : bounds.MaxY;
+            int dx = bounds.MaxX - startX;
+            int dy = (triggers.CameraScrollConstraint == 1 ? bounds.MaxY : bounds.MinY) - startY;
             int numerator = unchecked((x - startX) * dx + (y - startY) * dy);
             int denominator = unchecked(dx * dx + dy * dy) >> 8;
             if (denominator == 0)

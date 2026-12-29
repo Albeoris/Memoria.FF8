@@ -18,7 +18,10 @@ public sealed class Ff7FieldRendererTests
     [InlineData(1280, 720, -160, 160, 400, 0, 160, 1120)]
     [InlineData(1915, 969, -160, 160, -400, 0, 311.5f, 1603.5f)]
     [InlineData(320, 240, -480, 480, 400, 400, 0, 320)]
-    public void WidescreenStopsAtCameraBoundsAndCentersNarrowImages(int width, int height, short left, short right, float scroll, float expectedScroll, float clipLeft, float clipRight)
+    [InlineData(320, 240, -480, 480, 160, 160, 0, 320, 20)]
+    [InlineData(640, 240, -480, 480, 160, 150, 0, 640, 20)]
+    [InlineData(640, 240, -480, 480, -160, -150, 0, 640, -20)]
+    public void WidescreenStopsAtCameraBoundsAndCentersNarrowImages(int width, int height, short left, short right, float scroll, float expectedScroll, float clipLeft, float clipRight, float halfStep = 0)
     {
         PcFieldCamera camera = new(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, 0, new Vector3(0, 0, 1000), 0, 100);
         PcFieldTriggers triggers = new("viewport", 0, 0, left, -120, right, 120, [], [], [], []);
@@ -31,6 +34,10 @@ public sealed class Ff7FieldRendererTests
         Ff7FieldRenderer renderer = new(field, new Dictionary<int, Ff7FieldModelResources> { [0] = model }, new(50, 32000), new ViewportAppearance());
         Albeoris.Games.FF8.Imaging.PixelImage image = new(128, 16);
         Ff7FieldRenderFrame frame = new(0, new Vector2(scroll, 7), [new(0, 0, 0, 0, 0, 0, 0, 0)], new ushort[256]) { PlayerPointer = new(image, new Vector2(160 + scroll, 127), false, false), QuadColorArgb = 0x80000000 };
+        if (halfStep != 0)
+        {
+            frame = frame with { CameraMotion = new FieldCameraMotion(new Vector2(scroll - halfStep, 7), new Vector2(scroll + halfStep, 7), 0.5f) };
+        }
         Capture capture = new();
         renderer.Render(capture, width, height, frame);
         float scale = height / 240f;

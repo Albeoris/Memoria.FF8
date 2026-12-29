@@ -17,7 +17,7 @@ public sealed partial class Ff9Session
         if (inputDirection != Vector2.Zero)
         {
             Vector2 direction = Vector2.Normalize(inputDirection);
-            bool dash = State.DashEnabled && (input.Buttons & CancelButton) != 0;
+            bool dash = State.DashEnabled && Configuration.IsRunning(input.Buttons);
             player.Speed = dash ? 60 : 30;
             bool moved = false;
             for (int step = 0; step < (dash ? 2 : 1); step++)

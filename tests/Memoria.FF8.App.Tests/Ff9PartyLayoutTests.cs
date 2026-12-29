@@ -18,6 +18,8 @@ public sealed class Ff9PartyLayoutTests
     [InlineData(3, PartyAction.Row, 4)]
     [InlineData(4, PartyAction.Support, 1)]
     [InlineData(5, PartyAction.Magic, 1)]
+    [InlineData(6, PartyAction.Card, 5)]
+    [InlineData(7, PartyAction.Config, 6)]
     public void SavedCommandsKeepTheirMeaningInTheOriginalList(int stored, PartyAction expected, int index)
     {
         PartyMenu menu = JsonSerializer.Deserialize<PartyMenu>($"{{\"Action\":{stored}}}")!;
@@ -99,6 +101,7 @@ public sealed class Ff9PartyLayoutTests
         Assert.Equal(PartyPage.ItemCommands, session.State.Menu.Page);
         Assert.Equal(2, session.State.Menu.Subcommand);
         Press(Ff9Session.CancelButton);
+        Press(0x10);
         Press(0x10);
         Press(0x10);
         Press(Ff9Session.ConfirmButton);

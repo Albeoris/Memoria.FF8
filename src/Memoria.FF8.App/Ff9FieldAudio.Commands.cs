@@ -34,7 +34,8 @@ internal sealed partial class Ff9FieldAudio
                 streamVolume = first;
                 break;
             case 0x620a:
-                output.Movie.Gain = Math.Clamp(first / 127d, 0, 1) * movieGain;
+                movieVolume = Math.Clamp(first / 127d, 0, 1);
+                output.Movie.Gain = movieVolume * movieGain;
                 return;
         }
 

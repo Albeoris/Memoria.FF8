@@ -24,7 +24,8 @@ public enum PartyPage
     Arrange,
     ArrangeSource,
     ArrangeTarget,
-    EquipCommands
+    EquipCommands,
+    Config
 }
 
 public enum PartyAction
@@ -35,7 +36,8 @@ public enum PartyAction
     Row,
     Support,
     Magic,
-    Card
+    Card,
+    Config
 }
 
 internal readonly record struct MenuInput(int Buttons)
@@ -65,7 +67,7 @@ internal readonly record struct MenuInput(int Buttons)
 public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDeserializing
 {
     // Keep serialized enum values independent of the order of the installed command buttons.
-    private static readonly PartyAction[] CommandOrder = [PartyAction.Item, PartyAction.Magic, PartyAction.Equipment, PartyAction.Status, PartyAction.Row, PartyAction.Card];
+    private static readonly PartyAction[] CommandOrder = [PartyAction.Item, PartyAction.Magic, PartyAction.Equipment, PartyAction.Status, PartyAction.Row, PartyAction.Card, PartyAction.Config];
     public static ReadOnlySpan<PartyAction> Commands => CommandOrder;
     public PartyPage Page { get; set; }
     public PartyAction Action { get; set; } = PartyAction.Item;
@@ -82,7 +84,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
 
     private static void PlayMenuSound(Action<FieldSound>? sound, int id)
     {
-        sound?.Invoke(new FieldSound(0xd000, id, 0x800000, 128, 127));
+        sound?.Invoke(FieldSound.MenuEffect(id));
     }
 
     public static PartyMember[] Members(GameProgress progress)
@@ -205,7 +207,8 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             PartyPage.Card => Action == PartyAction.Card && ValidateCard(progress),
             PartyPage.Order => Action == PartyAction.Row && (uint)Target < progress.Party.Slots.Length,
             PartyPage.KeyItems or PartyPage.KeyItemDetails => Action == PartyAction.Item && Cursor < progress.ImportantItems.Count,
-            PartyPage.Character => Action is not (PartyAction.Item or PartyAction.Card),
+            PartyPage.Config => Action == PartyAction.Config && Cursor < ConfigurationRows.Length && Subcommand < 2,
+            PartyPage.Character => Action is not (PartyAction.Item or PartyAction.Card or PartyAction.Config),
             _ => true
         };
         if (!valid || (uint)Subcommand > 2 || (Page is PartyPage.Equipment or PartyPage.Inventory or PartyPage.Target or PartyPage.Support or PartyPage.Magic or PartyPage.MagicTarget && Cursor >= Choices(catalog, progress).Length))
@@ -214,8 +217,13 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
         }
     }
 
-    internal bool Handle(MenuInput input, Ff9Resources resources, GameProgress progress, int scenario, bool highCost, Action<FieldSound>? sound = null)
+    internal bool Handle(MenuInput input, Ff9Resources resources, GameProgress progress, int scenario, bool highCost, Action<FieldSound>? sound, PartyConfiguration configuration)
     {
+        if (Page == PartyPage.Config)
+        {
+            HandleConfiguration(input, configuration, sound);
+            return true;
+        }
         if (Page == PartyPage.Card)
         {
             HandleCard(input, progress, sound);
@@ -248,6 +256,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             PlayMenuSound(sound, 101);
             if (Page == PartyPage.Main)
             {
+                configuration.LastCommand = Action;
                 return false;
             }
             if (Page is PartyPage.KeyItems or PartyPage.Inventory or PartyPage.Arrange or PartyPage.ArrangeSource)
@@ -313,6 +322,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
                     Page = Action switch
                     {
                         PartyAction.Card => PartyPage.Card,
+                        PartyAction.Config => PartyPage.Config,
                         PartyAction.Item => PartyPage.ItemCommands,
                         _ => PartyPage.Character
                     };

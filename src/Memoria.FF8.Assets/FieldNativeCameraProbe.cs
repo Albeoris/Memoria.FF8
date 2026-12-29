@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF8.Runtime;
+using Memoria.Fields;
 
 namespace Memoria.FF8.Assets;
 
@@ -26,23 +27,21 @@ public static class FieldNativeCameraProbe
         {
             return false;
         }
-        FieldBounds bounds = information.CameraBounds[selectedCameraIndex];
-        int halfWidth = (screen.Right - screen.Left) / 2;
-        int halfHeight = (screen.Bottom - screen.Top) / 2;
-        if (bounds.Right - halfWidth is < short.MinValue or > short.MaxValue || bounds.Left + halfWidth is < short.MinValue or > short.MaxValue || bounds.Bottom - halfHeight is < short.MinValue or > short.MaxValue || bounds.Top + halfHeight is < short.MinValue or > short.MaxValue)
+        FieldCameraBounds limits = Limits(information, selectedCameraIndex);
+        if (limits.MinX is < short.MinValue or > short.MaxValue || limits.MaxX is < short.MinValue or > short.MaxValue || limits.MinY is < short.MinValue or > short.MaxValue || limits.MaxY is < short.MinValue or > short.MaxValue)
         {
             return false;
         }
         // Signed WORD projection divided by8 covers this interval. With no WORD
         // assignment overflow, native cap-then-floor is monotone, including
         // overlapping bounds; equal endpoint images therefore prove constancy.
-        FieldNativeCameraCenter minimum = Clamp(new FieldNativeCameraCenter(short.MinValue / 8, short.MinValue / 8), information, selectedCameraIndex);
-        FieldNativeCameraCenter maximum = Clamp(new FieldNativeCameraCenter(short.MaxValue / 8, short.MaxValue / 8), information, selectedCameraIndex);
+        var minimum = limits.Follow(short.MinValue / 8, short.MinValue / 8);
+        var maximum = limits.Follow(short.MaxValue / 8, short.MaxValue / 8);
         if (minimum != maximum)
         {
             return false;
         }
-        center = minimum;
+        center = new FieldNativeCameraCenter(minimum.X, minimum.Y);
         return true;
     }
 
@@ -101,37 +100,17 @@ public static class FieldNativeCameraProbe
         // 0x475E60 uses signed IDIV by8, after signed-WORD projection storage.
         FieldNativeCameraCenter center = new(projected.X / 8, projected.Y / 8);
         diagnostics = diagnostics with { UnclampedCenter = center };
-        return new FieldNativeCameraResult(Clamp(center, information, selectedCameraIndex), diagnostics, null);
+        (short x, short y) = Limits(information, selectedCameraIndex).Follow((short)center.X, (short)center.Y);
+        return new FieldNativeCameraResult(new FieldNativeCameraCenter(x, y), diagnostics, null);
     }
 
-    private static FieldNativeCameraCenter Clamp(FieldNativeCameraCenter center, FieldInformation information, int selectedCameraIndex)
+    private static FieldCameraBounds Limits(FieldInformation information, int selectedCameraIndex)
     {
-        short centerX = (short)center.X;
-        short centerY = (short)center.Y;
         FieldBounds screen = information.ScreenBounds[0];
         FieldBounds bounds = information.CameraBounds[selectedCameraIndex];
         int halfWidth = (screen.Right - screen.Left) / 2;
         int halfHeight = (screen.Bottom - screen.Top) / 2;
-        // Preserve native cap-then-floor ordering and WORD assignment, even when bounds overlap.
-        if (centerX > bounds.Right - halfWidth)
-        {
-            centerX = unchecked((short)(bounds.Right - halfWidth));
-        }
-        if (centerX < bounds.Left + halfWidth)
-        {
-            centerX = unchecked((short)(bounds.Left + halfWidth));
-        }
-        if (centerY > bounds.Bottom - halfHeight)
-        {
-            centerY = unchecked((short)(bounds.Bottom - halfHeight));
-        }
-        if (centerY < bounds.Top + halfHeight)
-        {
-            centerY = unchecked((short)(bounds.Top + halfHeight));
-        }
-        // IDIV is monotone. Each WORD clamp is monotone or constant on signed-WORD input:
-        // an out-of-WORD comparison threshold makes its assignment apply to all or no inputs.
-        return new FieldNativeCameraCenter(centerX, centerY);
+        return FieldCameraBounds.FromImage(bounds.Left, bounds.Right, bounds.Top, bounds.Bottom, halfWidth, halfHeight);
     }
 
     public static int Transform(FieldNativeCameraPoint axis, FieldNativeCameraPoint point, int translation)

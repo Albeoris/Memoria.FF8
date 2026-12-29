@@ -80,7 +80,7 @@ internal sealed class HudNode
                     return Open(links, archive, root, true);
                 });
             }
-            else if (type is "UIWidget" or "UILabel" or "UISprite" or "UILocalize" or "HonoFading" || behaviour.Enabled && type is "TweenColor" or "TweenAlpha" or "UISpriteAnimation" || includeInactiveTweens && type is "TweenPosition" or "TweenAlpha")
+            else if (type is "UIWidget" or "UILabel" or "UISprite" or "UILocalize" or "HonoFading" or "HonoTweenPosition" or "HonoTweenClipping" || behaviour.Enabled && type is "TweenColor" or "TweenAlpha" or "UISpriteAnimation" || includeInactiveTweens && type is "TweenPosition" or "TweenAlpha")
             {
                 components.Add(type, links.ReadTree(file, item));
             }
