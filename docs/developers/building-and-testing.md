@@ -36,7 +36,9 @@ Modern ZIPs serve both Memoria and RecompLauncher and contain `recomplauncher.js
 
 For catalog publication, use the modern archive names as exact asset patterns. To check a local build in RecompLauncher, extract the archive and select its root in Settings → Developers → Add a build. [Checking your file](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md#checking-your-file)
 
-Use `./Build.ps1 -ArtifactsDirectory /path/to/isolated-build` to place the build graph, native graphics outputs, package staging and archives under another artifact root. Relative paths resolve from the caller's working directory; omitting the option retains the default layout.
+Use `./Build.ps1 -ArtifactsDirectory /path/to/isolated-build` to place the build graph, native graphics outputs, package staging, archive validation and archives under another artifact root. Relative paths resolve from the caller's working directory. Omitting the option retains the default layout.
+
+Allow space for the existing package and archive, the incremental build, the new package and archive, and one extracted copy. The archive checker removes its extraction before the updater test extracts its own copy in the system temporary directory. If a build fails, the script removes its staging directory unless it may contain local mods during package replacement. After a forced termination or a failed rollback, check staging and `package/<RID>.previous-*` for local mods before removing any files.
 
 ### Release size and build times
 

@@ -243,6 +243,8 @@ function Install-Distribution {
 
                 [IO.Directory]::Move($Package, $previous)
                 $previousMoved = $true
+                # An interrupted install or rollback can leave the only copy of local mods in staging.
+                $script:stagingMayContainMods = $modPaths.Count -gt 0
                 foreach ($relative in $modPaths) {
                     [IO.Directory]::Move((Join-Path $previous $relative), (Join-Path $StagedPackage $relative))
                     $preserved.Add($relative)
@@ -261,6 +263,7 @@ function Install-Distribution {
                 foreach ($relative in $preserved) {
                     [IO.Directory]::Move((Join-Path $StagedPackage $relative), (Join-Path $previous $relative))
                 }
+                $script:stagingMayContainMods = $false
                 if ($previousMoved) {
                     [IO.Directory]::Move($previous, $Package)
                 }
@@ -354,6 +357,7 @@ $distributionTimings = [ordered]@{
 }
 $package = Join-Path $artifacts ('package/' + $RuntimeIdentifier)
 $staging = Join-Path $artifacts ('staging-' + $buildId)
+$stagingMayContainMods = $false
 $layout = & (Join-Path $root 'tools/packaging/Get-DistributionLayout.ps1') -RuntimeIdentifier $RuntimeIdentifier -DistributionFormat $DistributionFormat
 $archive = Join-Path $artifacts $layout.Archive
 $stagedArchive = Join-Path $artifacts ('staging-' + $buildId + $layout.Extension)
@@ -370,25 +374,26 @@ $backends = if ($RuntimeIdentifier -eq 'win-x64') { @(@{ Name = 'Vulkan'; Direct
 $hostAssets = @()
 $launcher = Join-Path $staging 'launcher'
 $modDirectories = @('Tonberry', 'Demaster', 'Junction')
-New-Item -ItemType Directory -Force -Path $data, $launcher | Out-Null
-foreach ($directory in $modDirectories) {
-    New-Item -ItemType Directory -Path (Join-Path $payload "Mods/$directory") | Out-Null
-}
-
-$buildProperties = [xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)
-$bundledMods = Join-Path $root 'Mods/Memoria'
-$bundledComponentNames = $buildProperties.SelectSingleNode('/Project/ItemGroup/BundledMemoriaComponent').GetAttribute('Include').Split(';')
-$bundledModFiles = foreach ($component in $bundledComponentNames) {
-    Get-ChildItem -LiteralPath (Join-Path $bundledMods $component) -File -Recurse
-}
-foreach ($file in $bundledModFiles) {
-    $relative = 'Data/BundledMods/Memoria/' + [IO.Path]::GetRelativePath($bundledMods, $file.FullName).Replace('\', '/')
-    $destination = Join-Path $payload $relative
-    New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($destination)) | Out-Null
-    Copy-Item -LiteralPath $file.FullName -Destination $destination
-}
 Push-Location $root
 try {
+    New-Item -ItemType Directory -Force -Path $data, $launcher | Out-Null
+    foreach ($directory in $modDirectories) {
+        New-Item -ItemType Directory -Path (Join-Path $payload "Mods/$directory") | Out-Null
+    }
+
+    $buildProperties = [xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)
+    $bundledMods = Join-Path $root 'Mods/Memoria'
+    $bundledComponentNames = $buildProperties.SelectSingleNode('/Project/ItemGroup/BundledMemoriaComponent').GetAttribute('Include').Split(';')
+    $bundledModFiles = foreach ($component in $bundledComponentNames) {
+        Get-ChildItem -LiteralPath (Join-Path $bundledMods $component) -File -Recurse
+    }
+    foreach ($file in $bundledModFiles) {
+        $relative = 'Data/BundledMods/Memoria/' + [IO.Path]::GetRelativePath($bundledMods, $file.FullName).Replace('\', '/')
+        $destination = Join-Path $payload $relative
+        New-Item -ItemType Directory -Force -Path ([IO.Path]::GetDirectoryName($destination)) | Out-Null
+        Copy-Item -LiteralPath $file.FullName -Destination $destination
+    }
+
     & (Join-Path $root 'tools/Update-Shaders.ps1') -Check
     Invoke-DistributionPhase 'Native Vulkan' {
         Initialize-NativeVulkan
@@ -652,7 +657,7 @@ try {
         }
     }
     Invoke-DistributionPhase 'Archive and current updater validation' {
-        & (Join-Path $root 'tools/Test-Distribution.ps1') -ArchivePath $stagedArchive -RuntimeIdentifier $RuntimeIdentifier -DistributionFormat $DistributionFormat -Configuration $Configuration -BuildArguments $graphArguments
+        & (Join-Path $root 'tools/Test-Distribution.ps1') -ArchivePath $stagedArchive -RuntimeIdentifier $RuntimeIdentifier -DistributionFormat $DistributionFormat -Configuration $Configuration -BuildArguments $graphArguments -ArtifactsDirectory $artifacts
     }
     if ($TestPortable) {
         Invoke-DistributionPhase 'Portable tests' {
@@ -665,6 +670,9 @@ try {
 }
 finally {
     Pop-Location
+    if (!$stagingMayContainMods -and [IO.Directory]::Exists($staging)) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction Continue
+    }
     [IO.File]::Delete($stagedArchive)
     Remove-NativePackageWork
     Write-Host "Distribution timing ($Configuration, $RuntimeIdentifier):"
