@@ -510,7 +510,7 @@ internal sealed partial class Ff7Scene
 
     private readonly MenuTheme ff7MenuTheme = new();
 
-    private UiTheme Ff7MenuTheme()
+    internal UiTheme Ff7MenuTheme()
     {
         UiPreferences preferences = PresentationPreferences;
         return MenuTheme.Ff7Appearance(preferences) is { } appearance && preferences.MenuPresentation == MenuPresentation.Classic
@@ -529,7 +529,7 @@ internal sealed partial class Ff7Scene
         menu.PrepareViewport(bounds.Width, bounds.Height);
         UiView view = menu.BuildView();
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(dialogueCanvas!, menu.IsFf7PartyPage ? menu.CreateTheme() : SharedTheme());
+        view.Draw(dialogueCanvas!, menu.UsesFf7WindowStyle ? menu.CreateTheme() : SharedTheme());
     }
 
     private void DisposePlayerMenu()

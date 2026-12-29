@@ -401,6 +401,8 @@ public sealed class Ff7PlayerMenuTests
         menu.ConnectPreferences(() => preferences);
         menu.Open();
         Assert.IsType<Ff7WindowTheme>(menu.CreateTheme());
+        menu.Open("config");
+        Assert.IsType<Ff7WindowTheme>(menu.CreateTheme());
         preferences = preferences with { SelectedAppearancePresetId = "slate-blue" };
         Assert.IsNotType<Ff7WindowTheme>(menu.CreateTheme());
         preferences = preferences with { SelectedAppearancePresetId = UiPreferences.GraphiteId };

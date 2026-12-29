@@ -615,9 +615,13 @@ internal sealed partial class Ff7Scene : IDisposable
             {
                 DrawSharedDebugMenu(windowBounds);
             }
-            if (!battleEntrySource && !debugMenu && dialogueCanvas is not null && noticeWindow.Text is { } notice)
+            if (!battleEntrySource && !debugMenu && error is null && dialogueCanvas is not null)
             {
-                noticeWindow.Draw(dialogueCanvas, SharedTheme(), windowBounds.Width, windowBounds.Height, notice);
+                string? notice = userPaused ? DebugText("game.paused", "Paused") : noticeWindow.Text;
+                if (notice is not null)
+                {
+                    noticeWindow.Draw(dialogueCanvas, Ff7MenuTheme(), windowBounds.Width, windowBounds.Height, notice);
+                }
             }
             if (error is not null)
             {

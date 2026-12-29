@@ -39,14 +39,16 @@ public sealed partial class MenuController
         }
     }
 
+    internal bool UsesFf7WindowStyle => Ff7Settings || IsFf7PartyPage;
+
     public UiTheme CreateTheme()
     {
-        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo && !IsFf7PartyPage)
+        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo && !UsesFf7WindowStyle)
         {
             return PresentationProvider.CreateTheme(TextScale);
         }
         UiPreferences preferences = FontPreferences;
-        UiAppearanceStyle? appearance = IsFf7PartyPage ? MenuTheme.Ff7Appearance(preferences) : null;
+        UiAppearanceStyle? appearance = UsesFf7WindowStyle ? MenuTheme.Ff7Appearance(preferences) : null;
         return menuTheme.Resolve(preferences, Presentation, 16 * TextScale, appearance: appearance);
     }
     internal UiThickness ClassicRootPadding => new(ScreenId == "magazine" ? 0 : IsOriginalMenuPage ? 18 : 20);

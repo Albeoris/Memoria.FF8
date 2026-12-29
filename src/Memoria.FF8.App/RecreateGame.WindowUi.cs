@@ -46,6 +46,8 @@ internal sealed partial class RecreateGame
 
     private float WindowTextScale => uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
 
+    private UiTheme PlayerSaveTheme => InFf7 && ff7Scene is not null ? ff7Scene.Ff7MenuTheme() : uiTheme;
+
     private void DrawPlayerSavesUi(Rectangle bounds)
     {
         if (saveMenu.ClassicDrawParent)
@@ -69,7 +71,7 @@ internal sealed partial class RecreateGame
             savesWindowUi = PlayerSaveView.Build(saveMenu, transferHint, navigationHint, keyboard.BindingPrompt(ControlAction.Confirm), keyboard.BindingPrompt(ControlAction.Cancel), WindowTextScale, uiPreferences.SaveSlotColors, ResolveClassicSaveLevel, ResolveClassicSaveName);
             savesWindowKey = key;
         }
-        DrawWindowView(savesWindowUi, bounds);
+        DrawWindowView(savesWindowUi, bounds, PlayerSaveTheme);
     }
 
     private void DrawClassicPlayerSavesUi(Rectangle bounds, float? loadProgress = null)
@@ -97,7 +99,7 @@ internal sealed partial class RecreateGame
         try
         {
             uiCanvas.UseNativeFonts = false;
-            DrawWindowView(view, bounds);
+            DrawWindowView(view, bounds, PlayerSaveTheme);
         }
         finally
         {
@@ -179,7 +181,7 @@ internal sealed partial class RecreateGame
         return new UiView(root) { DesignWidth = 960, DesignHeight = 672 };
     }
 
-    private void DrawWindowView(UiView view, Rectangle bounds)
+    private void DrawWindowView(UiView view, Rectangle bounds, UiTheme? theme = null)
     {
         if (uiCanvas is null)
         {
@@ -187,6 +189,6 @@ internal sealed partial class RecreateGame
         }
 
         view.Resize(bounds.Width, bounds.Height);
-        view.Draw(uiCanvas, uiTheme);
+        view.Draw(uiCanvas, theme ?? uiTheme);
     }
 }
