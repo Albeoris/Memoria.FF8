@@ -190,10 +190,10 @@ internal sealed partial class Ff7Scene
             if (frame.Phase == Ff7CondorPhase.StartConfirmation)
             {
                 Panel(57, 78, 206, 84);
-                Label("Begin the battle?", 67, 84, 186, accent);
-                Label(allyCount == 0 ? "No defenders deployed" : $"{allyCount} defenders in position", 67, 100, 186);
-                Option("Start battle", 67, 119, 186, frame.MenuSelection == 0);
-                Option("Continue deployment", 67, 136, 186, frame.MenuSelection != 0);
+                Label(DebugText("ff7.condor.start", "Begin the battle?"), 67, 84, 186, accent);
+                Label(allyCount == 0 ? DebugText("ff7.condor.none", "No defenders deployed") : DebugValue("ff7.condor.ready", "{0} defenders in position", allyCount.ToString()), 67, 100, 186);
+                Option(DebugText("ff7.condor.begin", "Start battle"), 67, 119, 186, frame.MenuSelection == 0);
+                Option(DebugText("ff7.condor.deploy", "Continue deployment"), 67, 136, 186, frame.MenuSelection != 0);
                 return;
             }
             if (frame.Phase is Ff7CondorPhase.Overrun or Ff7CondorPhase.Victory)
@@ -227,10 +227,10 @@ internal sealed partial class Ff7Scene
                         Ff7CondorChoice order = frame.Choices[i];
                         string label = order.Command switch
                         {
-                            Ff7CondorCommand.Move => selected.Type == 12 ? "Move or repair" : "Move or attack",
-                            Ff7CondorCommand.Stop => selected.Type == 13 ? "Lay mine" : "Stop",
-                            Ff7CondorCommand.Remove => "Remove (no refund)",
-                            Ff7CondorCommand.Rotate => "Aim",
+                            Ff7CondorCommand.Move => selected.Type == 12 ? DebugText("ff7.condor.repair", "Move or repair") : DebugText("ff7.condor.attack", "Move or attack"),
+                            Ff7CondorCommand.Stop => selected.Type == 13 ? DebugText("ff7.condor.mine", "Lay mine") : DebugText("ff7.condor.stop", "Stop"),
+                            Ff7CondorCommand.Remove => DebugText("ff7.condor.remove", "Remove (no refund)"),
+                            Ff7CondorCommand.Rotate => DebugText("ff7.condor.rotate", "Aim"),
                             _ => throw new InvalidDataException("Unknown Condor unit command.")
                         };
                         Option(label, x + 7, 96 + 17 * i, 134, frame.MenuSelection == i, order.Available);
@@ -238,7 +238,7 @@ internal sealed partial class Ff7Scene
                     break;
                 case Ff7CondorMenu.Pause:
                     Panel(100, 24, 120, 25);
-                    Label("Battle paused", 108, 29, 104, accent);
+                    Label(DebugText("ff7.condor.pause", "Battle paused"), 108, 29, 104, accent);
                     break;
                 default:
                     Ff7CondorUnitState? unit = frame.Menu == Ff7CondorMenu.SelectUnit ? selected : hover ?? selected;
@@ -257,11 +257,16 @@ internal sealed partial class Ff7Scene
 
         void Option(string text, int x, int y, int width, bool active, bool enabled = true)
         {
-            if (active)
+            if (active && dialogueCanvas is not null)
             {
-                Fill(x - 3, y - 1, width + 6, 16, new Color(51, 74, 124));
+                Rectangle pointer = Logical(new Rectangle(x - 3, y + 2, 15, 10), bounds);
+                dialogueCanvas.MenuPointer(new(pointer.X, pointer.Y, pointer.Width, pointer.Height));
             }
-            Label(active ? "> " + text : "   " + text, x, y, width, enabled ? active ? accent : Color.White : Color.Gray);
+            if (active && dialogueCanvas is null)
+            {
+                Label(">", x, y, 12, accent);
+            }
+            Label(text, x + 14, y, width - 14, enabled ? Color.White : Color.Gray);
         }
 
         void Panel(int x, int y, int width, int height) => DrawWindow(batch, new Rectangle(x, y, width, height), bounds);

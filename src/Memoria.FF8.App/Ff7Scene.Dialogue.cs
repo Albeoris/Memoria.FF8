@@ -168,8 +168,7 @@ internal sealed partial class Ff7Scene
         }
         if (window.Style == 0)
         {
-            UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
-            theme.Panel(dialogueCanvas!, animated);
+            Ff7MenuTheme().Panel(dialogueCanvas!, animated);
         }
         overlay?.Invoke(new(new(panel.X, panel.Y), new(scale), clip));
         if (!dialogue.TextVisible)

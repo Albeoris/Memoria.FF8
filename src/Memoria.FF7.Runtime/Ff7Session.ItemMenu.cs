@@ -19,33 +19,33 @@ public sealed partial class Ff7Session
         }
     }
 
-    public bool TryArrangeMenuItems(IReadOnlyList<int> orderedIds)
+    public bool TrySortMenuItems(Ff7ItemOrder order)
     {
         if (!CanUsePlayerMenu)
         {
             return false;
         }
-        Ff7InventorySlot[] normalized = Ff7NativeInventory.Normalize(Progress.Inventory);
-        Dictionary<int, Ff7InventorySlot> stacks = normalized.Where(item => item.Quantity > 0).ToDictionary(item => item.ItemId);
-        if (stacks.Count != orderedIds.Count)
+        Progress = Progress with { Inventory = Ff7NativeItemOrder.Sort(Progress.Inventory, order, ShopResources) };
+        return true;
+    }
+
+    public bool TrySwapMenuItems(int firstId, int secondId)
+    {
+        if (!CanUsePlayerMenu)
         {
             return false;
         }
-        int index = 0;
-        for (int slot = 0; slot < normalized.Length; slot++)
+        Ff7InventorySlot[] items = Ff7NativeInventory.Normalize(Progress.Inventory);
+        int first = Array.FindIndex(items, item => item.ItemId == firstId && item.Quantity > 0);
+        int second = Array.FindIndex(items, item => item.ItemId == secondId && item.Quantity > 0);
+        if (first < 0 || second < 0)
         {
-            Ff7InventorySlot current = normalized[slot];
-            if (current.Quantity == 0)
-            {
-                continue;
-            }
-            if (!stacks.Remove(orderedIds[index++], out Ff7InventorySlot? item))
-            {
-                return false;
-            }
-            normalized[slot] = item with { NativeSlot = current.NativeSlot };
+            return false;
         }
-        Progress = Progress with { Inventory = normalized };
+        Ff7InventorySlot source = items[first];
+        items[first] = items[second] with { NativeSlot = source.NativeSlot };
+        items[second] = source with { NativeSlot = items[second].NativeSlot };
+        Progress = Progress with { Inventory = items };
         return true;
     }
 }

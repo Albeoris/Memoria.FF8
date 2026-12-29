@@ -975,11 +975,9 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private void DrawWindow(SpriteBatch batch, UiRect area, int line)
     {
-        if (!UseNativeDialogue && dialogueCanvas is not null && dialoguePreferences is not null)
+        if (dialogueCanvas is not null && dialoguePreferences is not null && (!UseNativeDialogue || PresentationPreferences.MenuPresentation == MenuPresentation.Classic))
         {
-            UiPreferences preferences = dialoguePreferences();
-            UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
-            theme.Panel(dialogueCanvas, area);
+            Ff7MenuTheme().Panel(dialogueCanvas, area);
             return;
         }
         Fill(area.X, area.Y, area.Width, area.Height, new Color(0, 0, 80, 240));

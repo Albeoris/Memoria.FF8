@@ -31,3 +31,8 @@ ff7.hud.single	Single target	Une cible	Ein Ziel	Un bersaglio	Un objetivo	単体	
 ff7.hud.all	All targets	Toutes les cibles	Alle Ziele	Tutti i bersagli	Todos los objetivos	全体	Все цели
 ff7.hud.pending	Checking selection…  {0} to cancel	Vérification…  {0} pour annuler	Auswahl wird geprüft…  Abbrechen mit {0}	Verifica in corso…  {0} per annullare	Comprobando…  {0} para cancelar	確認中…  {0}でキャンセル	Проверка…  {0} для отмены
 ff7.hud.escape-blocked	Can't escape!	Fuite impossible !	Flucht unmöglich!	Impossibile fuggire!	¡No puedes escapar!	逃げられない！	Нельзя сбежать!
+ff7.hud.reform.party	Party {0} of {1}	Équipe {0} sur {1}	Gruppe {0} von {1}	Gruppo {0} di {1}	Grupo {0} de {1}	第{0}パーティ（全{1}組）	Отряд {0} из {1}
+ff7.hud.reform.members	Required party members: {0}	Membres requis : {0}	Benötigte Mitglieder: {0}	Membri richiesti: {0}	Miembros necesarios: {0}	必要人数：{0}人	Требуется бойцов: {0}
+ff7.hud.party.stay	Keep fighting	Continuer le combat	Weiterkämpfen	Continua a combattere	Seguir luchando	戦闘を続ける	Продолжить бой
+ff7.hud.party.change	Switch parties	Changer d’équipe	Gruppe wechseln	Cambia gruppo	Cambiar de grupo	パーティを交代する	Сменить отряд
+ff7.hud.party.prompt	Switch parties?	Changer d’équipe ?	Gruppe wechseln?	Cambiare gruppo?	¿Cambiar de grupo?	パーティを交代しますか？	Сменить отряд?

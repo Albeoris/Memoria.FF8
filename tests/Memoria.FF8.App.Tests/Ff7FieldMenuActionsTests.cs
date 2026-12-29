@@ -318,6 +318,28 @@ public sealed class Ff7FieldMenuActionsTests
         }
     }
 
+    [Fact]
+    public void ArrangeUsesTheNativeRanksRestrictionsAndTieOrderAcrossEmptySlots()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select the original FFVII installation.");
+        Ff7ShopResources resources = Ff7ShopResources.Load(Ff7Installation.Discover(root!));
+        Ff7InventorySlot[] source = [new(0, 2, 200), new(129, 1, 317), new(5, 1, 15), new(8, 1, 21)];
+        Check(Ff7ItemOrder.Field, [5, 0, 129, 8]);
+        Check(Ff7ItemOrder.Battle, [5, 0, 8, 129]);
+        Check(Ff7ItemOrder.Throw, [129, 0, 8, 5]);
+        Check(Ff7ItemOrder.Type, [0, 5, 8, 129]);
+        Check(Ff7ItemOrder.Name, [8, 5, 129, 0]);
+        Check(Ff7ItemOrder.Most, [0, 129, 8, 5]);
+        Check(Ff7ItemOrder.Least, [129, 5, 8, 0]);
+
+        void Check(Ff7ItemOrder order, int[] expected)
+        {
+            Ff7InventorySlot[] result = Ff7NativeItemOrder.Sort(source, order, resources);
+            Assert.Equal(expected.Select((id, index) => new Ff7InventorySlot(id, id == 0 ? 2 : 1, index)), result);
+        }
+    }
+
     [Theory]
     [InlineData(MenuPresentation.Classic, 960, 720)]
     [InlineData(MenuPresentation.Vector, 1680, 720)]
@@ -395,19 +417,32 @@ public sealed class Ff7FieldMenuActionsTests
         Choose("main", "items");
         Assert.Equal("ff7-item-commands", menu.ScreenId);
         Ff7InventorySlot[] original = scene.Session.Progress.Inventory.ToArray();
-        Assert.False(scene.Session.TryArrangeMenuItems(original.Select(_ => 0).ToArray()));
+        Assert.False(scene.Session.TrySwapMenuItems(0, 319));
         Assert.Equal(original, scene.Session.Progress.Inventory);
-        int?[] occupiedSlots = Ff7NativeInventory.Normalize(original).Select(item => item.NativeSlot).ToArray();
+        Assert.True(scene.Session.TrySwapMenuItems(0, 129));
+        Assert.Equal(317, scene.Session.Progress.Inventory.Single(item => item.ItemId == 0).NativeSlot);
+        Assert.True(scene.Session.TrySwapMenuItems(129, 0));
+        Assert.Equal(200, scene.Session.Progress.Inventory.Single(item => item.ItemId == 0).NativeSlot);
         menu.Navigate(MenuInput.Right);
         Assert.Equal("arrange", menu.SelectedEntry?.Id);
         Assert.Equal(new Ff7NativeSoundRequest(5, 1), sounds[^1]);
+        Choose("ff7-item-commands", "arrange");
+        Assert.Equal(["move", "field", "battle", "throw", "type", "name", "most", "least"], menu.Entries.Select(entry => entry.Id));
+        Choose("ff7-arrange", "throw");
+        Assert.Equal(129, scene.Session.Progress.Inventory[0].ItemId);
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "battle");
+        Assert.Equal(129, scene.Session.Progress.Inventory[^1].ItemId);
+        Choose("ff7-item-commands", "arrange");
+        Choose("ff7-arrange", "field");
+        Assert.NotEqual(129, scene.Session.Progress.Inventory[0].ItemId);
         Choose("ff7-item-commands", "arrange");
         Choose("ff7-arrange", "least");
         Assert.Equal(0, scene.Session.Progress.Inventory[^1].ItemId);
         Choose("ff7-item-commands", "arrange");
         Choose("ff7-arrange", "name");
-        string[] names = menu.Data.Items.Select(item => item.Name).ToArray();
-        Assert.Equal(names.Order(StringComparer.CurrentCultureIgnoreCase), names);
+        ushort[] ranks = scene.Session.Progress.Inventory.Select(item => scene.Session.ShopResources.GetItemNameRank(item.ItemId)).ToArray();
+        Assert.Equal(ranks.Order(), ranks);
         Choose("ff7-item-commands", "arrange");
         Choose("ff7-arrange", "type");
         Assert.Equal(original.Select(item => item.ItemId).Order(), scene.Session.Progress.Inventory.Select(item => item.ItemId));
@@ -424,7 +459,7 @@ public sealed class Ff7FieldMenuActionsTests
         Choose("ff7-item-move", "ff7-item/0");
         Choose("ff7-item-swap", "ff7-item/129");
         Assert.Equal(129, scene.Session.Progress.Inventory[0].ItemId);
-        Assert.Equal(occupiedSlots, scene.Session.Progress.Inventory.Select(item => item.NativeSlot));
+        Assert.Equal(Enumerable.Range(0, original.Length), scene.Session.Progress.Inventory.Select(item => item.NativeSlot!.Value));
         Assert.Equal(2, scene.Session.Progress.Inventory.Single(item => item.ItemId == 0).Quantity);
         menu.Navigate(MenuInput.Cancel);
         menu.Navigate(MenuInput.Cancel);

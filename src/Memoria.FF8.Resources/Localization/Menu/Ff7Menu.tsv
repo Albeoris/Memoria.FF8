@@ -26,6 +26,12 @@ ff7.items.key.help	View key items.	Consultez les objets clés.	Schlüsselobjekte
 ff7.items.move	Customize	Manuel	Manuell	Manuale	Manual	じぶんで	Вручную
 ff7.items.move.help	Choose two items to swap.	Choisissez deux objets à échanger.	Wähle zwei Gegenstände zum Tauschen.	Scegli due oggetti da scambiare.	Elige dos objetos para intercambiarlos.	入れ替えるアイテムを２つ選びます。	Выберите два предмета, чтобы поменять их местами.
 ff7.items.swap	Swap {0} with which item?	Avec quel objet échanger {0} ?	Womit möchtest du {0} tauschen?	Con quale oggetto scambiare {0}?	¿Por qué objeto quieres cambiar {0}?	{0}と入れ替えるアイテムを選んでください。	С каким предметом поменять {0} местами?
+ff7.items.field	Field	Terrain	Feld	Campo	Campo	フィールド	На карте
+ff7.items.field.help	Put field items first.	Placez les objets de terrain en premier.	Feldobjekte zuerst.	Prima gli oggetti da campo.	Primero los objetos de campo.	フィールド用アイテムを先に並べます。	Сначала показать предметы для использования на карте.
+ff7.items.battle	Battle	Combat	Kampf	Battaglia	Batalla	バトル	В бою
+ff7.items.battle.help	Put battle items first.	Placez les objets de combat en premier.	Kampfobjekte zuerst.	Prima gli oggetti da battaglia.	Primero los objetos de batalla.	戦闘用アイテムを先に並べます。	Сначала показать предметы для боя.
+ff7.items.throw	Throw	Lancer	Werfen	Lancio	Lanzar	なげる	Метание
+ff7.items.throw.help	Put throwable items first.	Placez les objets à lancer en premier.	Wurfobjekte zuerst.	Prima gli oggetti da lanciare.	Primero los objetos arrojadizos.	投げられるアイテムを先に並べます。	Сначала показать предметы для метания.
 ff7.items.type	Type	Type	Typ	Tipo	Tipo	しゅるい	Тип
 ff7.items.type.help	Sort by item type.	Triez les objets par type.	Nach Typ sortieren.	Ordina per tipo.	Ordenar por tipo.	種類順に並べます。	Сортировать по типу предмета.
 ff7.items.name	Name	Nom	Name	Nome	Nombre	なまえ	Название

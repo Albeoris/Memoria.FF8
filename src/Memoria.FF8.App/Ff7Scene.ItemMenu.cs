@@ -42,6 +42,9 @@ internal sealed partial class Ff7Scene
             Entries = controller =>
             [
                 new("move", controller.SystemText("ff7.items.move", "Customize"), controller.SystemText("ff7.items.move.help", "Choose two items to swap."), "ff7-item-move"),
+                new("field", controller.SystemText("ff7.items.field", "Field"), controller.SystemText("ff7.items.field.help", "Put field items first."), Action: new("ff7-item-sort", "field")),
+                new("battle", controller.SystemText("ff7.items.battle", "Battle"), controller.SystemText("ff7.items.battle.help", "Put battle items first."), Action: new("ff7-item-sort", "battle")),
+                new("throw", controller.SystemText("ff7.items.throw", "Throw"), controller.SystemText("ff7.items.throw.help", "Put throwable items first."), Action: new("ff7-item-sort", "throw")),
                 new("type", controller.SystemText("ff7.items.type", "Type"), controller.SystemText("ff7.items.type.help", "Sort by item type."), Action: new("ff7-item-sort", "type")),
                 new("name", controller.SystemText("ff7.items.name", "Name"), controller.SystemText("ff7.items.name.help", "Sort by name."), Action: new("ff7-item-sort", "name")),
                 new("most", controller.SystemText("ff7.items.most", "Most"), controller.SystemText("ff7.items.most.help", "Put larger stacks first."), Action: new("ff7-item-sort", "most")),
@@ -82,31 +85,21 @@ internal sealed partial class Ff7Scene
             menu.SelectEntry("ff7-item-swap", movingItem);
             return;
         }
-        MenuItem[] items = menu.Data.Items.ToArray();
-        static int Id(MenuItem item) => int.Parse(item.Id.AsSpan("ff7-item/".Length), CultureInfo.InvariantCulture);
-        if (action.Kind == "ff7-item-swap")
-        {
-            int from = Array.FindIndex(items, item => item.Id == movingItem);
-            int to = Array.FindIndex(items, item => item.Id == action.SubjectId);
-            if (from < 0 || to < 0)
+        static int Id(string item) => int.Parse(item.AsSpan("ff7-item/".Length), CultureInfo.InvariantCulture);
+        bool applied = action.Kind == "ff7-item-swap"
+            ? movingItem is not null && session.TrySwapMenuItems(Id(movingItem), Id(action.SubjectId))
+            : session.TrySortMenuItems(action.SubjectId switch
             {
-                menu.SetActionSound(MenuSound.Error);
-                return;
-            }
-            (items[from], items[to]) = (items[to], items[from]);
-        }
-        else
-        {
-            items = action.SubjectId switch
-            {
-                "type" => items.OrderBy(Id).ToArray(),
-                "name" => items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
-                "most" => items.OrderByDescending(item => item.Quantity).ToArray(),
-                "least" => items.OrderBy(item => item.Quantity).ToArray(),
+                "field" => Ff7ItemOrder.Field,
+                "battle" => Ff7ItemOrder.Battle,
+                "throw" => Ff7ItemOrder.Throw,
+                "type" => Ff7ItemOrder.Type,
+                "name" => Ff7ItemOrder.Name,
+                "most" => Ff7ItemOrder.Most,
+                "least" => Ff7ItemOrder.Least,
                 _ => throw new ArgumentOutOfRangeException(nameof(action))
-            };
-        }
-        if (!session.TryArrangeMenuItems(items.Select(Id).ToArray()))
+            });
+        if (!applied)
         {
             menu.SetActionSound(MenuSound.Error);
             return;

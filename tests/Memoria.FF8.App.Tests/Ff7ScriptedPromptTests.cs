@@ -56,6 +56,35 @@ public sealed class Ff7ScriptedPromptTests
     }
 
     [Theory]
+    [InlineData(MenuPresentation.Classic)]
+    [InlineData(MenuPresentation.Vector)]
+    public void FinalReformPreviewsAnEmptySlotAndRequiresOnlyTwoMembers(MenuPresentation presentation)
+    {
+        MenuData data = Party();
+        int[] draft = [0, 1, 2];
+        Ff7Progress progress = new() { InitialKernelData = [], Characters = [], Party = draft.ToArray(), Inventory = [], Materia = [], AvailableCharacters = 7, LockedCharacters = 1 };
+        MenuController menu = new(() => data) { Presentation = presentation };
+        menu.ConnectLocalizationText((_, text) => text, () => "ru");
+        Ff7Scene.RegisterStoryPartyPrompt(menu, () => draft, () => 1, () => Ff7StoryPartySelection.Read(8), () => progress);
+        menu.Open("ff7-story-party");
+        Assert.Equal("Отряд 3 из 3", menu.CurrentScreen.Title);
+        Assert.Equal("Требуется бойцов: 2", menu.CurrentScreen.Help);
+        Assert.False(menu.Entries[3].Enabled);
+        menu.Push("ff7-story-party-reserve");
+        menu.SelectEntry(menu.ScreenId, "remove");
+        Assert.Equal(new MenuAction("ff7-story-party-member", "ff7-character/255"), menu.SelectedEntry?.Action);
+        Assert.Contains("Свободное место", SlotLabels(menu, 1));
+        Assert.Contains("Third", SlotLabels(menu, 2));
+        Assert.Equal([0, 1, 2], draft);
+        menu.Navigate(MenuInput.Cancel);
+        draft[1] = 255;
+        menu.Open("ff7-story-party");
+        Assert.True(menu.Entries[3].Enabled);
+        menu.Push("ff7-story-party-reserve");
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id == "remove");
+    }
+
+    [Theory]
     [InlineData("en", "Save", "Cancel")]
     [InlineData("ru", "Сохранить", "Отмена")]
     public void SavePromptDisplaysCurrentPartyAndHonorsSaveAvailability(string language, string save, string cancel)

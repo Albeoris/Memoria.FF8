@@ -100,9 +100,22 @@ ff7.reform.title	Reform	Formation	Gruppenwechsel	Formazione	Formación	パーテ
 ff7.reform.help	Please make a party of three.	Formez une équipe de trois.	Bilde eine Gruppe aus drei Mitgliedern.	Forma un gruppo di tre personaggi.	Forma un grupo de tres personajes.	3人のパーティを編成してください。	Соберите отряд из трёх персонажей.
 ff7.reform.choose	Choose party member	Choix du membre	Mitglied wählen	Scegli un membro	Elegir miembro	メンバー選択	Выбор персонажа
 ff7.reform.swap	Select a member to swap with this slot.	Choisissez qui occupera cette place.	Wähle ein Mitglied für diesen Platz.	Scegli chi occuperà questo posto.	Elige quién ocupará este puesto.	この位置に入れるメンバーを選んでください。	Выберите, кто займёт это место.
+ff7.reform.remove	Leave this slot empty	Laisser cette place vide	Platz freilassen	Lascia vuoto questo posto	Dejar este espacio vacío	この枠を空ける	Освободить место
 ff7.reform.empty	Empty slot	Place libre	Freier Platz	Posto libero	Puesto libre	空き	Свободное место
 ff7.reform.confirm	Confirm party	Valider l’équipe	Gruppe bestätigen	Conferma gruppo	Confirmar grupo	編成を決定	Подтвердить состав
 ff7.reform.confirm.help	Continue with this party.	Continuez avec cette équipe.	Spiele mit dieser Gruppe weiter.	Continua con questo gruppo.	Continúa con este grupo.	このメンバーで進みます。	Продолжите игру с этим отрядом.
 ff7.save.prompt	Save the current continuation or return to the game.	Sauvegardez la partie ou reprenez le jeu.	Speichere den Spielstand oder kehre zum Spiel zurück.	Salva la partita o torna al gioco.	Guarda la partida o vuelve al juego.	セーブするか、ゲームに戻ってください。	Сохраните игру или вернитесь к ней.
 ff7.save.unavailable	Saving is unavailable right now.	Vous ne pouvez pas sauvegarder pour le moment.	Du kannst jetzt nicht speichern.	Al momento non puoi salvare.	Ahora no puedes guardar.	今はセーブできません。	Сейчас сохранение недоступно.
 ff7.save.cancel	Return without saving.	Revenez au jeu sans sauvegarder.	Kehre ohne Speichern zum Spiel zurück.	Torna al gioco senza salvare.	Vuelve al juego sin guardar.	セーブせずにゲームに戻ります。	Вернитесь в игру без сохранения.
+ff7.condor.start	Begin the battle?	Commencer le combat ?	Kampf beginnen?	Iniziare la battaglia?	¿Comenzar la batalla?	戦闘を開始しますか？	Начать бой?
+ff7.condor.none	No defenders deployed	Aucun défenseur déployé	Keine Verteidiger aufgestellt	Nessun difensore schierato	No hay defensores desplegados	防衛兵がいません	Защитники не расставлены
+ff7.condor.ready	{0} defenders in position	Défenseurs en place : {0}	Verteidiger in Position: {0}	Difensori schierati: {0}	Defensores desplegados: {0}	配置済みの防衛兵：{0}人	Защитников на позициях: {0}
+ff7.condor.begin	Start battle	Commencer le combat	Kampf beginnen	Inizia la battaglia	Comenzar la batalla	戦闘開始	Начать бой
+ff7.condor.deploy	Continue deployment	Poursuivre le déploiement	Aufstellung fortsetzen	Continua lo schieramento	Continuar el despliegue	配置を続ける	Продолжить расстановку
+ff7.condor.remove	Remove (no refund)	Retirer sans remboursement	Entfernen (ohne Erstattung)	Rimuovi senza rimborso	Retirar sin reembolso	撤去（返金なし）	Убрать без возврата гил
+ff7.condor.stop	Stop	Arrêter	Anhalten	Ferma	Detener	停止	Стой
+ff7.condor.mine	Lay mine	Poser une mine	Mine legen	Piazza mina	Colocar mina	地雷を置く	Установить мину
+ff7.condor.repair	Move or repair	Déplacer ou réparer	Bewegen oder reparieren	Sposta o ripara	Mover o reparar	移動・修理	Идти или чинить
+ff7.condor.attack	Move or attack	Déplacer ou attaquer	Bewegen oder angreifen	Sposta o attacca	Mover o atacar	移動・攻撃	Идти или атаковать
+ff7.condor.rotate	Aim	Viser	Zielen	Mira	Apuntar	向きを変える	Прицелиться
+ff7.condor.pause	Battle paused	Combat en pause	Kampf pausiert	Battaglia in pausa	Batalla en pausa	戦闘一時停止中	Бой приостановлен
