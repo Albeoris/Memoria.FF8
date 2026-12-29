@@ -59,7 +59,10 @@ public sealed partial class Ff9Battle
         {
             throw new InvalidDataException("Invalid saved battle encounter.");
         }
-        return new Ff9Battle(resources.LoadBattle(saved.Id), progress, resources.Party, globals, null, saved.Pattern, saved, retainEffectGraphics);
+        return new Ff9Battle(resources.LoadBattle(saved.Id), progress, resources.Party, globals, null, saved.Pattern, saved, retainEffectGraphics)
+        {
+            RandomEncounter = saved.RandomEncounter
+        };
     }
 
     private void RestoreState(Snapshot saved)

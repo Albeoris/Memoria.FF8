@@ -35,6 +35,13 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
         Notice = message;
     }
 
+    internal void ReturnToTitle()
+    {
+        Envelope = null;
+        Notice = null;
+        selection = 0;
+    }
+
     internal void PlayTitleMusic(Ff9FieldAudio audio)
     {
         try

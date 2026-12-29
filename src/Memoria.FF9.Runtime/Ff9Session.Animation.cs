@@ -16,6 +16,15 @@ public sealed partial class Ff9Session
         return frames;
     }
 
+    private void StartScriptAnimation(FieldActor actor, int clip)
+    {
+        actor.Animation.Start(clip, AnimationLength(clip));
+        if (IsPlayer(actor))
+        {
+            State.HereIconAnimations++;
+        }
+    }
+
     private void AdvanceActorAnimation(FieldActor actor)
     {
         bool moved = actor.PreviousPosition is Vector3 position && position != actor.Position;

@@ -271,6 +271,10 @@ public sealed partial class FieldState
     public bool DashEnabled { get; set; } = true;
     public bool SleepDisabled { get; set; }
     public int HereIcon { get; set; }
+    public int HereIconAnimations { get; set; } = 10;
+    public int HereIconMessages { get; set; } = 10;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ChocoboHuntHud { get; set; }
     public int Twist { get; set; }
     public int AnalogTwist { get; set; }
     public byte AttributeMask { get; set; } = 255;

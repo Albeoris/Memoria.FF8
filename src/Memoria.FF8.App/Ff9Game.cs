@@ -367,7 +367,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
             keyboard.SuppressHeldUiInput();
             controls.Clear();
         }
-        else if ((!movie || paused) && !endingInput && keyboard.PauseRequested)
+        else if ((!movie || paused) && !endingInput && session.State.Menu?.TutorialOpen != true && keyboard.PauseRequested)
         {
             paused = !paused;
             controls.Clear();
@@ -422,6 +422,19 @@ internal sealed partial class Ff9Game : GamePresentationHost
                 controls.Sample(input, keyboard.HeldControlButtons);
             }
             Advance(session, gameTime.ElapsedGameTime, pad.IsConnected);
+            if (session.Configuration.TakeExit() is PartyExit exit)
+            {
+                if (exit == PartyExit.Quit)
+                {
+                    Exit();
+                }
+                else
+                {
+                    ReturnToTitle(session);
+                }
+                base.Update(gameTime);
+                return;
+            }
         }
 
         if (feedback != null)
@@ -476,6 +489,10 @@ internal sealed partial class Ff9Game : GamePresentationHost
             Ff9Battle? previous = session.Battle;
             FieldInput input = automatic?.NextInput() ?? (previous != null ? controls.TakeBattle() : controls.Take(session.World == null ? session.State : null));
             session.Tick(input);
+            if (session.Configuration.PendingExit.HasValue)
+            {
+                break;
+            }
             if (automatic == null && session.State.SavePrompt)
             {
                 OpenPlayerSaveMenu(PlayerSaveMenuMode.Save);

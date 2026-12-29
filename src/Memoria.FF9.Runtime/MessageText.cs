@@ -50,7 +50,7 @@ public sealed partial class GameProgress
         return output.ToString().Trim();
     }
 
-    public IReadOnlyList<MessagePart> MessageParts(Ff9Resources resources, FieldResources? field, string source, IReadOnlyDictionary<int, int> values, Func<string, string>? button = null)
+    public IReadOnlyList<MessagePart> MessageParts(Ff9Resources resources, FieldResources? field, string source, IReadOnlyDictionary<int, int> values, Func<string, string>? button = null, Func<string, bool, MessagePart>? assignedButton = null)
     {
         List<MessagePart> parts = [];
         int position = 0;
@@ -107,6 +107,11 @@ public sealed partial class GameProgress
             ReadOnlySpan<char> args = tag[5..];
             switch (tag[..4])
             {
+                case "JCBT":
+                case "KCBT":
+                    string code = args.ToString();
+                    parts.Add(assignedButton?.Invoke(code, tag[0] == 'J') ?? new MessagePart(MessagePartKind.Button, button?.Invoke(code) ?? code));
+                    break;
                 case "CBTN":
                 case "DBTN":
                     string name = args.ToString();

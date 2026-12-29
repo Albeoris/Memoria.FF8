@@ -70,7 +70,7 @@ public sealed partial class Ff9Session
         if (duration > 5)
         {
             actor.Animation.Mode = 0;
-            actor.Animation.Start(clip, frames);
+            StartScriptAnimation(actor, clip);
             actor.Animation.Speed = frames * 16 / duration;
             if (World == null && actor.Model >= 0)
             {
@@ -137,6 +137,10 @@ public sealed partial class Ff9Session
 
     private EventResult Walk(FieldActor actor, float x, float z, FieldActor? follow = null, bool slide = false, float? y = null)
     {
+        if (IsPlayer(actor))
+        {
+            State.HereIconAnimations++;
+        }
         Vector3 target = new(x, y ?? actor.Position.Y, z);
         Vector3 offset = target - actor.Position;
         float distance = offset.Length();

@@ -76,6 +76,9 @@ internal sealed record Ff9MessageLayout(IReadOnlyList<Ff9MessageLine> Lines, flo
                 case MessagePartKind.Button:
                     pending.Add(new DialogueRun(part.Text, color, IsButton: true));
                     break;
+                case MessagePartKind.ButtonSprite:
+                    pending.Add(new DialogueRun("", color, IsButton: true) { ButtonSprite = part.Text });
+                    break;
                 case MessagePartKind.Icon:
                     pending.Add(new DialogueRun(part.Text, color, Icon: part.Value));
                     break;

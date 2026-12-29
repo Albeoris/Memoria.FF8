@@ -67,6 +67,10 @@ public sealed partial class Ff9Battle
             return;
         }
         _escapeHold = 0;
+        if (WaitingForInput)
+        {
+            return;
+        }
         int players = AverageLevel(true);
         int enemies = AverageLevel(false);
         int chance = 200 / enemies * players / 16;

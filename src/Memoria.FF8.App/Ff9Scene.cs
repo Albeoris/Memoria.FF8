@@ -16,7 +16,7 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly PcmAudioOutput audio;
     private readonly bool audioEnabled;
     private readonly Ff9Resources resources;
-    private readonly UiPreferences preferences;
+    private UiPreferences preferences;
     private readonly string mediaToolsDirectory;
     private readonly Ff9FieldRenderer field;
     private FieldSideBarBlur? fieldSideBarBlur;
@@ -26,7 +26,8 @@ internal sealed partial class Ff9Scene : IDisposable
     private readonly GpuTriangleRenderer triangles;
     private readonly SpriteBatch batch;
     private readonly SystemTextRenderer text;
-    private readonly UnitySpriteSheet windows;
+    private UnitySpriteSheet windows;
+    private UnitySpriteSheet? alternateWindows;
     private readonly UnitySpriteSheet general;
     private readonly Dictionary<UnityTexture2D, Texture2D> uiTextures = [];
     private MovieState? playing;
@@ -55,12 +56,27 @@ internal sealed partial class Ff9Scene : IDisposable
         triangles = new GpuTriangleRenderer(device);
         batch = new SpriteBatch(device);
         text = new SystemTextRenderer(device) { FontFamily = preferences.DialogueFontFamily };
-        windows = new UnitySpriteSheet(device, resources.ReadUiAtlas("Gray Atlas"));
+        windows = LoadWindowAtlas(preferences.Ff9BlueWindows);
         general = new UnitySpriteSheet(device, resources.ReadUiAtlas("General Atlas"));
     }
 
     internal SpriteBatch Batch => batch;
     internal Func<PartyMember, string>? GuestName { get; set; }
+
+    private UnitySpriteSheet LoadWindowAtlas(bool blue)
+    {
+        return new UnitySpriteSheet(device, resources.ReadUiAtlas(blue ? "Blue Atlas" : "Gray Atlas"));
+    }
+
+    internal void ApplyPreferences(UiPreferences updated)
+    {
+        if (preferences.Ff9BlueWindows != updated.Ff9BlueWindows)
+        {
+            alternateWindows ??= LoadWindowAtlas(updated.Ff9BlueWindows);
+            (windows, alternateWindows) = (alternateWindows, windows);
+        }
+        preferences = updated;
+    }
 
     internal void SetCrossoverAppearance(CrossoverAppearance? appearance)
     {
@@ -355,6 +371,7 @@ internal sealed partial class Ff9Scene : IDisposable
         battleEntry?.Dispose();
         combat.Dispose();
         windows.Dispose();
+        alternateWindows?.Dispose();
         general.Dispose();
         icons?.Dispose();
         tutorialIcons?.Dispose();

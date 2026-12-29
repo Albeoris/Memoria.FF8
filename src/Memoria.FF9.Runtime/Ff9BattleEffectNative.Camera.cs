@@ -10,6 +10,9 @@ internal sealed partial class Ff9BattleEffectNative
     private delegate void StartCamera(nint sequence, int length, int offset, int projectionAdjustment);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void SkipCamera(int skip);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int SendPosition(int command, int slot, float x, float y, float z);
 
     internal const int WipeFrames = 32;
@@ -135,6 +138,10 @@ internal sealed partial class Ff9BattleEffectNative
         try
         {
             Bind<StartCamera>(module, "SFX_StartPlungeCamera")(handle.AddrOfPinnedObject(), sequence.Length, offset, 0);
+            if (battle.RandomEncounter && battle.Configuration.Settings.SkipBattleCamera)
+            {
+                Bind<SkipCamera>(module, "SFX_SkipCameraAnimation")(-1);
+            }
             List<float[]> track = [];
             while (track.Count < 4096)
             {

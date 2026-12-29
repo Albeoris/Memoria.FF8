@@ -23,6 +23,7 @@ public sealed partial class Ff9Battle
     public int ChoiceIndex { get; private set; }
     public bool ChoosingTarget => _aiming;
     public bool SelectingCommand => !_aiming && (_commandPanel || _choices.Count == 0);
+    private bool WaitingForInput => !Configuration.Settings.ActiveTime && ReadySlot.HasValue && !SelectingCommand;
     public int SelectedCommandRow => _returnChoice is int previous ? _choices[previous].CommandId : SelectedCommand;
     public bool CommandHasList => SelectedCommand is 14 or 15 || SelectedGuestCommand != null || _catalog.Commands[SelectedCommand].Abilities.Length > 0;
     public bool SecondCast => _firstCast.HasValue;

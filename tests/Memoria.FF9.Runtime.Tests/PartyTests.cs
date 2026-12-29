@@ -23,6 +23,7 @@ public static class PartyTests
             TestSupport(resources);
             TestSupportEquipment(resources);
             TestMessages(resources);
+            BattleConfigurationTests.Run(resources);
         }
     }
 

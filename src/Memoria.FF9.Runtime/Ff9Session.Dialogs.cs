@@ -107,6 +107,8 @@ public sealed partial class Ff9Session
             State.Speaker = new FieldSpeaker(speaker, window);
         }
         BeginPage(dialog);
+        State.HereIconMessages++;
+        SetHereIcon(0);
     }
 
     private DialogContext DialogContext => new(Progress, resources, Field, State.MessageValues, State.ChoiceMask, Configuration.Settings.FieldMessageSpeed);

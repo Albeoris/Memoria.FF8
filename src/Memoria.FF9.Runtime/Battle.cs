@@ -50,10 +50,13 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         public bool Reaction => CommandId is 49 or 50 or 51 or 52;
         public bool ReturnMagic => CommandId == 50;
         public bool PlayerOrder => Kind is BattleActionKind.Attack or BattleActionKind.Defend or BattleActionKind.Item or BattleActionKind.Spell or BattleActionKind.Steal or BattleActionKind.Throw or BattleActionKind.Jump or BattleActionKind.Spear;
+        public bool RequiresActiveTime => CommandId < 48 && (PlayerOrder || Kind == BattleActionKind.EnemyCommand);
         public bool UsesAbility => Kind is not (BattleActionKind.Item or BattleActionKind.Defend or BattleActionKind.Trance or BattleActionKind.ScriptSequence);
     }
 
     internal bool RetainEffectGraphics { get; }
+    internal PartyConfiguration Configuration { get; set; } = new();
+    internal bool RandomEncounter { get; init; }
 
     public Ff9Battle(BattleResources resources, GameProgress progress, PartyCatalog catalog, byte[] globals, int? seed = null, int pattern = -1, bool retainEffectGraphics = true, IBattleGuestProvider? guests = null)
         : this(resources, progress, catalog, globals, seed, pattern, null, retainEffectGraphics, guests)
@@ -277,7 +280,10 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
         _previousButtons = input.Buttons;
         _previousX = Math.Sign(input.X);
 
-        AdvanceGuestCharge();
+        if (!WaitingForInput)
+        {
+            AdvanceGuestCharge();
+        }
         TickCommand();
         if (_interaction != null)
         {
@@ -466,6 +472,32 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
     private void AdvanceGauges()
     {
         int? current = ReadySlot;
+        if (!WaitingForInput)
+        {
+            ChargeUnits();
+        }
+
+        // An action already in progress may incapacitate the selected actor
+        // even while the player is choosing a command's target.
+        for (int index = _readyOrder.Count - 1; index >= 0; index--)
+        {
+            if (!ReadyForInput(Unit(_readyOrder[index])))
+            {
+                _readyOrder.RemoveAt(index);
+            }
+        }
+        if (ReadySlot != current || ReadySlot == null)
+        {
+            ResetSelection();
+        }
+        if (ReadySlot.HasValue)
+        {
+            UpdateTarget(0);
+        }
+    }
+
+    private void ChargeUnits()
+    {
         foreach (BattleUnit unit in Units)
         {
             int rate = StatusRate((BattleCondition)unit.Status);
@@ -500,22 +532,6 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
                 unit.Guest?.Ready?.Invoke(GuestSelection(unit, 0), Frame);
                 _readyOrder.Add(unit.Slot);
             }
-        }
-
-        for (int index = _readyOrder.Count - 1; index >= 0; index--)
-        {
-            if (!ReadyForInput(Unit(_readyOrder[index])))
-            {
-                _readyOrder.RemoveAt(index);
-            }
-        }
-        if (ReadySlot != current || ReadySlot == null)
-        {
-            ResetSelection();
-        }
-        if (ReadySlot.HasValue)
-        {
-            UpdateTarget(0);
         }
     }
 

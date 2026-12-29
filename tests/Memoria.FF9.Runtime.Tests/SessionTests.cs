@@ -81,6 +81,7 @@ internal static class SessionTests
         var before = resumed.State.Actors[17].Position;
         Ff9Session after = Ff9Session.Restore(resources, resumed.Capture());
         TestPrompts(resources, resumed.Capture());
+        TestHereIcon(resources, resumed.Capture());
         TestDialogFocus(resources, resumed.Capture());
         TestMusic(resources, resumed.Capture());
         TestFloorCommands(resources, resumed.Capture());
@@ -750,6 +751,55 @@ internal static class SessionTests
         string prefix = resumedPage.Source[..resumedPage.Steps[0].VisibleLength];
         int previousLength = game.Progress.MessageParts(resources, game.Field, prefix, game.State.MessageValues).Sum(part => DialogPage.CharacterCount(part.Text));
         Require(waiting is { Step: 1, WaitTicks: 0, SignalFrame: 0 } && game.VisibleCharacters(waiting, resumedPage) == previousLength + 1, "the first tick after the wait starts the next printed segment");
+    }
+
+    internal static void TestHereIcon(Ff9Resources resources, byte[]? ready = null)
+    {
+        Ff9Session session;
+        if (ready == null)
+        {
+            session = Ff9Session.NewGame(resources);
+            session.SkipMovie();
+            AdvanceUntil(session, state => state.UserControl, 5000);
+        }
+        else
+        {
+            session = Ff9Session.Restore(resources, ready);
+        }
+        Require(session.State.HereIcon == 59 && session.CurrentPrompt() == null, "control returns before the marker clock advances on the same field tick");
+        session.Configuration.Settings = new PartySettings { HideHereIcon = true };
+        MovementTests.Commands(session, [0x2d, 0x2e, 0xef, 0, 2, 4]).Tick();
+        Require(session.State.UserControl && session.State.HereIcon == 0, "disabling the marker also suppresses a scripted mode 2 request");
+        session.Tick(new FieldInput(Ff9Session.SelectButton));
+        session.Tick();
+        session.Tick();
+        Require(session.CurrentPrompt() == InteractionPrompt.Here, "Select still locates the controlled actor with automatic markers disabled");
+        MovementTests.Commands(session, [0x2d, 0xef, 0, 3, 4]).Tick();
+        Require(!session.State.UserControl && session.State.HereIcon == 60, "forced scripted marker bypasses control and preferences");
+        session.Tick();
+        session.Tick();
+        session.Tick();
+        Require(session.CurrentPrompt() == InteractionPrompt.Here, "forced marker is visible without user control");
+
+        session.Configuration.Settings = new PartySettings();
+        MovementTests.Commands(session, [0x2d, 0x2e, 4]).Tick();
+        Require(session.State.HereIcon == 0, "brief control handoff without activity has no marker");
+        MovementTests.Commands(session, [0xef, 0, 2, 4]).Tick();
+        Require(session.State.HereIcon == 60, "mode 2 needs no dialogue or animation");
+        MovementTests.Commands(session, [0x2d, 0x20, 0, 9, 0, 105, 0, 0x20, 0, 9, 0, 105, 0, 0x2e, 4]).Tick();
+        Require(session.State.HereIcon == 0, "two messages are below the automatic marker threshold");
+        session = Ff9Session.Restore(resources, session.Capture());
+        MovementTests.Commands(session, [0x20, 0, 9, 0, 105, 0, 0x21, 0, 9, 0x2e, 4]).Tick();
+        Require(session.State.HereIcon == 60, "the third message after a restore qualifies a control handoff");
+        MovementTests.Commands(session, [0x20, 0, 9, 0, 105, 0, 0x21, 0, 9, 4]).Tick();
+        Require(session.State.HereIcon == 0, "opening dialogue clears the marker");
+        byte player = checked((byte)session.Machine.ControlId);
+        int idle = session.State.Actors[player].Idle;
+        MovementTests.Commands(session, [0x2d, 0xbd, 0, player, (byte)idle, (byte)(idle >> 8), 0x2e, 4]).Tick();
+        Require(session.State.HereIcon == 60, "scripted animation of the controlled actor qualifies a handoff without dialogue");
+        session.Configuration.Settings = new PartySettings { HideHereIcon = true };
+        MovementTests.Commands(session, [0xef, 0, 0, 0x2e, 4]).Tick();
+        Require(session.State.HereIcon == 0, "disabled automatic markers stay hidden after a qualifying handoff");
     }
 
     private static void TestPrompts(Ff9Resources resources, byte[] ready)

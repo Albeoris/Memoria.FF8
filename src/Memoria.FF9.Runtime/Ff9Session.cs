@@ -230,7 +230,7 @@ public sealed partial class Ff9Session : IEventHost
             }
             else if (State.Menu == null)
             {
-                State.Menu = Configuration.OpenMenu();
+                State.Menu = OpenPartyMenu();
             }
             else if (!State.Menu.Handle(action, resources, Progress, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals), HighSpellCost, Sound, Configuration))
             {
@@ -265,7 +265,8 @@ public sealed partial class Ff9Session : IEventHost
         }
         Vector2 previousCamera = CurrentView().Center;
         bool blockedByDialog = DialogBlocksInput;
-        UpdatePromptTimers();
+        // A script polls its interaction icon on each active tick. Code zero is a question mark.
+        State.Bubble = null;
         float distance = 0;
         UpdateDialogs();
         if (World != null)
@@ -290,6 +291,11 @@ public sealed partial class Ff9Session : IEventHost
             AdvanceGaze();
         }
         Machine.Tick();
+        UpdateChocoboHuntHud();
+        if (World == null && State.Actors.ContainsKey(Machine.ControlId))
+        {
+            UpdateHereIcon();
+        }
         if (State.Vibration != null && Field.Vibration != null)
         {
             State.Vibration.Advance(Field.Vibration);
@@ -497,6 +503,10 @@ public sealed partial class Ff9Session : IEventHost
         snapshot.Field.Shop?.Validate(resources.Party, snapshot.Progress);
         snapshot.Field.Menu?.Validate(resources.Party, snapshot.Progress);
         Ff9Session session = new(resources, snapshot.Progress, snapshot.Field, snapshot.Machine.Globals, retainEffectGraphics);
+        if (session.State.ChocoboHuntHud == null)
+        {
+            session.UpdateChocoboHuntHud();
+        }
         session.State.Vibration?.Validate(session.Field.Vibration);
         session.Machine.Restore(snapshot.Machine);
         foreach (FieldActor actor in session.State.Actors.Values)
@@ -505,8 +515,8 @@ public sealed partial class Ff9Session : IEventHost
         }
         if (snapshot.Battle is { } battle)
         {
-            session.RandomEncounter = battle.RandomEncounter;
             session.Battle = Ff9Battle.Restore(resources, session.Progress, session.Machine.Globals, battle, retainEffectGraphics);
+            session.Battle.Configuration = session.Configuration;
         }
         if (session.State.Ending is { } ending)
         {

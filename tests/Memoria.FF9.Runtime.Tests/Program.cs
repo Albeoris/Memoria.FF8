@@ -43,6 +43,7 @@ if (args is ["--menus"])
     string directory = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR") ?? throw new InvalidOperationException("Select FFIX resources for the menu checks.");
     using Memoria.FF9.Resources.Ff9Resources resources = new(directory);
     SessionTests.TestNamePrompts(resources);
+    SessionTests.TestHereIcon(resources);
     SessionTests.TestScriptMenus(resources);
     ShopTests.Run(directory);
     PartyTests.Run(directory);

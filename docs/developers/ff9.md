@@ -26,6 +26,12 @@ Music and effects have separate mute switches for IX. Turning a muted channel ba
 
 Cursor memory, battle speed, vibration and input bindings use the shared host settings. Loading a slot keeps the current settings.
 
+**ATB** in Wait mode suspends the battle clock while you select an ability, an item or a target. Actions already in progress can finish. **Battle Camera** controls optional camera angles. **Skip Battle Camera** shortens the opening of random encounters. **HERE Icon** controls the automatic field marker. You can still press **Select** to locate the character. **Window Color** switches between the gray and blue window sets immediately.
+
+Use **Confirm** to open the controls or combat tutorial and advance through it. The controls tutorial displays your current bindings. Returning to the title screen and quitting the game both ask for confirmation. Choose **No** or press **Cancel** to keep playing.
+
+Press Up on the first row or Down on the last row to select the boosters. Move Left or Right to choose one and confirm the warning to apply it. Master Abilities teaches abilities from available equipment. Select it again to stop automatic learning. Learned abilities remain. Max Level raises the party to level 99 with 99 magic stones. Max Gil sets the balance to 9,999,999. These changes become part of your game progress when you save.
+
 ### Tetra Master
 
 Use the direction buttons to move across the board. When a card can attack several opponents, move to a highlighted target and press **Confirm**. On a mouse, select a card in the collection and click its preview to add a copy. Drag a card from the hand to an empty cell. Click a prize to select it and click it again to take it. Right-click to cancel a selection.

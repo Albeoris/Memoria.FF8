@@ -10,7 +10,8 @@ public enum MessagePartKind
     Tab,
     Feed,
     Vertical,
-    Choice
+    Choice,
+    ButtonSprite
 }
 
 /// <summary>Inline text, graphic or layout instruction in message order. Distances use the field's logical pixels.</summary>

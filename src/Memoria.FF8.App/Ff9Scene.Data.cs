@@ -23,7 +23,13 @@ internal sealed partial class Ff9Scene
 
     private static string ButtonLabel(KeyboardInput keyboard, string code)
     {
-        ControlAction? action = code switch
+        ControlAction? action = ButtonAction(code);
+        return action.HasValue ? keyboard.BindingHint(action.Value) : code;
+    }
+
+    private static ControlAction? ButtonAction(string code)
+    {
+        return code switch
         {
             "SELECT" => ControlAction.Select,
             "START" => ControlAction.Pause,
@@ -41,7 +47,6 @@ internal sealed partial class Ff9Scene
             "R2" => ControlAction.CameraRight,
             _ => null
         };
-        return action.HasValue ? keyboard.BindingHint(action.Value) : code;
     }
 
 }

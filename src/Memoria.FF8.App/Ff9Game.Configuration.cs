@@ -6,6 +6,35 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Game
 {
+    private void ReturnToTitle(Ff9Session previous)
+    {
+        if (fieldAudio != null)
+        {
+            previous.Sound -= fieldAudio.Dispatch;
+            fieldAudio.Dispose();
+            fieldAudio = null;
+        }
+        scene.Dispose();
+        appearance?.Dispose();
+        appearance = null;
+        guests = null;
+        session = null;
+        start.ReturnToTitle();
+        scene = CreateScene(start.Resources);
+        titleSeconds = 0;
+        paused = false;
+        feedback?.Stop();
+        keyboard.SuppressHeldUiInput();
+        controls.Clear();
+        simulation.Reset();
+        ResetElapsedTime();
+        if (options.AudioEnabled)
+        {
+            fieldAudio = CreateAudio();
+            start.PlayTitleMusic(fieldAudio);
+        }
+    }
+
     private void AttachConfiguration(Ff9Session session)
     {
         session.Configuration.Settings = Ff9Configuration.Read(preferences, keyboard.Profile);
@@ -25,6 +54,7 @@ internal sealed partial class Ff9Game
         {
             (UiPreferences updated, ControlsProfile profile) = Ff9Configuration.Save(paths, preferences, keyboard.Profile, next);
             preferences = updated;
+            scene.ApplyPreferences(preferences);
             if (!ReferenceEquals(profile, keyboard.Profile))
             {
                 keyboard.Profile = profile;
@@ -53,7 +83,14 @@ internal static class Ff9Configuration
 {
     internal static PartySettings Read(UiPreferences preferences, ControlsProfile profile)
     {
-        return new PartySettings(!preferences.Ff9MuteMusic && preferences.MusicVolume > 0, !preferences.Ff9MuteEffects && preferences.SoundVolume > 0, preferences.CursorMemory, preferences.Ff9RunByDefault, preferences.BattleSpeedPercent, profile.Controller.VibrationEnabled, Math.Clamp(preferences.Ff9FieldMessageSpeed, 0, DialogPage.MaximumMessageSpeed));
+        return new PartySettings(!preferences.Ff9MuteMusic && preferences.MusicVolume > 0, !preferences.Ff9MuteEffects && preferences.SoundVolume > 0, preferences.CursorMemory, preferences.Ff9RunByDefault, preferences.BattleSpeedPercent, profile.Controller.VibrationEnabled, Math.Clamp(preferences.Ff9FieldMessageSpeed, 0, DialogPage.MaximumMessageSpeed))
+        {
+            ActiveTime = preferences.Ff9ActiveTime,
+            FixedCamera = preferences.Ff9FixedCamera,
+            SkipBattleCamera = preferences.Ff9SkipBattleCamera,
+            HideHereIcon = preferences.Ff9HideHereIcon,
+            BlueWindows = preferences.Ff9BlueWindows
+        };
     }
 
     internal static void ApplyAudio(UiPreferences preferences, PcmAudioOutput audio, Ff9FieldAudio? field = null)
@@ -88,6 +125,11 @@ internal static class Ff9Configuration
             SoundVolume = next.Effects && preferences.SoundVolume == 0 ? 100 : preferences.SoundVolume,
             CursorMemory = next.CursorMemory,
             Ff9RunByDefault = next.Run,
+            Ff9ActiveTime = next.ActiveTime,
+            Ff9FixedCamera = next.FixedCamera,
+            Ff9SkipBattleCamera = next.SkipBattleCamera,
+            Ff9HideHereIcon = next.HideHereIcon,
+            Ff9BlueWindows = next.BlueWindows,
             Ff9FieldMessageSpeed = next.FieldMessageSpeed,
             BattleSpeedPercent = next.BattleSpeedPercent
         };

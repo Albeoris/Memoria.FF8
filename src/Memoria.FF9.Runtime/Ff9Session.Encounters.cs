@@ -53,7 +53,7 @@ public sealed class FieldEncounterState
 
 public sealed partial class Ff9Session
 {
-    public bool RandomEncounter { get; private set; }
+    public bool RandomEncounter => Battle?.RandomEncounter == true;
 
     private void CheckFieldEncounter(float distance)
     {
@@ -75,10 +75,9 @@ public sealed partial class Ff9Session
         }
     }
 
-    private void StartFieldBattle(int encounter, int options, bool random = false, int pattern = -1)
+    internal void StartFieldBattle(int encounter, int options, bool random = false, int pattern = -1)
     {
         State.Encounters.Danger = 0;
-        RandomEncounter = random;
         if (World != null)
         {
             Progress.RainStrength = WorldRainStrength >> 4;
@@ -86,6 +85,11 @@ public sealed partial class Ff9Session
         Progress.BattleOptions = options;
         Progress.BattleFlags = encounter & 0x8000;
         Progress.LastBattle = encounter & 0x7fff;
-        Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals, pattern: pattern, retainEffectGraphics: retainEffectGraphics, guests: BattleGuests);
+        Progress.LearnEquipmentAbilities(resources.Party, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(Machine.Globals));
+        Battle = new Ff9Battle(resources.LoadBattle(Progress.LastBattle), Progress, resources.Party, Machine.Globals, pattern: pattern, retainEffectGraphics: retainEffectGraphics, guests: BattleGuests)
+        {
+            Configuration = Configuration,
+            RandomEncounter = random
+        };
     }
 }

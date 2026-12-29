@@ -110,7 +110,12 @@ internal sealed partial class Ff9Scene
                 DialogueRun run = placed.Run;
                 string visible = remaining == int.MaxValue ? run.Text : ButtonPrompt.VisibleText(run, ref remaining);
                 Vector2 origin = start + new Vector2(placed.X, 0);
-                if (run.IsButton)
+                if (run.ButtonSprite is { } sprite)
+                {
+                    int side = Math.Max(1, (int)MathF.Round(lineHeight));
+                    IconSheet().DrawPadded(batch, sprite, new Rectangle((int)origin.X, (int)origin.Y, side, side));
+                }
+                else if (run.IsButton)
                 {
                     ButtonPrompt.Draw(batch, UiPixel, text, run.Text, size, origin, lineHeight, 1, text.FontFamily, content);
                 }

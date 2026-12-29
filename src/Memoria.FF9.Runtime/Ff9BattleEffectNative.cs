@@ -419,6 +419,8 @@ internal sealed partial class Ff9BattleEffectNative
                 case 110:
                     cameraTransition = true;
                     return 0;
+                case 111:
+                    return battle.Configuration.Settings.FixedCamera ? 1 : 0;
                 case 112:
                     // The battle clock owns script state. Rendering must never mutate the event VM.
                     SignalFrames.Add(frames.Count);

@@ -13,6 +13,19 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff9ConfigurationTests
 {
     [Fact]
+    public void ConfigurationKeepsAllPcRowsInDisplayOrder()
+    {
+        PartySetting[] expected =
+        [
+            PartySetting.Sound, PartySetting.SoundEffect, PartySetting.Controller, PartySetting.Cursor,
+            PartySetting.Atb, PartySetting.BattleCamera, PartySetting.SkipBattleCamera, PartySetting.Movement,
+            PartySetting.FieldMessage, PartySetting.BattleSpeed, PartySetting.HereIcon, PartySetting.WindowColor,
+            PartySetting.Vibration, PartySetting.ControlTutorial, PartySetting.CombatTutorial, PartySetting.Title, PartySetting.QuitGame
+        ];
+        Assert.Equal(expected, PartyMenu.ConfigurationRows.ToArray());
+    }
+
+    [Fact]
     public void MovieVolumeCommandsAndLiveEffectMuteKeepTheirOwnLevels()
     {
         using PcmAudioOutput output = new(new PcmMixer());
@@ -39,7 +52,7 @@ public sealed class Ff9ConfigurationTests
             ControlsProfile profile = ControlsProfile.CreateDefault().WithControllerSettings(0.25f, 0.3f, 0.75f, ControllerPresentation.Xbox, vibrationIntensityPercent: 70);
             PartySettings initial = Ff9Configuration.Read(preferences, profile);
             using PcmAudioOutput output = new(new PcmMixer());
-            PartySettings muted = initial with { Music = false, Effects = false, Run = true, CursorMemory = true, BattleSpeedPercent = 300, FieldMessageSpeed = 6 };
+            PartySettings muted = initial with { Music = false, Effects = false, Run = true, CursorMemory = true, BattleSpeedPercent = 300, FieldMessageSpeed = 6, BlueWindows = true, HideHereIcon = true, ActiveTime = true, FixedCamera = true, SkipBattleCamera = true };
             Ff9Configuration.Save(paths, preferences, profile, muted);
             preferences = UiPreferences.Load(paths.UiPreferencesPath);
             Assert.Equal(muted, Ff9Configuration.Read(preferences, profile));
@@ -181,6 +194,15 @@ public sealed class Ff9ConfigurationTests
         Assert.True(session.Configuration.Settings.CursorMemory);
         Press(0x40);
         Press(0x20);
+        Assert.True(session.Configuration.Settings.ActiveTime);
+        Press(0x40);
+        Press(0x20);
+        Assert.True(session.Configuration.Settings.FixedCamera);
+        Press(0x40);
+        Press(0x20);
+        Assert.True(session.Configuration.Settings.SkipBattleCamera);
+        Press(0x40);
+        Press(0x20);
         Assert.True(session.Configuration.IsRunning(0));
         Assert.False(session.Configuration.IsRunning(Ff9Session.CancelButton));
         Press(0x40);
@@ -192,6 +214,12 @@ public sealed class Ff9ConfigurationTests
         Press(0x80);
         Press(0x80);
         Assert.Equal(50, session.Configuration.Settings.BattleSpeedPercent);
+        Press(0x40);
+        Press(0x20);
+        Assert.True(session.Configuration.Settings.HideHereIcon);
+        Press(0x40);
+        Press(0x20);
+        Assert.True(session.Configuration.Settings.BlueWindows);
         Press(0x40);
         Press(0x20);
         Assert.False(session.Configuration.Settings.Vibration);
@@ -236,10 +264,28 @@ public sealed class Ff9ConfigurationTests
         Assert.False(entering.AsSpan().SequenceEqual(config));
         foreach (PartySetting setting in PartyMenu.ConfigurationRows)
         {
-            Assert.Equal(setting, PartyMenu.ConfigurationRows[session.State.Menu!.Cursor]);
-            Press(0x20);
-            Assert.False(config.AsSpan().SequenceEqual(Render(0.01)));
+            Assert.Equal(setting, session.State.Menu!.Setting);
+            if (setting is PartySetting.Title or PartySetting.QuitGame)
+            {
+                Press(Ff9Session.ConfirmButton);
+                Assert.False(config.AsSpan().SequenceEqual(Render(0.01)));
+                Press(Ff9Session.CancelButton);
+            }
+            else if (setting is not (PartySetting.ControlTutorial or PartySetting.CombatTutorial))
+            {
+                Press(0x20);
+                Assert.False(config.AsSpan().SequenceEqual(Render(0.01)));
+            }
             Press(0x40);
+            config = Render(0.01);
+        }
+        foreach (PartyBooster booster in Enum.GetValues<PartyBooster>())
+        {
+            Assert.Equal(booster, session.State.Menu!.Booster);
+            Press(Ff9Session.ConfirmButton);
+            Assert.False(config.AsSpan().SequenceEqual(Render(0.01)));
+            Press(Ff9Session.CancelButton);
+            Press(0x20);
             config = Render(0.01);
         }
         Press(Ff9Session.CancelButton);
@@ -262,6 +308,124 @@ public sealed class Ff9ConfigurationTests
             device.Device.SetRenderTarget(target);
             scene.Draw(session, keyboard, target.Bounds, false, false, TimeSpan.FromSeconds(seconds));
             return GpuTestDevice.Read(target);
+        }
+    }
+
+    [Theory]
+    [InlineData(PartySetting.Title, PartyExit.Title)]
+    [InlineData(PartySetting.QuitGame, PartyExit.Quit)]
+    public void ExitRequiresExplicitConfirmationAndFiresOnlyOnce(PartySetting setting, PartyExit expected)
+    {
+        using Ff9Resources resources = Installed("US");
+        Ff9Session session = CreateSession(resources);
+        session.State.Menu = new PartyMenu { Page = PartyPage.Config, Action = PartyAction.Config, Cursor = (int)setting };
+        Press(Ff9Session.ConfirmButton);
+        Assert.True(session.State.Menu.Confirming);
+        Assert.False(session.State.Menu.AcceptWarning);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Null(session.Configuration.TakeExit());
+        Press(Ff9Session.ConfirmButton);
+        Press(0x10);
+        Press(Ff9Session.CancelButton);
+        Assert.Null(session.Configuration.TakeExit());
+        Press(Ff9Session.ConfirmButton);
+        session = Ff9Session.Restore(resources, session.Capture());
+        Assert.True(session.State.Menu!.Confirming);
+        Press(0x10);
+        Assert.Null(session.Configuration.TakeExit());
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(expected, session.Configuration.TakeExit());
+        Assert.Null(session.Configuration.TakeExit());
+        if (expected == PartyExit.Title)
+        {
+            using Ff9GameStart start = new(resources.RootDirectory, "US", Path.GetRandomFileName());
+            start.UpdateTitle(new Memoria.FF8.Runtime.InputFrame { MenuVertical = 1 });
+            Assert.True(start.ContinueSelected);
+            start.ShowNotice("Test");
+            start.ReturnToTitle();
+            Assert.False(start.ContinueSelected);
+            Assert.Null(start.Notice);
+            Ff9Session fresh = Assert.IsType<Ff9Session>(start.UpdateTitle(new Memoria.FF8.Runtime.InputFrame { Confirm = true }));
+            Assert.Null(fresh.State.Menu);
+        }
+
+        void Press(int button)
+        {
+            session.Tick(new FieldInput(button));
+            session.Tick();
+        }
+    }
+
+    [Fact]
+    public void BoostersRequireConsentPreservePartyChangesAndLearnNewGear()
+    {
+        using Ff9Resources resources = Installed("US");
+        Ff9Session session = CreateSession(resources);
+        Press(0x10);
+        Press(Ff9Session.ConfirmButton);
+        Press(0x10);
+        Assert.Equal(PartyBooster.MasterAbilities, session.State.Menu!.Booster);
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.CancelButton);
+        Assert.False(session.Progress.MasterAbilities);
+        Activate();
+        Assert.True(session.Progress.MasterAbilities);
+        PartyMember hero = session.Progress.Party.Members[0];
+        Assert.Contains(hero.AbilityPoints, ap => ap > 0);
+        var missing = (from item in Enumerable.Range(0, resources.Party.Items.Length)
+                       where (resources.Party.Items[item].Type & 0xf8) != 0
+                       from ability in resources.Party.Items[item].Abilities
+                       where ability > 0 && hero.Learning(resources.Party, ability) is { Required: > 0, Mastered: false }
+                       select (item, ability)).First();
+        Press(Ff9Session.CancelButton);
+        session.Tick(new FieldInput(Ff9Session.CancelButton));
+        Assert.Null(session.State.Menu);
+        session.Progress.AddItem(missing.item, 1);
+        Press(Ff9Session.MenuButton);
+        Assert.True(hero.Learning(resources.Party, missing.ability)!.Value.Mastered);
+        Press(0x10);
+        Press(Ff9Session.ConfirmButton);
+        Press(0x10);
+        session = Ff9Session.Restore(resources, session.Capture());
+        Assert.True(session.Progress.MasterAbilities);
+        Press(Ff9Session.ConfirmButton);
+        Assert.False(session.Progress.MasterAbilities);
+        Assert.True(session.Progress.Party.Members[0].Learning(resources.Party, missing.ability)!.Value.Mastered);
+        Press(0x20);
+        Assert.Equal(PartyBooster.MaxLevel, session.State.Menu!.Booster);
+        var before = session.Progress.Party.Members.Select(m => (m.Hp, m.Mp, m.EquippedSupport)).ToArray();
+        Activate();
+        session = Ff9Session.Restore(resources, session.Capture());
+        Assert.All(session.Progress.Party.Members, m =>
+        {
+            Assert.Equal(99, m.Level);
+            Assert.Equal(resources.Party.Experience[98], m.Experience);
+            Assert.Equal(99, m.MaxCapacity);
+            Assert.Equal(before[m.Slot], (m.Hp, m.Mp, m.EquippedSupport));
+        });
+        Press(0x20);
+        Assert.Equal(PartyBooster.MaxGil, session.State.Menu!.Booster);
+        int gil = session.Progress.Gil;
+        Press(Ff9Session.ConfirmButton);
+        Press(Ff9Session.ConfirmButton);
+        Assert.Equal(gil, session.Progress.Gil);
+        Activate();
+        Assert.Equal(9999999, Ff9Session.Restore(resources, session.Capture()).Progress.Gil);
+
+        void Activate()
+        {
+            Press(Ff9Session.ConfirmButton);
+            Assert.True(session.State.Menu!.Confirming);
+            Assert.False(session.State.Menu.AcceptWarning);
+            Press(0x10);
+            Press(Ff9Session.ConfirmButton);
+            Assert.False(session.State.Menu.Confirming);
+        }
+
+        void Press(int button)
+        {
+            session.Tick(new FieldInput(button));
+            session.Tick();
         }
     }
 

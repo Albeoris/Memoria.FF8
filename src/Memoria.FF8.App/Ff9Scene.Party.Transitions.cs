@@ -28,6 +28,7 @@ internal sealed partial class Ff9Scene
 
     private void UpdatePartyTransition(PartyMenu? menu, TimeSpan elapsed)
     {
+        UpdateCombatTutorial(menu, elapsed);
         if (menu == null)
         {
             displayedMenu = null;

@@ -207,7 +207,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
             PartyPage.Card => Action == PartyAction.Card && ValidateCard(progress),
             PartyPage.Order => Action == PartyAction.Row && (uint)Target < progress.Party.Slots.Length,
             PartyPage.KeyItems or PartyPage.KeyItemDetails => Action == PartyAction.Item && Cursor < progress.ImportantItems.Count,
-            PartyPage.Config => Action == PartyAction.Config && Cursor < ConfigurationRows.Length && Subcommand < 2,
+            PartyPage.Config => ValidConfiguration(),
             PartyPage.Character => Action is not (PartyAction.Item or PartyAction.Card or PartyAction.Config),
             _ => true
         };
@@ -221,7 +221,7 @@ public sealed partial class PartyMenu : System.Text.Json.Serialization.IJsonOnDe
     {
         if (Page == PartyPage.Config)
         {
-            HandleConfiguration(input, configuration, sound);
+            HandleConfiguration(input, configuration, resources.Party, progress, scenario, sound);
             return true;
         }
         if (Page == PartyPage.Card)

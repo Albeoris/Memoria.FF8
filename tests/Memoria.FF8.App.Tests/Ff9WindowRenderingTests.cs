@@ -181,6 +181,39 @@ public sealed class Ff9WindowRenderingTests
         }
     }
 
+    [Fact]
+    public void WindowColorSwapsBothAtlasesInTheOpenScene()
+    {
+        using Ff9Resources resources = Installed("US");
+        Ff9Session session = Ff9Session.NewGame(resources);
+        session.Progress.Party.Slots = [0, -1, -1, -1];
+        session.Machine.BindParty(session.Progress.Party.Slots);
+        session.State.Menu = new PartyMenu { Page = PartyPage.Config };
+        UiPreferences gray = new();
+        UiPreferences blue = gray with { Ff9BlueWindows = true };
+        using Frame frame = new(resources, blue);
+        VerifyColors();
+        session.State.Menu.Page = PartyPage.Main;
+        VerifyColors();
+        session.State.Menu = null;
+        session.State.Shop = new ShopMenu();
+        VerifyColors();
+        session.State.Shop = null;
+        session.State.SavePrompt = true;
+        session.Progress.TimerVisible = true;
+        VerifyColors();
+
+        void VerifyColors()
+        {
+            Color[] original = frame.Draw(session);
+            frame.ApplyPreferences(gray);
+            Color[] changed = frame.Draw(session);
+            Assert.True(original.Sum(pixel => pixel.B - pixel.R) > changed.Sum(pixel => pixel.B - pixel.R));
+            frame.ApplyPreferences(blue);
+            Assert.True(original.AsSpan().SequenceEqual(frame.Draw(session)));
+        }
+    }
+
     [Theory]
     [InlineData("US")]
     [InlineData("ES")]
@@ -371,10 +404,15 @@ public sealed class Ff9WindowRenderingTests
         private readonly RenderTarget2D target;
         private readonly Ff9Scene scene;
 
-        public Frame(Ff9Resources resources)
+        public Frame(Ff9Resources resources, UiPreferences? preferences = null)
         {
             target = device.CreateTarget(960, 672);
-            scene = new Ff9Scene(device.Device, output, resources, "", new UiPreferences(), false);
+            scene = new Ff9Scene(device.Device, output, resources, "", preferences ?? new UiPreferences(), false);
+        }
+
+        public void ApplyPreferences(UiPreferences preferences)
+        {
+            scene.ApplyPreferences(preferences);
         }
 
         public Color[] Draw(Ff9Session session, bool paused = false)

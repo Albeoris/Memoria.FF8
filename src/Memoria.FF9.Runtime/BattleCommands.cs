@@ -106,7 +106,7 @@ public sealed partial class Ff9Battle
             {
                 // A mobile actor raising a weapon owns the next position.
                 // Other orders cannot pass it as they can a stopped actor.
-                preparing = WaitingForStance(command);
+                preparing = WaitingForInput && command.RequiresActiveTime || WaitingForStance(command);
                 if (!preparing)
                 {
                     selected = command;
@@ -151,7 +151,7 @@ public sealed partial class Ff9Battle
         if (step.Operation is BattleVisualOperation.Camera or BattleVisualOperation.ForcedCamera)
         {
             bool required = step.Operation == BattleVisualOperation.ForcedCamera || Resources.Scene.Attacks[timing.Ability].DefaultCamera;
-            if (required || SelectEnemyCamera(timing))
+            if (SelectEnemyCamera(timing, required))
             {
                 SetActionCamera(step.Value, timing);
             }

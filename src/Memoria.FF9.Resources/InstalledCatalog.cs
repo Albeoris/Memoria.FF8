@@ -20,6 +20,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
     public IReadOnlyList<int> PartyStatusIcons { get; private init; } = [];
     public IReadOnlyDictionary<int, string> Icons { get; private init; } = new Dictionary<int, string>();
     public IReadOnlyDictionary<int, string> TutorialIcons { get; private init; } = new Dictionary<int, string>();
+    public IReadOnlyDictionary<string, string> JoystickIcons { get; private init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, string> LocalizedIcons { get; private init; } = new Dictionary<string, string>();
 
     public static InstalledCatalog Read(Stream stream, string language = "US")
@@ -54,6 +55,7 @@ public sealed record InstalledCatalog(IReadOnlyDictionary<int, string> Events, I
             PartyStatusIcons = statusIcons,
             Icons = icons,
             TutorialIcons = interfaceData.Strings("TutorialIconSpriteName"),
+            JoystickIcons = interfaceData.Names("buttonSpriteNameJoystick"),
             LocalizedIcons = interfaceData.Names("iconLocalizeList"),
             ExpressionGuard = party.ReadFieldExpressionGuard(),
             FullSteps = party.ReadFullSteps(),

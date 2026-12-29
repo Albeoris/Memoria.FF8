@@ -134,12 +134,14 @@ public sealed partial class Ff9Session
                 }
                 break;
             case 0x2d:
+                State.UserControl = false;
+                SetHereIcon(0);
+                State.HereIconAnimations = 0;
+                State.HereIconMessages = 0;
+                break;
             case 0x2e:
-                State.UserControl = opcode == 0x2e;
-                if (!State.UserControl)
-                {
-                    State.HereIcon = 0;
-                }
+                State.UserControl = true;
+                SetHereIcon(1);
                 break;
             case 0x2f:
                 owner.Model = args.UInt16();
@@ -424,7 +426,7 @@ public sealed partial class Ff9Session
             {
                 FieldActor target = opcode == 0xbd ? Actor(args.ObjectId()) : owner;
                 int clip = args.UInt16();
-                target.Animation.Start(clip, AnimationLength(clip));
+                StartScriptAnimation(target, clip);
                 break;
             }
             case 0x41:
@@ -627,7 +629,7 @@ public sealed partial class Ff9Session
                 int index = args.Byte();
                 if (menu == 0)
                 {
-                    State.Menu = Configuration.OpenMenu();
+                    State.Menu = OpenPartyMenu();
                     return EventResult.Stop;
                 }
                 if (menu == 4 && index == 0)
@@ -730,7 +732,7 @@ public sealed partial class Ff9Session
                 owner.Animation.Mode = opcode == 0x9c ? 1 : 0;
                 owner.Animation.First = opcode == 0x9c ? 0 : (byte)(owner.JumpEnd + 1);
                 owner.Animation.Last = opcode == 0x9c ? (byte)(owner.JumpStart - 1) : 255;
-                owner.Animation.Start(owner.Jump, AnimationLength(owner.Jump));
+                StartScriptAnimation(owner, owner.Jump);
                 if (opcode == 0x9d)
                 {
                     owner.ShadowDisabled = false;
@@ -750,7 +752,7 @@ public sealed partial class Ff9Session
                 owner.Animation.JumpPending = true;
                 owner.Animation.First = owner.JumpStart;
                 owner.Animation.Last = owner.JumpEnd;
-                owner.Animation.Start(owner.Jump, AnimationLength(owner.Jump));
+                StartScriptAnimation(owner, owner.Jump);
                 owner.Animation.Speed = (byte)((owner.JumpEnd - owner.JumpStart) * 16 / owner.JumpDuration);
                 break;
             case 0xdc:

@@ -7,8 +7,16 @@ public sealed partial class Ff9Battle
 
     internal ReadOnlyMemory<float> ActionCamera => cameraSamples.Count == 0 ? default : cameraSamples[cameraIndex].Matrix;
 
-    private bool SelectEnemyCamera(BattleCommandTiming timing)
+    internal bool SelectEnemyCamera(BattleCommandTiming timing, bool required)
     {
+        if (required)
+        {
+            return true;
+        }
+        if (Configuration.Settings.FixedCamera)
+        {
+            return false;
+        }
         int mask = timing.TargetMask | (1 << timing.Slot);
         if (Units.Any(unit => (unit.Mask & mask) != 0 && unit.Has(BattleCondition.Mini | BattleCondition.Vanish)))
         {

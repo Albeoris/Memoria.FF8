@@ -16,25 +16,49 @@ public sealed partial class Ff9Session
 
     public bool ActiveTimeEventVisible => State.ActiveTimeEventIcon > 0 && (State.UserControl || (State.ActiveTimeEventIcon & 4) != 0);
 
-    private void SetHereIcon(int mode)
+    private void UpdateChocoboHuntHud()
     {
-        if (mode == 0)
+        // NG-204. The treasure hunt HUD changes after the field scripts have run.
+        if (State.Map is 2950 or 2951 or 2952)
         {
-            State.HereIcon = 0;
-        }
-        else if (State.UserControl || mode > 2)
-        {
-            State.HereIcon = HereDuration;
+            if (Progress.TimerRunning && Progress.TimerTicks > 0)
+            {
+                State.ChocoboHuntHud = true;
+            }
+            else if (Progress.TimerVisible)
+            {
+                State.ChocoboHuntHud = false;
+            }
         }
     }
 
-    private void UpdatePromptTimers()
+    private void SetHereIcon(int mode)
     {
-        // A script polls its icon on each active tick. Code zero is a question mark.
-        State.Bubble = null;
+        if (mode <= 0 || State.ChocoboHuntHud == true)
+        {
+            State.HereIcon = 0;
+            return;
+        }
+        if (mode <= 2)
+        {
+            if (!State.UserControl || Configuration.Settings.HideHereIcon)
+            {
+                return;
+            }
+            if (mode == 1 && State.HereIconAnimations == 0 && State.HereIconMessages < 3)
+            {
+                return;
+            }
+        }
+        State.HereIcon = HereDuration;
+    }
+
+    private void UpdateHereIcon()
+    {
         if (State.UserControl && (input.Buttons & ~State.LastButtons & SelectButton) != 0)
         {
-            SetHereIcon(2);
+            // Select is an explicit request, independent of automatic field markers.
+            State.HereIcon = HereDuration;
         }
         if (State.HereIcon > 0)
         {
@@ -55,9 +79,14 @@ public sealed partial class Ff9Session
                 _ => InteractionPrompt.Exclamation
             };
         }
-        if (!State.UserControl || DialogBlocksInput || !State.Actors.TryGetValue(Machine.ControlId, out FieldActor? player))
+        if (DialogBlocksInput || !State.Actors.TryGetValue(Machine.ControlId, out FieldActor? player))
         {
             return null;
+        }
+        InteractionPrompt? marker = World == null && State.HereIcon is > 0 and < HereDuration - 2 ? InteractionPrompt.Here : null;
+        if (!State.UserControl)
+        {
+            return marker;
         }
         if (World != null)
         {
@@ -74,6 +103,6 @@ public sealed partial class Ff9Session
         {
             return InteractionPrompt.Cards;
         }
-        return State.HereIcon is > 0 and < HereDuration - 2 ? InteractionPrompt.Here : null;
+        return marker;
     }
 }

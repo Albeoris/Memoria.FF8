@@ -200,6 +200,12 @@ internal static class MinigameTests
             game = Ff9Session.Restore(resources, game.Capture(), false);
             game.Tick();
             Require(game.Progress.TimerTicks == 61 * Ff9Session.FieldTicksPerSecond - 1, "the countdown survives restore and resumes once");
+            MovementTests.Commands(game, [0xef, 0, 3, 4]).Tick();
+            Require(game.State.HereIcon == 0, "the treasure hunt HUD suppresses even a forced scripted marker");
+            game.Progress.TimerRunning = false;
+            game.Tick();
+            MovementTests.Commands(game, [0xef, 0, 3, 4]).Tick();
+            Require(game.State.HereIcon == 60, "the marker is available again when the treasure timer stops");
         }
 
         Ff9Session forest = Enter(resources, 2950);
