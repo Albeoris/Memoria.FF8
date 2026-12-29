@@ -34,7 +34,15 @@ internal sealed partial class LauncherWindow
             Orientation = Orientation.Horizontal;
             Spacing = 12;
             Selector.Content = new StackPanel { Spacing = 2, Children = { Title, Update } };
-            Selector.Click += async (_, _) => await open();
+            Task dialog = Task.CompletedTask;
+            Selector.Click += async (_, _) =>
+            {
+                if (dialog.IsCompleted)
+                {
+                    dialog = open();
+                    await dialog;
+                }
+            };
             ToolTip.SetTip(Selector, Ui.Get("Mods.LanguageHelp"));
             TextBlock label = new() { Text = Ui.Get("Mods.Language"), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
             AutomationProperties.SetLabeledBy(Selector, label);
@@ -49,6 +57,10 @@ internal sealed partial class LauncherWindow
         GameLanguageControl control = ff7 ? ff7GameLanguage : gameLanguage;
         GameLanguageProfile? profile = LauncherLanguageProfile;
         control.Selector.IsEnabled = !busy && profile is not null;
+        if (DeferLauncherModView())
+        {
+            return;
+        }
         string? tag = !ff7 && selectedLanguageChoice?.Profile == profile ? selectedLanguageChoice?.DisplayTag : profile?.ResourceLanguage;
         string? update = null;
         if ((ff7 || selectedLanguageChoice?.PackageId is not null) && profile is not null && launcherModTarget is { } target && target.Profile == profile
@@ -91,12 +103,16 @@ internal sealed partial class LauncherWindow
             return;
         }
         await InitializeLauncherModsAsync();
-        if (busy || SelectedModProfile != installation || LauncherLanguageProfile is not { } profile)
+        if (busy || updateLifetime.IsCancellationRequested || SelectedModProfile != installation || LauncherLanguageProfile is not { } profile)
         {
             return;
         }
         launcherMods?.RequestRefresh();
-        PollLauncherMods();
+        await PollLauncherModsAsync();
+        if (busy || SelectedModProfile != installation || updateLifetime.IsCancellationRequested)
+        {
+            return;
+        }
         Window dialog = new() { Title = Ui.Get("Mods.GameLanguage"), Width = 690, Height = 560, MinWidth = 410, MinHeight = 300, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         StackPanel branches = new() { Spacing = 8 };
         TextBlock notice = LauncherDescription("");
@@ -104,10 +120,11 @@ internal sealed partial class LauncherWindow
         Button close = LauncherModButton(Ui.Get("Mods.Close"));
         close.IsCancel = true;
         close.Click += (_, _) => dialog.Close();
-        refresh.Click += (_, _) =>
+        refresh.Click += async (_, _) =>
         {
+            await launcherModWork;
             launcherMods?.RequestRefresh();
-            PollLauncherMods();
+            await PollLauncherModsAsync();
             launcherModLibrary?.RefreshCatalog();
         };
         DockPanel layout = new() { Margin = new Thickness(20) };
@@ -125,7 +142,7 @@ internal sealed partial class LauncherWindow
         bool changed = false;
         void Render()
         {
-            if (interacting)
+            if (interacting || preparingLauncherMods)
             {
                 return;
             }
@@ -205,13 +222,18 @@ internal sealed partial class LauncherWindow
 
         async Task ReviewAndApplyAsync(GameLanguageOffer offer, bool update)
         {
-            if (interacting || !update && IsCurrentGameLanguage(offer))
+            if (interacting)
             {
                 return;
             }
             interacting = true;
             try
             {
+                await launcherModWork;
+                if (!dialog.IsVisible || SelectedModProfile != installation || !update && IsCurrentGameLanguage(offer))
+                {
+                    return;
+                }
                 if (!await LauncherDialogs.ConfirmAsync(dialog, Ui.Get("Mods.ReviewLanguageChange"), LanguageConfirmation(offer, profile, update)))
                 {
                     return;
@@ -360,6 +382,7 @@ internal sealed partial class LauncherWindow
             throw new InvalidOperationException(Ui.Get("Mods.ChangeLanguageInGame"));
         }
         string? packageId = await offer.AcquireAsync(installation.Directory, mods, library, update, cancellationToken, progress);
+        await launcherModWork;
         cancellationToken.ThrowIfCancellationRequested();
         showApplying();
         if (installation.Edition == ModLibraryProfile.Ff7Edition)

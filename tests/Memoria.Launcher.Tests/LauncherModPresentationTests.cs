@@ -24,6 +24,67 @@ namespace Memoria.Launcher.Tests;
 public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture)
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlowCatalogRefreshKeepsTheDispatcherFreeAndPublishesOnlyForTheCurrentGame(bool switchGame)
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Directory.CreateTempSubdirectory("launcher-refresh-").FullName;
+            string modsRoot = Path.Combine(root, "Mods");
+            LauncherWindow window = new();
+            using ManualResetEventSlim release = new(false);
+            try
+            {
+                int owner = Environment.CurrentManagedThreadId;
+                TaskCompletionSource<int> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot, prepare: _ =>
+                {
+                    started.SetResult(Environment.CurrentManagedThreadId);
+                    if (Environment.CurrentManagedThreadId != owner)
+                    {
+                        Assert.True(release.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+                    }
+                    return ModPreparationResult.Accepted;
+                });
+                int? committed = null;
+                using IDisposable subscription = mods.Subscribe(_ => committed = Environment.CurrentManagedThreadId);
+                ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/en/test");
+                await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true);
+                await library.StopAsync();
+                Set(window, "launcherMods", mods);
+                Set(window, "launcherModLibrary", library);
+                Task refresh = window.PollLauncherModsAsync();
+                try
+                {
+                    Assert.NotEqual(owner, await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                    Assert.Same(refresh, window.PollLauncherModsAsync());
+                    Get<TabControl>(window, "launcherModTabs").SelectedIndex = 1;
+                    if (switchGame)
+                    {
+                        Set(window, "officialModChecksStarted", true);
+                        Get<ComboBox>(window, "selectedGame").SelectedIndex = (int)LauncherGame.Ff7;
+                    }
+                    Assert.False(refresh.IsCompleted);
+                    Assert.Null(committed);
+                }
+                finally
+                {
+                    release.Set();
+                    await refresh;
+                }
+                Assert.Equal(switchGame ? null : owner, committed);
+                return true;
+            }
+            finally
+            {
+                window.Close();
+                Directory.Delete(root, true);
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
     [InlineData("1", "Reinstall")]
     [InlineData("2", "Update")]
     public async Task ManagedReplacementAndUninstallWorkWhileLauncherChildIsRunning(string releaseVersion, string action)
@@ -211,6 +272,11 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                     async Task SelectAsync(string tag, string action)
                     {
                         Click(ff7.Selector);
+                        Click(ff7.Selector);
+                        while (window.OwnedWindows.Count == 0)
+                        {
+                            await Task.Delay(20, deadline.Token);
+                        }
                         Window dialog = Assert.Single(window.OwnedWindows);
                         Assert.Equal(Ui.Get("Mods.GameLanguage"), dialog.Title);
                         Expander branch = Assert.Single(dialog.GetLogicalDescendants().OfType<Expander>(), item => Equals(item.Tag, tag));
@@ -316,31 +382,31 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 Assert.Contains("Русский", interfaceLanguage.Items.Select(item => item?.ToString()));
                 Assert.Equal("Interface language", AutomationProperties.GetName(interfaceLanguage));
 
-                void PublishCatalog(long revision, string version)
+                async Task PublishCatalogAsync(long revision, string version)
                 {
                     RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, id, "ILP", version) { Tags = ["language", "French"] };
                     ModLibrarySnapshot snapshot = new(revision, new([entry], null, false, false, null), [], "Classic/en/test", true) { LanguageEntries = [entry] };
                     typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
-                    typeof(LauncherWindow).GetMethod("PollLauncherMods", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                    await window.PollLauncherModsAsync();
                 }
 
-                PublishCatalog(1, "1.8");
+                await PublishCatalogAsync(1, "1.8");
                 Assert.Equal("French…", AutomationProperties.GetName(language));
                 Assert.False(update.IsVisible);
 
-                PublishCatalog(2, "1.9");
+                await PublishCatalogAsync(2, "1.9");
                 Assert.Equal("French… Update to 1.9", AutomationProperties.GetName(language));
                 Assert.True(update.IsVisible);
 
                 Set(window, "selectedLanguageChoice", new GameLanguageChoice("en", "original", null, profile, null));
-                PublishCatalog(3, "1.9");
+                await PublishCatalogAsync(3, "1.9");
                 Assert.Equal("English…", AutomationProperties.GetName(language));
                 Assert.False(update.IsVisible);
 
                 installations.SelectedItem = second;
                 Set(window, "resourceLanguageInstallationDirectory", second.Directory);
                 Set(window, "selectedLanguageChoice", offer.ToChoice(package.Id));
-                PublishCatalog(4, "1.9");
+                await PublishCatalogAsync(4, "1.9");
                 Assert.Equal("French…", AutomationProperties.GetName(language));
                 Assert.False(update.IsVisible);
             }

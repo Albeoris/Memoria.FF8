@@ -203,6 +203,7 @@ internal sealed partial class LauncherWindow
         ModPreviewDocument? previewDocument = null;
         try
         {
+            await launcherModWork.WaitAsync(lifetime.Token);
             ModPreviewDocument document = await library.OpenPreviewAsync(entry, installed, lifetime.Token);
             previewDocument = document;
             if (lifetime.IsCancellationRequested)
