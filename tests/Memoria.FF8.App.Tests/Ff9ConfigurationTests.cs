@@ -258,6 +258,10 @@ public sealed class Ff9ConfigurationTests
         Color[] opening = Render(0.04);
         Color[] main = Render(0.3);
         Assert.False(opening.AsSpan().SequenceEqual(main));
+        scene.FastForward = true;
+        Color[] acceleratedMain = Render(0);
+        Assert.False(main.AsSpan().SequenceEqual(acceleratedMain));
+        scene.FastForward = false;
         Press(Ff9Session.ConfirmButton);
         Color[] entering = Render(0.07);
         Color[] config = Render(0.3);
@@ -290,11 +294,11 @@ public sealed class Ff9ConfigurationTests
         }
         Press(Ff9Session.CancelButton);
         scene.FastForward = true;
-        Assert.False(main.AsSpan().SequenceEqual(Render(0.04)));
+        Assert.False(acceleratedMain.AsSpan().SequenceEqual(Render(0.04)));
         Color[] returned = Render(0.07);
         // The elapsed-time label advances during navigation. Compare the command and character panels above it.
         int upperHalf = target.Width * (target.Height / 2);
-        Assert.True(main.AsSpan(0, upperHalf).SequenceEqual(returned.AsSpan(0, upperHalf)));
+        Assert.True(acceleratedMain.AsSpan(0, upperHalf).SequenceEqual(returned.AsSpan(0, upperHalf)));
         Assert.True(returned.AsSpan().SequenceEqual(Render(0.2)));
 
         void Press(int button)
