@@ -336,7 +336,7 @@ public sealed partial class Ff7Session
             Ff7BattleOutcome.Defeat => Progress,
             _ => throw new InvalidOperationException("The battle has no terminal outcome.")
         };
-        return new PreparedBattleResult(this, battle, result);
+        return new PreparedBattleResult(this, battle, battle.PublishEnemyGroup(result));
     }
 
     public sealed class PreparedBattleResult

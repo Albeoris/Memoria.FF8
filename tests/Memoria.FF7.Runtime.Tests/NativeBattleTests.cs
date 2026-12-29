@@ -108,7 +108,7 @@ internal static class NativeBattleTests
             battle.Advance(turnBased: true);
             restored.Advance(turnBased: true);
         }
-        Check(Json(battle) == Json(restored) && battle.Capture().Queue.Slots.Any(entry => entry?.Command is { ActorSlot: >= 4, Callback: 1 }), "The next real callback must execute original enemy AI and retain its command and RNG after restore.");
+        Check(Json(battle) == Json(restored) && battle.Action?.Command is { ActorSlot: >= 4, Callback: 1 }, "The next real callback must dispatch the enemy attack with the same command and RNG after restore.");
 
         Ff7BattleSession classic = Create(waiting);
         classic.Advance();
@@ -394,6 +394,19 @@ internal static class NativeBattleTests
         BattlePackedClip idle = model.BodyClips[0];
         int packedSize = BinaryPrimitives.ReadUInt16LittleEndian(idle.PackedData.Span[2..]);
         ExpectInvalid(() => BattleClipDecoder.Decode(idle with { PackedData = idle.PackedData[..(5 + packedSize)] }));
+
+        BattleModelData pedestal = BattleModelData.Read(ReadMember("jcaa"), ReadMember("jcda"));
+        int[] pedestalCounts = [13, 19, 26, 2, 6, 11];
+        Check(pedestal.BodyClips.Count == pedestalCounts.Length, "The original pedestal clip directory changed.");
+        for (int index = 0; index < pedestalCounts.Length; index++)
+        {
+            BattlePackedClip clip = pedestal.BodyClips[index];
+            IReadOnlyList<BattleClipFrame> frames = BattleClipDecoder.Decode(clip);
+            BattleClipFrame last = frames[^1];
+            BattleRotationWords joint = new(0, (short)(index == 0 ? -1 : 0), 0);
+            Check(frames.Count == pedestalCounts[index] && last is { X: 0, Y: -2, Z: 190 } && last.Rotations.SequenceEqual([default, joint]), $"Pedestal clip {index} did not complete its native final delta.");
+            ExpectInvalid(() => BattleClipDecoder.Decode(clip with { PackedData = clip.PackedData[..^4] }));
+        }
     }
 
     private static string ClipHash(BattlePackedClip clip)

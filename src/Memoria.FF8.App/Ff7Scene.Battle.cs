@@ -94,6 +94,17 @@ internal sealed partial class Ff7Scene
             AdvanceBattleTime(gameTime, battle, escapeHeld: false);
             return;
         }
+        if (battle.PartyChangePending)
+        {
+            ReadPartyChange(battle, mouseClicked);
+            UpdateAudio();
+            return;
+        }
+        if (battle.PartyChangeAccepted && battle.ResultReady)
+        {
+            SettlePresentedBattle(session, battle);
+            return;
+        }
         if (TryAdvanceAutoPlayBattle(gameTime, battle))
         {
             return;
@@ -199,6 +210,25 @@ internal sealed partial class Ff7Scene
         }
     }
 
+    private int partyChangeRow;
+
+    private void ReadPartyChange(Ff7BattleSession battle, bool mouseClicked)
+    {
+        bool automatic = autoPlay is { Running: true, Paused: false };
+        int? clicked = mouseClicked ? battlePointerRows.FirstOrDefault(row => row.Owner == -1 && row.Bounds.Contains(pointerState.X, pointerState.Y)).Argument : null;
+        if (semanticInput.MenuVertical != 0)
+        {
+            partyChangeRow ^= 1;
+            PlayBattleCursorMoveSound();
+        }
+        if (automatic || semanticInput.Confirm || semanticInput.Cancel || clicked is not null)
+        {
+            battle.AnswerPartyChange(automatic || !semanticInput.Cancel && (clicked ?? partyChangeRow) == 1);
+            partyChangeRow = 0;
+            sharedInput.SuppressHeldUiInput();
+        }
+    }
+
     private void SynchronizeBattleCommandOwner(Ff7BattleSession battle)
     {
         int? readyPlayer = battle.ReadyPlayer;
@@ -288,7 +318,7 @@ internal sealed partial class Ff7Scene
         tickRemainder += sharedClock.Advance(TimeSpan.FromSeconds(Math.Min(gameTime.ElapsedGameTime.TotalSeconds, 0.25)), SceneKind.Field, battle: true).TotalSeconds;
         bool turnBased = CurrentBattleAtbMode == BattleAtbMode.TurnBased;
         const double tickDuration = 1d / Ff7BattleSession.LogicUpdatesPerSecond;
-        while (tickRemainder >= tickDuration && !battle.ResultReady)
+        while (tickRemainder >= tickDuration && !battle.ResultReady && !battle.PartyChangePending)
         {
             tickRemainder -= tickDuration;
             bool selectingTarget = selectedBattleCommand is not null || SelectingGuestScanTargets;

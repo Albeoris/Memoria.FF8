@@ -27,6 +27,12 @@ internal sealed partial class Ff7Scene
 
     private string FormatBattleUi(string id, string original, params object?[] arguments) => SystemTextCatalog.Format(BattleUi(id, original), original, arguments);
 
+    internal void DrawPartyChange(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale)
+    {
+        BattleChoiceRow[] choices = [new(BattleUi("party.stay", "Keep fighting")), new(BattleUi("party.change", "Switch parties"))];
+        DrawBattleChoices(canvas, theme, layout, textScale, BattleUi("party.prompt", "Switch parties?"), choices, partyChangeRow, onRow: (row, area) => battlePointerRows.Add((area, -1, null, row, null)));
+    }
+
     private void DrawBattle(SpriteBatch batch, Rectangle bounds, Rectangle sceneBounds, Ff7BattleSession battle)
     {
         IUiCanvas canvas = dialogueCanvas ?? throw new InvalidOperationException("FFVII battle requires the shared host presentation context.");
@@ -45,6 +51,16 @@ internal sealed partial class Ff7Scene
             return;
         }
         if (DrawEnemyScan(batch, canvas, theme, layout, textScale))
+        {
+            return;
+        }
+        if (battle.PartyChangePending)
+        {
+            DrawBattleParty(canvas, theme, layout, textScale, battle, preferences);
+            DrawPartyChange(canvas, theme, layout, textScale);
+            return;
+        }
+        if (battle.PartyChangeAccepted)
         {
             return;
         }

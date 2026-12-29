@@ -44,6 +44,7 @@ internal static class NativeMultiHitMagicTests
         CheckComet2(installation, twoEnemies);
         CheckGroupedFire(installation, twoEnemies);
         CheckMixedComet2(installation, mixedParty);
+        CheckMixedRemove(installation, mixedParty);
         CheckRemove(installation, oneEnemy, immune: true);
         CheckRemove(installation, oneEnemy, immune: false);
         Console.WriteLine("PASS installed FFVII Comet2 and Fire contact popups, MP debit, mixed targeting and Remove reward suppression");
@@ -127,13 +128,23 @@ internal static class NativeMultiHitMagicTests
             using Ff7Session host = Ff7Session.Restore(installation, entry with { Battle = entry.Battle! with { Random = Ff7BattleRng.BeginBattle(seed) } });
             Ff7BattleSession battle = host.Battle!;
             Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == 1);
-            Check(!battle.Submit(0, Ff7BattleCommand.Magic, Remove, 2), "Remove must exclude the unsupported guest target.");
             Ff7BattleHit hit = Cast(battle, Comet2, 1);
             Ff7BattleActorState after = battle.Actors.Single(actor => actor.Actor.Slot == 1);
             Check(hit.Target < 2 && after.Actor.MagicPoints == 0, "An allied Comet2 cast must keep contacts on the selected side and spend only resident MP.");
             damagedGuest |= after.Actor.HitPoints < guest.Actor.HitPoints;
         }
         Check(damagedGuest, "Ordinary native Comet2 messages and contacts must apply compatible damage to a bound guest when its side is selected.");
+    }
+
+    private static void CheckMixedRemove(Ff7Installation installation, Ff7SessionSave entry)
+    {
+        using Ff7Session host = Ff7Session.Restore(installation, entry);
+        Ff7BattleSession battle = host.Battle!;
+        Ff7BattleGuestVitalsBinding binding = battle.GuestVitals!;
+        Ff7BattleHit hit = Cast(battle, Remove, binding.HostSlot);
+        Ff7BattleActorState guest = battle.Actors.Single(actor => actor.Actor.Slot == binding.HostSlot);
+        Check(hit.Target == binding.HostSlot && hit.Damage.Damage == 0 && guest.Actor.MagicPoints == 0, "Remove must resolve its status contact on the guest without numeric damage or a guest MP charge.");
+        Check(guest.Actor.HitPoints == (hit.Damage.Missed ? binding.InitialHp : 0) && !guest.RemovedFromParty && battle.GuestVitals == binding, "Remove must respect the hit result and keep party ownership on the guest.");
     }
 
     private static void CheckRemove(Ff7Installation installation, Ff7SessionSave entry, bool immune)

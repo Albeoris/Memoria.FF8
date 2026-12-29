@@ -86,7 +86,7 @@ internal static class NativeBattleSaveWindowTests
         uninterrupted.Advance(waitForCommand: true);
         fork.Advance(waitForCommand: true);
         Ff7BattleSnapshot next = uninterrupted.Capture();
-        Check(next.Queue.Slots.Any(slot => slot?.Command is { ActorSlot: 4, CommandId: 0x20 }) && JsonSerializer.Serialize(next) == JsonSerializer.Serialize(fork.Capture()), "The installed enemy's native turn did not queue the same attack after independent private restoration.");
+        Check(next.Action?.Command is { ActorSlot: 4, CommandId: 0x20, Callback: 1 } && JsonSerializer.Serialize(next) == JsonSerializer.Serialize(fork.Capture()), "The installed enemy's native turn must start the same attack after independent private restoration.");
 
         fork.PublishNativeSaveWrites(variables);
         Check(variables.ReadByte(FieldBank.Persistent2Byte, 0x6C) == 0 && variables.ReadByte(FieldBank.Persistent2Byte, 0x6D) == 23 && variables.ReadByte(FieldBank.Persistent1Byte, 0xC4) == 35 && fork.Capture().AiSaveBankExtendedDirty is null, "Publishing a retained upper-bank write must preserve unrelated field bytes and consume the write once.");

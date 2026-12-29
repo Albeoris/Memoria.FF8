@@ -316,7 +316,7 @@ internal static class InstalledOpeningTests
         Equal(JsonSerializer.Serialize(continued), JsonSerializer.Serialize(cold.Capture()));
         Equal(opening.Vm.Tick, continued.Vm.Tick);
         Equal(JsonSerializer.Serialize(opening.Progress), JsonSerializer.Serialize(continued.Progress));
-        Equal(true, continued.Battle!.Queue.Slots.Any(slot => slot?.Command is { ActorSlot: >= 4, Callback: 1 }));
+        Equal(true, continued.Battle!.Action?.Command is { ActorSlot: >= 4, CommandId: 0x20, Callback: 1 });
 
         Ff7Session Restore(string save) => Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(save)!);
     }

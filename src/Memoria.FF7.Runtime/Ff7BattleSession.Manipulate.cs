@@ -37,8 +37,7 @@ public sealed partial class Ff7BattleSession
                 (everyone || !locked || (target.Actor.Slot >= 4) == defaultsToEnemies) &&
                 (target.Actor.Conditions & 8) != 0 &&
                 (IsAlive(target) || permitsKnockout && !everyone) &&
-                Ff7NativeBattleActionResolver.CanTarget(BattleContactVitals(target), attack.Data) &&
-                (!IsGuestVitalsSlot(target.Actor.Slot) || SupportsGuestIncomingRecord(attack.Data))));
+                Ff7NativeBattleActionResolver.CanTarget(BattleContactVitals(target), attack.Data)));
             string? reason = !CanUseControlledAttack(option) ? "This enemy command's original effect is unavailable."
                 : !CanAct(enemy) ? "The controlled enemy cannot act."
                 : !CanSpendCastingCost(enemy, attack.Data) ? "The controlled enemy cannot cast this command."

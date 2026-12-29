@@ -195,6 +195,10 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     public int? SelectedReadyPlayer { get; init; }
     public byte[]? AiGlobalMemory { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattlePartyChange? PartyChange { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FormationSuppressesRewards { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Ff7BattleAiMasks? AiMasks { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ushort? WithdrawnMask { get; init; }
@@ -448,6 +452,7 @@ public sealed partial class Ff7BattleSession
         }
         InitializeNativeEnemyAi();
         FlushFormationAi();
+        InitializeFormationControl(progress);
         RefreshNativeAiMasks();
         Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
         if (previousFormation is null)
@@ -488,7 +493,7 @@ public sealed partial class Ff7BattleSession
     public short SilkDirection => state.SilkDirection;
     public long PresentationTick => (Tick + LogicUpdatesPerPresentation - 1) / LogicUpdatesPerPresentation;
     public Ff7BattleOutcome Outcome => state.Outcome;
-    public bool RewardsSuppressed => (state.RequestFlags & 0x80) != 0;
+    public bool RewardsSuppressed => PartyChangeAccepted || state.FormationSuppressesRewards || (state.RequestFlags & 0x80) != 0;
     private (Ff7BattleActorState[]? Source, IReadOnlyList<Ff7BattleActorState>? View) actorView;
 
     public IReadOnlyList<Ff7BattleActorState> Actors
@@ -532,7 +537,7 @@ public sealed partial class Ff7BattleSession
 
     private Ff7BattleActorState? ReadReadyPlayer()
     {
-        if (IntroActive || Outcome != Ff7BattleOutcome.Fighting || BeatRushSelecting || CaitSlotsSelecting || HasReservedGuestDispatch)
+        if (IntroActive || PartyChangePending || Outcome != Ff7BattleOutcome.Fighting || BeatRushSelecting || CaitSlotsSelecting || HasReservedGuestDispatch)
         {
             return null;
         }
@@ -592,7 +597,7 @@ public sealed partial class Ff7BattleSession
     public IReadOnlyList<Ff7TifaReelResult> TifaReels => state.BeatRush?.Reel.ReadVisibleSymbols(beatRushSymbols) ?? [];
     public long RequestId => state.RequestId;
 
-    private bool CelebrateVictory => Formation.NextBattleId == -1 && (Formation.BattleFlags & 8) != 0 && (state.RequestFlags & 0x100) == 0;
+    private bool CelebrateVictory => !PartyChangeAccepted && Formation.NextBattleId == -1 && (Formation.BattleFlags & 8) != 0 && (state.RequestFlags & 0x100) == 0;
     private int TerminalDuration => Outcome switch
     {
         Ff7BattleOutcome.Victory when CelebrateVictory => 49,
@@ -643,6 +648,10 @@ public sealed partial class Ff7BattleSession
 
     public void Advance(bool waitForCommand = false, bool confirmLimit = false, bool escapeHeld = false, bool turnBased = false)
     {
+        if (PartyChangePending)
+        {
+            return;
+        }
         if (HasReservedGuestDispatch)
         {
             if (Outcome != Ff7BattleOutcome.Fighting)
@@ -761,7 +770,7 @@ public sealed partial class Ff7BattleSession
             FinishCameraPresentation();
         }
         RefreshNativeAiMasks();
-        if (Outcome != Ff7BattleOutcome.Fighting)
+        if (PartyChangePending || Outcome != Ff7BattleOutcome.Fighting)
         {
             return;
         }
@@ -826,18 +835,40 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        PromoteReadyCommands();
-        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(state.Queue, won || lost ? state.Queue.Slots.Any(IsQueuedGuestWipeRecovery) ? 2 : 1 : 7);
-        state = state with { Queue = selection.State };
-        if (selection.Entry is { } entry)
+        if (!won && !lost && OfferPartyChange())
         {
-            Dispatch(entry.Command);
+            return;
+        }
+        PromoteReadyCommands();
+        int priorityLimit = won || lost ? state.Queue.Slots.Any(IsQueuedGuestWipeRecovery) ? 2 : 1 : 7;
+        Ff7BattleAiMasks? dispatchMasks = null;
+        while (true)
+        {
+            Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(state.Queue, priorityLimit);
+            state = state with { Queue = selection.State };
+            if (selection.Entry is not { } entry)
+            {
+                break;
+            }
+            // Readiness runs the AI and restarts priority selection in the same dispatch.
+            // Its script can hide a chosen target before the queued action consumes the published masks.
+            bool readiness = entry.Command.CommandId == 0xFF;
+            if (readiness)
+            {
+                dispatchMasks ??= state.AiMasks;
+            }
+            Dispatch(entry.Command, dispatchMasks);
+            if (readiness)
+            {
+                continue;
+            }
             if (HasDeferredGuestProof)
             {
                 state = state with { PendingGuestDispatch = entry };
             }
+            return;
         }
-        else if (won || lost)
+        if (won || lost)
         {
             if (lost && !won)
             {
@@ -957,7 +988,7 @@ public sealed partial class Ff7BattleSession
         return changed;
     }
 
-    private void Dispatch(Ff7BattleQueuedCommand command)
+    private void Dispatch(Ff7BattleQueuedCommand command, Ff7BattleAiMasks? dispatchMasks)
     {
         if (!command.IsAutomaticAction && command.GuestReaction is null && command.MimeSource is null && DeferMagicSequenceCommand(command))
         {
@@ -1066,7 +1097,7 @@ public sealed partial class Ff7BattleSession
             command = ResolveDoubleCommandGroup(command);
             if (!UsesResidentCastRows(command))
             {
-                command = command with { TargetMask = ResolveQueuedTargets(command, out mimeTargets) };
+                command = command with { TargetMask = ResolveQueuedTargets(command, out mimeTargets, dispatchMasks: dispatchMasks) };
             }
         }
         if (command.GroupTarget && Ff7NativeBattleAll.SupportsMegaAllGrouping((Ff7BattleCommand)command.CommandId) && !AdmitsMegaAllGroup(command))
@@ -1284,6 +1315,7 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("FFVII battle snapshot has invalid physical actor ownership.");
         }
+        ValidatePartyChange(snapshot);
         ValidateGuestLimitSnapshot(snapshot);
         ValidateGuestMonsterDefeats(snapshot);
         ValidateGuestCompositeSnapshot(snapshot);

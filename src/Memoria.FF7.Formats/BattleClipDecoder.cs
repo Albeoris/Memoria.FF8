@@ -23,7 +23,9 @@ public static class BattleClipDecoder
         int rotations = (int)clip.RotationCount;
         int byteCount = BinaryPrimitives.ReadUInt16LittleEndian(data[2..]);
         int key = data[4];
-        long minimumBits = 48L + 3 * rotations * (12 - key) + (clip.FrameCount - 1L) * (24 + 3 * rotations);
+        ReadOnlySpan<byte> stream = clip.OriginalStream.Span;
+        long boundedDeltas = Math.Max(0, clip.FrameCount - (stream.IsEmpty ? 1L : 2L));
+        long minimumBits = 48L + 3 * rotations * (12 - key) + boundedDeltas * (24 + 3 * rotations);
         if (key > 11 || byteCount == 0 || byteCount > data.Length - 5 || minimumBits > (data.Length - 5) * 8L)
         {
             throw new InvalidDataException("FFVII packed animation exceeds its declared bitstream.");
@@ -49,6 +51,10 @@ public static class BattleClipDecoder
             }
             else
             {
+                if (frame == frames.Length - 1 && !stream.IsEmpty)
+                {
+                    bits.BeginFinalDelta(stream[5..]);
+                }
                 BattleClipFrame prior = frames[frame - 1];
                 x = unchecked((short)(prior.X + bits.TranslationDelta()));
                 y = unchecked((short)(prior.Y + bits.TranslationDelta()));
@@ -70,8 +76,9 @@ public static class BattleClipDecoder
 
     private ref struct ClipBits
     {
-        private readonly ReadOnlySpan<byte> data;
+        private ReadOnlySpan<byte> data;
         private int position;
+        private bool finalDeltaAtPackEnd;
 
         public ClipBits(ReadOnlySpan<byte> data)
         {
@@ -80,16 +87,27 @@ public static class BattleClipDecoder
 
         public readonly int BytesConsumed => (position + 7) / 8;
 
+        public void BeginFinalDelta(ReadOnlySpan<byte> stream)
+        {
+            finalDeltaAtPackEnd = stream.Length == data.Length;
+            data = stream;
+        }
+
         private int Read(int count)
         {
-            if (position + count > data.Length * 8)
+            if (!finalDeltaAtPackEnd && position + count > data.Length * 8L)
             {
                 throw new InvalidDataException("Truncated FFVII packed battle animation frame.");
             }
             int value = 0;
             for (int index = 0; index < count; index++, position++)
             {
-                value = value << 1 | (data[position >> 3] >> (7 - (position & 7)) & 1);
+                // A native read beyond the last allocation has no defined bits. Zero encodes unchanged deltas.
+                value <<= 1;
+                if ((position >> 3) < data.Length)
+                {
+                    value |= data[position >> 3] >> (7 - (position & 7)) & 1;
+                }
             }
             return value;
         }

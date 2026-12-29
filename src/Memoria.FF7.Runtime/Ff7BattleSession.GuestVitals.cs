@@ -300,9 +300,7 @@ public sealed partial class Ff7BattleSession
             {
                 record = resolved;
             }
-            // Repeat attacks consume the raw effect marker before applying ordinary damage contacts.
-            bool ordinaryContacts = SupportsGuestIncomingRecord(record) || record is { AdditionalEffect: 0, AdditionalEffectModifier: > 0 };
-            return ordinaryContacts && Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
+            return Ff7NativeBattleActionResolver.SupportsResidentAttack(record) && (Ff7NativeBattleStatuses.ReadRecordMask(record) & ~Ff7GuestBattleStatuses.SupportedBattleStatuses) == 0;
         }
         return command == Ff7BattleCommand.Item && ReadBattleItem(argument) is not null;
     }
@@ -314,17 +312,14 @@ public sealed partial class Ff7BattleSession
             return;
         }
         bool residentCommand = command.ActorSlot < 3 && SupportsResidentCommandOnGuest((Ff7BattleCommand)command.CommandId, command.Argument, record);
-        bool enemy = command.ActorSlot >= 4 && (command.CommandId is 0x20 or 2 or (byte)Ff7BattleCommand.EnemySkill) || command.CommandId == 0x23;
+        bool enemy = command.ActorSlot >= 4 || command.CommandId == 0x23;
         bool countdown = command.StatusCountdown && command.ActorSlot == targetSlot;
         bool nativePhysical = command.ActorSlot is >= 0 and < 3 && command.CommandId == (byte)Ff7BattleCommand.Attack && !command.GuestAttack && record is null;
-        if (!(enemy || residentCommand || countdown || nativePhysical || command.Reflected) || !SupportsGuestIncomingRecord(record))
+        if (!(enemy || residentCommand || countdown || nativePhysical || command.Reflected) || !Ff7NativeBattleActionResolver.SupportsGuestContact(record))
         {
             throw new NotSupportedException($"Native command 0x{command.CommandId:X2}/0x{command.Argument:X4} from slot {command.ActorSlot} has no admitted effect on guest slot {targetSlot}.");
         }
     }
-
-    private static bool SupportsGuestIncomingRecord(Ff7BattleAttack? record)
-        => record is null or { AdditionalEffect: byte.MaxValue or 0x06 or 0x07 or 0x09 or 0x11 or 0x12 or 0x15 or 0x16 or 0x17 or 0x19 or 0x1C };
 
     internal static void ValidateGuestVitalsSnapshot(Ff7BattleSnapshot snapshot)
     {

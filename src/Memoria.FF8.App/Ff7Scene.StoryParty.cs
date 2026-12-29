@@ -11,6 +11,7 @@ internal sealed partial class Ff7Scene
     private long? storyPartyMenuRequest;
     private int[] storyPartyMembers = [];
     private int storyPartySlot;
+    private Ff7StoryPartySelection storyPartySelection;
 
     private void RegisterStoryPartyMenu(MenuController menu)
     {
@@ -18,11 +19,13 @@ internal sealed partial class Ff7Scene
         {
             Id = "ff7-story-party",
             Title = "Reform",
-            Help = "Please make a party of three.",
+            Help = "Choose party members.",
+            TitleText = controller => storyPartySelection.PartyCount == 1 ? controller.SystemText("ff7.reform", "Reform") : FormatBattleUi("reform.party", "Party {0} of {1}", storyPartySelection.PartyNumber, storyPartySelection.PartyCount),
+            HelpText = _ => FormatBattleUi("reform.members", "Required party members: {0}", storyPartySelection.RequiredMembers),
             Entries = controller =>
             [
                 .. storyPartyMembers.Select((id, index) => new MenuEntry($"slot-{index}", controller.Data.Characters.FirstOrDefault(character => NativeMenuCharacterId(character.Id) == id)?.Name ?? "Empty slot", "", Action: new("ff7-story-party-slot", index.ToString(CultureInfo.InvariantCulture)), Enabled: id == 255 || !IsPartyMemberLocked(id))),
-                new("confirm", "Confirm party", "", Action: new("ff7-story-party-confirm"), Enabled: storyPartyMembers.Count(id => id != 255) == 3)
+                new("confirm", "Confirm party", "", Action: new("ff7-story-party-confirm"), Enabled: storyPartySelection.Accepts(Session!.Progress, storyPartyMembers))
             ]
         });
         menu.Register(new()
@@ -30,7 +33,15 @@ internal sealed partial class Ff7Scene
             Id = "ff7-story-party-reserve",
             Title = "Choose party member",
             Help = "Select a member to swap with this slot.",
-            Entries = controller => controller.Data.Characters.Where(character => NativeMenuCharacterId(character.Id) != storyPartyMembers[storyPartySlot]).Select(character => new MenuEntry(character.Id, character.Name, "", Action: new("ff7-story-party-member", character.Id), Enabled: !IsPartyMemberLocked(NativeMenuCharacterId(character.Id)))).ToArray()
+            Entries = controller =>
+            {
+                List<MenuEntry> choices = controller.Data.Characters.Where(character => NativeMenuCharacterId(character.Id) != storyPartyMembers[storyPartySlot]).Select(character => new MenuEntry(character.Id, character.Name, "", Action: new("ff7-story-party-member", character.Id), Enabled: !IsPartyMemberLocked(NativeMenuCharacterId(character.Id)))).ToList();
+                if (storyPartySelection.RequiredMembers < 3 && storyPartyMembers[storyPartySlot] != 255)
+                {
+                    choices.Add(new("remove", controller.SystemText("ff7.reform.remove", "Leave this slot empty"), "", Action: new("ff7-story-party-member", "ff7-character/255")));
+                }
+                return choices;
+            }
         });
     }
 
@@ -44,7 +55,7 @@ internal sealed partial class Ff7Scene
                 return true;
             case "ff7-story-party-member":
                 int member = NativeMenuCharacterId(action.SubjectId);
-                int previousSlot = Array.IndexOf(storyPartyMembers, member);
+                int previousSlot = member == 255 ? -1 : Array.IndexOf(storyPartyMembers, member);
                 if (previousSlot >= 0)
                 {
                     storyPartyMembers[previousSlot] = storyPartyMembers[storyPartySlot];
@@ -76,6 +87,7 @@ internal sealed partial class Ff7Scene
         if (storyPartyMenuRequest != request.RequestId)
         {
             storyPartyMenuRequest = request.RequestId;
+            storyPartySelection = Ff7StoryPartySelection.Read(request.Parameter);
             storyPartyMembers = Session.Progress.Party.ToArray();
         }
         if (!menu.IsOpen)

@@ -12,7 +12,8 @@ public enum Ff7BattleTurnAdvanceBoundary
     LimitSelection,
     ActiveAction,
     PrimaryPresentation,
-    Stalled
+    Stalled,
+    PartyChange
 }
 
 public readonly record struct Ff7BattleTurnAdvanceResult(Ff7BattleTurnAdvanceBoundary Boundary, int AdvancedSteps = 0);
@@ -109,6 +110,10 @@ public sealed partial class Ff7BattleSession
         if (guestAttacks.OfType<IFf7BattleGuestProcess>().Any(process => process.ProcessActive))
         {
             return Ff7BattleTurnAdvanceBoundary.LimitSelection;
+        }
+        if (PartyChangePending)
+        {
+            return Ff7BattleTurnAdvanceBoundary.PartyChange;
         }
         if (BeatRushSelecting || CaitSlotsSelecting)
         {

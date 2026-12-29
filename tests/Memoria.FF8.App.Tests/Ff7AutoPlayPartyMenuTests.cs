@@ -41,6 +41,29 @@ public sealed class Ff7AutoPlayPartyMenuTests
         Assert.Equal([0, 1, 3], Ff7Scene.ChooseAutoPlayStoryParty(progress, guests));
     }
 
+    [Theory]
+    [InlineData(4, 3)]
+    [InlineData(5, 3)]
+    [InlineData(6, 3)]
+    [InlineData(7, 3)]
+    [InlineData(8, 2)]
+    public void MultiPartySelectorsUseRemainingMembersAndGuestHealth(int parameter, int required)
+    {
+        Ff7Progress progress = Progress([255, 255, 255], 0x1F0, dead: [4]);
+        Ff7GuestFieldVitalsView[] guests = [new(4, "Guest", 10, 100, 100), new(5, "Guest", 10, 0, 100)];
+        int[] members = Ff7Scene.ChooseAutoPlayStoryParty(progress, guests, parameter);
+        Assert.Equal(required == 3 ? new[] { 4, 6, 7 } : new[] { 4, 6, 255 }, members);
+        Assert.True(Ff7StoryPartySelection.Read(parameter).Accepts(progress, members));
+    }
+
+    [Fact]
+    public void LastGroupCanIncludeAKnockedOutMemberWhenEveryReserveIsRequired()
+    {
+        Ff7Progress progress = Progress([255, 255, 255], 0x180);
+        Ff7GuestFieldVitalsView[] guests = [new(7, "Guest", 10, 0, 100)];
+        Assert.Equal([8, 7, 255], Ff7Scene.ChooseAutoPlayStoryParty(progress, guests, 8));
+    }
+
     [Fact]
     public void FailsWithoutThreeEligibleMembersOrWithUnavailableLockedMember()
     {

@@ -7,10 +7,30 @@ internal static class GuestBattleConversionTests
     public static void Run()
     {
         Elements();
+        HostContacts();
         Statuses();
         StatusCounterparts();
         OriginStatusOperations();
         Drain();
+    }
+
+    private static void HostContacts()
+    {
+        Ff7BattleAttack record = Ff7GuestBattleStatuses.ToHostStatusRecord(8, 0, 200)! with { DamageCalculation = 0x11 };
+        foreach (byte modifier in new byte[] { 0, 1, 2, 255 })
+        {
+            for (int operation = 0; operation <= byte.MaxValue; operation++)
+            {
+                if (operation is 0 or 5)
+                {
+                    // The command scheduler consumes these operations before the contact.
+                    continue;
+                }
+                Ff7BattleAttack contact = record with { AdditionalEffect = (byte)operation, AdditionalEffectModifier = modifier };
+                Check(Ff7NativeBattleActionResolver.SupportsResidentAttack(contact) == Ff7NativeBattleActionResolver.SupportsGuestContact(contact), $"Contact {operation:X2}/{modifier:X2} must have the same native handler for a guest.");
+            }
+        }
+        Check(!Ff7NativeBattleActionResolver.SupportsGuestContact(record with { AdditionalEffect = 4, AdditionalEffectModifier = 2 }), "An invalid facing operand must fail before applying any guest contact.");
     }
 
     private static void Elements()

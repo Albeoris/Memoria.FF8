@@ -726,7 +726,7 @@ public sealed partial class Ff7BattleSession
 
     private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command) => ResolveQueuedTargets(command, out _);
 
-    private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command, out ushort mimeTargets, bool quadraMagic = false)
+    private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command, out ushort mimeTargets, bool quadraMagic = false, Ff7BattleAiMasks? dispatchMasks = null)
     {
         mimeTargets = 0;
         int slot = command.ActorSlot;
@@ -745,7 +745,7 @@ public sealed partial class Ff7BattleSession
         }
         bool groupCast = command.GroupTarget && (!megaAllGroup || AdmitsMegaAllGroup(command));
         ushort special = record?.SpecialFlags ?? ushort.MaxValue;
-        Ff7BattleAiMasks masks = Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
+        Ff7BattleAiMasks masks = dispatchMasks ?? Ff7BattleAiCallbacks.ProjectActiveMasks(state.Actors, NativeImprisonedType);
         ushort group0 = Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 0));
         ushort group2 = Mask(state.Actors.Where(actor => FacingGroup(actor.Actor) == 2));
         Ff7BattleTargetMasks selection = new(masks.TurnEligible, masks.Targetable, masks.KnockedOut, CloseRangeTargets(masks.Targetable), group0, group2, state.WithdrawnMask.GetValueOrDefault());

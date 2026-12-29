@@ -335,7 +335,7 @@ public static class Ff7NativeBattleActionResolver
         {
             action = action with { Affinity = action.Affinity | Ff7BattleDamageAffinity.Absorb };
         }
-        uint supportedStatuses = guestContact ? Ff7GuestBattleStatuses.SupportedHost | Ff7GuestBattleStatuses.SupportedNativeOnly | Ff7NativeBattleStatuses.SupportedRecordStatuses : SupportedRecordStatuses;
+        uint supportedStatuses = guestContact ? Ff7GuestBattleStatuses.SupportedBattleStatuses : SupportedRecordStatuses;
         action = ApplyFacingEffect(action, record, targetStats.NativeConditions);
         if (!SupportsRecordEffects(record, supportedStatuses))
         {
@@ -514,6 +514,11 @@ public static class Ff7NativeBattleActionResolver
     {
         return (record.DamageCalculation == 8 || Ff7NativeBattleDamage.SupportsFormula(record.DamageCalculation)) && SupportsRecordEffects(record.AdditionalEffect is 0 or 5 ? record with { AdditionalEffect = byte.MaxValue } : record, SupportedRecordStatuses);
     }
+
+    // The host has already consumed command-level operations such as repeated casting.
+    // Only the recipient's status projection differs for a native contact on a guest.
+    internal static bool SupportsGuestContact(Ff7BattleAttack? record)
+        => SupportsRecordEffects(Ff7GuestBattleStatuses.ProjectIncoming(record), Ff7GuestBattleStatuses.SupportedBattleStatuses);
 
     private static bool SupportsRecordEffects(Ff7BattleAttack? record, uint supportedStatuses)
     {

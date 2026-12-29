@@ -55,6 +55,8 @@ public sealed record Ff7Progress
     public Ff7FieldBattleResultReceipt[]? FieldBattleResults { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? PartyAiAliases { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleEnemyGroup[]? EnemyGroups { get; init; }
 
     public Ff7Progress AddGil(uint amount)
     {
@@ -65,6 +67,10 @@ public sealed record Ff7Progress
     {
         Clock?.Validate();
         BattleRng?.Validate();
+        if (EnemyGroups is { } groups && (groups.Any(group => group is null || group.Group is < 0 or >= Ff7BattleSession.EnemyGroupCount || group.HitPoints is not { Length: 6 }) || groups.Select(group => group.Group).Distinct().Count() != groups.Length))
+        {
+            throw new InvalidDataException("FFVII enemy groups require distinct native group numbers and six HP values each.");
+        }
         if (PartyAiAliases is { Length: not Ff7KernelBattleAi.IdentityCount })
         {
             throw new InvalidDataException("FFVII party AI aliases require their complete native table.");

@@ -128,7 +128,7 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        bool finalVictory = Outcome == Ff7BattleOutcome.Victory && Formation.NextBattleId == -1;
+        bool finalVictory = Outcome == Ff7BattleOutcome.Victory && !PartyChangeAccepted && Formation.NextBattleId == -1;
         if ((finalVictory || Outcome is Ff7BattleOutcome.Escaped or Ff7BattleOutcome.Defeat) && camera.TerminalOutcome != Outcome)
         {
             short terminal = Outcome == Ff7BattleOutcome.Victory ? (short)-3 : (short)-1;

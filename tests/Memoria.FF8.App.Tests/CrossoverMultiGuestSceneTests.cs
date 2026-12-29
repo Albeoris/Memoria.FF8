@@ -214,7 +214,15 @@ public sealed class CrossoverMultiGuestSceneTests
             device.Device.SetRenderTarget(target);
             scene.Draw(batch, new(0, 0, target.Width, target.Height));
             Assert.Null(scene.Error);
-            Assert.True(GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).Distinct().Count() > 16);
+            uint[] colors = GpuTestDevice.Read(target).Select(pixel => pixel.PackedValue).Distinct().Take(17).ToArray();
+            if (scene.IsBattleEntryTransitionActive)
+            {
+                // The encounter starts before the first field callback, so the swirl captures black.
+                Assert.Equal(0, session.Host.Process.Tick);
+                Assert.Equal(Color.Black.PackedValue, Assert.Single(colors));
+                return;
+            }
+            Assert.True(colors.Length > 16);
         }
     }
 

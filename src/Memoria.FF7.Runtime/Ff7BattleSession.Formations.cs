@@ -20,7 +20,7 @@ public sealed partial class Ff7BattleSession
         {
             globals[4] = Ff7NativeAtb.BattleTypeForLayout(state.Layout);
             BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x28), checked((ushort)Formation.FormationId));
-            BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x2C), Formation.BattleFlags);
+            globals.AsSpan(0x2C, 2).Clear();
         }
         state = state with
         {

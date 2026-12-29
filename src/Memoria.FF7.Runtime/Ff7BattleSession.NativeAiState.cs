@@ -25,7 +25,6 @@ public sealed partial class Ff7BattleSession
         {
             globals[4] = (byte)Ff7NativeAtb.BattleTypeForLayout(state.Layout);
             BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x28), checked((ushort)Formation.FormationId));
-            BinaryPrimitives.WriteUInt16LittleEndian(globals.AsSpan(0x2C), Formation.BattleFlags);
             BinaryPrimitives.WriteUInt32LittleEndian(globals.AsSpan(0x38), initialGil);
         }
         byte[] saveBank = new byte[Ff7BattleAi.NativeSaveBankSize];

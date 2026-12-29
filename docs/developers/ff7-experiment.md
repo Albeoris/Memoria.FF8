@@ -112,7 +112,24 @@ Select **Equip → guest → Bracelet** to compare the current armor with a comp
 
 Native party vitals caches are published on entry without healing beyond the original upper clamp. Field scripts pause while native real play time and music continue. Shops use original FFVII stock, item/materia/gear, Gil, AP prices and exactly-once receipts through the existing common shop layout. Their native fade callbacks stay at60Hz independently of UI FPS. Confirmed Exit and Cancel retain distinct native sounds.
 
+### Fort Condor and the final party selection
+
+At Fort Condor, move to an open position and press Confirm to hire a unit. Choose the offer with Left or Right and confirm its price. Aim fixed weapons before finishing placement. Press Cancel during deployment to open the start prompt. The default answer keeps deployment open. Starting with an empty garrison allows the enemy to reach the shed and trigger the field's battle.
+
+During combat, select a defender, choose an order and confirm the destination or target. Use Start to pause and pan, Back for the overview, and the shoulder buttons or triggers to adjust speed. The prompts follow the current bindings.
+
+The final party menu can request one, two or three groups. Fill the indicated number of places in each, including a two-person final group when requested. A guest occupies the place of their mapped member. When the battle offers a change, choose whether to stay or switch. Auto-play accepts. Switching retains damage to each enemy group and the party's expenses. It grants no victory rewards.
+
+### Installed checks
+
 Original assets are read from user-selected installations. No original game files or resource export/import workflow are included.
+
+Set both `MEMORIA_FF7_GAME_DIR` and `MEMORIA_FF8_GAME_DIR` to exercise every installed battle language with FFVIII guests. The App checks run enemy openings with one and three guests, restore the encounter and exercise a guest weapon turn where a target exists. The Runtime check resolves each usable enemy attack against both kinds of recipient.
+
+```powershell
+dotnet run --project tests/Memoria.FF8.App.Tests -c Release -- --filter-class "*Ff7GuestFormationTests"
+dotnet run --project tests/Memoria.FF7.Runtime.Tests -c Release -- "native opening combat damage"
+```
 
 Run focused checks from the product directory:
 

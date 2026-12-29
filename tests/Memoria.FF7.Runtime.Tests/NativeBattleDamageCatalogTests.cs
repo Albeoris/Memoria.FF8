@@ -17,8 +17,27 @@ internal static class NativeBattleDamageCatalogTests
         IReadOnlyList<SceneFormation> formations = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
         EnemyElementRates(installation, kernel, formations);
         EnemyStatusRates(kernel, formations);
-        CarryArmor(installation, kernel, formations[780]);
+        CarryArmor(installation, kernel, formations[780], guest: false);
+        CarryArmor(installation, kernel, formations[780], guest: true);
+        CarryArmorRelease(installation, kernel, formations[780], guest: false);
+        CarryArmorRelease(installation, kernel, formations[780], guest: true);
+        foreach (int id in new[] { 386, 387 })
+        {
+            for (int slot = 0; slot < 3; slot++)
+            {
+                SewerWave(installation, kernel, formations[id], slot);
+            }
+        }
         EnemyAttackBank(kernel, formations);
+        foreach (string language in Ff7Installation.AvailableLanguages(root))
+        {
+            if (language == installation.Language)
+            {
+                continue;
+            }
+            Ff7Installation localized = Ff7Installation.Discover(root, language);
+            EnemyAttackBank(KernelArchive.Read(File.ReadAllBytes(localized.GetRequired(Ff7ResourceRole.Kernel).Path)), SceneArchive.Read(File.ReadAllBytes(localized.GetRequired(Ff7ResourceRole.BattleScenes).Path)));
+        }
     }
 
     private static void LuckySevensDamage()
@@ -91,13 +110,35 @@ internal static class NativeBattleDamageCatalogTests
         Check(ContactWith(strike with { IgnoreNativeAffinity = true }).Missed, "Bypassing the enemy's elemental profile must restore ordinary evasion.");
     }
 
-    private static void CarryArmor(Ff7Installation installation, IReadOnlyList<KernelSection> kernel, SceneFormation formation)
+    private static void SewerWave(Ff7Installation installation, IReadOnlyList<KernelSection> kernel, SceneFormation formation, int slot)
+    {
+        using Ff7Session basis = Ff7Session.NewGame(installation);
+        Ff7Progress progress = basis.Progress with { Party = [0, 2, 3] };
+        IReadOnlyList<short> modifiers = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
+        Ff7BattleGuestVitalsBinding guest = new(Guid.NewGuid(), new('A', 64), slot, progress.Party[slot], 0, 0, 9999, 9999, 30, 14, 24, 17);
+        Ff7BattleSession battle = new(formation, progress, kernel, modifiers, 1, installation: installation, openingGuests: [new(guest)]);
+        for (int tick = 0; tick < 600 && battle.LastHit is null; tick++)
+        {
+            battle.Advance();
+        }
+        Check(battle.LastHit is { AttackId: 0x144 or 0x145 } && battle.Actors.Single(a => a.Actor.Slot == slot).Actor.HitPoints < guest.InitialHp, $"Formation {formation.FormationId} did not hit guest {slot} with the opening wave.");
+        Ff7BattleSession restored = new(formation, progress, kernel, modifiers, 1, snapshot: battle.Capture(), installation: installation);
+        battle.Advance();
+        restored.Advance();
+        Check(restored.GuestVitals == guest && restored.Actors.Single(a => a.Actor.Slot == slot).Actor == battle.Actors.Single(a => a.Actor.Slot == slot).Actor, "Restoring the wave changed the guest binding or applied damage twice.");
+    }
+
+    private static void CarryArmor(Ff7Installation installation, IReadOnlyList<KernelSection> kernel, SceneFormation formation, bool guest)
     {
         using Ff7Session basis = Ff7Session.NewGame(installation);
         Ff7Progress progress = basis.Progress with { Party = [0, 1, 255] };
         IReadOnlyList<short> modifiers = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
         Ff7BattleSession Start(Ff7BattleSnapshot? snapshot = null) => new(formation, progress, kernel, modifiers, 1, snapshot: snapshot, installation: installation);
         Ff7BattleSession original = Start();
+        if (guest)
+        {
+            original.BindGuestVitals(new(Guid.NewGuid(), new('A', 64), 0, 0, 0, 0, 9999, 9999, 60, 14, 24, 17));
+        }
         Ff7BattleSnapshot opening = original.Capture();
         foreach ((int slot, int id) in new[] { (4, 0x2F8), (5, 0x2F6), (6, 0x2F7) })
         {
@@ -115,8 +156,73 @@ internal static class NativeBattleDamageCatalogTests
             }
             Check(battle.LastHit is { Target: 0, Damage.Missed: false } hit && hit.Source == slot && hit.AttackId == id && (hit.Damage.Damage > 0) == (id == 0x2F8), $"The arm contact {id:X} must reach the captive. Last hit {battle.LastHit}.");
             Ff7BattleSession restored = Start(battle.Capture());
+            restored.Advance(waitForCommand: true);
+            battle.Advance(waitForCommand: true);
+            Check(restored.GuestVitals == original.GuestVitals && restored.Actors.Single(actor => actor.Actor.Slot == 0).Actor == battle.Actors.Single(actor => actor.Actor.Slot == 0).Actor, "Restoring a captive must preserve the bound character and the next contact.");
             Check((restored.Actors.Single(actor => actor.Actor.Slot == 0).Actor.Statuses & Ff7NativeBattleStatuses.Imprisoned) != 0, "A captive contact must leave the release to the AI script.");
         }
+    }
+
+    private static void CarryArmorRelease(Ff7Installation installation, IReadOnlyList<KernelSection> kernel, SceneFormation formation, bool guest)
+    {
+        using Ff7Session basis = Ff7Session.NewGame(installation);
+        Ff7Progress progress = basis.Progress with { Party = [0, 1, 2] };
+        IReadOnlyList<short> modifiers = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
+        Ff7BattleSession Start(Ff7BattleSnapshot? snapshot = null) => new(formation, progress, kernel, modifiers, 1, snapshot: snapshot, installation: installation);
+        Ff7BattleSession battle = Start();
+        if (guest)
+        {
+            battle.BindGuestVitals(new(Guid.NewGuid(), new('A', 64), 0, 0, 0, 0, 9999, 9999, 60, 14, 24, 17));
+        }
+        Ff7BattleSnapshot opening = battle.Capture();
+        for (int index = 0; index < opening.Actors.Length; index++)
+        {
+            Ff7BattleActorState member = opening.Actors[index];
+            Ff7BattleAiActor actor = member.Actor;
+            if (actor.Slot < 3)
+            {
+                opening.Actors[index] = member with { Actor = actor with { HitPoints = 9999, MaxHitPoints = 9999 } };
+            }
+            else if (actor.Slot is 5 or 6)
+            {
+                opening.Actors[index] = member with { Actor = actor with { HitPoints = 1 } };
+            }
+        }
+        battle = Start(opening with { AiMasks = null });
+        bool held = false;
+        bool released = false;
+        for (int tick = 0; tick < 6000; tick++)
+        {
+            battle.Advance();
+            Ff7BattleAiActor arm = battle.Actors.Single(a => a.Actor.Slot == 6).Actor;
+            Ff7BattleAiActor captive = battle.Actors.Single(a => a.Actor.Slot == 0).Actor;
+            if (!held && battle.LastHit is { Source: 6, AttackId: 0x2EC } grab)
+            {
+                Check(arm.CaptureMask == 1 && grab.Target == 0 && (captive.Statuses & Ff7NativeBattleStatuses.Imprisoned) != 0 && (captive.Conditions & 8) == 0, $"The queued grip must reach the reserved slot. Mask {arm.CaptureMask}, actual slot {grab.Target}, guest {guest}.");
+                held = true;
+                battle = Start(battle.Capture());
+                Check(battle.GuestVitals == opening.GuestVitals, "Restoring the grip changed the guest binding.");
+            }
+            if (held && battle.LastHit is { Source: 6, Target: 0, AttackId: 0x2F7, Damage.Missed: false })
+            {
+                Check(arm.HitPoints == 0 && arm.CaptureMask == 0 && (captive.Statuses & Ff7NativeBattleStatuses.Imprisoned) == 0 && (captive.Conditions & 8) != 0, "The arm's death script must release the original captive.");
+                released = true;
+            }
+            if (battle.ReadyPlayer == 0)
+            {
+                if (released)
+                {
+                    return;
+                }
+                battle.CycleReadyPlayer();
+            }
+            if (battle.ReadyPlayer is int slot && slot != 0)
+            {
+                bool attack = held && arm.HitPoints > 0;
+                Check(battle.Submit(slot, attack ? Ff7BattleCommand.Attack : Ff7BattleCommand.Defend, 0, (ushort)(1 << (attack ? 6 : slot))), "Could not submit the protecting party member's turn.");
+            }
+        }
+        throw new InvalidOperationException($"Carry Armor did not return control to the captive. Grab {held}, release {released}, guest {guest}.");
     }
 
     private static void EnemyAttackBank(IReadOnlyList<KernelSection> kernel, IReadOnlyList<SceneFormation> formations)
@@ -126,6 +232,7 @@ internal static class NativeBattleDamageCatalogTests
         Ff7BattleDamageActor player = new(40, 100, 100, 20, 20, 0, 0, 25, 25) { EquippedMateriaCount = 3, Kills = 12 };
         Ff7BattleActionVitals target = new(7500, 9999, 500, 999, 0);
         Ff7BattleRng random = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle());
+        Ff7BattleRng guestRandom = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle());
         Ff7BattleRng favorable = new(new byte[3988], new(new byte[8]));
         int links = 0;
         int contacts = 0;
@@ -186,6 +293,10 @@ internal static class NativeBattleDamageCatalogTests
                     Ff7BattleDamageAction action = Ff7NativeBattleDamage.BindBattleOperands(Ff7BattleDamageAction.FromAttack(record), source.Hp, source.MaxHp, 5, 3719);
                     Ff7BattleActionReceipt result = Ff7NativeBattleActionResolver.Resolve(caster, source, player, target, action, record, random);
                     long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                    Check(Ff7NativeBattleActionResolver.SupportsGuestContact(record), $"Scene {scene}, attack {attack.Id:X} rejects an otherwise supported contact on a guest.");
+                    Ff7BattleActionVitals guest = target with { Mp = 0, MaxMp = 0 };
+                    Ff7BattleActionReceipt projected = Ff7NativeBattleActionResolver.ResolveGuestContact(caster, source, player, guest, action, Ff7GuestBattleStatuses.ProjectIncoming(record), guestRandom);
+                    Check(projected.Target.Hp <= guest.MaxHp && projected.Target.Mp == 0 && projected.Source.Hp <= source.MaxHp && projected.Source.Mp <= source.MaxMp, $"Scene {scene}, attack {attack.Id:X} exceeded the guest or source pools.");
                     totalBytes += bytes;
                     if (bytes > largestContact)
                     {
