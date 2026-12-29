@@ -138,10 +138,15 @@ public static partial class OfficialModCatalog
     private static OfficialModComponent FreezeComponent(OfficialModComponent component) => component with
     {
         Target = component.Target with { Editions = Array.AsReadOnly(component.Target.Editions.ToArray()), Languages = Array.AsReadOnly(component.Target.Languages.ToArray()) },
-        LanguageOffers = component.LanguageOffers is null ? null : Array.AsReadOnly(component.LanguageOffers.Select(offer => offer with { NativeVariants = Array.AsReadOnly(offer.NativeVariants.ToArray()) }).ToArray()),
+        LanguageOffers = component.LanguageOffers is null ? null : FreezeOffers(component.LanguageOffers),
         NativeVariants = component.NativeVariants is null ? null : Array.AsReadOnly(component.NativeVariants.ToArray()),
         Dependencies = component.Dependencies is null ? null : Array.AsReadOnly(component.Dependencies.ToArray())
     };
+
+    internal static IReadOnlyList<LanguageOfferMetadata> FreezeOffers(IReadOnlyList<LanguageOfferMetadata> offers)
+    {
+        return Array.AsReadOnly(offers.Select(offer => offer with { NativeVariants = Array.AsReadOnly(offer.NativeVariants.ToArray()) }).ToArray());
+    }
 
     public static Guid CatalogId(string componentId)
     {
@@ -167,6 +172,11 @@ public static partial class OfficialModCatalog
 
     internal static bool IsFf7Component(OfficialModComponent component) =>
         component.RuntimePackageId.Equals(ModRuntime.Ff7EnemyIntegrationPackageId, StringComparison.OrdinalIgnoreCase) || component.Target.Game == "FFVII" || component.Category == "FFVII";
+
+    internal static bool SupportsVariant(OfficialModComponent component, LanguageNativeVariant variant)
+    {
+        return (variant.Edition == ModLibraryProfile.Ff7Edition) == IsFf7Component(component) && TargetMatches(component, variant.Edition, variant.Language);
+    }
 
     public static bool TargetMatches(OfficialModComponent component, string edition, string language)
     {
@@ -282,7 +292,7 @@ public static partial class OfficialModCatalog
                     }
                     variants = component.LanguageOffers!.SelectMany(offer => offer.NativeVariants).ToArray();
                 }
-                if (variants.Any(variant => !TargetMatches(component.Target, variant.Edition, variant.Language)))
+                if (variants.Any(variant => !SupportsVariant(component, variant)))
                 {
                     throw new InvalidDataException("An official language offer references a native base outside its component target.");
                 }

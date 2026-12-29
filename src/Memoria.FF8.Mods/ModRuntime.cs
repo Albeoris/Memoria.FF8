@@ -1206,7 +1206,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     nativeError ??= dependencyError;
                 }
-                GameLanguageProfile activeProfile = new(edition, language);
+                GameLanguageProfile activeProfile = LanguageBase(descriptor);
                 if (descriptor?.LanguageOffers is { Count: > 0 } offers && !offers.Any(offer => offer.NativeVariants.Any(variant => variant.Matches(activeProfile)))
                     || descriptor?.IsLanguageDependency == true && !descriptor.NativeVariants.Any(variant => variant.Matches(activeProfile)))
                 {
@@ -1218,7 +1218,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     {
                         nativeError ??= "Update this component to use it with the current engine.";
                     }
-                    if (!OfficialModCatalog.TargetMatches(nativeComponent, edition, language))
+                    if (!OfficialModCatalog.TargetMatches(nativeComponent, activeProfile.Edition, activeProfile.ResourceLanguage))
                     {
                         nativeError ??= "This component is unavailable for the selected game edition or language.";
                     }

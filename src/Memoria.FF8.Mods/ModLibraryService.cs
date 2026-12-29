@@ -387,7 +387,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             throw new InvalidOperationException("This package is managed by its language providers.");
         }
-        if (LanguagePackages.IsLanguage(entry) && mods.InstalledPackages.Any(package => package.Status == ModEffectiveStatus.Active
+        if (LanguagePackages.LanguageEntry(entry) is not null && mods.InstalledPackages.Any(package => package.Status == ModEffectiveStatus.Active
             && (package.MatchesCatalogEntry(entry) || package.Descriptor?.Id is string id && id == entry.Official?.Id)))
         {
             throw new InvalidOperationException("Choose a different language edition before removing the active provider.");
@@ -622,7 +622,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             return;
         }
-        DownloadJobSnapshot[] stale = jobs.Where(job => job.CatalogInstall is null && job.Entry.Official is not null && job.Phase == ModDownloadPhase.Failed && job.HttpStatus is 404 or 410 && !replacements.ContainsKey(job.JobId) && refreshedMissingArtifacts.Add(job.JobId)).ToArray();
+        DownloadJobSnapshot[] stale = jobs.Where(job => job.CatalogInstall is null && job.Entry.Official is not null && job.Phase == ModDownloadPhase.Failed && job.HttpStatus is 404 or 410 && !IsLanguageJob(job, CurrentCatalog()) && !replacements.ContainsKey(job.JobId) && refreshedMissingArtifacts.Add(job.JobId)).ToArray();
         if (stale.Length == 0)
         {
             return;
@@ -879,7 +879,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 }
                 IReadOnlyList<DownloadJobSnapshot> jobs = Jobs;
                 await RefreshPrunedArtifacts(jobs).ConfigureAwait(false);
-                foreach (DownloadJobSnapshot job in jobs.Where(job => job.Phase == ModDownloadPhase.ReadyToInstall && !IsLanguageJob(job.Entry, currentCatalog)))
+                foreach (DownloadJobSnapshot job in jobs.Where(job => job.Phase == ModDownloadPhase.ReadyToInstall && !IsLanguageJob(job, currentCatalog)))
                 {
                     if (!inspections.TryGetValue(job.JobId, out Inspection? state))
                     {
@@ -962,7 +962,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 }
                 if (applyPendingChanges is not null && DateTimeOffset.UtcNow >= nextApplyAttempt && (installations.Any(item => item.NeedsFileApplication
                     && (item.PendingRemoval || !currentCatalog.Entries.Any(entry => entry.SourceId == item.SourceId && entry.Id == item.Id && LanguagePackages.IsLanguage(entry))
-                    && !jobs.Any(job => job.Entry.SourceId == item.SourceId && job.Entry.Id == item.Id && IsLanguageJob(job.Entry, currentCatalog))))
+                    && !jobs.Any(job => job.Entry.SourceId == item.SourceId && job.Entry.Id == item.Id && IsLanguageJob(job, currentCatalog))))
                     || inspections.Values.Any(state => state.Result is { RestartRequired: true, Installed: false })))
                 {
                     nextApplyAttempt = DateTimeOffset.UtcNow.AddSeconds(1);
@@ -1035,14 +1035,15 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         if (!ReferenceEquals(current, lastPublishedFullCatalog))
         {
             lastPublishedFullCatalog = current;
-            publishedLanguageEntries = Array.AsReadOnly(current.Entries.Where(entry => LanguagePackages.IsLanguage(entry) && !LanguagePackages.IsDependency(entry)).ToArray());
+            publishedLanguageEntries = Array.AsReadOnly(current.Entries.Select(LanguagePackages.LanguageEntry).OfType<RemoteModEntry>().ToArray());
             publishedOrdinaryCatalog = current with { Entries = Array.AsReadOnly(current.Entries.Where(entry => !LanguagePackages.IsLanguage(entry)).ToArray()) };
         }
-        ModLibraryJob[] languageJobs = jobs.Where(job => IsLanguageJob(job.Entry, current) && !LanguagePackages.IsDependency(job.Entry)).Select(Project).ToArray();
-        ModLibraryJob[] projected = jobs.Where(job => !IsLanguageJob(job.Entry, current)).Select(Project).ToArray();
+        ModLibraryJob[] languageJobs = jobs.Where(job => IsLanguageJob(job, current) && !LanguagePackages.IsDependency(job.Entry)).Select(Project).ToArray();
+        ModLibraryJob[] projected = jobs.Where(job => !IsLanguageJob(job, current)).Select(Project).ToArray();
         bool LanguageInstallation(ModLibraryInstallation item) => publishedLanguageEntries.Any(entry => entry.Id == item.Id && entry.SourceId == item.SourceId)
             || mods.InstalledPackages.Any(package => package.Id == item.PackageId && LanguagePackages.IsLanguage(package));
-        ModLibraryInstallation[] ordinaryInstallations = installations.Where(item => !LanguageInstallation(item)).ToArray();
+        ModLibraryInstallation[] ordinaryInstallations = installations.Where(item => !LanguageInstallation(item)
+            || publishedLanguageEntries.Any(entry => entry.ProjectedLanguageOffers is not null && entry.Id == item.Id && entry.SourceId == item.SourceId)).ToArray();
         ModLibraryInstallation[] languageInstallations = installations.Where(item => LanguageInstallation(item)
             && !current.Entries.Any(entry => entry.SourceId == item.SourceId && entry.Id == item.Id && LanguagePackages.IsDependency(entry))
             && !jobs.Any(job => job.Entry.SourceId == item.SourceId && job.Entry.Id == item.Id && LanguagePackages.IsDependency(job.Entry))).ToArray();

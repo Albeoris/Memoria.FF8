@@ -43,11 +43,6 @@ internal sealed partial class GameResourceHost
         ValidateModLibraryStartup(cancellationToken);
     }
 
-    internal ModPackageInstaller LanguageInstaller(GameLanguageProfile profile)
-    {
-        return ModLibraryProfile.CreateInstaller(Mods.PrimaryModsDirectory, gameDirectory, profile.Edition, profile.ResourceLanguage, profile.Edition == "Classic" && profile.ResourceLanguage == "en", Mods.PreferencesDirectory);
-    }
-
     internal GameSession CreateColdSession()
     {
         using GameAssets assets = new(gameDirectory, resources: Resources, modelOverrides: this);

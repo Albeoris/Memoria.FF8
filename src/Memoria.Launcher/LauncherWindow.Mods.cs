@@ -797,7 +797,7 @@ internal sealed partial class LauncherWindow
 
     private static bool IsLauncherLanguageEntry(RemoteModEntry entry, ModLibrarySnapshot snapshot)
     {
-        return LanguagePackages.IsLanguage(entry) || snapshot.LanguageEntries.Any(language => language.Id == entry.Id && language.SourceId == entry.SourceId);
+        return LanguagePackages.IsLanguage(entry) || entry.SourceId == RemoteModCatalogAdapter.SourceId && snapshot.LanguageEntries.Any(language => language.Id == entry.Id && language.SourceId == entry.SourceId);
     }
 
     internal static LauncherModCategory[] CreateLauncherModCategories(IEnumerable<string> categories)

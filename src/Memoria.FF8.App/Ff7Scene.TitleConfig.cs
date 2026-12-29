@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private MenuController? titleConfigMenu;
+    private Ff7MenuModServices? titleModServices;
     private bool titleConfigPointerPressed;
     private static IEnumerable<string> TitlePreferenceKeys => PlayerPreferenceKeys.Except(["Battle ATB mode", "Battle policy", "Random encounters"]);
 
@@ -43,7 +44,7 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private void OpenTitleConfig()
+    private void OpenTitleConfig(string screen)
     {
         if (titleConfigMenu is null)
         {
@@ -54,13 +55,18 @@ internal sealed partial class Ff7Scene
                 titleConfigMenu.ConnectTitleMusic(ReadTitleMusicTracks, selection => writePreferences((dialoguePreferences?.Invoke() ?? new UiPreferences()) with { Ff7TitleMusic = selection }));
             }
             ConnectMenuControls(titleConfigMenu);
-            if (enemyIntegrationMods is not null)
+            titleModServices = ResolveMenuModServices?.Invoke();
+            if (titleModServices is null && enemyIntegrationMods is not null)
             {
-                titleConfigMenu.ConnectFf7Languages(enemyIntegrationMods, installation.Language);
+                titleModServices = OpenFf7ModLibrary();
+            }
+            if (titleModServices is { } services)
+            {
+                titleConfigMenu.ConnectFf7Languages(services.Mods, installation.Language, services.Library, installation.RootDirectory);
             }
         }
         titleConfigMenu.Presentation = PresentationPreferences.MenuPresentation;
-        titleConfigMenu.Open("config");
+        titleConfigMenu.Open(screen);
         sharedInput.SuppressHeldUiInput();
         titleConfigPointerPressed = pointerState.LeftButton == ButtonState.Pressed;
     }
@@ -94,11 +100,27 @@ internal sealed partial class Ff7Scene
         {
             return false;
         }
-        UpdateSharedMenuInput(titleConfigMenu, keys, pad, ref titleConfigPointerPressed);
+        titleModServices?.Pump?.Invoke();
+        titleConfigMenu.RefreshModView();
+        if (titleConfigMenu.UpdateFf7LanguageChange())
+        {
+            RefreshTitleLanguage();
+        }
+        if (titleConfigMenu.IsOpen)
+        {
+            UpdateSharedMenuInput(titleConfigMenu, keys, pad, ref titleConfigPointerPressed);
+        }
         if (!titleConfigMenu.IsOpen)
         {
+            titleConfigMenu.CancelFf7LanguageChange();
             sharedInput.SuppressHeldUiInput();
         }
         return true;
+    }
+
+    private void CloseTitleConfig()
+    {
+        titleConfigMenu?.CancelFf7LanguageChange();
+        titleConfigMenu?.Close();
     }
 }

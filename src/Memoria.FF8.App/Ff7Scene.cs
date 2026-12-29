@@ -855,9 +855,38 @@ internal sealed partial class Ff7Scene : IDisposable
         throw new NotSupportedException($"FFVII presentation does not implement {command.GetType().Name}.");
     }
 
+    internal sealed record TitleCommand(string TextId, string DefaultLabel, Action<Ff7Scene> Confirm)
+    {
+        internal string Label(Ff7Scene scene) => scene.DebugText(TextId, DefaultLabel);
+    }
+
+    private static readonly TitleCommand[] standardTitleCommands =
+    [
+        new("title.new-game", "New Game", scene => scene.StartNewGame()),
+        new("title.continue", "Continue", scene => scene.ContinueRequested?.Invoke()),
+        new("title.config", "Config", scene => scene.OpenTitleConfig("config")),
+        new("title.language", "Language", scene => scene.OpenTitleConfig("language"))
+    ];
+    private static readonly TitleCommand crossWorldCommand = new("crossworld.menu", "Cross-world", scene => scene.WorldSwitchRequested?.Invoke(new CombinedSessionSave { ActiveGame = SessionGame.Ff7 }));
+    private static readonly TitleCommand returnCommand = new("ff7.title.return-ff8", "Return to FFVIII", scene => scene.ResumeMixedOrigin());
+    private static readonly TitleCommand[] crossWorldTitleCommands = [.. standardTitleCommands, crossWorldCommand];
+    private static readonly TitleCommand[] resumeTitleCommands = [.. standardTitleCommands, returnCommand];
+    private static readonly TitleCommand[] mixedTitleCommands = [.. crossWorldTitleCommands, returnCommand];
+
+    internal static ReadOnlySpan<TitleCommand> TitleCommands(bool canSwitchWorld, bool canResume) => (canSwitchWorld, canResume) switch
+    {
+        (true, true) => mixedTitleCommands,
+        (true, false) => crossWorldTitleCommands,
+        (false, true) => resumeTitleCommands,
+        _ => standardTitleCommands
+    };
+
+    private ReadOnlySpan<TitleCommand> CurrentTitleCommands => TitleCommands(WorldSwitchRequested is not null, CanResumeMixedOrigin);
+
     private void UpdateTitle()
     {
-        int count = (CanResumeMixedOrigin ? 4 : 3) + (WorldSwitchRequested == null ? 0 : 1);
+        ReadOnlySpan<TitleCommand> choices = CurrentTitleCommands;
+        int count = choices.Length;
         titleSelection = Math.Min(titleSelection, count - 1);
         if (semanticInput.MenuVertical != 0)
         {
@@ -865,52 +894,28 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         if (semanticInput.Confirm)
         {
-            if (titleSelection == 0)
-            {
-                StartNewGame();
-            }
-            else if (titleSelection == 1)
-            {
-                ContinueRequested?.Invoke();
-            }
-            else if (titleSelection == 2)
-            {
-                OpenTitleConfig();
-            }
-            else if (titleSelection == 3 && WorldSwitchRequested != null)
-            {
-                WorldSwitchRequested.Invoke(new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
-            }
-            else
-            {
-                ResumeMixedOrigin();
-            }
+            choices[titleSelection].Confirm(this);
         }
     }
 
     private void DrawTitle(SpriteBatch batch, Rectangle windowBounds)
     {
         SystemTextRenderer text = dialogueText ?? throw new InvalidOperationException("FFVII title requires shared text presentation.");
-        string[] choices = CanResumeMixedOrigin
-            ? [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config"), DebugText("ff7.title.return-ff8", "Return to FFVIII")]
-            : [DebugText("title.new-game", "New Game"), DebugText("title.continue", "Continue"), DebugText("title.config", "Config")];
-        if (WorldSwitchRequested != null)
-        {
-            choices = [.. choices.Take(3), DebugText("crossworld.menu", "Cross-world"), .. choices.Skip(3)];
-        }
-        float size = Math.Min(windowBounds.Height * 0.044f, windowBounds.Width * 0.06f);
-        float rowHeight = windowBounds.Height * (choices.Length >= 4 ? 0.058f : 0.074f);
+        ReadOnlySpan<TitleCommand> choices = CurrentTitleCommands;
         // The FFVII wordmark underline ends at y = 568 in the artwork's 900-unit design height.
         float blackAreaTop = windowBounds.Y + windowBounds.Height * (568f / 900f);
-        float groupHeight = rowHeight * (choices.Length - 1) + text.MeasureWrapped(choices[^1], size, float.PositiveInfinity, "Times New Roman").Y;
+        float rowHeight = Math.Min(windowBounds.Height * 0.058f, (windowBounds.Bottom - blackAreaTop) / (choices.Length + 0.5f));
+        float size = Math.Min(rowHeight * 0.76f, windowBounds.Width * 0.06f);
+        float groupHeight = rowHeight * (choices.Length - 1) + text.MeasureWrapped(choices[^1].Label(this), size, float.PositiveInfinity, "Times New Roman").Y;
         float top = (blackAreaTop + windowBounds.Bottom - groupHeight) / 2;
         for (int index = 0; index < choices.Length; index++)
         {
-            Vector2 measured = text.MeasureWrapped(choices[index], size, float.PositiveInfinity, "Times New Roman");
+            string label = choices[index].Label(this);
             float y = top + rowHeight * index;
-            text.DrawCentered(batch, choices[index], size, new Vector2(windowBounds.Center.X, y), Color.White, "Times New Roman");
+            text.DrawCentered(batch, label, size, new Vector2(windowBounds.Center.X, y), Color.White, "Times New Roman");
             if (index == titleSelection)
             {
+                Vector2 measured = text.MeasureWrapped(label, size, float.PositiveInfinity, "Times New Roman");
                 float pointerHeight = size * 0.85f;
                 dialogueCanvas?.MenuPointer(new UiRect(windowBounds.Center.X - measured.X / 2 - pointerHeight * 1.8f, y + (measured.Y - pointerHeight) / 2, pointerHeight * 1.5f, pointerHeight));
             }

@@ -47,6 +47,7 @@ internal sealed partial class LauncherWindow
         string languageLabel = Ui.Get("Ff7.ResourceLanguage");
         AutomationProperties.SetName(ff7ResourceLanguage, languageLabel);
         resources.Children.Add(new StackPanel { Spacing = 5, Children = { LauncherDescription(languageLabel), ff7ResourceLanguage } });
+        resources.Children.Add(ff7GameLanguage);
         resources.Children.Add(ff7Status);
         panel.Children.Add(LauncherCard(Ui.Get("Ff7.Installation"), Ui.Get("Ff7.SteamRequirements"), resources));
         panel.Children.Add(LauncherDescription(Ui.Get("Ff7.Scope")));
@@ -177,6 +178,7 @@ internal sealed partial class LauncherWindow
         selectFf7.IsEnabled = !busy;
         clearFf7.IsEnabled = !busy && selectedFf7GameDirectory is not null;
         startFf7.IsEnabled = !busy && selectedFf7GameDirectory is not null && effectiveFf7ResourceLanguage is not null && LauncherCapabilities.CanLaunchGame;
+        UpdateGameLanguageControl();
         UpdateManageModsAvailability();
     }
 

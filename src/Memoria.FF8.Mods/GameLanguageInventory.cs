@@ -18,6 +18,18 @@ public sealed record GameLanguageOffer(string Id, string DisplayTag, string Titl
     public GameLanguageRequirement? CompatibilityRequirement { get; init; }
     internal LanguageOfferMetadata? Metadata { get; init; }
 
+    public Task<string?> AcquireAsync(string directory, ModRuntime mods, IModLibraryService library, bool update, CancellationToken cancellationToken, IProgress<LanguageAcquisitionProgress> progress)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!CanSelect || Profile is not { } profile)
+        {
+            throw new InvalidOperationException(Requirement ?? "The language is unavailable.");
+        }
+        bool junction = profile.Edition == "Classic" && profile.ResourceLanguage == "en";
+        ModPackageInstaller installer = ModLibraryProfile.CreateInstaller(mods.PrimaryModsDirectory, directory, profile.Edition, profile.ResourceLanguage, junction, mods.PreferencesDirectory);
+        return library.AcquireLanguageAsync(this, installer, cancellationToken, update, progress);
+    }
+
     public GameLanguageChoice ToChoice(string? packageId)
     {
         return new(DisplayTag, Id, Option, Profile ?? throw new InvalidOperationException("This language has no installed native base."), packageId);
@@ -50,9 +62,14 @@ public sealed class GameLanguageInventory
 
     public static GameLanguageInventory Create(IReadOnlyList<GameLanguageProfile> profiles, GameLanguageProfile currentProfile, IEnumerable<ModPackage> installed, IEnumerable<RemoteModEntry> junction, IEnumerable<RemoteModEntry> languageIndex)
     {
-        RemoteModEntry[] releases = junction.Concat(languageIndex).Where(LanguagePackages.IsLanguage).DistinctBy(entry => (entry.SourceId, entry.Id)).ToArray();
+        bool ff7 = currentProfile.Edition == ModLibraryProfile.Ff7Edition;
+        RemoteModEntry[] releases = junction.Concat(languageIndex)
+            .Where(entry => LanguagePackages.IsLanguage(entry) && entry.LanguageOffers.Any(IsFf7Offer) == ff7)
+            .DistinctBy(entry => (entry.SourceId, entry.Id)).ToArray();
         ModPackage[] installedPackages = installed.ToArray();
-        ModPackage[] packages = installedPackages.Where(package => LanguagePackages.IsLanguage(package, releases) && !LanguagePackages.IsDependency(package)).ToArray();
+        ModPackage[] packages = installedPackages.Where(package => ff7
+            ? Ff7LanguageSelection.IsTranslation(package)
+            : !Ff7LanguageSelection.IsTranslation(package) && LanguagePackages.IsLanguage(package, releases) && !LanguagePackages.IsDependency(package)).ToArray();
         List<GameLanguageOffer> offers = [];
         foreach (GameLanguageProfile profile in profiles.OrderByDescending(profile => profile == currentProfile))
         {
@@ -95,6 +112,11 @@ public sealed class GameLanguageInventory
             return new GameLanguageGroup(group.Key, culture.EnglishName, selfName, Array.AsReadOnly(group.OrderByDescending(offer => offer.IsOriginal).ThenByDescending(offer => offer.IsInstalled).ThenBy(offer => offer.Title, StringComparer.OrdinalIgnoreCase).ToArray()));
         }).OrderBy(group => group.EnglishName, StringComparer.OrdinalIgnoreCase).ToArray();
         return new(Array.AsReadOnly(groups));
+    }
+
+    private static bool IsFf7Offer(LanguageOfferMetadata metadata)
+    {
+        return metadata.NativeVariants.Any(variant => variant.Edition == ModLibraryProfile.Ff7Edition);
     }
 
     public GameLanguageGroup? OfferForDisplayCulture(CultureInfo displayCulture, string effectiveDisplayTag)

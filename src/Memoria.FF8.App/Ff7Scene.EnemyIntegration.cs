@@ -8,7 +8,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
-internal sealed record Ff7MenuModServices(IModService Mods, IModLibraryService Library, string ResourceLanguage, Action? Pump = null);
+internal sealed record Ff7MenuModServices(ModRuntime Mods, IModLibraryService Library, string ResourceLanguage, Action? Pump = null);
 
 internal sealed partial class Ff7Scene
 {

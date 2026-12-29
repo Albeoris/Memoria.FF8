@@ -17,60 +17,81 @@ namespace Memoria.Launcher;
 
 internal sealed partial class LauncherWindow
 {
-    private readonly Button gameLanguage = new() { IsEnabled = false, MinHeight = 32, Padding = new Thickness(12, 4), Background = LauncherBackground };
-    private readonly TextBlock gameLanguageTitle = new() { Text = Ui.Get("Mods.ChooseLanguage"), Foreground = LauncherText };
-    private readonly TextBlock gameLanguageUpdate = new() { IsVisible = false, FontSize = 11, Foreground = LauncherSuccess };
+    private readonly GameLanguageControl gameLanguage;
+    private readonly GameLanguageControl ff7GameLanguage;
 
-    private GameLanguageProfile? LauncherLanguageProfile => EffectiveResourceLanguage is { } language ? new(selectedResourceLanguages.Edition.ToString(), language) : null;
+    private GameLanguageProfile? LauncherLanguageProfile => SelectedModProfile is { Ff9: false } selected ? new(selected.Edition, selected.Language) : null;
+    private bool LanguageSelectionPlayable => SelectedGame == LauncherGame.Ff7 ? effectiveFf7ResourceLanguage is not null : selectedInstallationPlayable;
 
-    private Control CreateGameLanguageControl()
+    internal sealed class GameLanguageControl : StackPanel
     {
-        gameLanguage.Content = new StackPanel { Spacing = 2, Children = { gameLanguageTitle, gameLanguageUpdate } };
-        gameLanguage.Click += async (_, _) => await OpenGameLanguagesAsync();
-        ToolTip.SetTip(gameLanguage, Ui.Get("Mods.LanguageHelp"));
-        TextBlock label = new() { Text = Ui.Get("Mods.Language"), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
-        AutomationProperties.SetLabeledBy(gameLanguage, label);
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { label, gameLanguage } };
+        public Button Selector { get; } = new() { IsEnabled = false, MinHeight = 32, Padding = new Thickness(12, 4), Background = LauncherBackground };
+        public TextBlock Title { get; } = new() { Text = Ui.Get("Mods.ChooseLanguage"), Foreground = LauncherText };
+        public TextBlock Update { get; } = new() { IsVisible = false, FontSize = 11, Foreground = LauncherSuccess };
+
+        public GameLanguageControl(Func<Task> open)
+        {
+            Orientation = Orientation.Horizontal;
+            Spacing = 12;
+            Selector.Content = new StackPanel { Spacing = 2, Children = { Title, Update } };
+            Selector.Click += async (_, _) => await open();
+            ToolTip.SetTip(Selector, Ui.Get("Mods.LanguageHelp"));
+            TextBlock label = new() { Text = Ui.Get("Mods.Language"), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
+            AutomationProperties.SetLabeledBy(Selector, label);
+            Children.Add(label);
+            Children.Add(Selector);
+        }
     }
 
     private void UpdateGameLanguageControl()
     {
+        bool ff7 = SelectedGame == LauncherGame.Ff7;
+        GameLanguageControl control = ff7 ? ff7GameLanguage : gameLanguage;
         GameLanguageProfile? profile = LauncherLanguageProfile;
-        gameLanguage.IsEnabled = !busy && profile is not null;
-        string? tag = selectedLanguageChoice?.Profile == profile ? selectedLanguageChoice?.DisplayTag : profile?.ResourceLanguage;
-        gameLanguageTitle.Text = tag is not null ? LanguageName(tag) + "…" : Ui.Get("Mods.ChooseLanguage");
-
+        control.Selector.IsEnabled = !busy && profile is not null;
+        string? tag = !ff7 && selectedLanguageChoice?.Profile == profile ? selectedLanguageChoice?.DisplayTag : profile?.ResourceLanguage;
         string? update = null;
-        if (selectedLanguageChoice?.PackageId is not null && profile is not null && launcherModTarget is { } target && target.Profile == profile
-            && installations.SelectedItem is GameInstallation installation && LauncherCapabilities.PathComparer.Equals(target.Directory, installation.Directory)
-            && launcherModLibrary?.View.LanguageEntries is { Count: > 0 } entries)
+        if ((ff7 || selectedLanguageChoice?.PackageId is not null) && profile is not null && launcherModTarget is { } target && target.Profile == profile
+            && LauncherCapabilities.PathComparer.Equals(target.Directory, SelectedModDirectory) && launcherModLibrary?.View is { } snapshot)
         {
-            GameLanguageOffer? offer = CreateLauncherLanguageInventory(profile, entries).Groups.SelectMany(group => group.Offers)
-                .FirstOrDefault(offer => offer.CanUpdate && IsCurrentGameLanguage(offer));
-            if (offer is { Release: { } release, Version: { } version })
+            GameLanguageOffer? offer = CreateLauncherLanguageInventory(profile, snapshot).Groups.SelectMany(group => group.Offers).FirstOrDefault(IsCurrentGameLanguage);
+            tag = offer?.DisplayTag ?? tag;
+            if (offer is { CanUpdate: true, Release: { } release, Version: { } version })
             {
                 update = release.CompareVersion(version) is > 0 ? Ui.Get("Mods.UpdateTo", release.Version) : Ui.Get("Mods.UpdateAvailable");
             }
         }
-        gameLanguageUpdate.Text = update;
-        gameLanguageUpdate.IsVisible = update is not null;
-        AutomationProperties.SetName(gameLanguage, update is null ? gameLanguageTitle.Text : $"{gameLanguageTitle.Text} {update}");
+        control.Title.Text = tag is not null ? LanguageName(tag) + "…" : Ui.Get("Mods.ChooseLanguage");
+        control.Update.Text = update;
+        control.Update.IsVisible = update is not null;
+        AutomationProperties.SetName(control.Selector, update is null ? control.Title.Text : $"{control.Title.Text} {update}");
     }
 
-    private GameLanguageInventory CreateLauncherLanguageInventory(GameLanguageProfile profile, IReadOnlyList<RemoteModEntry> entries)
+    private GameLanguageInventory CreateLauncherLanguageInventory(GameLanguageProfile profile, ModLibrarySnapshot? snapshot)
     {
-        return GameLanguageInventory.Create(selectedResourceLanguages.NativeProfiles, profile, launcherMods?.InstalledPackages ?? [], [], entries);
+        if (profile.Edition == ModLibraryProfile.Ff7Edition)
+        {
+            return launcherMods is not null && snapshot is not null ? Ff7LanguageSelection.CreateInventory(profile.ResourceLanguage, launcherMods, snapshot) : GameLanguageInventory.Create([profile], profile, [], [], []);
+        }
+        return GameLanguageInventory.Create(selectedResourceLanguages.NativeProfiles, profile, launcherMods?.InstalledPackages ?? [], [], snapshot?.LanguageEntries ?? []);
     }
 
     private async Task OpenGameLanguagesAsync()
     {
-        if (busy || installations.SelectedItem is not GameInstallation installation || LauncherLanguageProfile is null)
+        if (busy || SelectedGame == LauncherGame.Ff9)
         {
             return;
         }
-        ReadSelectedLanguage();
+        if (SelectedGame == LauncherGame.Ff8)
+        {
+            ReadSelectedLanguage();
+        }
+        if (SelectedModProfile is not { } installation)
+        {
+            return;
+        }
         await InitializeLauncherModsAsync();
-        if (busy || !Equals(installation, installations.SelectedItem) || LauncherLanguageProfile is not { } profile)
+        if (busy || SelectedModProfile != installation || LauncherLanguageProfile is not { } profile)
         {
             return;
         }
@@ -110,7 +131,7 @@ internal sealed partial class LauncherWindow
             }
             ModLibrarySnapshot? snapshot = launcherModLibrary?.View;
             refresh.IsEnabled = snapshot is not null && !snapshot.Catalog.IsRefreshing;
-            notice.Text = !selectedInstallationPlayable ? Ui.Get("Mods.InspectionOnly")
+            notice.Text = !LanguageSelectionPlayable ? Ui.Get("Mods.InspectionOnly")
                 : snapshot?.Catalog.IsRefreshing == true ? Ui.Get("Mods.RefreshingLanguages")
                 : snapshot?.Catalog.Error is not null ? Ui.Get("Mods.IncompleteRefresh")
                 : launcherModInitializationError ?? "";
@@ -126,7 +147,7 @@ internal sealed partial class LauncherWindow
             lastEntries = entries;
             lastGeneration = generation;
             branches.Children.Clear();
-            GameLanguageInventory inventory = CreateLauncherLanguageInventory(profile, entries);
+            GameLanguageInventory inventory = CreateLauncherLanguageInventory(profile, snapshot);
             foreach (GameLanguageGroup group in inventory.Groups)
             {
                 bool activeLanguage = group.Offers.Any(IsCurrentGameLanguage);
@@ -137,7 +158,7 @@ internal sealed partial class LauncherWindow
                 foreach (GameLanguageOffer offer in group.Offers)
                 {
                     bool active = IsCurrentGameLanguage(offer);
-                    bool canApply = selectedInstallationPlayable && offer.CanSelect && launcherMods is not null;
+                    bool canApply = LanguageSelectionPlayable && offer.CanSelect && launcherMods is not null;
                     TextBlock summary = LauncherDescription(LanguageEditionSummary(offer, active));
                     if (active)
                     {
@@ -159,7 +180,7 @@ internal sealed partial class LauncherWindow
                         update.Click += async (_, _) => await ReviewAndApplyAsync(offer, update: true);
                         commands.Children.Add(update);
                     }
-                    if (offer.InstalledPackage is { Status: not ModEffectiveStatus.Active } package && package.Id != selectedLanguageChoice?.PackageId
+                    if (offer.InstalledPackage is { Status: not ModEffectiveStatus.Active } package && !active && (SelectedGame == LauncherGame.Ff7 || package.Id != selectedLanguageChoice?.PackageId)
                         && offer.Release is { } release && snapshot?.LanguageInstallations.Any(item => item.SourceId == release.SourceId && item.Id == release.Id && item.CanUninstall) == true)
                     {
                         Button remove = LauncherModButton(Ui.Get("Mods.UninstallLanguage"));
@@ -328,9 +349,9 @@ internal sealed partial class LauncherWindow
         }
     }
 
-    private async Task ApplyGameLanguageAsync(GameInstallation installation, GameLanguageOffer offer, bool update, CancellationToken cancellationToken, IProgress<LanguageAcquisitionProgress> progress, Action showApplying)
+    private async Task ApplyGameLanguageAsync(LauncherModProfile installation, GameLanguageOffer offer, bool update, CancellationToken cancellationToken, IProgress<LanguageAcquisitionProgress> progress, Action showApplying)
     {
-        if (!selectedInstallationPlayable || !offer.CanSelect || offer.Profile is not { } profile || launcherMods is not { } mods || launcherModLibrary is not { } library)
+        if (SelectedModProfile != installation || !LanguageSelectionPlayable || !offer.CanSelect || offer.Profile is not { } profile || launcherMods is not { } mods || launcherModLibrary is not { } library)
         {
             throw new InvalidOperationException(LanguageRequirement(offer) ?? Ui.Get("Mods.LanguageUnavailable"));
         }
@@ -338,11 +359,14 @@ internal sealed partial class LauncherWindow
         {
             throw new InvalidOperationException(Ui.Get("Mods.ChangeLanguageInGame"));
         }
-        bool junction = profile.Edition == "Classic" && profile.ResourceLanguage == "en";
-        ModPackageInstaller installer = ModLibraryProfile.CreateInstaller(mods.PrimaryModsDirectory, installation.Directory, profile.Edition, profile.ResourceLanguage, junction, mods.PreferencesDirectory);
-        string? packageId = await library.AcquireLanguageAsync(offer, installer, cancellationToken, update, progress);
+        string? packageId = await offer.AcquireAsync(installation.Directory, mods, library, update, cancellationToken, progress);
         cancellationToken.ThrowIfCancellationRequested();
         showApplying();
+        if (installation.Edition == ModLibraryProfile.Ff7Edition)
+        {
+            Ff7LanguageSelection.Apply(mods, offer, packageId);
+            return;
+        }
         string settingsPath = LauncherSettings.DefaultPath;
         LauncherSettings settings = LauncherSettings.Load(settingsPath);
         GameLanguageChoice? previous = settings.LanguageChoiceFor(installation.Directory);
@@ -420,6 +444,10 @@ internal sealed partial class LauncherWindow
 
     private bool IsCurrentGameLanguage(GameLanguageOffer offer)
     {
+        if (SelectedGame == LauncherGame.Ff7)
+        {
+            return offer.Profile == LauncherLanguageProfile && (launcherMods is { } mods ? Ff7LanguageSelection.IsCurrent(offer, mods) : offer.IsOriginal);
+        }
         return offer.Profile == LauncherLanguageProfile && (selectedLanguageChoice is { } choice && choice.Profile == offer.Profile
             ? choice.DisplayTag == offer.DisplayTag && choice.ProviderId == offer.Id && choice.Option == offer.Option
                 && (offer.IsOriginal || !offer.RequiresAcquisition && offer.InstalledPackage?.Id == choice.PackageId && launcherMods?.PendingLanguageMatches(choice.PackageId, null) == true)

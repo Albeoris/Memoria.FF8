@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Memoria.FF8.Mods.Localization;
 using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Mods;
@@ -247,6 +248,16 @@ public sealed partial class ModPackageInstaller
         }
 
         ModPackage package = new(packageId, descriptor.Name, ModFormat.Memoria, null, true, ModEffectiveStatus.Active, payload) { Descriptor = descriptor };
+        if (LanguagePackages.LanguageEntry(component.ToEntry()) is { } provider && provider.LanguageOffers.Any(offer => offer.NativeVariants.Any(variant => variant.Edition == ModLibraryProfile.Ff7Edition)))
+        {
+            List<ModDiagnostic> localizationErrors = [];
+            ModPackage translation = Ff7Localization.Describe(package, localizationErrors);
+            if (localizationErrors.Count != 0 || provider.LanguageOffers.Any(offer => LanguagePackages.DisplayTag(offer.Locale) != LanguagePackages.DisplayTag(translation.Ff7TargetLanguage)
+                || offer.NativeVariants.Any(variant => LanguagePackages.DisplayTag(variant.Language) != LanguagePackages.DisplayTag(translation.Ff7SourceLanguage))))
+            {
+                throw new InvalidDataException("The FFVII translation manifest does not match the catalog language offer.");
+            }
+        }
         ModCatalogSnapshot catalog = new(0, [package], inventory.Select(FileFromInventory));
         if (UiAppearancePresetMods.Prepare(catalog) is { Success: false, Diagnostics: [var appearanceError, ..] })
         {

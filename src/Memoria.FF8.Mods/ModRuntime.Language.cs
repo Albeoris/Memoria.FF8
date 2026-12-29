@@ -36,9 +36,28 @@ public sealed partial class ModRuntime
 {
     private static bool IsOptInLanguage(ModPackage package)
     {
+        if (Ff7LanguageSelection.IsTranslation(package))
+        {
+            return false;
+        }
         return package.Format == ModFormat.Junction ? LanguagePackages.IsLanguage(package)
             : LanguagePackages.IsDependency(package) || package.Descriptor?.LanguageOffers.Count > 0
                 || package.Descriptor?.Group == "Localization" && package.HasLocalization || package.Official?.LanguageOffers?.Count > 0;
+    }
+
+    private GameLanguageProfile LanguageBase(NativeModDescriptor? descriptor)
+    {
+        // A shared FFVIII host can mount FFVII text. Its own resource language does not choose the FFVII script.
+        if (edition is "Classic" or "Remastered" && descriptor is not null && (descriptor.LanguageOffers.Count > 0 || descriptor.IsLanguageDependency))
+        {
+            LanguageNativeVariant? ff7 = descriptor.LanguageOffers.SelectMany(offer => offer.NativeVariants).Concat(descriptor.NativeVariants)
+                .FirstOrDefault(variant => variant.Edition == ModLibraryProfile.Ff7Edition);
+            if (ff7 is not null)
+            {
+                return new(ff7.Edition, ff7.Language);
+            }
+        }
+        return new(edition, language);
     }
 
     private (HashSet<string> Required, Dictionary<string, string> Unavailable) InspectLanguageDependencies(IEnumerable<string> roots, IReadOnlyDictionary<string, IReadOnlyDictionary<string, ModPackageInstallResult>> managed, MemoriaSettings settings)
@@ -75,11 +94,15 @@ public sealed partial class ModRuntime
                 // Main discovery records descriptor and settings diagnostics for the package.
             }
         }
-        GameLanguageProfile profile = new(edition, language);
         HashSet<string> required = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> unavailable = new(ApplicationInstallation.ModPathComparer);
-        foreach (ModPackage root in declarations.Where(package => package.RequestedEnabled && package.Descriptor!.LanguageOffers.Any(offer => offer.NativeVariants.Any(variant => variant.Matches(profile)))))
+        foreach (ModPackage root in declarations.Where(package => package.RequestedEnabled))
         {
+            GameLanguageProfile profile = LanguageBase(root.Descriptor);
+            if (!root.Descriptor!.LanguageOffers.Any(offer => offer.NativeVariants.Any(variant => variant.Matches(profile))))
+            {
+                continue;
+            }
             try
             {
                 foreach (ModPackage member in LanguagePackages.ResolveInstalledDependencies(root, declarations, profile))
@@ -105,8 +128,9 @@ public sealed partial class ModRuntime
             {
                 throw new InvalidOperationException(offer.Requirement ?? "The selected language has no installed provider.");
             }
+            bool ff7 = offer.Profile!.Edition == ModLibraryProfile.Ff7Edition;
             string? previousId = previous?.PackageId ?? languagePackageId;
-            if (previousId is null && previous is null)
+            if (!ff7 && previousId is null && previous is null)
             {
                 ModPackage[] legacy = Catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active && package.ExplicitEnabled == true && IsOptInLanguage(package)).ToArray();
                 if (legacy.Length == 1)
@@ -201,13 +225,40 @@ public sealed partial class ModRuntime
                     available = discovery.Packages;
                 }
                 ModPackage? selected = packageId is null ? null : available.FirstOrDefault(package => package.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
-                if (packageId is not null && (selected is null || !LanguagePackages.IsLanguage(selected, offer.Release is null ? [] : [offer.Release])))
+                if (ff7)
+                {
+                    if (packageId is not null && (selected is null || !Ff7LanguageSelection.Matches(selected, offer)))
+                    {
+                        throw new InvalidDataException("The installed FFVII translation does not match the selected language and game resources.");
+                    }
+                    if (selected is not null)
+                    {
+                        LanguagePackages.ResolveInstalledDependencies(selected, available, offer.Profile);
+                    }
+                    foreach (ModPackage package in available.Where(Ff7LanguageSelection.IsTranslation))
+                    {
+                        bool enabled = package.Id == selected?.Id;
+                        if (package.RequestedEnabled == enabled)
+                        {
+                            continue;
+                        }
+                        if (GetPackageLockReason(package.Id) is string reason)
+                        {
+                            throw new InvalidOperationException(reason);
+                        }
+                        SetProvider(package, enabled, null, Backup, editedComponents);
+                    }
+                    ReconcilePreferences();
+                    RequestRefreshCore(DateTime.MinValue);
+                    return new(coordination, Restore);
+                }
+                if (packageId is not null && (selected is null || Ff7LanguageSelection.IsTranslation(selected) || !LanguagePackages.IsLanguage(selected, offer.Release is null ? [] : [offer.Release])))
                 {
                     throw new InvalidOperationException("The installed language provider could not be discovered.");
                 }
                 ModPackage? old = previousId is null || string.Equals(previousId, packageId, StringComparison.OrdinalIgnoreCase)
                     ? null : available.FirstOrDefault(package => package.Id.Equals(previousId, StringComparison.OrdinalIgnoreCase));
-                if (old is not null && (LanguagePackages.IsLanguage(old) || previous?.ProviderId == GameLanguageInventory.ProviderIdentity(old, null)))
+                if (old is not null && !Ff7LanguageSelection.IsTranslation(old) && (LanguagePackages.IsLanguage(old) || previous?.ProviderId == GameLanguageInventory.ProviderIdentity(old, null)))
                 {
                     SetProvider(old, false, null, Backup, editedComponents);
                 }
@@ -286,6 +337,17 @@ public sealed partial class ModRuntime
             return (packageId is null || selected?.Status == ModEffectiveStatus.Active && LanguageDependenciesActive(selected, candidate.Packages))
                 && (deactivatedPackageId is null || string.Equals(packageId, deactivatedPackageId, StringComparison.OrdinalIgnoreCase)
                     || candidate.Packages.All(package => !package.Id.Equals(deactivatedPackageId, StringComparison.OrdinalIgnoreCase) || package.Status != ModEffectiveStatus.Active));
+        }
+    }
+
+    internal bool PendingFf7LanguageMatches(string? packageId)
+    {
+        lock (gate)
+        {
+            ModCatalogSnapshot candidate = pending ?? catalog;
+            return PendingLanguageMatches(packageId, null)
+                && (packageId is null || candidate.HasFf7Translation(packageId))
+                && !candidate.Packages.Any(package => Ff7LanguageSelection.IsTranslation(package) && package.Id != packageId && package.RequestedEnabled);
         }
     }
 

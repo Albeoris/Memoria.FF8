@@ -24,7 +24,9 @@ public sealed record LanguageOfferMetadata(string Locale, string Label, string? 
 public static class LanguagePackages
 {
     private sealed record JunctionProvider(string SourceId, Guid Id, string Version, long? DownloadBytes, IReadOnlyList<LanguageOfferMetadata> Offers);
+    private sealed record OfficialProvider(string Id, string Version, string Sha256, IReadOnlyList<LanguageOfferMetadata> Offers);
     private static readonly JunctionProvider[] Reviewed = ReadReviewedProviders();
+    private static readonly OfficialProvider[] ReviewedOfficial = ReadOfficialProviders();
     private static readonly IReadOnlyDictionary<string, string> LanguageNames = CultureInfo.GetCultures(CultureTypes.NeutralCultures)
         .Where(culture => culture.Name.Length > 0)
         .GroupBy(culture => culture.EnglishName, StringComparer.OrdinalIgnoreCase)
@@ -35,6 +37,27 @@ public static class LanguagePackages
     {
         return entry.LanguageOffers.Count > 0 || IsDependency(entry) || entry.SourceId == RemoteModCatalogAdapter.SourceId
             && (entry.Tags.Contains("language", StringComparer.Ordinal) || FindReviewed(entry.SourceId, entry.Id, entry.Version) is not null);
+    }
+
+    // Older releases in the ordinary catalog have no language fields in their published descriptor.
+    // Keep that descriptor intact for archive verification, installation receipts and ordinary mod actions.
+    internal static RemoteModEntry? LanguageEntry(RemoteModEntry entry)
+    {
+        if (IsLanguage(entry))
+        {
+            return IsDependency(entry) ? null : entry;
+        }
+        if (entry.SourceId != OfficialModCatalog.SourceId || entry.Official is not { Latest: { } release } component || release.Version != entry.Version)
+        {
+            return null;
+        }
+        OfficialProvider? provider = ReviewedOfficial.FirstOrDefault(candidate => candidate.Id == component.Id && candidate.Version == release.Version
+            && candidate.Sha256.Equals(release.Artifact.Sha256, StringComparison.OrdinalIgnoreCase));
+        if (provider is null || component.CatalogId != entry.Id || provider.Offers.SelectMany(offer => offer.NativeVariants).Any(variant => !OfficialModCatalog.SupportsVariant(component, variant)))
+        {
+            return null;
+        }
+        return entry with { ProjectedLanguageOffers = provider.Offers };
     }
 
     public static bool IsLanguage(ModPackage package)
@@ -127,7 +150,7 @@ public static class LanguagePackages
 
     internal static bool ValidVariants(IReadOnlyList<LanguageNativeVariant>? variants)
     {
-        return variants is { Count: > 0 and <= 16 } && variants.All(variant => variant is not null && variant.Edition is "Classic" or "Remastered"
+        return variants is { Count: > 0 and <= 16 } && variants.All(variant => variant is not null && variant.Edition is "Classic" or "Remastered" or ModLibraryProfile.Ff7Edition
             && DisplayTag(variant.Language) is not null && !variant.Language.Contains(' ')) && variants.Distinct().Count() == variants.Count;
     }
 
@@ -193,6 +216,10 @@ public static class LanguagePackages
         {
             return declarations;
         }
+        if (Ff7LanguageSelection.IsTranslation(package) && DisplayTag(package.Ff7SourceLanguage) is string source && DisplayTag(package.Ff7TargetLanguage) is string translated)
+        {
+            return [new(translated, package.Name, translated, [new(ModLibraryProfile.Ff7Edition, source)])];
+        }
         if (!package.HasLocalization)
         {
             return [];
@@ -254,6 +281,19 @@ public static class LanguagePackages
     {
         using Stream stream = typeof(LanguagePackages).Assembly.GetManifestResourceStream("Memoria.LanguageProviders")!;
         return JsonSerializer.Deserialize<JunctionProvider[]>(stream, OfficialModCatalog.Json)!;
+    }
+
+    private static OfficialProvider[] ReadOfficialProviders()
+    {
+        using Stream stream = typeof(LanguagePackages).Assembly.GetManifestResourceStream("Memoria.OfficialLanguageProviders")!;
+        OfficialProvider[] providers = JsonSerializer.Deserialize<OfficialProvider[]>(stream, OfficialModCatalog.Json)!;
+        for (int index = 0; index < providers.Length; index++)
+        {
+            OfficialProvider provider = providers[index];
+            ValidateOffers(provider.Offers);
+            providers[index] = provider with { Offers = OfficialModCatalog.FreezeOffers(provider.Offers) };
+        }
+        return providers;
     }
 
     private static JunctionProvider? FindReviewed(string source, Guid id, string version)

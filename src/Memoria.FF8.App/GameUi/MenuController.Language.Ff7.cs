@@ -7,11 +7,100 @@ public sealed partial class MenuController
 {
     private const string Ff7LanguageGroup = "FINAL FANTASY VII";
     private string? selectedFf7Language;
-    private string? ff7ResourceLanguage;
+    private LanguageAcquisition? ff7LanguageChange;
+
+    internal void ConnectFf7Languages(ModRuntime service, string language, IModLibraryService library, string directory)
+    {
+        ConnectMods(service);
+        ConnectModLibrary(library);
+        GameLanguageInventory? inventory = null;
+        IReadOnlyList<ModPackage>? packages = null;
+        IReadOnlyList<RemoteModEntry>? releases = null;
+        GameLanguageInventory ReadInventory()
+        {
+            ModLibrarySnapshot snapshot = library.View;
+            if (inventory is null || !ReferenceEquals(packages, service.InstalledPackages) || !ReferenceEquals(releases, snapshot.LanguageEntries))
+            {
+                packages = service.InstalledPackages;
+                releases = snapshot.LanguageEntries;
+                inventory = Ff7LanguageSelection.CreateInventory(language, service, snapshot);
+            }
+            return inventory;
+        }
+
+        void BeginChange(GameLanguageOffer offer, bool update, IProgress<LanguageAcquisitionProgress> progress)
+        {
+            try
+            {
+                ff7LanguageChange = new(offer, update, progress, directory, service, library);
+            }
+            catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
+            {
+                FinishLanguageChange(exception.Message);
+            }
+        }
+
+        void Remove(GameLanguageOffer offer)
+        {
+            if (offer.Release is not null && !Ff7LanguageSelection.IsCurrent(offer, service))
+            {
+                try
+                {
+                    library.Uninstall(offer.Release);
+                }
+                catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
+                {
+                    ShowLanguageRemovalFailure(exception.Message);
+                }
+            }
+        }
+
+        ConnectLanguages(ReadInventory, offer => Ff7LanguageSelection.IsCurrent(offer, service), () => true, BeginChange, Remove, () => { }, () => ff7LanguageChange?.Cancellation.Cancel());
+    }
+
+    internal bool UpdateFf7LanguageChange()
+    {
+        if (ff7LanguageChange is not { Package.IsCompleted: true } completed)
+        {
+            return false;
+        }
+        ff7LanguageChange = null;
+        using LanguageAcquisition acquisition = completed;
+        try
+        {
+            string? packageId = acquisition.Package.GetAwaiter().GetResult();
+            acquisition.Cancellation.Token.ThrowIfCancellationRequested();
+            BeginApplyingLanguage();
+            Ff7LanguageSelection.Apply(acquisition.Mods, acquisition.Offer, packageId);
+            FinishLanguageChange(null);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            FinishLanguageChange(null, cancelled: true);
+        }
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
+        {
+            FinishLanguageChange(exception.Message);
+        }
+        return false;
+    }
+
+    internal void CancelFf7LanguageChange()
+    {
+        if (ff7LanguageChange is not { } change)
+        {
+            return;
+        }
+        ff7LanguageChange = null;
+        change.Cancellation.Cancel();
+        change.Dispose();
+        FinishLanguageChange(null, cancelled: true);
+    }
 
     private bool SupportsFf7Language(ModPackage package)
     {
-        string? language = ff7ResourceLanguage ?? localizationAuthoring?.Ff7Language;
+        string? language = localizationAuthoring?.Ff7Language;
         return language is null || package.Ff7SourceLanguage is null || package.Ff7SourceLanguage.Equals(language, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -24,7 +113,7 @@ public sealed partial class MenuController
     {
         // The shared language settings can change the FFVII translation from the FFVIII title screen.
         return (modService?.View.Packages ?? []).SelectMany(view => view.Package.IsSettingsGroup ? view.Components : [view])
-            .Where(view => view.Package is { HasFf7Localization: true, HasLocalization: false })
+            .Where(view => Ff7LanguageSelection.IsTranslation(view.Package))
             .OrderBy(view => view.Package.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 

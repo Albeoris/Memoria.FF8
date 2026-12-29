@@ -122,6 +122,19 @@ public sealed class LauncherModFilterTests
     }
 
     [Fact]
+    public void Ff7TranslationListedInBothCatalogsKeepsItsOrdinaryDownloadAction()
+    {
+        OfficialModComponent component = new("translation", "Memoria", "Memoria/translation", "Translation", "Translation", "", "FFVII", "memoria-native", "download", false, new("FFVIII", ["Classic"], ["en"]), null);
+        RemoteModEntry ordinary = new(OfficialModCatalog.SourceId, component.CatalogId, component.Name, "1") { Official = component, Links = ["https://example.test/translation.zip"] };
+        RemoteModEntry language = ordinary with { Official = component with { LanguageOffers = [new("ru", "Translation", "ru", [new(ModLibraryProfile.Ff7Edition, "en")])] } };
+        ModLibrarySnapshot snapshot = new(1, new([ordinary], null, false, false, null), [], "FFVII/en/test", true) { LanguageEntries = [language], OfficialSupported = true };
+
+        Assert.Same(ordinary, Assert.Single(LauncherWindow.LauncherKnownModEntries(snapshot)));
+        Assert.Null(LauncherWindow.LauncherModDownloadBlocker(ordinary, snapshot));
+        Assert.Equal(Ui.Get("Mods.ManageInLanguage"), LauncherWindow.LauncherModDownloadBlocker(language, snapshot));
+    }
+
+    [Fact]
     public void OfflineLanguageJobsAndPreviouslyKnownJunctionReceiptsStayOutOfOrdinaryMods()
     {
         RemoteModEntry ilp = new(RemoteModCatalogAdapter.SourceId, Guid.Parse("3d7436a1-2cd7-4503-821a-910b0f7aa7e3"), "ILP", "1.8");

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/IrosArchiveFixture.cs" Link="IrosArchiveFixture.cs" />
+    <Compile Include="../Shared/Ff7LanguageFixture.cs" Link="Ff7LanguageFixture.cs" />
     <Compile Include="../Memoria.FF8.App.Tests/MediaToolsInstallationTests.cs" Link="MediaToolsInstallationTests.cs" />
     <EmbeddedResource Include="../../Mods/Memoria/Seifer Coat Physics/models/field/main_chr/d032.springs.glb" LogicalName="SeiferCoatSpringProfile" />
     <Using Include="Xunit" />

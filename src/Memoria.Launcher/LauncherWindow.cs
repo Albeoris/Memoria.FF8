@@ -57,6 +57,8 @@ internal sealed partial class LauncherWindow : Window
     public LauncherWindow(UpdateResume? updateResume = null)
     {
         this.updateResume = updateResume;
+        gameLanguage = new(OpenGameLanguagesAsync);
+        ff7GameLanguage = new(OpenGameLanguagesAsync);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = FontFamily.Default;
         CreateLauncherLayout();
@@ -81,15 +83,17 @@ internal sealed partial class LauncherWindow : Window
         mediaSetup.Click += async (_, _) => await RunSetupAsync();
         cancelMediaSetup.Click += (_, _) => mediaSetupLifetime?.Cancel();
         play.Click += async (_, _) => await PlayAsync();
-        Opened += async (_, _) =>
-        {
-            await InitializeAsync();
-            if (IsVisible)
-            {
-                await DiscoverErrorReportAsync();
-            }
-        };
+        Opened += InitializeOnOpen;
         Closing += OnClosing;
+    }
+
+    internal async void InitializeOnOpen(object? sender, EventArgs args)
+    {
+        await InitializeAsync();
+        if (IsVisible)
+        {
+            await DiscoverErrorReportAsync();
+        }
     }
 
     private static void Add(Grid grid, Control control, int row)
@@ -957,7 +961,6 @@ internal sealed partial class LauncherWindow : Window
         browse.IsEnabled = !busy;
         achievementsLocalOnly.IsEnabled = !busy;
         closeAfterLaunch.IsEnabled = !busy;
-        UpdateGameLanguageControl();
         browseModelSource.IsEnabled = !busy;
         resetModelSource.IsEnabled = !busy;
         graphicsBackend.IsEnabled = !savingGraphicsBackend && !updating && !loadingGraphicsBackend && (!busy || runningGame is not null) && HostPlatforms.Current == HostPlatform.Windows;

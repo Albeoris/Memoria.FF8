@@ -141,7 +141,7 @@ internal sealed partial class RecreateGame
             failedResourceRebind = null;
             resourceRebindBlockers = null;
         }
-        catch (Exception exception) when (IsLanguageFailure(exception))
+        catch (Exception exception) when (LanguageAcquisition.IsFailure(exception))
         {
             failedResourceRebind = attempt;
             DiscardResourceRebindCandidate();

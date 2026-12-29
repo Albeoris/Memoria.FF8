@@ -210,7 +210,7 @@ internal sealed partial class LauncherWindow
         installationContent.Children.Add(selection);
         installationContent.Children.Add(installationProblem);
         installationContent.Children.Add(cancel);
-        installationContent.Children.Add(CreateGameLanguageControl());
+        installationContent.Children.Add(gameLanguage);
         content.Children.Add(LauncherCard(Ui.Get("Core.GameInstallation"), Ui.Get("Core.Ff8InstallationHelp"), installationContent));
 
         return content;
@@ -387,6 +387,7 @@ internal sealed partial class LauncherWindow
             RefreshFf9QuickSave();
         }
         manageOfficialMods.Content = Ui.Get(ff7 || ff9 ? "Core.Mods" : "Updates.AdvancedInGame");
+        UpdateGameLanguageControl();
         UpdateManageModsAvailability();
         Title = SelectedGame switch
         {

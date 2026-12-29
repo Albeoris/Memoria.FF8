@@ -16,6 +16,7 @@ using Memoria.FF8.Mods;
 using Memoria.FF8.Mods.Tests;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Tests;
 
 namespace Memoria.Launcher.Tests;
 
@@ -146,6 +147,110 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     }
 
     [Fact]
+    public async Task Ff7PlayDownloadsAndAppliesTranslationsWithoutChangingNativeResourcesOrFf8()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            using Ff7LanguageFixture language = new();
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
+            GameLanguageOffer russian = await language.RussianAsync(deadline.Token);
+            Assert.True(russian.RequiresAcquisition);
+            string? managedData = Environment.GetEnvironmentVariable("RECOMPLAUNCHER_DATA");
+            Environment.SetEnvironmentVariable("RECOMPLAUNCHER_DATA", Path.Combine(language.Directory, "launcher-data"));
+            try
+            {
+                Application.Current!.Styles.Add(new FluentTheme());
+                LauncherWindow window = new();
+                window.Opened -= window.InitializeOnOpen;
+                try
+                {
+                    window.Show();
+                    ComboBox game = Get<ComboBox>(window, "selectedGame");
+                    LauncherWindow.GameLanguageControl ff7 = Get<LauncherWindow.GameLanguageControl>(window, "ff7GameLanguage");
+                    LauncherWindow.GameLanguageControl ff8 = Get<LauncherWindow.GameLanguageControl>(window, "gameLanguage");
+                    game.SelectedIndex = 1;
+                    Assert.False(ff7.Selector.IsEnabled);
+                    Set(window, "selectedFf7GameDirectory", language.Directory);
+                    Set(window, "effectiveFf7ResourceLanguage", "en");
+                    Set(window, "launcherMods", language.Mods);
+                    Set(window, "launcherModLibrary", language.Library);
+                    Set(window, "launcherModTarget", (language.Directory, new GameLanguageProfile(ModLibraryProfile.Ff7Edition, "en")));
+                    ModDirectories locations = ApplicationInstallation.ResolveModDirectories(AppContext.BaseDirectory, language.Directory, ApplicationPaths.Current, LauncherSettings.Load(LauncherSettings.DefaultPath));
+                    string target = ModLibraryProfile.Identity(locations.LegacyDefault, language.Directory, ModLibraryProfile.Ff7Edition, "en");
+                    Set(window, "launcherModIdentity", string.Join('\0', locations.Discovery.Prepend(locations.Primary).Prepend(target)));
+                    typeof(LauncherWindow).GetMethod("SetBusy", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [false]);
+                    Assert.True(ff7.Selector.IsEffectivelyVisible);
+                    Assert.False(ff8.Selector.IsEffectivelyVisible);
+                    Assert.True(Get<ComboBox>(window, "ff7ResourceLanguage").IsEffectivelyVisible);
+                    Assert.Equal("English…", AutomationProperties.GetName(ff7.Selector));
+
+                    await SelectAsync("ru", "Mods.DownloadAndSelect");
+                    Assert.Equal(1, language.Downloads);
+                    ModPackage package = Assert.Single(language.Mods.InstalledPackages, Ff7LanguageSelection.IsTranslation);
+                    Assert.True(language.Mods.Catalog.HasFf7Translation(package.Id));
+                    Assert.Equal("Russian…", AutomationProperties.GetName(ff7.Selector));
+                    Assert.Equal("en", window.SelectedModProfile?.Language);
+                    Assert.False(File.Exists(LauncherSettings.DefaultPath));
+
+                    game.SelectedIndex = 0;
+                    Assert.False(ff7.Selector.IsEffectivelyVisible);
+                    Assert.True(ff8.Selector.IsEffectivelyVisible);
+                    Assert.False(ff8.Selector.IsEnabled);
+                    Assert.Equal(Ui.Get("Mods.ChooseLanguage"), AutomationProperties.GetName(ff8.Selector));
+                    game.SelectedIndex = 1;
+                    Assert.Equal("Russian…", AutomationProperties.GetName(ff7.Selector));
+                    await SelectAsync("en", "Mods.SelectLanguage");
+                    Assert.False(language.Mods.Catalog.HasFf7Translation(package.Id));
+                    Assert.Equal("English…", AutomationProperties.GetName(ff7.Selector));
+                    await SelectAsync("ru", "Mods.SelectLanguage");
+                    Assert.True(language.Mods.Catalog.HasFf7Translation(package.Id));
+                    Assert.Equal(1, language.Downloads);
+                    Assert.False(File.Exists(LauncherSettings.DefaultPath));
+
+                    async Task SelectAsync(string tag, string action)
+                    {
+                        Click(ff7.Selector);
+                        Window dialog = Assert.Single(window.OwnedWindows);
+                        Assert.Equal(Ui.Get("Mods.GameLanguage"), dialog.Title);
+                        Expander branch = Assert.Single(dialog.GetLogicalDescendants().OfType<Expander>(), item => Equals(item.Tag, tag));
+                        branch.IsExpanded = true;
+                        Click(Assert.Single(branch.GetLogicalDescendants().OfType<Button>(), item => Equals(item.Content, Ui.Get(action))));
+                        Window confirmation = Assert.Single(dialog.OwnedWindows);
+                        Assert.Equal(Ui.Get("Mods.ReviewLanguageChange"), confirmation.Title);
+                        Assert.Contains(confirmation.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text?.Contains("FFVII English", StringComparison.Ordinal) == true);
+                        Click(Assert.Single(confirmation.GetLogicalDescendants().OfType<Button>(), item => Equals(item.Content, Ui.Get("Dialogs.Continue"))));
+                        while (dialog.IsVisible)
+                        {
+                            if (dialog.OwnedWindows.FirstOrDefault(child => child.Title == Ui.Get("Mods.LanguageChangeFailed")) is { } failure)
+                            {
+                                Assert.Fail(string.Join(Environment.NewLine, failure.GetLogicalDescendants().OfType<TextBlock>().Select(block => block.Text)));
+                            }
+                            await Task.Delay(20, deadline.Token);
+                        }
+                    }
+
+                    static void Click(Button button)
+                    {
+                        Assert.True(button.IsEnabled);
+                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
+                }
+                finally
+                {
+                    Set(window, "launcherModsStopped", true);
+                    window.Close();
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("RECOMPLAUNCHER_DATA", managedData);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task PlayShowsUpdatesOnlyForTheSelectedLanguageInTheCurrentInstallation()
     {
         await fixture.Session.Dispatch(async () =>
@@ -197,8 +302,9 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 installations.SelectedItem = first;
                 Set(window, "resourceLanguageInstallationDirectory", first.Directory);
 
-                Button language = Get<Button>(window, "gameLanguage");
-                TextBlock update = Get<TextBlock>(window, "gameLanguageUpdate");
+                LauncherWindow.GameLanguageControl control = Get<LauncherWindow.GameLanguageControl>(window, "gameLanguage");
+                Button language = control.Selector;
+                TextBlock update = control.Update;
                 TabItem[] tabs = Get<TabControl>(window, "launcherPages").Items.OfType<TabItem>().ToArray();
                 Control playPage = (Control)tabs.Single(tab => Equals(tab.Header, "Play")).Content!;
                 Control settingsPage = (Control)tabs.Single(tab => Equals(tab.Header, "Settings")).Content!;

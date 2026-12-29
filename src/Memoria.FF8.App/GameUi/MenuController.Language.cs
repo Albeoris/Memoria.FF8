@@ -37,16 +37,6 @@ public sealed partial class MenuController
         RegisterLanguageScreens();
     }
 
-    internal void ConnectFf7Languages(IModService service, string? language = null)
-    {
-        ff7ResourceLanguage = language;
-        ConnectMods(service);
-        canManageLanguages = () => true;
-        readLanguages = () => GameLanguageInventory.Empty;
-        expandedLanguageGroups.Add(Ff7LanguageGroup);
-        RegisterLanguageScreens();
-    }
-
     private void RegisterLanguageScreens()
     {
         Register(new MenuScreenDefinition
@@ -172,13 +162,9 @@ public sealed partial class MenuController
                 }
             }
         }
-        if (modService is not null)
+        if (!Ff7Settings && modService is not null)
         {
             AddFf7Languages(rows);
-        }
-        if (Ff7Settings)
-        {
-            return rows;
         }
         bool refreshing = modLibrary?.View.Catalog.IsRefreshing == true;
         rows.Add(new("language-refresh", refreshing ? LanguageText("refreshing", "Refreshing language catalog…") : LanguageText("refresh", "Refresh language catalog"), "", Action: new("language-refresh"), Enabled: !refreshing && modLibrary is not null));
@@ -219,7 +205,7 @@ public sealed partial class MenuController
                 rows.Add("language-provider-" + LanguageOfferKey(offer));
             }
         }
-        if (modService is not null)
+        if (!Ff7Settings && modService is not null)
         {
             foreach (string id in ActiveFf7Languages(Ff7LanguagePackages()))
             {

@@ -45,11 +45,75 @@ public sealed class Ff7LanguageMenuTests
     [Fact]
     public void StandalonePickerRejectsPackagesForAnotherResourceLanguage()
     {
-        Packages packages = new();
+        using Ff7LanguageFixture fixture = new();
+        Assert.True(SpinWait.SpinUntil(() => fixture.Library.View.LanguageEntries.Count > 0, TimeSpan.FromSeconds(10)));
         MenuController menu = new(() => new MenuData(), _ => { }) { Ff7Settings = true };
-        menu.ConnectFf7Languages(packages, "fr");
+        menu.ConnectFf7Languages(fixture.Mods, "fr", fixture.Library, fixture.Directory);
         menu.Open("language");
-        Assert.False(menu.Entries.Single(entry => entry.Id == "language-ff7-package-second").Enabled);
+        OpenProvider(menu, "ru");
+        Assert.Contains("English", menu.Entries.Single(entry => entry.Id == "apply").Help);
+        Assert.False(menu.Entries.Single(entry => entry.Id == "apply").Enabled);
+        Assert.Equal(0, fixture.Downloads);
+        menu.DisconnectMods();
+    }
+
+    [Fact]
+    public void CancellingAnAcquisitionLeavesOriginalSelected()
+    {
+        using Ff7LanguageFixture fixture = new();
+        Assert.True(SpinWait.SpinUntil(() => fixture.Library.View.LanguageEntries.Count > 0, TimeSpan.FromSeconds(10)));
+        MenuController menu = new(() => new MenuData(), _ => { }) { Ff7Settings = true };
+        menu.ConnectFf7Languages(fixture.Mods, "en", fixture.Library, fixture.Directory);
+        menu.Open("language");
+        OpenProvider(menu, "ru");
+        menu.SelectEntry("language-confirm", "apply");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Assert.False(menu.UpdateFf7LanguageChange());
+            return menu.Entries.Any(entry => entry.Id == "apply");
+        }, TimeSpan.FromSeconds(10)));
+        Assert.Contains("cancelled", menu.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(fixture.Mods.InstalledPackages, package => package.HasFf7Localization && package.RequestedEnabled);
+        menu.DisconnectMods();
+    }
+
+    [Fact]
+    public void RejectedTranslationRestoresThePreviousSelectionOnDiskAndInMemory()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (string target in new[] { "ru", "fr" })
+            {
+                LocalizationProject project = new()
+                {
+                    Manifest = new() { TargetLanguage = target, MappingVersion = "ff7-1", CompatibleVariants = ["FF7:en"] },
+                    Entries = [new() { Category = "FF7", File = "ff7.credits", Key = "$en_ff7.credits_6", Source = "Credits", Target = target }]
+                };
+                Ff7Localization.WriteNew(project, Path.Combine(directory.FullName, "Mods", "Memoria", target), "json", "single", TestContext.Current.CancellationToken);
+            }
+            using ModRuntime mods = new(directory.FullName, prepare: snapshot => snapshot.Packages.Any(item => item.Ff7TargetLanguage == "fr" && item.RequestedEnabled)
+                ? new ModPreparationResult(false, Diagnostics: [new("rejected", "Rejected translation")]) : ModPreparationResult.Accepted, watch: false, edition: ModLibraryProfile.Ff7Edition);
+            Assert.True(mods.PreparePending(force: true));
+            Assert.True(mods.CommitPending());
+            GameLanguageInventory inventory = Ff7LanguageSelection.CreateInventory("en", mods, null);
+            GameLanguageOffer russian = inventory.Groups.Single(group => group.DisplayTag == "ru").Offers.Single();
+            GameLanguageOffer french = inventory.Groups.Single(group => group.DisplayTag == "fr").Offers.Single();
+            Ff7LanguageSelection.Apply(mods, russian, russian.InstalledPackage!.Id);
+            Assert.Throws<InvalidOperationException>(() => Ff7LanguageSelection.Apply(mods, french, french.InstalledPackage!.Id));
+            Assert.True(Ff7LanguageSelection.IsCurrent(russian, mods));
+            using ModRuntime reopened = new(directory.FullName, watch: false, edition: ModLibraryProfile.Ff7Edition);
+            Assert.True(reopened.PreparePending(force: true));
+            Assert.True(reopened.CommitPending());
+            Assert.True(Ff7LanguageSelection.IsCurrent(russian, reopened));
+            Assert.False(Ff7LanguageSelection.IsCurrent(french, reopened));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Theory]
@@ -72,7 +136,7 @@ public sealed class Ff7LanguageMenuTests
             if (standalone)
             {
                 menu = new(() => new MenuData(), _ => { }) { Ff7Settings = true };
-                menu.ConnectFf7Languages(runtime);
+                menu.ConnectFf7Languages(runtime, "en", new Library(), directory.FullName);
                 menu.Open("config-interface");
                 menu.SelectEntry("config-interface", "language");
                 menu.Navigate(MenuInput.Confirm);
@@ -84,6 +148,23 @@ public sealed class Ff7LanguageMenuTests
             }
             ModPackage package = Assert.Single(runtime.InstalledPackages, item => item.HasFf7Localization);
             Assert.False(package.RequestedEnabled);
+            if (standalone)
+            {
+                Assert.Contains("Русский", menu.Entries.Single(entry => entry.Id == "language-group-ru").Label);
+                ApplyProvider(menu, "ru");
+                Assert.True(runtime.Catalog.HasFf7Translation(package.Id));
+                using (ModRuntime reopened = new(directory.FullName, watch: false, edition: ModLibraryProfile.Ff7Edition))
+                {
+                    Assert.True(reopened.PreparePending(force: true));
+                    Assert.True(reopened.CommitPending());
+                    Assert.True(reopened.Catalog.HasFf7Translation(package.Id));
+                }
+                menu.Open("language");
+                Assert.Equal("language-group-ru", menu.SelectedEntry!.Id);
+                ApplyProvider(menu, "en");
+                Assert.False(runtime.Catalog.HasFf7Translation(package.Id));
+                return;
+            }
             string row = "language-ff7-package-" + package.Id;
             Assert.Contains("Русский", menu.Entries.Single(entry => entry.Id == row).Label);
             Apply(menu, row);
@@ -142,6 +223,24 @@ public sealed class Ff7LanguageMenuTests
         Assert.Equal("language", menu.ScreenId);
         menu.Open("mods-catalog");
         Assert.Equal("Eight", Assert.Single(menu.Entries).Label);
+    }
+
+    private static void OpenProvider(MenuController menu, string tag)
+    {
+        menu.SelectEntry("language", "language-group-" + tag);
+        menu.Navigate(MenuInput.Confirm);
+        MenuEntry entry = Assert.Single(menu.Entries, entry => entry.Id.StartsWith("language-provider-" + tag + "/", StringComparison.Ordinal));
+        menu.SelectEntry("language", entry.Id);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("language-confirm", menu.ScreenId);
+    }
+
+    private static void ApplyProvider(MenuController menu, string tag)
+    {
+        OpenProvider(menu, tag);
+        menu.SelectEntry("language-confirm", "apply");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.True(menu.UpdateFf7LanguageChange(), menu.Message);
     }
 
     private static void Apply(MenuController menu, string id, bool succeeds = true)

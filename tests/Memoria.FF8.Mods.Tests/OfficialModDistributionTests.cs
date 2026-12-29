@@ -263,15 +263,27 @@ public sealed class OfficialModDistributionTests : IDisposable
             Assert.NotNull(installed.Official);
             using JsonDocument settings = JsonDocument.Parse(File.ReadAllText(preferences));
             Assert.False(settings.RootElement.GetProperty("components").GetProperty("other").GetBoolean());
-            Assert.True(runtime.SetEnabled(installed.Id, false).Success);
-            Assert.True(runtime.PreparePending(force: true));
-            Assert.True(runtime.CommitPending());
-            Assert.Equal(ModEffectiveStatus.Disabled, Assert.Single(runtime.InstalledPackages).Status);
-            Assert.True(runtime.SetEnabled(installed.Id, true).Success);
-            Assert.True(runtime.PreparePending(force: true));
-            Assert.True(runtime.CommitPending());
-            Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.InstalledPackages).Status);
+            Toggle(false, ModEffectiveStatus.Disabled);
+            Toggle(true, ModEffectiveStatus.Active);
             return installed;
+
+            void Toggle(bool enabled, ModEffectiveStatus expected)
+            {
+                Assert.True(runtime.SetEnabled(installed.Id, enabled).Success);
+                // A notification for the preference write can supersede an otherwise valid candidate.
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    Assert.True(runtime.PreparePending(force: true));
+                    if (runtime.CommitPending(out bool superseded))
+                    {
+                        return true;
+                    }
+                    Assert.True(superseded);
+                    return false;
+                }, TimeSpan.FromSeconds(5)));
+                Assert.Equal(expected, Assert.Single(runtime.Catalog.Packages).Status);
+                Assert.Equal(expected, Assert.Single(runtime.InstalledPackages).Status);
+            }
         }, Token);
         await WaitFor(() => library.View.Jobs.Single().Phase == "Installed");
 

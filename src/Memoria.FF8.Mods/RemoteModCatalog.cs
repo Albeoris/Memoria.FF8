@@ -87,7 +87,9 @@ public sealed record RemoteModEntry(string SourceId, Guid Id, string Name, strin
     public IReadOnlyList<string> Tags { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> GameLanguages { get; init; } = Array.Empty<string>();
     [System.Text.Json.Serialization.JsonIgnore]
-    public IReadOnlyList<LanguageOfferMetadata> LanguageOffers => Official?.LanguageOffers ?? [];
+    internal IReadOnlyList<LanguageOfferMetadata>? ProjectedLanguageOffers { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<LanguageOfferMetadata> LanguageOffers => ProjectedLanguageOffers ?? Official?.LanguageOffers ?? [];
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<OfficialModComponent> RequiredLanguagePackages { get; init; } = [];
 

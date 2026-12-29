@@ -478,7 +478,7 @@ internal sealed partial class Ff7Scene
         }
         nativePlayerMenuActive = false;
         playerMenu?.Close();
-        titleConfigMenu?.Close();
+        CloseTitleConfig();
         guestPlayerMenu?.Close();
         pendingPressedKeys = 0;
         moveHorizontal = 0;
@@ -503,9 +503,10 @@ internal sealed partial class Ff7Scene
 
     private void DisposePlayerMenu()
     {
-        titleConfigMenu?.Close();
+        CloseTitleConfig();
         titleConfigMenu?.DisconnectMods();
         titleConfigMenu = null;
+        titleModServices = null;
         nativePlayerMenuActive = false;
         storyPlayerMenuRequest = null;
         playerMenu?.Close();
