@@ -155,12 +155,12 @@ internal sealed partial class Ff9BattleEffectNative
     // position. Only the opening renderer retains the intermediate matrices.
     private void StartBattleCamera(nint module, List<float[]>? opening = null)
     {
-        byte[] sequence = resources.BattleSequence(battle.Resources.Id).ToArray();
-        if (sequence.Length < 8 || BinaryPrimitives.ReadInt16LittleEndian(sequence) != 4)
+        ReadOnlyMemory<byte> sequence = resources.BattleSequence(battle.Resources.Id);
+        if (sequence.Length < 8 || BinaryPrimitives.ReadInt16LittleEndian(sequence.Span) != 4)
         {
             throw new InvalidDataException("Invalid battle camera sequence directory.");
         }
-        int offset = BinaryPrimitives.ReadInt16LittleEndian(sequence.AsSpan(2));
+        int offset = BinaryPrimitives.ReadInt16LittleEndian(sequence.Span[2..]);
         if ((uint)offset >= sequence.Length)
         {
             throw new InvalidDataException("Invalid battle camera table offset.");
@@ -168,10 +168,14 @@ internal sealed partial class Ff9BattleEffectNative
 
         Camera camera = Bind<Camera>(module, "SFX_UpdateCamera");
         Send send = Bind<Send>(module, "SFX_SendIntData");
-        GCHandle handle = GCHandle.Alloc(sequence, GCHandleType.Pinned);
+        if (!MemoryMarshal.TryGetArray(sequence, out ArraySegment<byte> bytes))
+        {
+            throw new InvalidDataException("A battle camera requires contiguous sequence data.");
+        }
+        GCHandle handle = GCHandle.Alloc(bytes.Array, GCHandleType.Pinned);
         try
         {
-            Bind<StartCamera>(module, "SFX_StartPlungeCamera")(handle.AddrOfPinnedObject(), sequence.Length, offset, resources.BattleCameras.ProjectionOffset(battle.Resources.Id));
+            Bind<StartCamera>(module, "SFX_StartPlungeCamera")(handle.AddrOfPinnedObject() + bytes.Offset, sequence.Length, offset, resources.BattleCameras.ProjectionOffset(battle.Resources.Id));
             if (battle.RandomEncounter && battle.Configuration.Settings.SkipBattleCamera)
             {
                 Bind<SkipCamera>(module, "SFX_SkipCameraAnimation")(-1);

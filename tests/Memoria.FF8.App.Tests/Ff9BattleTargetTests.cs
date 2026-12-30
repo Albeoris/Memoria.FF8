@@ -241,6 +241,7 @@ public sealed class Ff9BattleTargetTests
     [Theory]
     [InlineData(23)]
     [InlineData(445)]
+    [InlineData(1167)]
     public void InstalledSummonGroupsPalettesAndUsesTheFirstBlendWeight(int frame)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_EFFECT_381") == "1", "Select the installed FFIX summon.");
@@ -260,10 +261,13 @@ public sealed class Ff9BattleTargetTests
         List<(TriangleVertex Vertex, PixelImage? Page)> triangles = [];
         Display display = new(gpu) { Additive = triangles };
         scene.Draw(display, battle, 320, 220);
-        // A zero-intensity arena is disabled. Even black surfaces would still occlude effects.
-        Assert.Equal(0, display.BlackSurfaces);
+        BattlePerformance.Playback summon = Assert.Single(battle.Performance!.Effects, effect => effect.EffectId == 381);
+        Ff9BattleEffectFrame sample = summon.Frames[battle.Frame - 1 - summon.Start];
+        Assert.Equal(frame, sample.NativeFrame);
         if (frame == 23)
         {
+            Assert.Equal(123, sample.BackgroundIntensity);
+            Assert.Equal(0, display.BlackSurfaces);
             PixelImage[] texture = triangles.Select(item => item.Page).OfType<PixelImage>().ToArray();
             Assert.Equal(10, texture.Length);
             Assert.NotSame(texture[0], texture[6]);
@@ -276,11 +280,26 @@ public sealed class Ff9BattleTargetTests
                 Assert.Equal(512f / (512 + 20 + distances[i]), depths[i], 6);
             }
         }
+        else if (frame == 445)
+        {
+            // A zero-intensity arena is disabled. Even black surfaces would still occlude effects.
+            Assert.Equal(0, sample.BackgroundIntensity);
+            Assert.Equal(0, display.BlackSurfaces);
+            // The previous frame's E1 remains active through two E7 moves.
+            // The first additive quad is submitted before the next E1.
+            Assert.Equal(0x220, sample.InitialPage);
+            TriangleVertex edge = triangles.First(item => item.Page == null && item.Vertex.Position == new Vector2(143, 146)).Vertex;
+            Assert.Equal(89 * 1.5f * 127 / (255 * 255), edge.Color.X, 5);
+            Assert.Equal(256f / (256 + 20 + 528), edge.Depth, 6);
+        }
         else
         {
-            TriangleVertex edge = triangles.First(item => item.Page == null && item.Vertex.Position == new Vector2(143, 146)).Vertex;
-            Assert.Equal(89 * 1.5f * 63 / (255 * 255), edge.Color.X, 5);
-            Assert.Equal(256f / (256 + 20 + 528), edge.Depth, 6);
+            Assert.Equal(55, sample.BackgroundIntensity);
+            // After the area closes, page 0x200 creates the additive mesh.
+            // A later quad under 0x2B6 uses that same mesh's blend weight.
+            TriangleVertex edge = triangles.First(item => item.Page == null && item.Vertex.Position == new Vector2(121, 93)).Vertex;
+            Assert.Equal(1.5f * 63 / 255, edge.Color.X, 5);
+            Assert.Equal(224f / (224 + 20 + 6096), edge.Depth, 6);
         }
     }
 

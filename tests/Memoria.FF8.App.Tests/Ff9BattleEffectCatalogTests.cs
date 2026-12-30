@@ -34,6 +34,7 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
 
         PixelImage image = new(PsxTexturePage.Size, PsxTexturePage.Size);
         PsxTexturePage.DecodeRgba32(memory, 0x180, 0xffff, MemoryMarshal.AsBytes(image.Pixels.AsSpan()));
+        Microsoft.Xna.Framework.Color[] pixels = new Microsoft.Xna.Framework.Color[16 * 16];
         foreach ((string pass, int red, int green, int blue) in new[] { ("SFX_OPA_G", 64, 32, 0), ("SFX_ADD_G", 192, 160, 128), ("SFX_SUB_G", 64, 96, 128) })
         {
             foreach (bool textured in new[] { false, true })
@@ -48,11 +49,11 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
                 renderer.Begin(16, 16, new Vector4(128 / 255f, 128 / 255f, 128 / 255f, 1));
                 renderer.Draw(a, b, c, material);
                 renderer.End();
-                foreach (Microsoft.Xna.Framework.Color pixel in GpuTestDevice.Read(renderer.Target))
+                ReadFrame(device, renderer, pixels);
+                foreach (Microsoft.Xna.Framework.Color pixel in pixels)
                 {
                     Assert.True(Math.Abs(pixel.R - red) <= 1 && Math.Abs(pixel.G - green) <= 1 && Math.Abs(pixel.B - blue) <= 1, $"{name} produced {pixel}.");
                 }
-                device.Device.Present();
             }
         }
     }
@@ -117,6 +118,15 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
         }
     }
 
+    private static void ReadFrame<T>(GpuTestDevice device, GpuTriangleRenderer gpu, T[] pixels) where T : struct
+    {
+        device.Device.SetRenderTarget(null);
+        // Submit this frame before reading it. A pending draw can otherwise
+        // return the previous target contents during consecutive GPU checks.
+        device.Device.Present();
+        gpu.Target.GetData(pixels);
+    }
+
     private static string InstalledCatalogPath()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
@@ -131,13 +141,27 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
         private const int ReferenceFormation = 305;
         private readonly Dictionary<int, Source> sources = [];
         private readonly Dictionary<int, BattleAttack> spells = [];
-        private readonly HashSet<int> items = [];
-        private readonly GameProgress progress = new();
+        private readonly Dictionary<int, int> items = [];
+        private readonly Dictionary<int, int> casters = [];
 
         internal void Index()
         {
-            PartyState.Initialize(resources.Party, progress);
-            progress.Party.Slots = [0, 1, 2, 3];
+            PartyCatalog catalog = resources.Party;
+            for (int preset = 0; preset < 8; preset++)
+            {
+                foreach (int command in catalog.Menus[preset].Concat(catalog.TranceMenus[preset].Take(2)))
+                {
+                    foreach (int ability in catalog.Commands[command].Abilities)
+                    {
+                        BattleAttack spell = catalog.Abilities[ability];
+                        casters.TryAdd(spell.VisualId, preset);
+                        if (spell.SecondaryVisualId > 0)
+                        {
+                            casters.TryAdd(spell.SecondaryVisualId, preset);
+                        }
+                    }
+                }
+            }
             foreach (BattleAttack spell in resources.Party.Abilities)
             {
                 spells.TryAdd(spell.VisualId, spell);
@@ -146,9 +170,12 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
                     spells.TryAdd(spell.SecondaryVisualId, spell);
                 }
             }
-            foreach (ItemEffect item in resources.Party.ItemEffects)
+            foreach ((int index, ItemEffect item) in catalog.ItemEffects.Index())
             {
-                items.Add((int)(item.Command >> 8 & 511));
+                if (item.Program != 0)
+                {
+                    items.TryAdd((int)(item.Command >> 8 & 511), catalog.Items.Length - catalog.ItemEffects.Length + index);
+                }
             }
             foreach (int battle in resources.BattleIds.Order())
             {
@@ -179,12 +206,66 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
         internal string DescribeRequest(int id)
         {
             sources.TryGetValue(id, out Source? source);
-            return $"{resources.ReadBattleEffect(id)?.Length ?? 0} {source?.Battle} {source?.Routine} {spells.ContainsKey(id)} {items.Contains(id)}";
+            return $"{resources.ReadBattleEffect(id)?.Length ?? 0} {source?.Battle} {source?.Routine} {spells.ContainsKey(id)} {items.ContainsKey(id)}";
         }
 
         internal bool Unreferenced(int id)
         {
-            return !sources.ContainsKey(id) && !spells.ContainsKey(id) && !items.Contains(id) && resources.ReadBattleEffect(id) == null;
+            return !sources.ContainsKey(id) && !spells.ContainsKey(id) && !items.ContainsKey(id) && resources.ReadBattleEffect(id) == null;
+        }
+
+        private int PrepareActor(GameProgress progress, int id)
+        {
+            PartyCatalog catalog = resources.Party;
+            PartyState.Initialize(catalog, progress);
+            PartyState party = progress.Party;
+            party.Slots = [0, 1, 2, 3];
+            // Physical attacks use different skeletons and weapon joints for each model.
+            int serial = id switch
+            {
+                >= 100 and <= 118 => id - 100,
+                200 => 0,
+                273 => 1,
+                19 => 14,
+                119 => 15,
+                20 => 16,
+                _ => -1
+            };
+            int member = serial switch
+            {
+                0 or 1 => 0,
+                2 => 1,
+                >= 3 and <= 6 => 2,
+                7 or 8 => 3,
+                9 => 5,
+                10 or 11 => 6,
+                12 => 4,
+                13 => 7,
+                14 => 5,
+                15 => 6,
+                16 or 17 => 7,
+                18 => 8,
+                _ => casters.GetValueOrDefault(id)
+            };
+            if (member >= 4)
+            {
+                party.Slots[0] = member;
+            }
+            if (member is >= 5 and <= 7 && serial < 14)
+            {
+                party.Join(catalog, member, false, member, catalog.Categories[member], member);
+            }
+            if (serial >= 0)
+            {
+                PartyMember actor = party.Members[member];
+                actor.SerialId = serial;
+                if (serial is 1 or 4 or 6 or 11)
+                {
+                    int shape = serial == 1 ? 2 : 7;
+                    actor.Equipment[0] = Array.FindIndex(catalog.Items, item => item.Shape == shape);
+                }
+            }
+            return Array.IndexOf(party.Slots, member);
         }
 
         internal string Run(int id)
@@ -202,45 +283,102 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
                     _ = group.ReadTextureBank();
                 }
             }
-            bool party = spells.TryGetValue(id, out BattleAttack? spell);
+            spells.TryGetValue(id, out BattleAttack? spell);
             sources.TryGetValue(id, out Source? source);
             int formation = source?.Battle ?? ReferenceFormation;
+            GameProgress progress = new();
+            int caster = PrepareActor(progress, source == null ? id : -1);
             Ff9Battle battle = new(resources.LoadBattle(formation), progress, resources.Party, new byte[2048], 1, pattern: 0);
             battle.Tick();
-            bool enemy = source != null;
-            int slot = enemy ? 4 : 0;
-            int target = enemy ? 1 : 16;
-            BattleEffectCue cue = source?.Cue ?? new BattleEffectCue(id, Flags: items.Contains(id) ? (byte)2 : spell?.Program == 63 ? (byte)4 : (byte)0);
-            BattleAction action = new(0, source == null ? BattleActionKind.Spell : BattleActionKind.ScriptSequence, slot, target, source?.Routine ?? 0, spell?.Program ?? 0, 0, false, false);
+            int slot = source != null ? 4 : caster;
+            int target = source != null ? 1 : 16;
+            int ability = source?.Routine ?? 0;
+            BattleActionKind kind = source != null ? BattleActionKind.ScriptSequence : BattleActionKind.Spell;
+            if (source == null)
+            {
+                if (id is >= 100 and <= 118)
+                {
+                    kind = BattleActionKind.Attack;
+                }
+                else if (id is 19 or 20 or 119 or 200 or 273)
+                {
+                    kind = BattleActionKind.Steal;
+                }
+                else if (items.TryGetValue(id, out int item))
+                {
+                    kind = BattleActionKind.Item;
+                    ability = item;
+                    ItemEffect effect = resources.Party.ItemEffects[item - resources.Party.Items.Length + resources.Party.ItemEffects.Length];
+                    target = (effect.Command & 16) != 0 ? 1 << slot : 16;
+                }
+                else if (spell != null && casters.ContainsKey(id))
+                {
+                    var targets = Ff9BattleProfile.Targets(spell);
+                    target = targets.Allies ? 1 << slot : 16;
+                    if (spell.Cursor == 12)
+                    {
+                        target = battle.ActiveMask;
+                    }
+                    else if (spell.Cursor is 6 or 7 or 8 or 11 || spell.Cursor == 3 && id == spell.VisualId)
+                    {
+                        target = battle.ActiveMask & (targets.Allies ? 15 : 240);
+                    }
+                }
+            }
+            BattleAction action = new(0, kind, slot, target, ability, spell?.Program ?? 0, 0, false, false);
             BattlePerformance performance;
-            if (source != null)
+            bool impact;
+            if (kind != BattleActionKind.Spell)
             {
                 performance = new BattlePerformance(battle, action, null, new Ff9Battle.Command(action.Kind, slot, target, action.Ability));
+                impact = performance.HasCalculation;
             }
             else
             {
+                BattleEffectCue cue = new(id, Flags: spell?.Program == 63 ? (byte)4 : (byte)0);
                 Ff9BattleEffectNative native = new(resources, battle.Rig, battle, action, cue);
                 IReadOnlyList<Ff9BattleEffectFrame> captured = native.Capture(null, 0);
+                impact = native.Impacts.Count != 0;
                 BattleAction guard = new(0, BattleActionKind.Defend, 0, 1, 0, 0, 0, false, false);
                 performance = new(battle, guard, null, new Ff9Battle.Command(guard.Kind, 0, 1, 0));
                 performance.Effects.Add(new BattlePerformance.Playback(id, 0, native.Overlay, native.TargetSlot, native.Target, captured));
             }
             BattlePerformance.Playback playback = performance.Effects.First(item => item.EffectId == id);
+            string route = source != null ? "enemy" : kind == BattleActionKind.Spell ? "direct" : kind.ToString();
+            return Render(battle, performance, playback, $"{route} {formation}", models, attachments, impact);
+        }
+
+        private string Render(Ff9Battle battle, BattlePerformance performance, BattlePerformance.Playback playback, string request, int models, int attachments, bool impact)
+        {
             IReadOnlyList<Ff9BattleEffectFrame> frames = playback.Frames;
             Performance.SetValue(battle, performance);
             using Ff9BattleRenderer renderer = new(resources, () => device == null ? new Sink() : new GpuTriangleRenderer(device.Device));
             using Sink sink = new();
             using GpuTriangleRenderer? gpu = device == null ? null : new GpuTriangleRenderer(device.Device);
-            uint[] pixels = new uint[320 * 220];
+            using Ff9BattleRenderer? reference = device == null ? null : new Ff9BattleRenderer(resources, () => new GpuTriangleRenderer(device.Device));
+            int index = performance.Effects.IndexOf(playback);
+            BattlePerformance.Playback? withoutPackets = gpu == null ? null : playback with
+            {
+                Frames = frames.Select(frame => frame with { Packets = [], Depths = [], WritesArea = false, Ground = null, SamplesScreen = false }).ToArray()
+            };
+            uint[] pixels = new uint[gpu == null ? 0 : 320 * 220];
             uint[] previous = new uint[pixels.Length];
+            uint[] baseline = new uint[pixels.Length];
             int visible = 0;
             int changed = 0;
+            int contribution = 0;
+            int peakPixels = 0;
+            int cameraChanges = 0;
             long packets = 0;
             for (int i = 0; i < frames.Count; i++)
             {
                 Ff9BattleEffectFrame frame = frames[i];
                 Assert.Equal(13, frame.Camera.Length);
                 packets += frame.Depths.Length;
+                if (i > 0 && !frame.Camera.AsSpan().SequenceEqual(frames[i - 1].Camera))
+                {
+                    cameraChanges++;
+                }
                 if (frame.Camera.Any(value => !float.IsFinite(value)))
                 {
                     throw new InvalidDataException($"Non-finite camera at {i}.");
@@ -253,10 +391,7 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
                 }
                 else
                 {
-                    renderer.Draw(gpu, battle, 320, 220);
-                    device!.Device.SetRenderTarget(null);
-                    gpu.Target.GetData(pixels);
-                    device.Device.Present();
+                    ReadPixels(renderer, pixels);
                     if (pixels.AsSpan().ContainsAnyExcept(pixels[0]))
                     {
                         visible++;
@@ -265,19 +400,55 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
                     {
                         changed++;
                     }
+                    // Keep the camera, poses, lighting and any other active effects identical.
+                    // The second renderer owns its own history of screen and area captures.
+                    if (frame.Depths.Length > 0)
+                    {
+                        performance.Effects[index] = withoutPackets!;
+                        try
+                        {
+                            ReadPixels(reference!, baseline);
+                        }
+                        finally
+                        {
+                            performance.Effects[index] = playback;
+                        }
+                        int different = 0;
+                        for (int p = 0; p < pixels.Length; p++)
+                        {
+                            if (((pixels[p] ^ baseline[p]) & 0xFFFFFF) != 0)
+                            {
+                                different++;
+                            }
+                        }
+                        if (different > 0)
+                        {
+                            contribution++;
+                            peakPixels = Math.Max(peakPixels, different);
+                        }
+                    }
                     (pixels, previous) = (previous, pixels);
                 }
             }
             Assert.NotEmpty(frames);
+            Assert.True(packets != 0 || impact, $"Effect {playback.EffectId} produced neither draw commands nor a calculation.");
             if (gpu != null)
             {
                 Assert.True(visible > 0 && changed > 0, "The battle scene remained blank or static.");
+                Assert.True(packets == 0 || contribution > 0, $"Effect {playback.EffectId} emitted {packets} primitives without changing a single RGB pixel.");
             }
             else
             {
                 Assert.True(sink.Triangles > 0 && sink.Textured > 0, "Missing battle geometry or textures.");
             }
-            return $"{(playback.Overlay ? "overlay" : "resident")} {(source == null ? party ? "party" : "other" : "enemy")} {formation} {frames.Count} {packets} {sink.Triangles} {sink.Textured} {models} {attachments} {visible} {changed}";
+            int poses = frames.Count(frame => frame.Poses.Length > 0);
+            return $"{(playback.Overlay ? "overlay" : "resident")} {request} {frames.Count} {packets} {sink.Triangles} {sink.Textured} {models} {attachments} {visible} {changed} {contribution} {peakPixels} {cameraChanges} {poses}";
+
+            void ReadPixels(Ff9BattleRenderer scene, uint[] destination)
+            {
+                scene.Draw(gpu!, battle, 320, 220);
+                ReadFrame(device!, gpu!, destination);
+            }
         }
     }
 
@@ -300,6 +471,10 @@ public sealed class Ff9BattleEffectCatalogTests(ITestOutputHelper output)
         string[] completed = results.Where(row => row.StartsWith("done ")).ToArray();
         Assert.NotEmpty(completed);
         output.WriteLine($"Completed {completed.Length} of {count} records, {completed.Sum(row => int.Parse(row.Split(' ')[5]))} frames.");
+        if (Environment.GetEnvironmentVariable("MEMORIA_FF9_EFFECT_GPU") == "1")
+        {
+            output.WriteLine($"Effects with visible primitives: {completed.Count(row => int.Parse(row.Split(' ')[13]) > 0)}.");
+        }
         foreach (string row in results.Except(completed))
         {
             output.WriteLine(row);

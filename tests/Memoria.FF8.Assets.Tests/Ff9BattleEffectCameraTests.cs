@@ -34,6 +34,29 @@ public sealed class Ff9BattleEffectCameraTests
         Assert.Equal(3939f, Ff9BattleEffectNative.CaptureActionCamera(enemy, 0, timing)[0].Matrix[11]);
     }
 
+    [Fact]
+    public void RepeatedCapturesDoNotInheritThePreviousCameraOrParticleState()
+    {
+        using Ff9Resources resources = Installed();
+        var (battle, _, _) = Battle(resources, 305);
+        IReadOnlyList<Ff9BattleEffectFrame> first = Capture(0);
+        _ = Capture(100);
+        IReadOnlyList<Ff9BattleEffectFrame> again = Capture(0);
+        Assert.Equal(first.Count, again.Count);
+        for (int frame = 0; frame < first.Count; frame++)
+        {
+            Assert.Equal(first[frame].Camera, again[frame].Camera);
+            Assert.True(first[frame].Packets.AsSpan().SequenceEqual(again[frame].Packets), $"Packet stream changed at frame {frame}.");
+        }
+
+        IReadOnlyList<Ff9BattleEffectFrame> Capture(int id)
+        {
+            BattleAction action = new(0, BattleActionKind.Spell, 0, 16, 0, 0, 0, false, false);
+            Ff9BattleEffectNative native = new(resources, battle.Rig, battle, action, new BattleEffectCue(id));
+            return native.Capture(null, 0);
+        }
+    }
+
     [Theory]
     [InlineData(305)]
     [InlineData(336)]

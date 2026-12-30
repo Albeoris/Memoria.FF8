@@ -157,12 +157,13 @@ internal sealed partial class Ff9BattleEffectNative
             if (sequence != null)
             {
                 int request = sequence.Timing(index).Request;
-                if (Overlay)
+                if (Overlay && request > 0)
                 {
+                    float[] view = new float[13];
                     for (int tick = 0; tick < request; tick++)
                     {
                         ApplySequenceCamera(module, send, sequence, tick);
-                        ReadCamera(camera);
+                        ReadCamera(camera, view);
                     }
                 }
                 cameraNumber = sequence.CameraAt(request, out _);
@@ -248,8 +249,14 @@ internal sealed partial class Ff9BattleEffectNative
             }
             finally
             {
-                NativeLibrary.Free(module);
-                GC.KeepAlive(callback);
+                try
+                {
+                    Ff9BattleEffectModule.Unload(module);
+                }
+                finally
+                {
+                    GC.KeepAlive(callback);
+                }
             }
         }
     }
