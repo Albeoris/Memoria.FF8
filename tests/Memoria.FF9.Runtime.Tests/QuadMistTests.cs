@@ -16,6 +16,7 @@ public static partial class QuadMistTests
         QuadMistRules rules = new(decks, [100, 0, 0, 0, 0, 0, 0, 0, 0], Enumerable.Range(1, 15).ToArray(), [100], [42], [99]);
         CheckDuels(rules);
         CheckCollection(rules);
+        CheckReturnedCopies(rules);
         CheckPrizes(rules);
         CheckAudio(rules);
         CheckPresentation(rules);
@@ -132,7 +133,7 @@ public static partial class QuadMistTests
         match.Handle(Cancel, progress, rules);
         match.Handle(0x400, progress, rules);
         match.Handle(Confirm, progress, rules);
-        Require(match.Selection.SequenceEqual([4]), "restore previous choice and wrap left");
+        Require(match.Selection.SequenceEqual([1]), "wrap left to the copy just returned to the end of the list");
         match.Handle(Cancel, progress, rules);
         match.Handle(Cancel, progress, rules);
         match.Handle(0x10, progress, rules);
@@ -171,7 +172,7 @@ public static partial class QuadMistTests
         match.Handle(Confirm, progress, rules);
         Require(match.Phase == QuadMistPhase.ReturnHands && progress.Cards.Count == 100, "hands return before any prize changes owner");
         AdvanceAnimation(match, progress, rules);
-        Require(progress.CardCollection.Pieces[promoted] == match.Pieces[0], "perfect does not improve the winning hand");
+        Require(progress.CardCollection.Pieces[0] == match.Pieces[0], "perfect does not improve the winning hand");
         for (int i = 0; i < 5; i++)
         {
             Require(match.TransferIndex == i && match.Transferred.Length == i + 1 && progress.Cards.Count == 101 + i, "each perfect prize is transferred once");

@@ -55,6 +55,11 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
                 }
                 return args[i];
             }
+            if (options.WithModArgument(key, Value) is { } mods)
+            {
+                options = mods;
+                continue;
+            }
             if (!headless && options.WithPresentationArgument(key, Value) is { } presentation)
             {
                 options = presentation;
@@ -104,7 +109,7 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
         {
             throw new ArgumentException("Choose either --continue or --resume.");
         }
-        options = options with { Ff9GameDirectory = Path.GetFullPath(root), Ff9Language = language, Ff9ResumePath = resume, Ff9SavePath = output ?? options.Ff9SavePath };
+        options = options.WithIsolatedModLocations() with { Ff9GameDirectory = Path.GetFullPath(root), Ff9Language = language, Ff9ResumePath = resume, Ff9SavePath = output ?? options.Ff9SavePath };
         if (!headless || output != null)
         {
             ValidateSavePath(options);
@@ -135,6 +140,11 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
     internal static Ff9GameStart CreateStart(LaunchOptions options)
     {
         ValidateSavePath(options);
+        return CreateStartCore(options);
+    }
+
+    private static Ff9GameStart CreateStartCore(LaunchOptions options)
+    {
         return new Ff9GameStart(options.Ff9GameDirectory ?? throw new InvalidOperationException("Select FFIX in the launcher."), options.Ff9Language, options.Ff9SavePath, options.ModsDirectory, options.IsolatedMods ? options.ModLocations : null);
     }
 
@@ -151,7 +161,7 @@ internal sealed record Ff9Command(string Root, string? Language, string? Resume,
     {
         Ff9Command command = Parse(args, headless);
         GraphicsHostReadiness.RequireBackend(command.Options.RequestedGraphicsBackend);
-        using Ff9GameStart start = headless ? new Ff9GameStart(command.Root, command.Language, command.Options.Ff9SavePath) : CreateStart(command.Options);
+        using Ff9GameStart start = CreateStartCore(command.Options);
         if (headless)
         {
             Ff9Session session = start.Open(command.Resume, headless: true);

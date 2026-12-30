@@ -385,18 +385,19 @@ public sealed partial class Ff9Battle
     {
         if (HasGuests)
         {
+            bool victory = Result == 1 && Rewards.Paid;
             List<BattleGuestResult> results = [];
             foreach (BattleUnit unit in Units.Where(unit => unit.Guest != null))
             {
                 int slot = unit.Member!.Slot;
                 BattleMemberReward? reward = Rewards.Members.GetValueOrDefault(slot);
-                bool grantsAp = reward != null || Rewards.Paid && !unit.Expelled && unit.Guest!.SeparateAbilityPointRecipients;
+                bool grantsAp = reward != null || victory && !unit.Expelled && unit.Guest!.SeparateAbilityPointRecipients;
                 results.Add(new BattleGuestResult(slot, unit.Hp, unit.Mp, unit.GuestExitStatus ?? (BattleCondition)unit.Status, reward?.Experience ?? 0, grantsAp ? Rewards.AbilityPoints : 0)
                 {
                     Gauge = unit.Guest!.Gauge?.Current
                 });
             }
-            foreach ((int slot, BattleMemberReward reward) in _guestProvider!.Settle(results, Rewards.Paid))
+            foreach ((int slot, BattleMemberReward reward) in _guestProvider!.Settle(results, victory))
             {
                 Rewards.UpdateGuest(slot, reward);
                 _guests[slot].Stats.Level += reward.Levels;

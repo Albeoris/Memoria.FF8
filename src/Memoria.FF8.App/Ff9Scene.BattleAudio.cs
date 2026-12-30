@@ -5,6 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff9Scene
 {
+    internal DecodedSampleCache<int, Ff9FieldAudio.Sample> SoundEffects { get; } = Ff9FieldAudio.CreateEffectCache();
     private Ff9BattleAudio? battleAudio;
 
     // Set up before the first tick, including when opening and command frames
@@ -19,7 +20,7 @@ internal sealed partial class Ff9Scene
         DisposeBattleAudio();
         if (battle != null)
         {
-            battleAudio = new Ff9BattleAudio(battle, audio, mediaToolsDirectory, error => Notice($"Battle sound unavailable. {error.Message}"));
+            battleAudio = new Ff9BattleAudio(battle, audio, mediaToolsDirectory, error => Notice($"Battle sound unavailable. {error.Message}"), SoundEffects);
         }
     }
 
@@ -80,10 +81,10 @@ internal sealed class Ff9BattleAudio : IDisposable
         owner.Dispatch(sound);
     }
 
-    public Ff9BattleAudio(Ff9Battle battle, PcmAudioOutput output, string tools, Action<Exception> report)
+    public Ff9BattleAudio(Ff9Battle battle, PcmAudioOutput output, string tools, Action<Exception> report, DecodedSampleCache<int, Ff9FieldAudio.Sample>? effectsCache = null)
     {
         Battle = battle;
-        voices = new Ff9FieldAudio(output, battle.Resources.Assets, tools, report);
+        voices = new Ff9FieldAudio(output, battle.Resources.Assets, tools, report, effectsCache);
         Battle.Sound += Dispatch;
         Battle.Voice += voices.PlayBattleVoice;
         Battle.VoicePriority = voices.VoicePriority;

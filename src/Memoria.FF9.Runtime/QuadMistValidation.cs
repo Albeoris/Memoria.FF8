@@ -16,6 +16,11 @@ public sealed partial class QuadMistMatch
             throw new InvalidDataException("Invalid Tetra Master selection.");
         }
         LostCard?.Validate(rules);
+        if (ReturnedCopies == null || ReturnedCopies.Count > 0 && Transferred.Length != 0 ||
+            ReturnedCopies.Any(i => (uint)i >= count || Selection.Contains(i)) || ReturnedCopies.Distinct().Count() != ReturnedCopies.Count)
+        {
+            throw new InvalidDataException("Invalid Tetra Master copy order.");
+        }
         if (Choosing)
         {
             int copies = Copies(progress.CardCollection).Length;

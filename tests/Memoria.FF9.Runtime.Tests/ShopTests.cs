@@ -18,6 +18,12 @@ internal static class ShopTests
         Require(recipe.Limit(progress) == 2, "limited by balance");
         progress.AddItem(8, 98);
         Require(recipe.Limit(progress) == 1, "limited by output stack");
+        GameProgress synthesis = new() { Gil = 80 };
+        synthesis.AddItem(2, 4);
+        synthesis.AddItem(5, 1);
+        Require(recipe.Trade(synthesis, 2) && synthesis.Gil == 0, "synthesize two items from a complete stack");
+        synthesis.AddItem(7, 1);
+        Require(synthesis.Inventory.Keys.SequenceEqual([7, 5, 8]) && synthesis.ItemCount(8) == 2, "the next pickup fills the ingredient slot after synthesis");
         GameProgress slots = new();
         foreach (int id in new[] { 5, 6, 8, 2 })
         {
@@ -146,6 +152,7 @@ internal static class ShopTests
         game.Progress.Inventory.Clear();
         game.Progress.Gil = mix.Price;
         game.Progress.AddItem(mix.Ingredients[0], 1);
+        game.Progress.AddItem(236, 1);
         Press(Ff9Session.ConfirmButton);
         Require(game.State.Shop.Quantity == 0, "missing second ingredient");
         Require(cues[^1] == 102, "unavailable recipe feedback");
@@ -155,6 +162,9 @@ internal static class ShopTests
         Require(game.Progress.Gil == 0 && game.Progress.ItemCount(mix.Ingredients[0]) == 0 && game.Progress.ItemCount(mix.Item) == 1, "synthesis inventory exchange");
         Require(cues[^1] == 1045, "synthesis complete feedback");
         game.Sound -= RecordCue;
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Progress.AddItem(238, 1);
+        Require(selling.Offers(catalog, game.Progress).Select(offer => offer.Item).SequenceEqual([238, 236, mix.Item]), "a restored synthesis leaves the ingredient slot free ahead of the finished item");
         Ff9AutoPlayController controller = new(game);
         controller.Advance(2);
         Require(game.State.Shop == null && game.State.Frame > frame, "resume field execution after closing a shop");

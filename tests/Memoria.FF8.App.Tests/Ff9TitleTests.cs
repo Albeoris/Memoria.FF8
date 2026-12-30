@@ -138,12 +138,38 @@ public sealed class Ff9TitleTests
             game.Tick();
             resumed.Tick();
             Assert.Equal(game.Capture(), resumed.Capture());
+            CheckReturnToTitle();
+
+            PlayerSaveStore store = new(save, directory.FullName, discoverOriginalSaves: false, gameDirectory: path, game: Memoria.FF7.Runtime.SessionGame.Ff9);
+            first.Open(null, headless: true).Save(store.GetPath(1));
+            Ff9Session slot = next.LoadSlot(store, 1);
+            Assert.Equal("FR", next.Resources.Language);
+            slot.Tick();
+            CheckReturnToTitle();
             Assert.Equal(original, File.ReadAllBytes(save));
+
+            void CheckReturnToTitle()
+            {
+                var previous = next.Resources;
+                next.ReturnToTitle();
+                Assert.Equal(newGameLanguage, next.Resources.Language);
+                if (newGameLanguage == "FR")
+                {
+                    Assert.Same(previous, next.Resources);
+                }
+                else
+                {
+                    Assert.Throws<ObjectDisposedException>(() => previous.ReadWorldMap(false));
+                }
+                Ff9Session fresh = Assert.IsType<Ff9Session>(next.UpdateTitle(confirm));
+                fresh.Tick();
+                using MemoryStream payload = new(fresh.Capture());
+                Assert.Equal(newGameLanguage, Ff9Session.ReadSaveLanguage(payload));
+            }
         }
         finally
         {
-            File.Delete(save);
-            directory.Delete();
+            directory.Delete(recursive: true);
         }
     }
 }

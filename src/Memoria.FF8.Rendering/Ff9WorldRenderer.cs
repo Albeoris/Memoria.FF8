@@ -67,6 +67,8 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
             loaded = world;
         }
 
+        PromptAnchor = null;
+        PlayerPosition = null;
         if (!session.TryWorldCamera(out Memoria.FF9.Runtime.WorldCamera camera))
         {
             return;
@@ -159,8 +161,6 @@ public sealed partial class Ff9WorldRenderer(Ff9Resources resources)
 
     private void DrawActors(ITriangleRenderer target, Ff9Session session, View view)
     {
-        PromptAnchor = null;
-        PlayerPosition = null;
         foreach ((int id, FieldActor actor) in session.State.Actors)
         {
             if (actor.Model < 0 || (actor.Flags & 1) == 0)

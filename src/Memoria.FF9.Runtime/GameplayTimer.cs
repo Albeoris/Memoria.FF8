@@ -9,7 +9,12 @@ public sealed partial class GameProgress
     public long BattleTicks { get; set; }
 
     [JsonIgnore]
-    public long PlayTicks => Ticks + BattleTicks * (Ff9Session.FieldTicksPerBattleTick - 1);
+    public long PlayTicks => CalculatePlayTicks(Ticks, BattleTicks);
+
+    public static long CalculatePlayTicks(long ticks, long battleTicks)
+    {
+        return checked(ticks + battleTicks * (Ff9Session.FieldTicksPerBattleTick - 1));
+    }
 
     [JsonIgnore]
     internal int PlaySeconds => (int)Math.Min(8388607, PlayTicks / Ff9Session.FieldTicksPerSecond);

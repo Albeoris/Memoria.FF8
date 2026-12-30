@@ -13,6 +13,7 @@ public static partial class WorldTests
     public static void Run(string? gameRoot)
     {
         TestTerrain();
+        TestCameraTilt();
         TestRain();
         TestPackedFormats();
         TestSpriteOrientation();
@@ -28,6 +29,7 @@ public static partial class WorldTests
             TestProfiles(resources, world);
             TestNavigationGraphics(resources, gameRoot);
             TestControllers(resources);
+            TestLowCamera(resources);
             TestVehicleSteering(resources);
             TestVehicleEffects(resources);
             TestBank(resources);

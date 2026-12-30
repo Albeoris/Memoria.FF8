@@ -39,6 +39,7 @@ internal static class SessionTests
         TestScriptMenus(resources);
         TestNamePrompts(resources);
         TestPartySelection(resources);
+        TestSouthGateRoute(resources);
         TestPalaceLeaders(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
         var scene = resources.LoadField(guard.Field);
@@ -146,6 +147,21 @@ internal static class SessionTests
         Ff9Session corridor = Ff9Session.Restore(resources, forest.Capture());
         AdvanceUntil(corridor, state => state.Map == 208, 1000);
         Require(corridor.Progress.LastBattle == 301 && corridor.Progress.BattleResult == 1, "the party returned from the forest and completed the hallway turn");
+    }
+
+    private static void TestSouthGateRoute(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        game.Progress.Party.Slots = [3, -1, -1, -1];
+        game.Machine.BindParty(game.Progress.Party.Slots);
+        // South Gate after obtaining the pass, with the station exit available.
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(game.Machine.Globals, 3760);
+        game.Machine.Globals[2] = 2;
+        game.Machine.Globals[0x100] = 0xBE;
+        game.Machine.Globals[0x105] = 0x11;
+        game.ChangeField(801);
+        AdvanceUntil(game, field => field.Map != 801, 2200);
+        Require(game.State.Map == 802, "the route continues to the station after a bounded search stops short of its exit");
     }
 
     private static void TestReturnRoute()

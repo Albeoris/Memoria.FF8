@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -32,6 +33,95 @@ public static partial class QuadMistTests
         QuadMistMatch copy = JsonSerializer.Deserialize<QuadMistMatch>(JsonSerializer.SerializeToUtf8Bytes(match))!;
         copy.Validate(progress, rules);
         return copy;
+    }
+
+    private static void CheckReturnedCopies(QuadMistRules rules)
+    {
+        GameProgress progress = new();
+        progress.AddItem(512, 6);
+        progress.AddItem(513, 2);
+        QuadMistCollection stock = progress.CardCollection;
+        stock.Wins = 1;
+        QuadMistMatch match = QuadMistMatch.Open(progress, rules, 0);
+        for (int i = 0; i < stock.Pieces.Count; i++)
+        {
+            stock.Pieces[i] = stock.Pieces[i] with { Arrows = (byte)(1 << i) };
+        }
+        QuadMistPiece[] original = [..stock.Pieces];
+        ulong random = stock.Random.State;
+
+        match.Handle(Confirm, progress, rules);
+        match.Handle(0x40, progress, rules);
+        match.Handle(0x800, progress, rules);
+        match.Handle(Cancel, progress, rules);
+        match = Restore(match, progress, rules);
+        Require(match is { Cursor: 1, Offset: 1 } && match.Selection.Count == 0, "undo leaves the preview on another card and its selected copy");
+        match.Handle(Confirm, progress, rules);
+        match.Handle(0x10, progress, rules);
+        Require(match.Selection.SequenceEqual([7]) && match.Copies(stock).SequenceEqual([1, 2, 3, 4, 5, 0]), "returned copies follow the unselected copies after loading");
+
+        for (int i = 0; i < 4; i++)
+        {
+            match.Handle(Confirm, progress, rules);
+        }
+        Require(match.Phase == QuadMistPhase.Confirm, "five cards open hand confirmation");
+        match.Handle(Cancel, progress, rules);
+        match = Restore(match, progress, rules);
+        Require(match.Copies(stock).SequenceEqual([5, 0, 4]), "declining a hand appends its fifth card after the earlier return");
+
+        match.SamplePointer(new(QuadMistPointerAction.Unselect, 1));
+        match.Handle(0, progress, rules);
+        match = Restore(match, progress, rules);
+        Require(match.Copies(stock).SequenceEqual([5, 0, 4, 1]), "removing a card by pointer follows the same copy order");
+        match.SamplePointer(new(QuadMistPointerAction.NextCopy));
+        match.Handle(0, progress, rules);
+        match.SamplePointer(new(QuadMistPointerAction.Confirm));
+        match.Handle(0, progress, rules);
+        match = Restore(match, progress, rules);
+        Require(match.Selection.SequenceEqual([7, 2, 3, 0]) && match.Copies(stock).SequenceEqual([5, 4, 1]), "the returned copy can be picked exactly once");
+        Require(original.SequenceEqual(stock.Pieces) && stock.Random.State == random, "selecting copies never reorders or rerolls the owned collection");
+
+        JsonObject saved = JsonSerializer.SerializeToNode(match)!.AsObject();
+        Require(saved.Remove("ReturnedCopies"), "copy order is saved with the picker");
+        QuadMistMatch legacy = saved.Deserialize<QuadMistMatch>()!;
+        legacy.Validate(progress, rules);
+        legacy.Handle(Confirm, progress, rules);
+        Require(legacy.Selection.SequenceEqual([7, 2, 3, 0, 1]), "older snapshots resume in the original stock order");
+
+        match.Handle(Confirm, progress, rules);
+        match.Handle(Confirm, progress, rules);
+        match = Restore(match, progress, rules);
+        Require(match.Phase == QuadMistPhase.Blocks && match.Selection.SequenceEqual([7, 2, 3, 0, 5]) && match.Pieces[3] == original[0], "the deal keeps the returned card and its arrows");
+
+        saved["ReturnedCopies"] = new JsonArray(7);
+        try
+        {
+            saved.Deserialize<QuadMistMatch>()!.Validate(progress, rules);
+            throw new InvalidOperationException("Accepted a Tetra Master copy in both the hand and the return list.");
+        }
+        catch (InvalidDataException)
+        {
+        }
+
+        match.Board = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, -1, -1, -1, -1, -1];
+        match.BlockOrder = [];
+        match.Red[5] = false;
+        match.Phase = QuadMistPhase.Battle;
+        match.Delay = 0;
+        match.Handle(0, progress, rules);
+        match.Handle(Confirm, progress, rules);
+        match = Restore(match, progress, rules);
+        AdvanceAnimation(match, progress, rules);
+        Require(stock.Pieces.SequenceEqual([..match.Pieces.Take(6), original[6], original[4], original[1]]), "a victory stores the winning hand and prize ahead of the remaining picker copies");
+        Require(progress.Cards.SequenceEqual(stock.Pieces.Select(piece => (int)piece.Id)), "event item IDs follow the saved hand and reserve order");
+        match = Restore(match, progress, rules);
+        AdvanceAnimation(match, progress, rules);
+        match.Handle(Confirm, progress, rules);
+        AdvanceAnimation(match, progress, rules);
+        match.Yes = true;
+        match.Handle(Confirm, progress, rules);
+        match.Handle(Confirm, progress, rules);
+        Require(match.Selection.SequenceEqual([1]) && stock.Pieces[1] == original[2], "a rematch offers played copies before the remaining stock");
     }
 
     private static void CheckPresentation(QuadMistRules rules)
@@ -141,6 +231,7 @@ public static partial class QuadMistTests
             {
                 match = Restore(match, progress, rules);
                 Require(progress.Cards.Count == (win ? 6 + i : 4 - i), "perfect award advances one card per acknowledgement");
+                Require(progress.CardCollection.Pieces.SequenceEqual(win ? match.Pieces.Take(6 + i) : match.Pieces.Skip(i + 1).Take(4 - i)), "each transfer preserves the hand order");
                 if (!win)
                 {
                     Require(match.LostCard == match.Pieces[i] && !progress.Cards.Contains(match.Pieces[i].Id), "perfect loss removes the correct original slot");

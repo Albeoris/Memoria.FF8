@@ -87,6 +87,26 @@ public sealed record LaunchOptions
     public bool AchievementsLocalOnly { get; init; }
     public bool IsAchievementToolSession => FieldEditorSessionDirectory is not null || ValidateOnly || ControlDirectory is not null || CaptureFramePath is not null || ExitAfterSeconds is not null || ExitAfterFrames is not null || DebugUiScreen is not null || IsDiagnosticGraphicalHost;
 
+    public LaunchOptions? WithModArgument(string argument, Func<string> value)
+    {
+        return argument switch
+        {
+            "--mods-dir" => this with { ModsDirectory = Path.GetFullPath(value()) },
+            "--isolated-mods" => this with { IsolatedMods = true },
+            _ => null
+        };
+    }
+
+    public LaunchOptions WithIsolatedModLocations()
+    {
+        if (!IsolatedMods)
+        {
+            return this;
+        }
+        string root = ModsDirectory ?? throw new ArgumentException("--isolated-mods requires an explicit --mods-dir.");
+        return this with { ModLocations = new(root, [root], root, root) };
+    }
+
     public LaunchOptions? WithPresentationArgument(string argument, Func<string> value)
     {
         return argument switch
@@ -145,8 +165,6 @@ public sealed record LaunchOptions
                 "--resource-language" => options with { ResourceLanguage = GameResourceLanguages.Normalize(Value()) },
                 "--model-source-dir" => options with { ModelSourceDirectory = Path.GetFullPath(Value()) },
                 "--achievements-local-only" => options with { AchievementsLocalOnly = true },
-                "--mods-dir" => options with { ModsDirectory = Path.GetFullPath(Value()) },
-                "--isolated-mods" => options with { IsolatedMods = true },
                 "--state" when ff7DebugRequested => options with { CrossoverStatePath = Path.GetFullPath(Value()) },
                 "--state" => options with { StatePath = Path.GetFullPath(Value()) },
                 "--save-state" => options with { SavePath = Path.GetFullPath(Value()) },
@@ -172,7 +190,7 @@ public sealed record LaunchOptions
                 "--effect-preview" => options with { EffectPreviewPath = Path.GetFullPath(Value()) },
                 "--debug-room" => options with { DebugUiScreen = "debug-room" },
                 "--ui-screen" => options with { DebugUiScreen = Value() },
-                _ => options.WithPresentationArgument(argument, Value) ?? throw new ArgumentException($"Unknown argument: {argument}")
+                _ => options.WithModArgument(argument, Value) ?? options.WithPresentationArgument(argument, Value) ?? throw new ArgumentException($"Unknown argument: {argument}")
             };
         }
         if (options.BattleTestPath is not null && options.EffectPreviewPath is not null)
@@ -230,11 +248,7 @@ public sealed record LaunchOptions
         {
             options = options with { Ff7GameDirectory = directory };
         }
-        if (options.IsolatedMods)
-        {
-            string root = options.ModsDirectory ?? throw new ArgumentException("--isolated-mods requires an explicit --mods-dir.");
-            options = options with { ModLocations = new(root, [root], root, root) };
-        }
+        options = options.WithIsolatedModLocations();
         string? modGameDirectory = options.Ff7Debug && !Directory.Exists(options.GameDirectory) ? options.Ff7GameDirectory : options.GameDirectory;
         if (options.ModsDirectory is null && !options.IsDiagnosticGraphicalHost && !options.ControlExclusive && !string.IsNullOrWhiteSpace(modGameDirectory))
         {

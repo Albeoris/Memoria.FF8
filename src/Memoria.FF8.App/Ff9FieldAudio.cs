@@ -7,7 +7,6 @@ namespace Memoria.FF8;
 /// <summary>Field sound voices. Commands, decoder completions and the cache are owned by the presentation thread.</summary>
 internal sealed partial class Ff9FieldAudio : IDisposable
 {
-    private const int CacheLimit = 16 * 1024 * 1024;
     private readonly PcmAudioOutput output;
     private readonly Ff9Resources? resources;
     private readonly Func<Ff9SoundBank, int, Ff9AudioSource?> find;
@@ -16,9 +15,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
     private readonly AudioDecodeQueue effects;
     private readonly AudioDecodeQueue music;
     private readonly List<Channel> channels = [];
-    private readonly Dictionary<Key, Sample> samples = [];
-    private readonly Queue<Key> cached = [];
-    private int cachedBytes;
+    private DecodedSampleCache<int, Sample>? samples;
     private double movieGain;
     private double movieVolume = 1;
     private FieldMusicState musicState;
@@ -32,7 +29,12 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         public bool IsMusic => Bank is Ff9SoundBank.Music or Ff9SoundBank.Movie;
     }
 
-    private sealed record Sample(byte[] Bytes, int Rate, int Channels, int LoopStart, bool Loop);
+    internal sealed record Sample(byte[] Bytes, int Rate, int Channels, int LoopStart, bool Loop);
+
+    internal static DecodedSampleCache<int, Sample> CreateEffectCache()
+    {
+        return new(16 * 1024 * 1024, static sample => sample.Bytes);
+    }
 
     private sealed class Channel(Key key, int slot, int volume, int pan)
     {
@@ -60,19 +62,20 @@ internal sealed partial class Ff9FieldAudio : IDisposable
         }
     }
 
-    public Ff9FieldAudio(PcmAudioOutput output, Ff9Resources resources, string mediaToolsDirectory, Action<Exception> report)
-        : this(output, resources.FindAudio, (source, token) => PcmAudioDecoder.DecodeAsync(mediaToolsDirectory, DecoderInput(source), null, source.Format.SampleRate, source.Format.Channels, token), report)
+    public Ff9FieldAudio(PcmAudioOutput output, Ff9Resources resources, string mediaToolsDirectory, Action<Exception> report, DecodedSampleCache<int, Sample>? effectsCache = null)
+        : this(output, resources.FindAudio, (source, token) => PcmAudioDecoder.DecodeAsync(mediaToolsDirectory, DecoderInput(source), null, source.Format.SampleRate, source.Format.Channels, token), report, effectsCache)
     {
         this.resources = resources;
     }
 
-    internal Ff9FieldAudio(PcmAudioOutput output, Func<Ff9SoundBank, int, Ff9AudioSource?> find, Func<Ff9AudioSource, CancellationToken, Task<byte[]>> decode, Action<Exception> report)
+    internal Ff9FieldAudio(PcmAudioOutput output, Func<Ff9SoundBank, int, Ff9AudioSource?> find, Func<Ff9AudioSource, CancellationToken, Task<byte[]>> decode, Action<Exception> report, DecodedSampleCache<int, Sample>? effectsCache = null)
     {
         this.output = output;
         movieGain = output.Movie.Gain;
         this.find = find;
         this.decode = decode;
         this.report = report;
+        samples = effectsCache ?? CreateEffectCache();
         effects = new AudioDecodeQueue(report);
         music = new AudioDecodeQueue(report);
     }
@@ -154,6 +157,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
 
     private void Play(Ff9SoundBank bank, int id, int volume, int pan = 128, int slot = -1, bool held = false, int pitch = 0, Ff9VoiceKey? voice = null, Action? completed = null, int priority = 0)
     {
+        ObjectDisposedException.ThrowIf(samples == null, this);
         Key key = new(bank, id, voice);
         if (bank != Ff9SoundBank.Effect || slot >= 0)
         {
@@ -187,7 +191,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
 
         try
         {
-            if (samples.TryGetValue(key, out Sample? cachedSample))
+            if (bank == Ff9SoundBank.Effect && samples.TryGetValue(id, out Sample? cachedSample))
             {
                 Start(channel, cachedSample);
                 return;
@@ -234,16 +238,9 @@ internal sealed partial class Ff9FieldAudio : IDisposable
 
     private void Ready(Key key, Sample sample)
     {
-        if (key.Bank == Ff9SoundBank.Effect && sample.Bytes.Length <= CacheLimit)
+        if (key.Bank == Ff9SoundBank.Effect)
         {
-            while (cachedBytes + sample.Bytes.Length > CacheLimit && cached.TryDequeue(out Key first))
-            {
-                cachedBytes -= samples[first].Bytes.Length;
-                samples.Remove(first);
-            }
-            samples.Add(key, sample);
-            cached.Enqueue(key);
-            cachedBytes += sample.Bytes.Length;
+            sample = samples!.Store(key.Id, sample);
         }
 
         foreach (Channel channel in channels)
@@ -339,8 +336,7 @@ internal sealed partial class Ff9FieldAudio : IDisposable
             channel.Voice?.Dispose();
         }
         channels.Clear();
-        samples.Clear();
-        cached.Clear();
-        cachedBytes = 0;
+        dialogs.Clear();
+        samples = null;
     }
 }

@@ -11,6 +11,23 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff9PartyLayoutTests
 {
+    [Fact]
+    public void RepeatedWidgetLookupsReuseTheLoadedHierarchyWithoutPerFrameAllocations()
+    {
+        using Ff9Resources resources = Installed();
+        PartyWidget main = resources.PartyHud("Main Menu Container");
+        PartyWidget avatar = main["Characters Panel"]["Character 2"]["Avatar Background"];
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        PartyWidget? last = null;
+        for (int i = 0; i < 1000; i++)
+        {
+            last = main["Characters Panel"]["Character 2"]["Avatar Background"];
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.Same(avatar, last);
+        Assert.Equal(0, allocated);
+    }
+
     [Theory]
     [InlineData(0, PartyAction.Equipment, 2)]
     [InlineData(1, PartyAction.Item, 0)]

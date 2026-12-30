@@ -7,10 +7,8 @@ namespace Memoria.FF8;
 
 internal sealed class Ff7ExternalSampleCache
 {
-    private readonly Dictionary<string, (PcmAudio Audio, string Fingerprint)> externalSamples = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DecodedSampleCache<string, (PcmAudio Audio, string Fingerprint)> externalSamples = new(64 * 1024 * 1024, static entry => entry.Audio.Bytes, StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> externalSampleNames = new(StringComparer.Ordinal);
-    private readonly Queue<string> sampleOrder = new();
-    private int sampleBytes;
 
     public void ReadStep(AudioDecodeQueue decoder, object owner, string mediaToolsDirectory, Ff7ExternalSound sample, Action<PcmAudio> play)
     {
@@ -41,20 +39,7 @@ internal sealed class Ff7ExternalSampleCache
         using FileStream file = File.OpenRead(sample.Path);
         string fingerprint = Convert.ToHexString(SHA256.HashData(file));
         externalSampleNames[fingerprint] = sample.Name;
-        const int limit = 64 * 1024 * 1024;
-        if (pcm.Bytes.Length <= limit)
-        {
-            while (sampleBytes + pcm.Bytes.Length > limit)
-            {
-                string oldest = sampleOrder.Dequeue();
-                sampleBytes -= externalSamples[oldest].Audio.Bytes.Length;
-                externalSamples.Remove(oldest);
-            }
-            sampleBytes += pcm.Bytes.Length;
-            externalSamples.Add(sample.Path, (pcm, fingerprint));
-            sampleOrder.Enqueue(sample.Path);
-        }
-        return (pcm, fingerprint);
+        return externalSamples.Store(sample.Path, (pcm, fingerprint));
     }
 
     public Ff7SoundVoicePosition[] Capture(Ff7SoundVoicePosition[] sounds)
@@ -73,7 +58,5 @@ internal sealed class Ff7ExternalSampleCache
     {
         externalSamples.Clear();
         externalSampleNames.Clear();
-        sampleOrder.Clear();
-        sampleBytes = 0;
     }
 }

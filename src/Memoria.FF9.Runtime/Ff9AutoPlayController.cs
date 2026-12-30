@@ -272,7 +272,7 @@ public sealed class Ff9AutoPlayController
     {
         if (contactRegion != null)
         {
-            return !Ff9Session.InRegion(contactRegion.Region, MovementGeometry.Horizontal(player.Position)) && FindRoute(player, contactRegion, 2);
+            return !Ff9Session.InRegion(contactRegion.Region, MovementGeometry.Horizontal(player.Position)) && FindRoute(player, contactRegion, 2, allowPartialRegion: true);
         }
         return contactActor != null && session.FindContact(player, player.Position, contactTag, out _) != contactActor && FindRoute(player, contactActor, contactTag);
     }
@@ -323,7 +323,7 @@ public sealed class Ff9AutoPlayController
             {
                 break;
             }
-            if (FindRoute(player, target.Actor, target.Tag))
+            if (FindRoute(player, target.Actor, target.Tag, allowPartialRegion: step.Event.Id == objective))
             {
                 pending = step.Event.Id;
                 contactTag = target.Tag;
@@ -385,10 +385,10 @@ public sealed class Ff9AutoPlayController
     private static readonly FieldInput[] Directions = [new(0, 0, 1), new(0, 1, 0), new(0, 0, -1), new(0, -1, 0), new(0, 1, 1), new(0, -1, 1), new(0, 1, -1), new(0, -1, -1)];
     private sealed record Step(FieldLocation Position, PlayerContact Contact, FieldInput Input, Step? Previous, int Count);
 
-    private bool FindRoute(FieldActor player, FieldActor target, int tag)
+    private bool FindRoute(FieldActor player, FieldActor target, int tag, bool allowPartialRegion = false)
     {
         Vector2 center = Center(target);
-        return FindRoute(player, new Vector3(center.X, target.Position.Y, center.Y), 0, target.Region, target.Region.Length == 0 ? target : null, tag);
+        return FindRoute(player, new Vector3(center.X, target.Position.Y, center.Y), 0, target.Region, target.Region.Length == 0 ? target : null, tag, allowPartialRegion: allowPartialRegion && tag == 2 && target.Region.Length > 0);
     }
 
     // Straight-line distance is misleading on stairways and bridges. Work back
@@ -465,7 +465,7 @@ public sealed class Ff9AutoPlayController
         }
     }
 
-    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region, FieldActor? contactTarget = null, int tag = 0, bool approachPrompt = false)
+    private bool FindRoute(FieldActor player, Vector3 destination, int radius, Vector2[] region, FieldActor? contactTarget = null, int tag = 0, bool approachPrompt = false, bool allowPartialRegion = false)
     {
         if (!session.TryPlayerLocation(player, out FieldLocation from))
         {
@@ -489,8 +489,10 @@ public sealed class Ff9AutoPlayController
         float cell = stride / MathF.Sqrt(2);
         queue.Enqueue(new Step(from, session.State.Contact, default, null, 0), 0);
         Step? approach = null;
+        Step? regionApproach = null;
+        float regionDistance = Vector2.DistanceSquared(MovementGeometry.Horizontal(from.Position), center);
         float nearest = PromptDistance * PromptDistance;
-        while (queue.TryDequeue(out Step? node, out _) && seen.Count < 16384)
+        while (seen.Count < 16384 && queue.TryDequeue(out Step? node, out _))
         {
             Vector2 point = new(node.Position.Position.X, node.Position.Position.Z);
             if (!seen.Add((node.Position.TriangleIndex, (int)MathF.Round(point.X / cell), (int)MathF.Round(point.Y / cell))))
@@ -514,6 +516,15 @@ public sealed class Ff9AutoPlayController
             {
                 approach = node;
                 break;
+            }
+            if (allowPartialRegion)
+            {
+                float distance = Vector2.DistanceSquared(point, center);
+                if (distance < regionDistance)
+                {
+                    regionDistance = distance;
+                    regionApproach = node;
+                }
             }
 
             foreach (FieldInput input in Directions)
@@ -539,6 +550,12 @@ public sealed class Ff9AutoPlayController
                     queue.Enqueue(new Step(location, contact, input, node, cost), cost + distance / stride);
                 }
             }
+        }
+        // A live frontier at the search limit leaves the exit unresolved. Walk the
+        // closer segment and let ResumeApproach search again from the actual position.
+        if (approach == null && queue.Count > 0)
+        {
+            approach = regionApproach;
         }
         if (approach == null || approachPrompt && approach.Previous == null)
         {

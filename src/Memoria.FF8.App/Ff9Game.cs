@@ -291,7 +291,7 @@ internal sealed partial class Ff9Game : GamePresentationHost
             {
                 scene.Notice(message);
             }
-        });
+        }, scene.SoundEffects);
     }
 
     protected override void OnDeactivated(object sender, EventArgs args)

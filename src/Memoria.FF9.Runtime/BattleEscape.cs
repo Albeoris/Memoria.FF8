@@ -159,16 +159,12 @@ public sealed partial class Ff9Battle
         }
 
         int amount = (Rewards.Gil + Units.Where(unit => unit.Active && !unit.IsPlayer).Sum(unit => unit.Monster!.Gil)) / 10;
-        Rewards = new BattleRewards();
+        Rewards = !_flee && PartyHas(SupportAbility.FleeGil) ? BattleRewards.PayEscapeGil(_progress, Units, amount) : new BattleRewards();
         if (_flee)
         {
             int lost = Math.Min(amount, _progress.Gil);
             _progress.ChangeGil(-lost);
             FollowMessage(30, lost.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-        else if (PartyHas(SupportAbility.FleeGil))
-        {
-            _progress.ChangeGil(amount);
         }
         StartResult(4);
     }

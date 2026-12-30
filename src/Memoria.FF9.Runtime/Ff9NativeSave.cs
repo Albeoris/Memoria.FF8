@@ -50,6 +50,7 @@ internal static partial class Ff9NativeSave
     private const int Party = RareItems + 64;
     private const int Settings = Party + 8;
     private const int Sound = Settings + 15 * 8 + 10 * (128 + 4) + 4;
+    private const int LegacyTime = Sound - 4;
     private const int World = Sound + 4;
     private const int Achievements = World + 23;
     private const int Extensions = Achievements + (221 + 100 + 17 + 63 + 300 + 11) * 4;
@@ -79,13 +80,11 @@ internal static partial class Ff9NativeSave
         }
         byte[] globals = ReadGlobals(bytes);
         float timer = ReadSingleLittleEndian(bytes[13..]);
-        double duration = ReadDoubleLittleEndian(bytes[Time..]);
         int bgm = ReadInt32LittleEndian(bytes[Sound..]);
         uint hint = ReadUInt32LittleEndian(bytes[(World + 19)..]);
-        if (!double.IsFinite(duration) || duration < 0 || duration > long.MaxValue / Ff9Session.FieldTicksPerSecond ||
-            !float.IsFinite(timer) || timer < 0 || timer >= int.MaxValue / Ff9Session.FieldTicksPerSecond || data[17] > 1 || data[18] > 1)
+        if (!float.IsFinite(timer) || timer < 0 || timer >= int.MaxValue / Ff9Session.FieldTicksPerSecond || data[17] > 1 || data[18] > 1)
         {
-            throw new InvalidDataException("Invalid FFIX timer or elapsed play time.");
+            throw new InvalidDataException("Invalid FFIX timer.");
         }
         if (hint > byte.MaxValue)
         {
@@ -104,7 +103,8 @@ internal static partial class Ff9NativeSave
             FrogCount = ReadInt16LittleEndian(bytes[(Common + 4)..]),
             Gil = ReadInt32LittleEndian(bytes[(Common + 6)..]),
             StealCount = ReadInt16LittleEndian(bytes[(Party + 4)..]),
-            Ticks = (long)Math.Round(duration * Ff9Session.FieldTicksPerSecond),
+            Ticks = ReadPlayTicks(bytes),
+            World = data[11] == 3 ? ReadWorld(bytes[World..], ReadUInt16LittleEndian(globals)) : null,
             Chocograph = (byte)hint,
             Music = bgm < 0 ? default : new FieldMusicState(new FieldTrack(bgm), null)
         };
@@ -131,6 +131,49 @@ internal static partial class Ff9NativeSave
         {
             throw new InvalidDataException("Invalid FFIX save record.");
         }
+    }
+
+    internal static long ReadPlayTicks(ReadOnlySpan<byte> data)
+    {
+        CheckRecord(data);
+        // The player consults the double-precision extension only when the original setting is negative.
+        float original = ReadSingleLittleEndian(data[LegacyTime..]);
+        double duration = original >= 0 ? original : ReadDoubleLittleEndian(data[Time..]);
+        double ticks = duration * Ff9Session.FieldTicksPerSecond;
+        if (!double.IsFinite(ticks) || ticks < 0 || ticks >= (double)long.MaxValue)
+        {
+            throw new InvalidDataException("Invalid FFIX elapsed play time.");
+        }
+        return (long)Math.Round(ticks);
+    }
+
+    private static WorldState ReadWorld(ReadOnlySpan<byte> data, ushort scenario)
+    {
+        float degrees = ReadSingleLittleEndian(data);
+        int raise = ReadInt16LittleEndian(data[12..]);
+        int rate = ReadInt32LittleEndian(data[15..]);
+        if (!float.IsFinite(degrees) || raise is < 0 or > 4096 || data[14] > 1)
+        {
+            throw new InvalidDataException("Invalid FFIX world camera.");
+        }
+
+        // Native map entry completes an in-flight tilt. Standalone snapshots resume it frame by frame.
+        int height = rate < 0 ? 0 : rate > 0 ? 4096 : raise;
+        return new WorldState
+        {
+            Scenario = scenario,
+            CameraYaw = (int)MathF.Round(degrees % 360 * 4096 / 360) & 4095,
+            CameraRaise = height,
+            CameraDescentPending = data[14] != 0 && height > 0
+        };
+    }
+
+    private static void WriteWorldCamera(Span<byte> data, WorldState world)
+    {
+        WriteSingleLittleEndian(data, world.CameraYaw * (360f / 4096));
+        WriteInt16LittleEndian(data[12..], checked((short)world.CameraRaise));
+        data[14] = (byte)(world.CameraDescentForced ? 1 : 0);
+        WriteInt32LittleEndian(data[15..], world.CameraRaiseRate);
     }
 
     internal static byte[] ReadGlobals(ReadOnlySpan<byte> data)
@@ -165,6 +208,7 @@ internal static partial class Ff9NativeSave
         {
             WriteInt16LittleEndian(bytes[21..], checked((short)session.Field.Id));
             data[11] = 3;
+            WriteWorldCamera(bytes[World..], progress.World!);
         }
         WriteSingleLittleEndian(bytes[13..], (float)progress.TimerTicks / Ff9Session.FieldTicksPerSecond);
         data[17] = (byte)(progress.TimerRunning ? 1 : 0);
@@ -183,6 +227,7 @@ internal static partial class Ff9NativeSave
         WriteInt16LittleEndian(bytes[(Party + 4)..], checked((short)progress.StealCount));
         WriteInt32LittleEndian(bytes[Sound..], progress.Music.Current?.Id ?? -1);
         WriteUInt32LittleEndian(bytes[(World + 19)..], progress.Chocograph);
+        WriteSingleLittleEndian(bytes[LegacyTime..], -1);
         WriteDoubleLittleEndian(bytes[Time..], (double)progress.PlayTicks / Ff9Session.FieldTicksPerSecond);
         for (int i = 0; i < SummonAbilities.Length; i++)
         {
@@ -204,7 +249,6 @@ internal static partial class Ff9NativeSave
         data[Settings + 1368] = 3;
         data[Settings + 1392] = 1;
         data[Settings + 1424] = 1;
-        WriteSingleLittleEndian(data.AsSpan(Sound - 4), -1);
         // Empty ability and card-win lists use signed -1 entries.
         data.AsSpan(Achievements, 221 * 4).Fill(255);
         data.AsSpan(Achievements + (221 + 100 + 6 + 17) * 4, (63 + 300) * 4).Fill(255);

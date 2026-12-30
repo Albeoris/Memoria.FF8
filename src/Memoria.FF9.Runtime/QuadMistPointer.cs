@@ -33,7 +33,7 @@ public sealed partial class QuadMistMatch
         }
     }
 
-    private int ApplyPointer(QuadMistPointer command, QuadMistCollection stock, Action<FieldSound>? sound)
+    private int ApplyPointer(QuadMistPointer command, Action<FieldSound>? sound)
     {
         const int confirm = Ff9Session.ConfirmButton;
         int index = command.Index;
@@ -64,7 +64,7 @@ public sealed partial class QuadMistMatch
                         Play(sound, Cue.Cursor);
                         break;
                     case QuadMistPointerAction.Unselect when !Discarding && (uint)index < Selection.Count:
-                        Unselect(stock, index);
+                        Unselect(index);
                         Play(sound, Cue.Deselect);
                         break;
                     case QuadMistPointerAction.PreviousCopy:

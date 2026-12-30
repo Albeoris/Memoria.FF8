@@ -236,6 +236,41 @@ public sealed class Ff9FieldAudioTests
     }
 
     [Fact]
+    public async Task SceneSharesEffectBuffersAcrossPlayersButNotMusicOrTheNextInstallation()
+    {
+        PcmMixer mixer = new();
+        using PcmAudioOutput output = new(mixer);
+        var samples = Ff9FieldAudio.CreateEffectCache();
+        int requests = 0;
+        FieldSound effect = new(0xd000, 7, 0, 128, 127);
+        using (Ff9FieldAudio field = new(output, Resolve, CountDecode, Fail, samples))
+        {
+            field.Dispatch(effect);
+            Assert.Equal((3000, 3000), await FirstFrame(field, mixer));
+        }
+        using (Ff9FieldAudio menu = new(output, Resolve, CountDecode, Fail, samples))
+        {
+            menu.Dispatch(effect);
+            Assert.Equal((3000, 3000), Read(mixer));
+            Assert.Equal(1, requests);
+            menu.Dispatch(new FieldSound(0x5100, 7, 0, 0, 0));
+            menu.Dispatch(new FieldSound(0, 7, 0, 0, 0));
+            Assert.Equal((3000, 3000), await FirstFrame(menu, mixer));
+            Assert.Equal(2, requests);
+        }
+        using Ff9FieldAudio next = new(output, Resolve, CountDecode, Fail);
+        next.Dispatch(effect);
+        Assert.Equal((3000, 3000), await FirstFrame(next, mixer));
+        Assert.Equal(3, requests);
+
+        Task<byte[]> CountDecode(Ff9AudioSource source, CancellationToken token)
+        {
+            Interlocked.Increment(ref requests);
+            return Decode(source, token);
+        }
+    }
+
+    [Fact]
     public async Task StopCancelsPendingDecodeBeforeReplayingTheSameSound()
     {
         PcmMixer mixer = new();

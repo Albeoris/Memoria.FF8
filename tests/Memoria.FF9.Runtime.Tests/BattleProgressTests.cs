@@ -363,6 +363,8 @@ internal static class BattleProgressTests
         TestScriptedFormation(resources);
         TestRemovedEnemy(resources);
         BattleSkillTests.CheckShoulderEscape(resources);
+        TestRewardItems(resources);
+        TestMasteryOrder(resources);
         BattleSkillTests.Check(resources, 182);
         TestRewards(resources);
         TestSupportRewards(resources);
@@ -370,6 +372,42 @@ internal static class BattleProgressTests
         TestAreaFormations(resources);
         TestSoloProgress(resources);
         TestTranceProgress(resources);
+    }
+
+    internal static void TestRewardItems(Ff9Resources resources)
+    {
+        GameProgress progress = new();
+        progress.AddItem(240, 98);
+        int[] drops = [240, 241, 242, 243, 244, 245, 240, 242, 246, 243];
+        BattleRewards.Snapshot pending = new(0, 0, 0, 7, drops, []);
+        BattleRewards rewards = BattleRewards.Restore(resources.LoadBattle(305).Scene, pending);
+        Require(rewards.Items.SequenceEqual(drops), "pending slots survive restoration until the battle result");
+        rewards.Pay(progress, resources.Party, [], new byte[2048]);
+        Require(rewards.Items.SequenceEqual(drops.Take(8)), "the seventh distinct drop ends the result list after counting earlier duplicates");
+        Require(progress.ItemCount(240) == 99 && rewards.OverflowGroups == 1, "a partial stack overflow is reported once");
+        Require(progress.ItemCount(242) == 2 && progress.ItemCount(243) == 1 && progress.ItemCount(246) == 0, "inventory receives only the displayed quantities");
+        Require(rewards.AwardedCard == 7 && progress.Cards.SequenceEqual([7]), "card delivery is independent of the item limit");
+    }
+
+    internal static void TestMasteryOrder(Ff9Resources resources)
+    {
+        PartyMember leader = Party(resources, 0).Party.Members[0];
+        PartyCatalog catalog = resources.Party;
+        leader.Equipment = [1, 116, 88, 149, 194];
+        // The weapon and accessory both teach 101. Its last point comes from
+        // the accessory, after the helmet and the accessory's first ability.
+        foreach (int id in new[] { 101, 208, 238, 230, 233 })
+        {
+            int index = leader.AbilityIndex(catalog, id);
+            int missing = id is 208 or 233 ? 1 : 2;
+            leader.AbilityPoints[index] = catalog.Learnable[leader.MenuType][index].MaxAp - missing;
+        }
+
+        BattleMemberReward reward = BattleRewards.Award(leader, catalog, new byte[2048], 0, 2);
+        Require(reward.Mastered.SequenceEqual([208, 233, 101, 238, 230]), "mastery notices follow the equipment slot that actually finishes each ability");
+        Require(reward.MasteryTicks.SequenceEqual([1, 1, 1, 2, 2]), "each equipped copy contributes one point per AP tick");
+        Require(reward.Mastered.All(id => leader.Learning(catalog, id) is { Mastered: true }), "mastery notices agree with ability progress");
+        Require(BattleRewards.Award(leader, catalog, new byte[2048], 0, int.MaxValue).Mastered.Length == 0, "capped skills earn no duplicate notices");
     }
 
     private static void TestSupportRewards(Ff9Resources resources)

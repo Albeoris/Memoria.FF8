@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Audio;
 using Memoria.FF8.GameUi;
@@ -12,6 +13,33 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff9PlayerSaveTests
 {
+    [Theory]
+    [InlineData(22, 8, 1)]
+    [InlineData(21, 8, 0)]
+    [InlineData(30, null, 1)]
+    [InlineData(60, 30, 3)]
+    public void SlotTimeCombinesFieldAndBattleFractionsBeforeRounding(int ticks, int? battle, int expected)
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            PlayerSaveStore store = Store(directory.FullName, "");
+            Dictionary<string, int> progress = new() { ["Gil"] = 42, ["Ticks"] = ticks };
+            if (battle is int count)
+            {
+                progress["BattleTicks"] = count;
+            }
+            File.WriteAllText(store.GetPath(1), JsonSerializer.Serialize(new { Language = "US", Field = new { Map = 70 }, Progress = progress }));
+            PlayerSaveEntry entry = store.ReadEntries(includeQuick: false)[0];
+            Assert.True(entry.CanLoad, entry.Details);
+            Assert.Equal(TimeSpan.FromSeconds(expected), entry.PlayTime);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void OriginalBanksAddressAllTenGroupsWithoutSharingTheQuickSave()
     {

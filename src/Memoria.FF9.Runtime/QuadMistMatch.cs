@@ -36,6 +36,8 @@ public sealed partial class QuadMistMatch
     public int Tutorial { get; set; }
     public QuadMistPhase Phase { get; set; }
     public List<int> Selection { get; set; } = [];
+    [System.Text.Json.Serialization.JsonInclude]
+    private List<int> ReturnedCopies { get; set; } = [];
     public QuadMistPiece[] Pieces { get; set; } = [];
     public int[] Board { get; set; } = [];
     public bool[] Red { get; set; } = [];
@@ -79,7 +81,13 @@ public sealed partial class QuadMistMatch
 
     public int[] Copies(QuadMistCollection stock)
     {
-        return Enumerable.Range(0, stock.Pieces.Count).Where(i => stock.Pieces[i].Id == Cursor && !Selection.Contains(i)).ToArray();
+        IEnumerable<int> slots = Enumerable.Range(0, stock.Pieces.Count);
+        if (ReturnedCopies.Count != 0)
+        {
+            // Undo appends a copy to the picker without moving its slot in the owned collection.
+            slots = slots.Except(ReturnedCopies).Concat(ReturnedCopies);
+        }
+        return slots.Where(i => stock.Pieces[i].Id == Cursor && !Selection.Contains(i)).ToArray();
     }
 
     public int[] Hand(bool player)
@@ -100,7 +108,7 @@ public sealed partial class QuadMistMatch
             pointer = null;
             if (buttons == 0 || action.Action != QuadMistPointerAction.Aim)
             {
-                buttons = ApplyPointer(action, stock, sound);
+                buttons = ApplyPointer(action, sound);
             }
         }
         MenuInput input = new(buttons);
@@ -166,7 +174,9 @@ public sealed partial class QuadMistMatch
                     }
                     else
                     {
-                        Selection.Add(copies[Offset]);
+                        int selected = copies[Offset];
+                        ReturnedCopies.Remove(selected);
+                        Selection.Add(selected);
                         Offset = 0;
                         if (Selection.Count == 5)
                         {
@@ -180,7 +190,7 @@ public sealed partial class QuadMistMatch
                     Play(sound, Selection.Count == 0 && tournament ? Cue.Warning : Cue.Deselect);
                     if (Selection.Count != 0)
                     {
-                        Unselect(stock, Selection.Count - 1);
+                        Unselect(Selection.Count - 1);
                     }
                     else if (!tournament)
                     {
@@ -197,7 +207,8 @@ public sealed partial class QuadMistMatch
                 if (input.Cancel || input.Confirm && !Yes)
                 {
                     Play(sound, Cue.Cancel);
-                    Selection.RemoveAt(4);
+                    Unselect(4);
+                    Offset = 0;
                     Phase = QuadMistPhase.Select;
                 }
                 else if (input.Confirm)
@@ -504,6 +515,7 @@ public sealed partial class QuadMistMatch
                 break;
             case QuadMistResult.Draw:
                 stock.Draws++;
+                ReturnedCopies.Clear();
                 for (int i = 0; i < Selection.Count; i++)
                 {
                     stock.Pieces[Selection[i]] = Pieces[i];
@@ -526,9 +538,15 @@ public sealed partial class QuadMistMatch
                 {
                     piece = piece.Improve(rules.Decks.Cards[piece.Id], stock.Random);
                 }
-                stock.Pieces[Selection[i]] = piece;
                 Pieces[i] = piece;
             }
+            // A decisive match saves the hand first, followed by the remaining selection list.
+            // A draw keeps the original collection slots instead.
+            IEnumerable<int> reserve = Enumerable.Range(0, stock.Pieces.Count).Except(Selection).Except(ReturnedCopies).OrderBy(i => stock.Pieces[i].Id).Concat(ReturnedCopies);
+            stock.Pieces = [..Pieces.Take(5), ..reserve.Select(i => stock.Pieces[i])];
+            progress.Cards = stock.Pieces.Select(piece => (int)piece.Id).ToList();
+            Selection = [0, 1, 2, 3, 4];
+            ReturnedCopies.Clear();
         }
         // Earlier saves can have all five prizes booked while still displaying the first one.
         if (TransferIndex == Transferred.Length)
@@ -539,8 +557,8 @@ public sealed partial class QuadMistMatch
                 {
                     LostCard = null;
                 }
-                progress.Cards.Add(Pieces[prize].Id);
-                stock.Pieces.Add(Pieces[prize]);
+                progress.Cards.Insert(5 + TransferIndex, Pieces[prize].Id);
+                stock.Pieces.Insert(5 + TransferIndex, Pieces[prize]);
                 Selection.Clear();
             }
             else

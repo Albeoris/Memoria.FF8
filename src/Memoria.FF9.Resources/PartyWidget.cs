@@ -56,7 +56,8 @@ public sealed class PartyWidget
     public HudLabel Label => label ??= resources.PartyLabel(node, parent);
     public HudSprite Sprite => sprite ??= resources.PartySprite(node, parent);
     public Vector4 Color => HudNode.Color(node.Component("UISprite")["mColor"]);
-    public IReadOnlyList<PartyWidget> Children => children ??= node.Children.Select(child => new PartyWidget(resources, child, Origin)).ToArray();
+    private PartyWidget[] ChildArray => children ??= node.Children.Select(child => new PartyWidget(resources, child, Origin)).ToArray();
+    public IReadOnlyList<PartyWidget> Children => ChildArray;
     public PartyWidget this[string name] => Find(name) ?? throw new InvalidDataException($"Missing party widget '{name}' on '{Name}'.");
     public PartyWidget Cell => cell ??= new PartyWidget(resources, node.RowTemplate, -node.RowTemplate.Position);
     public float RowHeight => node.Component("RecycleListPopulator")["cellHeight"].Single();
@@ -65,7 +66,7 @@ public sealed class PartyWidget
 
     public PartyWidget? Find(string name)
     {
-        foreach (PartyWidget child in Children)
+        foreach (PartyWidget child in ChildArray)
         {
             if (child.Name == name)
             {

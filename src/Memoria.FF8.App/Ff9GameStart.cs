@@ -19,7 +19,8 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
 {
     private Ff9Resources? resources;
 
-    internal Ff9Resources Resources => resources ??= Mods.Ff9ModMount.Open(root, language ?? "US", modsDirectory, modLocations);
+    private string TitleLanguage => language ?? "US";
+    internal Ff9Resources Resources => resources ??= Mods.Ff9ModMount.Open(root, TitleLanguage, modsDirectory, modLocations);
     internal CombinedSessionSave? Envelope { get; private set; }
     internal string SavePath => savePath;
     private int selection;
@@ -37,6 +38,11 @@ internal sealed class Ff9GameStart(string root, string? language, string savePat
 
     internal void ReturnToTitle()
     {
+        if (resources != null && !resources.Language.Equals(TitleLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            resources.Dispose();
+            resources = null;
+        }
         Envelope = null;
         Notice = null;
         selection = 0;

@@ -22,7 +22,7 @@ public sealed partial class WorldState
 
     internal void ValidateMotion(WorldResources world)
     {
-        if ((uint)Control >= world.Controllers.Count || CameraYaw is < 0 or >= 4096 || CameraRaise is < 0 or > 4096 || CameraRaiseRate is not (-256 or -128 or 0 or 256) || !float.IsFinite(CameraTurn) || Math.Abs(CameraTurn) > 256)
+        if ((uint)Control >= world.Controllers.Count || CameraYaw is < 0 or >= 4096 || CameraRaise is < 0 or > 4096 || CameraRaiseRate is not (-256 or ForcedDescentRate or 0 or 256) || !float.IsFinite(CameraTurn) || Math.Abs(CameraTurn) > 256)
         {
             throw new InvalidDataException("Invalid world controller or camera.");
         }
@@ -62,7 +62,7 @@ public sealed partial class WorldState
         CameraTurn = 0;
         CameraRecentering = false;
         Moved = false;
-        if (!world.Controllers[index].CanRaiseCamera && CameraRaiseRate != -128)
+        if (!world.Controllers[index].CanRaiseCamera && !CameraDescentForced)
         {
             CameraRaise = 0;
             CameraRaiseRate = 0;
@@ -279,7 +279,7 @@ public sealed partial class Ff9Session
             }
             state.CameraLocked = !state.CameraLocked;
         }
-        if ((pressed & 0x200) != 0 && state.CameraRaiseRate != -128 && profile.CanRaiseCamera && (state.Scenario >= 4990 || area != 12))
+        if ((pressed & 0x200) != 0 && !state.CameraDescentForced && profile.CanRaiseCamera && !state.RequiresLowCamera(area))
         {
             state.CameraRaiseRate = state.CameraRaiseRate > 0 || state.CameraRaise == 4096 ? -256 : 256;
         }

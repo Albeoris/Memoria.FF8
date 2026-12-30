@@ -363,6 +363,7 @@ internal sealed partial class Ff9Scene : IDisposable
         CloseTitle();
         CloseMovie();
         DisposeBattleAudio();
+        SoundEffects.Clear();
         ReleaseGuestPortraits();
         fieldSideBarBlur?.Dispose();
         menuCanvas?.Dispose();

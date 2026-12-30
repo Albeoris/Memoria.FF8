@@ -569,6 +569,12 @@ public sealed partial class Ff9Battle
                 return 0;
             }
             BattleUnit actor = Unit(order.Slot);
+            // A queued order is lost if the incoming hit knocks out its caster.
+            // Keep a finishing attack available until a critical ally survives the impact.
+            if (actor.Has(BattleCondition.LowHp) && CurrentTiming is { Kind: BattleActionKind.EnemyCommand or BattleActionKind.Counter } incoming && incoming.Impact >= Frame && (incoming.TargetMask & actor.Mask) != 0)
+            {
+                return 0;
+            }
             if (order.Kind == BattleActionKind.Attack)
             {
                 return ExpectedDamage(actor, enemy, null);

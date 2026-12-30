@@ -16,6 +16,7 @@ internal static class NativeSaveTests
         }
         using Ff9Resources resources = new(root);
         TestBank(resources);
+        TestPlayTime(resources);
         TestWorld(resources);
         Console.WriteLine("FFIX native save layout, Steam bank and map entry checks passed.");
     }
@@ -55,6 +56,12 @@ internal static class NativeSaveTests
 
         byte[] record = new byte[17970];
         "SAVE"u8.CopyTo(record);
+        WriteDoubleLittleEndian(record.AsSpan(14386), 12.5);
+        Require(Ff9NativeSave.ReadPlayTicks(record) == 0, "zero is a valid original play time");
+        WriteSingleLittleEndian(record.AsSpan(9459), -1);
+        Require(Ff9NativeSave.ReadPlayTicks(record) == 375, "a negative time selects the double-precision extension");
+        WriteDoubleLittleEndian(record.AsSpan(14386), (double)long.MaxValue / Ff9Session.FieldTicksPerSecond);
+        Reject<InvalidDataException>(() => Ff9NativeSave.ReadPlayTicks(record));
         byte[] globals = new byte[2048];
         globals[0] = 32;
         globals[^1] = 97;
@@ -140,6 +147,19 @@ internal static class NativeSaveTests
         Require(continued.State.Frame == 1 && continued.Progress.TimerTicks == 111 && continued.Progress.ItemCount(88) == 1, "first field event tick after load");
     }
 
+    private static void TestPlayTime(Ff9Resources resources)
+    {
+        byte[] record = Ff9NativeSave.Capture(Ff9Session.NewGame(resources));
+        WriteSingleLittleEndian(record.AsSpan(9459), 61.5f);
+        WriteDoubleLittleEndian(record.AsSpan(14386), 99);
+        Ff9Session loaded = Ff9NativeSave.Restore(resources, record, false);
+        Require(loaded.Progress.PlayTicks == 1845 && loaded.Progress.PlaySeconds == 61, "the original play time takes priority over the extension");
+        loaded.Tick();
+        byte[] saved = Ff9NativeSave.Capture(loaded);
+        Require(ReadSingleLittleEndian(saved.AsSpan(9459)) == -1 && ReadSingleLittleEndian(record.AsSpan(9459)) == 61.5f, "a new save retires the original play time without altering the source");
+        Require(Ff9NativeSave.Restore(resources, saved, false).Progress.PlayTicks == 1846, "the elapsed tick survives a second native load");
+    }
+
     private static void TestWorld(Ff9Resources resources)
     {
         Ff9Session game = Ff9Session.NewGame(resources);
@@ -153,13 +173,36 @@ internal static class NativeSaveTests
         globals[72] = 28;
         game.ChangeField(9002);
         byte[] data = Ff9NativeSave.Capture(game);
+        WriteSingleLittleEndian(data.AsSpan(9467), -90);
+        WriteInt16LittleEndian(data.AsSpan(9479), 1024);
+        WriteInt32LittleEndian(data.AsSpan(9482), 256);
         Ff9Session restored = Ff9NativeSave.Restore(resources, data, false);
         Require(restored.Field.Id == 9002 && restored.World != null && WorldEntry.FromGlobals(restored.Machine.Globals) == WorldEntry.FromGlobals(globals), "world map entry");
+        Require(restored.Progress.World is { CameraYaw: 3072, CameraRaise: 4096 }, "world entry restores a signed camera angle and completes an upward tilt");
         for (int i = 0; i < 20 && !restored.State.UserControl; i++)
         {
             restored.Tick();
         }
         Require(restored.State.UserControl && restored.WorldPosition != null, "world script granted control after native load");
+        FieldActor player = restored.State.Actors[restored.Machine.ControlId];
+        float x = player.Position.X;
+        for (int i = 0; i < 12 && player.Position.X == x; i++)
+        {
+            restored.Tick(new FieldInput(0, 0, 1));
+        }
+        Require(player.Position.X > x, "the first forward input follows the loaded camera");
+        WorldState world = restored.Progress.World!;
+        world.CameraYaw = 1024;
+        world.CameraRaise = 4096;
+        world.AdvanceCameraTilt(12);
+        Ff9Session pending = Ff9NativeSave.Restore(resources, Ff9NativeSave.Capture(restored), false);
+        Require(pending.Progress.World is { CameraRaise: 4096, CameraDescentPending: true }, "a scheduled descent is distinct from a moving camera");
+        world.AdvanceCameraTilt(12);
+        world.CameraRaise = 768;
+        byte[] saved = Ff9NativeSave.Capture(restored);
+        Require(ReadSingleLittleEndian(saved.AsSpan(9467)) == 90 && ReadInt16LittleEndian(saved.AsSpan(9479)) == 768 &&
+            saved[9481] == 1 && ReadInt32LittleEndian(saved.AsSpan(9482)) == -128, "the current world camera replaces imported camera fields");
+        Require(Ff9NativeSave.Restore(resources, saved, false).Progress.World is { CameraYaw: 1024, CameraRaise: 0 }, "native entry completes a downward tilt");
     }
 
     private static void Reject<T>(Action action) where T : Exception

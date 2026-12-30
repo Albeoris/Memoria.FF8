@@ -48,7 +48,7 @@ internal sealed partial class Ff9Scene
         {
             DrawShopList(view, hud.List, cursor, offers, progress);
             DrawShopPanel(view, hud.Info);
-            DrawShopValue(view, hud.Funds, $"{progress.Gil:N0} G");
+            DrawShopValue(view, hud.Funds, $"{progress.Gil} G");
             if ((uint)cursor < offers.Length)
             {
                 DrawShopDetails(view, hud, offers[cursor], progress);
@@ -100,7 +100,7 @@ internal sealed partial class Ff9Scene
             Color color = offer.Limit(progress) == 0 ? Color.Gray : Color.White;
             DrawItemIcon(offer.Item, view.Area(cell["Icon"].Sprite.Bounds, offset));
             DrawPartyLabel(view, cell["Name"], ItemName(offer.Item), color, offset);
-            DrawPartyLabel(view, cell["Price"], $"{offer.Price:N0}", color, offset);
+            DrawPartyLabel(view, cell["Price"], offer.Price.ToString(), color, offset);
         });
         PartyWidget info = shop["Info Panel"];
         PartyWidget stats = shop["Stat Change Panel"];
@@ -108,7 +108,7 @@ internal sealed partial class Ff9Scene
         DrawPartyFrame(view, stats["Caption Background"], false);
         if ((uint)cursor >= offers.Length)
         {
-            DrawShopNumber(view, info["Gil Panel"], $"{progress.Gil:N0} G");
+            DrawShopNumber(view, info["Gil Panel"], $"{progress.Gil} G");
             return;
         }
         ShopOffer selected = offers[cursor];
@@ -117,14 +117,23 @@ internal sealed partial class Ff9Scene
         {
             PartyWidget synthesis = info["Synthesis Info Panel"];
             DrawPartyBorder(view, synthesis["Spliter"]);
-            DrawPartyLabel(view, synthesis["Required Item Panel"]["Label"]);
+            PartyWidget required = synthesis["Required Item Panel"];
+            DrawPartyLabel(view, required["Label"]);
             int index = 0;
-            foreach (PartyWidget row in synthesis.Children.Where(child => child.Name == "Item Panel").Take(selected.Ingredients.Length))
+            foreach (PartyWidget row in required.Children)
             {
-                int ingredient = selected.Ingredients[index++];
-                int required = selected.Ingredients.Count(id => id == ingredient);
+                if (row.Name != "Item Panel" || index >= selected.Ingredients.Length)
+                {
+                    continue;
+                }
+                int ingredient = selected.Ingredients[index];
                 DrawItemIcon(ingredient, view.Area(row["Icon"].Sprite.Bounds));
-                DrawPartyLabel(view, row["Name"], ItemName(ingredient), progress.ItemCount(ingredient) >= required ? Color.White : Color.Gray);
+                DrawPartyLabel(view, row["Name"], ItemName(ingredient), selected.IngredientCapacity(progress, index) > 0 ? Color.White : Color.Gray);
+                index++;
+            }
+            if (index != selected.Ingredients.Length)
+            {
+                throw new InvalidDataException("The synthesis panel has too few ingredient rows.");
             }
         }
         int slot = selected.EquipmentSlot(resources.Party);
@@ -152,12 +161,11 @@ internal sealed partial class Ff9Scene
 
     private void DrawShopInventory(HudViewport view, PartyWidget info, GameProgress progress, ShopOffer offer)
     {
-        DrawShopNumber(view, info["Gil Panel"], $"{progress.Gil:N0} G");
+        DrawShopNumber(view, info["Gil Panel"], $"{progress.Gil} G");
         DrawShopNumber(view, info["Item in Stock Panel"], progress.ItemCount(offer.Item).ToString());
         if (offer.EquipmentSlot(resources.Party) >= 0)
         {
-            int equipped = progress.Party.Members.Where(member => member.Available).Sum(member => member.Equipment.Count(id => id == offer.Item));
-            DrawShopNumber(view, info["Equipped Panel"], equipped.ToString());
+            DrawShopNumber(view, info["Equipped Panel"], offer.EquippedCount(progress.Party).ToString());
         }
     }
 
@@ -202,7 +210,7 @@ internal sealed partial class Ff9Scene
             DrawItemIcon(offer.Item, icon);
             Color color = offer.Limit(progress) == 0 ? Color.Gray : i == cursor ? Accent : Color.White;
             DrawHudLabel(view, list.Name, origin, ItemName(offer.Item), color);
-            DrawHudLabel(view, list.Price, origin, $"{offer.Price:N0}", color);
+            DrawHudLabel(view, list.Price, origin, offer.Price.ToString(), color);
         }
         if (first > 0)
         {
@@ -225,8 +233,7 @@ internal sealed partial class Ff9Scene
         DrawShopValue(view, hud.Stock, progress.ItemCount(offer.Item).ToString());
         if (resources.Party.Items[offer.Item].EquipMask != 0)
         {
-            int equipped = progress.Party.Members.Where(member => member.Available).Sum(member => member.Equipment.Count(id => id == offer.Item));
-            DrawShopValue(view, hud.Equipped, equipped.ToString());
+            DrawShopValue(view, hud.Equipped, offer.EquippedCount(progress.Party).ToString());
         }
 
         string details = FieldMessages.PlainText(resources.ItemHelp[offer.Item]);
@@ -258,7 +265,7 @@ internal sealed partial class Ff9Scene
         DrawHudLabel(view, dialog.Quantity, default, dialog.Quantity.Caption!);
         DrawHudLabel(view, dialog.Decrease, default, "←", Accent);
         DrawHudLabel(view, dialog.Increase, default, "→", Accent);
-        DrawShopValue(view, dialog.Price, $"{quantity * offer.Price:N0} G");
+        DrawShopValue(view, dialog.Price, $"{quantity * offer.Price} G");
         DrawHudLabel(view, dialog.Confirm, default, $"{confirm}  {dialog.Confirm.Caption}", Accent);
         DrawHudLabel(view, dialog.Cancel, default, $"{cancel}  {dialog.Cancel.Caption}", Accent);
     }

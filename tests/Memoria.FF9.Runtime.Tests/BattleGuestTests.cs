@@ -26,6 +26,7 @@ internal static class BattleGuestTests
         CheckVisitorTechniques(resources);
         CheckReturningMember(resources);
         CheckFieldRecovery(resources);
+        CheckEscape(resources);
         CheckBattle(resources, menu: true);
         CheckBattle(resources, menu: false);
         CheckBattle(resources, menu: true, cancel: true);
@@ -166,8 +167,16 @@ internal static class BattleGuestTests
         Require(restored.Progress.Party.Members[0].Experience == 23, "first field tick preserves the acquired experience");
     }
 
+    internal static void CheckEscape(Ff9Resources resources)
+    {
+        Provider provider = new() { ExpectVictory = false };
+        BattleSkillTests.CheckEscapeGil(resources, fleeGil: true, millionaire: true, reward: 25, guests: provider);
+        Require(provider.Calls == 1 && provider.Result is { Experience: 0, AbilityPoints: 0 }, "escape pays the party without granting guest progression");
+    }
+
     private sealed class Provider : IBattleGuestProvider
     {
+        internal bool ExpectVictory = true;
         internal int Stock = 1;
         internal int Calls;
         internal BattleGuestResult? Result;
@@ -219,9 +228,13 @@ internal static class BattleGuestTests
 
         public IReadOnlyDictionary<int, BattleMemberReward> Settle(IReadOnlyList<BattleGuestResult> results, bool victory)
         {
-            Require(victory && results.Count == 1, "single guest result");
+            Require(victory == ExpectVictory && results.Count == 1, "single guest result with the correct encounter outcome");
             Calls++;
             Result = results.Single();
+            if (!victory)
+            {
+                return new Dictionary<int, BattleMemberReward>();
+            }
             return new Dictionary<int, BattleMemberReward> { [Result.StorySlot] = new(Result.Experience, 1, []) };
         }
     }

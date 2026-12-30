@@ -191,14 +191,12 @@ public sealed class PartyMember
 
     internal void LevelUp(PartyCatalog catalog, int scenario)
     {
-        // Attribute growth is accumulated in units of 1/32 and survives changes of equipment.
-        if (Capacity == 0)
-        {
-            StrengthGrowth += 3;
-            MagicGrowth += 3;
-            SpiritGrowth++;
-            CapacityGrowth += 5;
-        }
+        // The level rebuild starts with zero free stones and restores the allocation afterwards.
+        // These increments are in units of 1/32, in addition to the equipped bonuses.
+        StrengthGrowth += 3;
+        MagicGrowth += 3;
+        SpiritGrowth++;
+        CapacityGrowth += 5;
 
         foreach (int id in Equipment)
         {
@@ -239,7 +237,8 @@ public sealed class PartyMember
         Strength = BasePower(stats.Strength, StrengthGrowth);
         Magic = BasePower(stats.Magic, MagicGrowth);
         Spirit = stats.Spirit + Level * 3 / 20 + SpiritGrowth / 32;
-        if (rebuild)
+        // A maximum of 99 stones survives scripted changes of level and party membership.
+        if (rebuild && MaxCapacity != 99)
         {
             MaxCapacity = Math.Min(99, stats.Capacity + Level * 4 / 10 + CapacityGrowth / 32);
         }

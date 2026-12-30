@@ -12,6 +12,7 @@ public sealed record BattleMemberReward(int Experience, int Levels, int[] Master
 /// <summary>Bonuses registered during a fight, before the result script decides the payout.</summary>
 public sealed partial class BattleRewards
 {
+    private const int ResultItemLimit = 6;
     private readonly HashSet<(BattleMonster Monster, int Slot)> _taken = [];
     private readonly List<int> _items = [];
     private readonly Dictionary<int, BattleMemberReward> _members = [];
@@ -70,6 +71,25 @@ public sealed partial class BattleRewards
         }
     }
 
+    internal static BattleRewards PayEscapeGil(GameProgress progress, IReadOnlyList<BattleUnit> units, int amount)
+    {
+        BattleRewards rewards = new() { Gil = amount };
+        rewards.CreditGil(progress, units);
+        rewards.Paid = true;
+        return rewards;
+    }
+
+    private void CreditGil(GameProgress progress, IReadOnlyList<BattleUnit> units)
+    {
+        if (units.Any(unit => unit.Member?.HasSupport(SupportAbility.Millionaire) == true))
+        {
+            Gil += Gil / 2;
+        }
+        StartingGil = progress.Gil;
+        progress.ChangeGil(Gil);
+        CreditedGil = progress.Gil - StartingGil;
+    }
+
     internal void Pay(GameProgress progress, PartyCatalog catalog, IReadOnlyList<BattleUnit> units, byte[] globals)
     {
         if (Paid)
@@ -80,10 +100,6 @@ public sealed partial class BattleRewards
         BattleUnit[] eligible = units.Where(unit => unit.Member is { } member && Eligible(member, unit.Expelled)).ToArray();
         int recipients = eligible.Count(unit => unit.Guest?.CanGainExperience ?? unit.Member!.Experience < 9999999);
         ExperienceShare = recipients > 0 ? Experience / recipients : 0;
-        if (units.Any(unit => unit.Member?.HasSupport(SupportAbility.Millionaire) == true))
-        {
-            Gil += Gil / 2;
-        }
         foreach (BattleUnit unit in eligible)
         {
             PartyMember member = unit.Member!;
@@ -93,20 +109,28 @@ public sealed partial class BattleRewards
             _members.Add(member.Slot, reward);
         }
 
-        StartingGil = progress.Gil;
-        progress.ChangeGil(Gil);
-        CreditedGil = progress.Gil - StartingGil;
-        HashSet<int> overflow = [];
-        foreach (int id in _items)
+        CreditGil(progress, units);
+        Dictionary<int, int> quantities = [];
+        for (int i = 0; i < _items.Count; i++)
+        {
+            int id = _items[i];
+            // Both the result list and inventory stop at the first new stack that does not fit.
+            if (!quantities.TryGetValue(id, out int count) && quantities.Count == ResultItemLimit)
+            {
+                _items.RemoveRange(i, _items.Count - i);
+                break;
+            }
+            quantities[id] = count + 1;
+        }
+        foreach ((int id, int quantity) in quantities)
         {
             int before = progress.ItemCount(id);
-            progress.AddItem(id, 1);
-            if (progress.ItemCount(id) == before)
+            progress.AddItem(id, quantity);
+            if (progress.ItemCount(id) - before < quantity)
             {
-                overflow.Add(id);
+                OverflowGroups++;
             }
         }
-        OverflowGroups = overflow.Count;
 
         if (Card is int card && progress.Cards.Count < 100)
         {
@@ -153,22 +177,34 @@ public sealed partial class BattleRewards
         List<int> mastered = [];
         long points = member.HasSupport(SupportAbility.AbilityUp) ? 2L * abilityPoints : abilityPoints;
         PartyAbility[] skills = catalog.Learnable[member.MenuType];
-        var taught = member.Equipment.Where(item => item != byte.MaxValue).SelectMany(item => catalog.Items[item].Abilities);
-        foreach (IGrouping<int, int> copies in taught.GroupBy(id => id))
+        int[] taught = member.Equipment
+            .Where(item => item != byte.MaxValue)
+            .SelectMany(item => catalog.Items[item].Abilities)
+            .Select(id => member.AbilityIndex(catalog, id))
+            .Where(index => index >= 0)
+            .ToArray();
+        // The copy that supplies the last point determines the order of notices on that tick.
+        for (int tick = 1; tick <= points; tick++)
         {
-            int index = member.AbilityIndex(catalog, copies.Key);
-            if (index < 0 || member.AbilityPoints[index] >= skills[index].MaxAp)
+            bool advanced = false;
+            foreach (int index in taught)
             {
-                continue;
+                PartyAbility skill = skills[index];
+                if (member.AbilityPoints[index] >= skill.MaxAp)
+                {
+                    continue;
+                }
+                advanced = true;
+                member.AbilityPoints[index]++;
+                if (member.AbilityPoints[index] == skill.MaxAp)
+                {
+                    mastered.Add(skill.Id);
+                    masteryTicks.Add(tick);
+                }
             }
-            // Every equipped copy awards one point on each AP tick.
-            int perTick = copies.Count();
-            int missing = skills[index].MaxAp - member.AbilityPoints[index];
-            member.AbilityPoints[index] += (int)Math.Min(missing, points * perTick);
-            if (member.AbilityPoints[index] == skills[index].MaxAp)
+            if (!advanced)
             {
-                mastered.Add(copies.Key);
-                masteryTicks.Add((missing + perTick - 1) / perTick);
+                break;
             }
         }
         return mastered.ToArray();

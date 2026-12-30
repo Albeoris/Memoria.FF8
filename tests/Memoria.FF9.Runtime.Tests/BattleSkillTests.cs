@@ -1,4 +1,5 @@
 using Memoria.FF9.Events;
+using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime.Tests;
@@ -395,6 +396,7 @@ internal static class BattleSkillTests
 
     internal static void CheckSpellPlanning(Ff9Resources resources)
     {
+        CheckPendingFinisher(resources);
         foreach (int ability in new[] { 51, 67 })
         {
             GameProgress progress = SetupParty(resources, ability, false);
@@ -440,6 +442,66 @@ internal static class BattleSkillTests
             host.WriteMember(0, 36, 500);
             battle.Tick(shortcut);
             Require(battle.SelectedAbility == 1, "Cure suffices for a smaller deficit");
+        }
+    }
+
+    internal static void CheckPendingFinisher(Ff9Resources resources)
+    {
+        Check(BattleActionKind.EnemyCommand, incomingTarget: 1, critical: true, finish: false);
+        Check(BattleActionKind.EnemyCommand, incomingTarget: 2, critical: false, finish: false);
+        Check(BattleActionKind.EnemyCommand, incomingTarget: 2, critical: true, finish: true);
+        Check(BattleActionKind.Counter, incomingTarget: 2, critical: true, finish: true);
+
+        void Check(BattleActionKind kind, int incomingTarget, bool critical, bool finish)
+        {
+            GameProgress progress = new() { LastBattle = 70 };
+            PartyState.Initialize(resources.Party, progress);
+            progress.Party.Slots = [0, 1, -1, -1];
+            PartyMember mage = progress.Party.Members[1];
+            mage.Abilities = [25];
+            mage.Hp = critical ? 1 : mage.MaxHp / 3;
+            progress.Inventory.Clear();
+            progress.AddItem(236, 1);
+            byte[] globals = new byte[2048];
+            Ff9Battle initial = new(resources.LoadBattle(70), progress, resources.Party, globals, seed: 1, pattern: 0, retainEffectGraphics: false);
+            for (int tick = 0; tick < 6; tick++)
+            {
+                initial.Tick();
+            }
+            BattleUnit caster = initial.Units[1];
+            BattleUnit enemy = initial.Units[^1];
+            enemy.Hp = 1;
+            caster.Queued = true;
+            enemy.Queued = true;
+            progress.Ticks = initial.Frame;
+            Ff9Battle.Snapshot saved = initial.Capture(false) with
+            {
+                Actions = [new BattleAction(0, BattleActionKind.Item, 0, caster.Mask, 240, 72, -1, false, false)],
+                Queue = [new(kind, enemy.Slot, incomingTarget, 0), new(BattleActionKind.Spell, caster.Slot, enemy.Mask, 25, 22)]
+            };
+            Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+            BattleUnit leader = battle.Units[0];
+            leader.Atb = leader.MaxAtb;
+            for (int tick = 0; tick < 30 && !leader.Queued; tick++)
+            {
+                battle.Tick(battle.AutoPlayInput());
+            }
+            Require(battle.CurrentTiming is { } hit && hit.Kind == kind && hit.TargetMask == incomingTarget && hit.Impact >= battle.Frame, "the party commits its next order before the incoming strike lands");
+            Require(battle.Units[1].Has(BattleCondition.LowHp) == critical, "the caster's health is evaluated at the decision frame");
+            Ff9Battle.Command[] orders = battle.Capture(false).Queue;
+            Require(orders is [{ Kind: BattleActionKind.Spell, Slot: 1 }, { Slot: 0 }], "the leader acts after the pending spell");
+            if (!finish)
+            {
+                Require(orders[1] is { Kind: BattleActionKind.Item, Ability: 236, TargetMask: 2 }, "keep the support turn when the caster is outside the strike or above critical HP");
+                return;
+            }
+            Require(orders[1] is { Kind: BattleActionKind.Attack, TargetMask: 16 }, $"expected a finishing strike before {kind} knocks out the caster, got {orders[1]}");
+            for (int tick = 0; tick < 400 && battle.Actions.Count < 3 && !battle.Finished; tick++)
+            {
+                battle.Tick();
+            }
+            Require(!battle.Units[1].Alive && battle.Actions is [_, var strike, { Kind: BattleActionKind.Attack, Slot: 0 }] && strike.Kind == kind && !battle.Units[^1].Alive, "the caster loses the spell and the leader finishes the enemy");
+            Require(progress.ItemCount(236) == 1, "the finishing strike saves the potion");
         }
     }
 
@@ -691,13 +753,34 @@ internal static class BattleSkillTests
 
     internal static void CheckShoulderEscape(Ff9Resources resources)
     {
+        CheckEscapeGil(resources, fleeGil: true, millionaire: false, reward: 17);
+        CheckEscapeGil(resources, fleeGil: true, millionaire: true, reward: 25);
+        CheckEscapeGil(resources, fleeGil: true, millionaire: true, reward: 25, initialGil: 9999990, afterEvent: true);
+        CheckEscapeGil(resources, fleeGil: false, millionaire: true, reward: 0, afterEvent: true);
+    }
+
+    internal static void CheckEscapeGil(Ff9Resources resources, bool fleeGil, bool millionaire, int reward, int initialGil = 500, bool afterEvent = false, IBattleGuestProvider? guests = null)
+    {
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
         progress.Party.Slots = [0, 1, -1, -1];
-        PartyMember leader = progress.Party.Members[0];
+        progress.Gil = initialGil;
+        PartyMember leader = progress.Party.Members[1];
         leader.Level = 99;
-        leader.EquippedSupport = 1UL << (int)SupportAbility.FleeGil;
-        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], 1, 1);
+        if (fleeGil)
+        {
+            leader.EquippedSupport |= 1UL << (int)SupportAbility.FleeGil;
+        }
+        if (millionaire)
+        {
+            leader.EquippedSupport |= 1UL << (int)SupportAbility.Millionaire;
+        }
+        BattleResources encounter = resources.LoadBattle(305);
+        if (afterEvent)
+        {
+            encounter = encounter with { Scene = encounter.Scene with { Flags = encounter.Scene.Flags | BattleSceneFlags.AfterEvent } };
+        }
+        Ff9Battle battle = new(encounter, progress, resources.Party, new byte[2048], 1, 1, guests: guests);
         IBattleEventHost script = battle;
         foreach (BattleUnit unit in battle.Units)
         {
@@ -716,11 +799,14 @@ internal static class BattleSkillTests
             battle.Tick(held);
         }
         Require(progress.EscapeCount == 0, "releasing either shoulder resets the hold timer");
-        VerifyEscape(battle, progress, progress.Gil + 17, held);
+        int expectedGil = Math.Min(9999999, initialGil + reward);
+        VerifyEscape(battle, progress, expectedGil, held, fleeGil);
         Require(battle.Actions.Count == 0, "manual escape consumes no battle command or ATB turn");
+        Require(battle.Rewards.Gil == reward && battle.Rewards.CreditedGil == expectedGil - initialGil, "Millionaire applies once to the truncated escape amount before the gil cap");
+        Require(!fleeGil || battle.Rewards.StartingGil == initialGil, "the escape result starts from the original purse");
     }
 
-    private static void VerifyEscape(Ff9Battle battle, GameProgress progress, int expectedGil, FieldInput controls = default)
+    private static void VerifyEscape(Ff9Battle battle, GameProgress progress, int expectedGil, FieldInput controls = default, bool paid = false)
     {
         List<int> sounds = [];
         battle.Sound += sound => sounds.Add(sound.Id);
@@ -732,7 +818,8 @@ internal static class BattleSkillTests
         }
         Require(battle.Finished && battle.Result == 4 && progress.EscapeCount == 1, "escape completes once the running members disappear");
         Require(sounds.SequenceEqual([2906, 2907, 2908]) && battle.Units.Take(2).All(unit => unit.Hidden), "the escape starts one sound group and hides both members");
-        Require(!battle.Rewards.Paid && battle.Rewards.AbilityPoints == 0 && progress.Gil == expectedGil, "escape clears normal rewards and applies the correct gil change");
+        Require(progress.Gil == expectedGil, "escape applies the correct gil change");
+        Require(battle.Rewards.Paid == paid && battle.Rewards is { AbilityPoints: 0, Experience: 0, Items.Count: 0, Members.Count: 0, Card: null }, "only Flee-Gil opens the normal result screen and no escape grants ordinary loot");
         battle.Tick();
         Require(progress.Gil == expectedGil && progress.EscapeCount == 1, "the escape outcome is final");
     }

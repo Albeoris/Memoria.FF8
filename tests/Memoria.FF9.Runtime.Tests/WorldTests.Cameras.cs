@@ -8,6 +8,38 @@ namespace Memoria.FF9.Runtime.Tests;
 
 public static partial class WorldTests
 {
+    private static void TestCameraTilt()
+    {
+        WorldState state = new() { Scenario = 4989, CameraRaise = 512, CameraRaiseRate = 256 };
+        state.AdvanceCameraTilt(11);
+        Require(state is { CameraRaise: 768, CameraRaiseRate: 256 }, "adjacent areas permit normal camera movement");
+        state.AdvanceCameraTilt(12);
+        Require(state is { CameraRaise: 1024, CameraRaiseRate: 256, CameraDescentPending: true }, "entering the restricted area finishes the current tilt step");
+        state.AdvanceCameraTilt(11);
+        Require(state is { CameraRaise: 896, CameraRaiseRate: -128 }, "leaving the area does not interrupt the forced descent");
+        state.Scenario = 4990;
+        state.CameraRaiseRate = 256;
+        state.AdvanceCameraTilt(12);
+        Require(state is { CameraRaise: 1152, CameraRaiseRate: 256 }, "later visits permit normal camera movement");
+    }
+
+    private static void TestLowCamera(Ff9Resources resources)
+    {
+        Ff9Session session = Vehicle(resources, 0);
+        WorldState state = session.Progress.World!;
+        state.CameraRaise = 4096;
+        session.State.Actors[session.Machine.ControlId].Position = new Vector3(792, -28, -784) * WorldGrid.FixedPointScale;
+        Require(session.WorldPosition?.Terrain.AreaId == 12, "early restricted camera area");
+        int frame = session.State.Frame;
+        Advance(session, game => game.State.Frame > frame, 2);
+        Require(state is { CameraRaise: 4096, CameraRaiseRate: 0, CameraDescentPending: true }, "entering the area schedules a forced descent on the next camera tick");
+        session = Ff9Session.Restore(resources, session.Capture());
+        Advance(session, game => game.State.Frame > frame + 1, 2);
+        Require(session.Progress.World is { CameraRaise: 3968, CameraRaiseRate: -128 }, "the first camera tick after restore lowers the view once");
+        Advance(session, game => game.State.Frame > frame + 32, 48);
+        Require(session.Progress.World is { CameraRaise: 0, CameraRaiseRate: 0 }, "the restricted camera stops at the lower limit");
+    }
+
     private static void TestWorldContact(Ff9Resources resources, byte[] ready)
     {
         JsonNode snapshot = JsonNode.Parse(ready)!;

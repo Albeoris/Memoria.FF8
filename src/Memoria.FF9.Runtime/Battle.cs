@@ -459,7 +459,7 @@ public sealed partial class Ff9Battle : IEventHost, IBattleEventHost
             unit.Commit();
         }
 
-        if (Resources.Scene.Flags.HasFlag(BattleSceneFlags.AfterEvent) && Result != 6)
+        if (Resources.Scene.Flags.HasFlag(BattleSceneFlags.AfterEvent) && Result is not (4 or 6))
         {
             _inResult = true;
             _machine = new EventMachine(_program, this, _machine.Globals, this);

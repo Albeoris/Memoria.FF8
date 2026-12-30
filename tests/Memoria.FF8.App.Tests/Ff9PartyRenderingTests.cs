@@ -239,7 +239,7 @@ public sealed class Ff9PartyRenderingTests
         }
     }
 
-    private static Rectangle MenuArea(RenderTarget2D target, HudBox box)
+    internal static Rectangle MenuArea(RenderTarget2D target, HudBox box)
     {
         float scale = Math.Min(target.Width / 1543f, target.Height / 1080f);
         int x = (int)MathF.Round(target.Width / 2 + (box.Center.X - box.Size.X / 2) * scale);

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Memoria.FF9.Formats;
 using Memoria.FF9.Resources;
 
@@ -14,6 +15,13 @@ public readonly record struct WorldCamera(Vector3 Eye, Vector3 Aim, float FieldO
 
 public sealed partial class WorldState
 {
+    internal const int ForcedDescentRate = -128;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CameraDescentPending { get; set; }
+
+    internal bool CameraDescentForced => CameraDescentPending || CameraRaiseRate == ForcedDescentRate;
+
     public WorldCameraPose? PreviousCamera { get; set; }
     public int CameraBlend { get; set; } = 4096;
     public int CameraBlendSpeed { get; set; }
@@ -30,16 +38,29 @@ public sealed partial class WorldState
         CameraPose(world, focus, terrain, true, steering);
     }
 
+    internal bool RequiresLowCamera(int area) => Scenario < 4990 && area == 12;
+
+    internal void AdvanceCameraTilt(int area)
+    {
+        if (CameraDescentPending)
+        {
+            CameraRaiseRate = ForcedDescentRate;
+        }
+        CameraRaise = Math.Clamp(CameraRaise + CameraRaiseRate, 0, 4096);
+        if (CameraRaise is 0 or 4096)
+        {
+            CameraRaiseRate = 0;
+        }
+        // The terrain check follows the current update. Keep this tick's speed for native saves.
+        CameraDescentPending = CameraRaise > 0 && CameraRaiseRate != ForcedDescentRate && RequiresLowCamera(area);
+    }
+
     private WorldCamera CameraPose(WorldResources world, Vector3 focus, WorldTerrain terrain, bool advance, bool steering, Vector3? eventEye = null, Vector3? eventAim = null)
     {
         WorldMotionProfile profile = world.Controllers[CameraTransition ? 0 : Control];
         if (advance)
         {
-            CameraRaise = Math.Clamp(CameraRaise + CameraRaiseRate, 0, 4096);
-            if (CameraRaise is 0 or 4096)
-            {
-                CameraRaiseRate = 0;
-            }
+            AdvanceCameraTilt(terrain.AreaId);
         }
         if (advance && PreviousCamera != null)
         {
@@ -202,7 +223,7 @@ public sealed partial class Ff9Session
         state.CameraBlendSpeed = speed;
         if (World!.Controllers[target].Sound != 0 && state.CameraRaise > 0)
         {
-            state.CameraRaiseRate = -128;
+            state.CameraRaiseRate = WorldState.ForcedDescentRate;
         }
     }
 }

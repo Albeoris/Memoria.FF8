@@ -8,6 +8,8 @@ internal static class PartyStateTests
 {
     public static void Run(Ff9Resources resources)
     {
+        TestLevelGrowth(resources);
+        TestBoostedCapacity(resources);
         PartyCatalog catalog = resources.Party;
         Ff9Session game = Ff9Session.NewGame(resources);
         GameProgress progress = game.Progress;
@@ -71,6 +73,37 @@ internal static class PartyStateTests
             }
             throw new InvalidDataException("A corrupt party save was accepted.");
         }
+    }
+
+    private static void TestLevelGrowth(Ff9Resources resources)
+    {
+        PartyCatalog catalog = resources.Party;
+        Ff9Session game = Ff9Session.NewGame(resources);
+        PartyMember leader = game.Progress.Party.Members[0];
+        Require(leader.Capacity > 0 && leader.Capacity == leader.MaxCapacity, "level growth starts with all stones free");
+        BattleRewards.Award(leader, catalog, game.Machine.Globals, catalog.Experience[6], 0);
+        Require(leader is { Level: 7, DexterityGrowth: 0, StrengthGrowth: 18, MagicGrowth: 18, SpiritGrowth: 6, CapacityGrowth: 30 }, "each gained level accrues fractional growth with free stones");
+
+        game = Ff9Session.Restore(resources, game.Capture());
+        leader = game.Progress.Party.Members[0];
+        int capacity = leader.MaxCapacity;
+        BattleRewards.Award(leader, catalog, game.Machine.Globals, catalog.Experience[7] - leader.Experience, 0);
+        Require(leader is { Level: 8, CapacityGrowth: 35 } && leader.MaxCapacity == capacity + 2 && leader.Capacity == leader.MaxCapacity, "saved growth crosses the next stone threshold alongside level growth");
+    }
+
+    private static void TestBoostedCapacity(Ff9Resources resources)
+    {
+        PartyCatalog catalog = resources.Party;
+        Ff9Session game = Ff9Session.NewGame(resources);
+        game.Progress.ApplyBooster(PartyBooster.MaxLevel, catalog, 0);
+        PartyMember leader = game.Progress.Party.Members[0];
+        Require(leader.MaxCapacity == 99 && leader.ToggleSupport(catalog, SupportAbility.ProtectGirls), "spend stones after the maximum level boost");
+        int remaining = leader.Capacity;
+
+        game = Ff9Session.Restore(resources, game.Capture());
+        game.Progress.Party.Join(catalog, 0, true, 255, 255, 255);
+        leader = game.Progress.Party.Members[0];
+        Require(leader.MaxCapacity == 99 && leader.Capacity == remaining && leader.HasSupport(SupportAbility.ProtectGirls), "a scripted level adjustment retains boosted stones and equipped support");
     }
 
     private static void Require(bool condition, string message)

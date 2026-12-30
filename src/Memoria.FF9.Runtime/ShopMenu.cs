@@ -28,7 +28,11 @@ public readonly record struct ShopOffer(int Item, int Price, int[] Ingredients, 
             int weapon = member.Equipment[0];
             return (weapon == 255 ? 0 : catalog.Weapons[weapon].Power, catalog.Weapons[Item].Power);
         }
-        int current = member.Equipment.Sum(Protection);
+        int current = 0;
+        foreach (int id in member.Equipment)
+        {
+            current += Protection(id);
+        }
         return (current, current - Protection(member.Equipment[slot]) + Protection(Item));
 
         int Protection(int id)
@@ -49,6 +53,27 @@ public readonly record struct ShopOffer(int Item, int Price, int[] Ingredients, 
         }
     }
 
+    public int EquippedCount(PartyState party)
+    {
+        int count = 0;
+        foreach (PartyMember member in party.Members)
+        {
+            if (member.Available)
+            {
+                count += member.Equipment.AsSpan().Count(Item);
+            }
+        }
+        return count;
+    }
+
+    // Each row consumes one copy, including when a recipe lists the same item twice.
+    public int IngredientCapacity(GameProgress progress, int index)
+    {
+        int id = Ingredients[index];
+        int copies = Ingredients.AsSpan(0, index + 1).Count(id);
+        return progress.ItemCount(id) / copies;
+    }
+
     public int Limit(GameProgress progress)
     {
         int count = progress.ItemCount(Item);
@@ -62,9 +87,9 @@ public readonly record struct ShopOffer(int Item, int Price, int[] Ingredients, 
         {
             maximum = Math.Min(maximum, progress.Gil / Price);
         }
-        foreach (var group in Ingredients.GroupBy(id => id))
+        for (int i = 0; i < Ingredients.Length; i++)
         {
-            maximum = Math.Min(maximum, progress.ItemCount(group.Key) / group.Count());
+            maximum = Math.Min(maximum, IngredientCapacity(progress, i));
         }
         return maximum;
     }
@@ -82,12 +107,13 @@ public readonly record struct ShopOffer(int Item, int Price, int[] Ingredients, 
             return true;
         }
 
+        // The product takes a slot before the ingredients can leave vacant stacks.
+        progress.AddItem(Item, quantity);
         foreach (int id in Ingredients)
         {
             progress.RemoveItem(id, quantity);
         }
         progress.ChangeGil(-Price * quantity);
-        progress.AddItem(Item, quantity);
         return true;
     }
 }
@@ -152,6 +178,10 @@ public sealed class ShopMenu
 
     internal bool Handle(MenuInput input, PartyCatalog catalog, GameProgress progress, Action<FieldSound>? sound = null)
     {
+        if (input.Buttons == 0)
+        {
+            return true;
+        }
         if (input.Cancel)
         {
             sound?.Invoke(FieldSound.MenuEffect(101));

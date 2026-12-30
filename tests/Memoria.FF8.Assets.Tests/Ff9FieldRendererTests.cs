@@ -78,6 +78,36 @@ public sealed class Ff9FieldRendererTests
         }
     }
 
+    [Fact]
+    public void WorldProjectionClearsBothAnchorsWhileCameraIsUnavailable()
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX scene resources.");
+        using Ff9Resources resources = new(path);
+        Ff9Session session = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        EnterWorldOnFoot(session);
+        Ff9WorldRenderer world = new(resources);
+        Capture capture = new();
+        world.Draw(capture, session);
+        Vector2? player = world.PlayerPosition;
+        Vector2? prompt = world.PromptAnchor;
+        Assert.NotNull(player);
+        Assert.NotNull(prompt);
+
+        Dictionary<int, FieldActor> actors = session.State.Actors;
+        session.State.Actors = [];
+        Assert.False(session.TryWorldCamera(out _));
+        world.Draw(capture, session);
+        Assert.Empty(capture.Triangles);
+        Assert.Null(world.PlayerPosition);
+        Assert.Null(world.PromptAnchor);
+
+        session.State.Actors = actors;
+        world.Draw(capture, session);
+        Assert.Equal(player, world.PlayerPosition);
+        Assert.Equal(prompt, world.PromptAnchor);
+    }
+
     internal static void EnterWorldOnFoot(Ff9Session session)
     {
         // Start on foot at the landing coordinates written by the field exit.

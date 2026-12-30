@@ -132,21 +132,37 @@ public static class MovementTests
         EventMachine machine = Commands(session, code);
         machine.Tick();
         Require(actor.Animation.FrameCount == 20 && actor.Animation.Speed == 45, "turn speed rounds down to sixteenths of a frame");
-        for (int tick = 0; tick < 7; tick++)
+        for (int frame = 0; frame < 7; frame++)
         {
-            session.Tick(default);
-            machine.Tick();
+            AdvanceFieldFrame(session, machine);
         }
         Require(actor.Animation.Frame == 19 && actor.Animation.Fraction == 11 && actor.TurnRemaining > 0, "the last partial frame still belongs to the turn");
         Ff9Session resumed = Ff9Session.Restore(resources, session.Capture());
         EventMachine continued = Commands(resumed, code);
         continued.Restore(machine.Capture());
-        resumed.Tick(default);
-        continued.Tick();
         FieldActor restored = resumed.State.Actors[0];
+        Require(restored.Animation is { Frame: 19, Fraction: 11 } && restored.TurnRemaining == 1, "the final fraction survives restoration");
+        AdvanceFieldFrame(resumed, continued);
         Require(restored.Direction == 24 && restored.TurnRemaining == 0 && (restored.Flags & 128) == 0 && restored.Speed != 10, "the turn completes on the animation boundary after restoration");
-        continued.Tick();
+        AdvanceFieldFrame(resumed, continued);
         Require(restored.Speed == 10, "walking resumes after the completed turn wait");
+
+        static void AdvanceFieldFrame(Ff9Session game, EventMachine commands)
+        {
+            // After the first movie image, two simulation ticks advance one field frame.
+            // Keep the separate turn command stream on the same clock as the field actors.
+            int frame = game.State.Frame;
+            FieldActor turning = game.State.Actors[0];
+            var pose = (turning.Animation.Frame, turning.Animation.Fraction, turning.TurnRemaining);
+            game.Tick();
+            if (game.State.Frame == frame)
+            {
+                Require(game.State.Movie is { Playing: true } && pose == (turning.Animation.Frame, turning.Animation.Fraction, turning.TurnRemaining), "a movie-only tick preserves the turn");
+                game.Tick();
+            }
+            Require(game.State.Frame == frame + 1, "one field frame before the turn commands resume");
+            commands.Tick();
+        }
     }
 
     private static void WaitTurn(Ff9Resources resources)

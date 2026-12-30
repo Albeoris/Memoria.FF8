@@ -108,7 +108,7 @@ internal sealed partial class PlayerSaveStore
             int map = root.GetProperty("Field").GetProperty("Map").GetInt32();
             long ticks = progress.GetProperty("Ticks").GetInt64();
             long battle = progress.TryGetProperty("BattleTicks", out JsonElement value) ? value.GetInt64() : 0;
-            long seconds = (ticks - battle) / Ff9Session.FieldTicksPerSecond + battle / Ff9Session.BattleTicksPerSecond;
+            long seconds = GameProgress.CalculatePlayTicks(ticks, battle) / Ff9Session.FieldTicksPerSecond;
             DateTime stamp = File.GetLastWriteTimeUtc(path);
             return new(slot, SlotLabel(slot), stamp.ToLocalTime(), $"FFIX  ·  {root.GetProperty("Language").GetString()}  ·  Map {map}  ·  {progress.GetProperty("Gil").GetInt64()} Gil", true)
             {

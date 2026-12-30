@@ -62,10 +62,9 @@ public sealed partial class QuadMistMatch
         }
     }
 
-    private void Unselect(QuadMistCollection stock, int index)
+    private void Unselect(int index)
     {
-        Cursor = stock.Pieces[Selection[index]].Id;
-        Offset = 0;
+        ReturnedCopies.Add(Selection[index]);
         Selection.RemoveAt(index);
     }
 
