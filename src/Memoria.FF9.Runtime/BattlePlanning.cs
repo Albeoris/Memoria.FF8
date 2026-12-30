@@ -97,6 +97,19 @@ public sealed partial class Ff9Battle
     // orders. Return to the command panel before waiting for a turn or a hit.
     private FieldInput WaitForBattle() => WaitingForInput ? PressMenu(Ff9Session.CancelButton) : default;
 
+    internal FieldInput? RetreatRevival(BattleUnit runner)
+    {
+        // A confused ally can attack the last runner. Keep a second escape
+        // candidate available while the shoulders are held.
+        if (Units.Count(unit => unit != runner && unit.IsPlayer && unit.CanEscape && !unit.Has(BattleCondition.Confuse | BattleCondition.Heat)) > 1 || FindItem(72) < 0)
+        {
+            return null;
+        }
+        BattleUnit? fallen = Units.FirstOrDefault(unit => unit.IsPlayer && unit.Active && unit.EnteredAlive && !unit.Alive && unit.Targetable &&
+            !unit.Has(BattleCondition.Zombie | BattleCondition.Petrify | BattleCondition.AutoLife) && !RestorativePending(unit));
+        return fallen == null ? null : Aim(fallen.Slot, -1);
+    }
+
     private FieldInput PlanCommand(BattleUnit actor, bool allowTent)
     {
         // A command dispatched under Heat kills its user. Use the same
@@ -141,6 +154,13 @@ public sealed partial class Ff9Battle
             }
         }
 
+        // A counter can cancel the only queued heal. Let it resolve before
+        // spending the injured character's turn on an attack.
+        if (actor.Has(BattleCondition.LowHp) && CurrentTiming is { Kind: BattleActionKind.Counter } response && response.Impact >= Frame &&
+            _commands.Any(command => command.Kind == BattleActionKind.Item && (command.TargetMask & actor.Mask) != 0 && (response.TargetMask & Unit(command.Slot).Mask) != 0))
+        {
+            return WaitForBattle();
+        }
         BattleUnit? enemy = PreferredEnemy();
         if (enemy != null && _requestedGem is int gem && !_actions.Any(action => action.Kind == BattleActionKind.EnemyCommand && action.Program != 64))
         {
@@ -246,6 +266,12 @@ public sealed partial class Ff9Battle
             return PressMenu(Ff9Session.CancelButton);
         }
         int spell = FindSpell(actor, enemy);
+        // A staged encounter can restore all damage until reinforcements
+        // arrive. Keep the remaining trance turns for the vulnerable phase.
+        if (actor.Has(BattleCondition.Trance) && enemy != null && enemy.Hp == enemy.MaxHp && enemy.LastImpact is { Damage: > 0 } && WaitingForReinforcements())
+        {
+            return WaitForBattle();
+        }
         if (enemy != null && spell >= 0 && !actor.Has(BattleCondition.Trance) && !enemy.Has(BattleCondition.Vanish) &&
             ReserveMagic(actor, enemy, spell))
         {
@@ -450,6 +476,8 @@ public sealed partial class Ff9Battle
         }
         return ChooseItem(elixir, survivor);
     }
+
+    private bool WaitingForReinforcements() => Units.Any(unit => unit.IsPlayer && !unit.Active && unit.Alive && !unit.Expelled);
 
     private bool FailedRevivals(BattleUnit actor, BattleUnit fallen)
     {

@@ -206,6 +206,32 @@ internal static class SessionTests
         Require(Ff9AutoPlayRoute.BattleInput(game, battle).Buttons == run, "retreat from three optional opponents before the last revival is spent");
         game.Progress.AddItem(240, 2);
         Require((Ff9AutoPlayRoute.BattleInput(game, battle).Buttons & run) == 0, "fight when the party can cover each opponent");
+        game.Progress.RemoveItem(240, 2);
+        battle.Units[0].Hp = battle.Units[1].Hp = 0;
+        battle.Units[2].Atb = battle.Units[2].MaxAtb;
+        for (int tick = 0; tick < 300 && (battle.ReadySlot != 2 || (battle.Frame & 1) != 0); tick++)
+        {
+            battle.Tick();
+        }
+        FieldInput rescue = Ff9AutoPlayRoute.BattleInput(game, battle);
+        Require(battle.ReadySlot == 2 && (rescue.Buttons & run) == run && rescue.Z < 0, "a second runner attempts a revival while both shoulders stay held");
+
+        Ff9Session desert = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        desert.Progress.Party.Slots = [0, 1, 2, 5];
+        desert.Progress.AddItem(240, 12);
+        desert.StartFieldBattle(70, 0, random: true);
+        Ff9Battle optional = desert.Battle!;
+        foreach (BattleUnit unit in optional.Units.Where(unit => unit.IsPlayer))
+        {
+            unit.Hp = unit.MaxHp = 700;
+        }
+        Require((Ff9AutoPlayRoute.BattleInput(desert, optional).Buttons & run) == 0, "an unseen counter does not trigger a retreat");
+        while (optional.Frame < 3000 && !optional.Finished && !optional.Actions.Any(action => action.Kind == BattleActionKind.Counter && action.Damage == 1000))
+        {
+            optional.Tick(optional.AutoPlayInput(allowTent: false));
+        }
+        Require(optional.Actions.Any(action => action.Kind == BattleActionKind.Counter && action.Damage == 1000), "the counter is resolved before reassessing the fight");
+        Require((Ff9AutoPlayRoute.BattleInput(desert, optional).Buttons & run) == run, "retreat when even a healthy party member cannot survive a fixed counter");
     }
 
     private static void TestEarthGuardianPreparation(Ff9Resources resources)
@@ -232,6 +258,12 @@ internal static class SessionTests
         Require((Ff9AutoPlayRoute.BattleInput(game, game.Battle!).Buttons & run) == 0, "take a training opportunity when the Earth survivor is vulnerable to LV5 Death");
         party.Members[0].Level++;
         Require((Ff9AutoPlayRoute.BattleInput(game, game.Battle!).Buttons & run) == run, "conserve supplies after moving out of danger");
+        party.Members[0].Equipment[3] = 161;
+        party.Members[6].Available = true;
+        party.Members[6].Mp = 40;
+        Require(Ff9AutoPlayRoute.PromptTarget(game, 11700) == null, "preserve healing magic if the party has Earth absorption but no potions");
+        game.Progress.AddItem(237, 10);
+        Require(Ff9AutoPlayRoute.PromptTarget(game, 11700).HasValue, "the party can afford a second Earth survivor with healing supplies");
     }
 
     private static void TestReturnRoute()

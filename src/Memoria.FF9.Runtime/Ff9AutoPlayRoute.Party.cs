@@ -22,6 +22,13 @@ internal static partial class Ff9AutoPlayRoute
 
     private static bool NeedsFloat(GameProgress progress)
     {
+        // When one ally can already survive both Earth and LV5 Death, keep
+        // the healer for the return trip if the party has run out of potions.
+        if (progress.Party.Find(0) is { } leader && leader.Level % 5 != 0 && leader.Equipment[3] == GaiaGear &&
+            progress.ItemCount(Potion) == 0 && progress.ItemCount(HiPotion) == 0 && progress.Party.Find(6) is { Available: true, Mp: > 0 })
+        {
+            return false;
+        }
         // Keep the healer if LV5 Death would bypass the substitute's Float.
         return !BorrowGaiaGear(progress) && progress.ItemCount(GaiaGear) == 0 &&
             progress.Party.Find(1)?.Equipment[3] != GaiaGear && progress.Party.Find(4) is { Available: true } freya &&
@@ -92,6 +99,7 @@ internal static partial class Ff9AutoPlayRoute
         {
             int partyHp = 0;
             int currentHp = 0;
+            int strongest = 0;
             int opponents = 0;
             int enemyHp = 0;
             foreach (BattleUnit unit in battle.Units)
@@ -100,6 +108,7 @@ internal static partial class Ff9AutoPlayRoute
                 {
                     partyHp += unit.MaxHp;
                     currentHp += unit.Hp;
+                    strongest = Math.Max(strongest, unit.MaxHp);
                 }
                 else if (unit.Active && unit.Alive && unit.Targetable)
                 {
@@ -108,7 +117,11 @@ internal static partial class Ff9AutoPlayRoute
                 }
             }
             int revivals = session.Progress.ItemCount(PhoenixDown);
-            saveSupplies = revivals == 0 && enemyHp > currentHp ||
+            // A fixed counter can cost a revival on every hit, even at full health.
+            // React only after observing it from a surviving opponent.
+            bool lethalCounter = battle.Actions.Any(action => action is { Kind: BattleActionKind.Counter, Program: 26 } && action.Damage >= strongest && System.Numerics.BitOperations.IsPow2(action.TargetMask) &&
+                battle.Units.Any(unit => unit.Slot == action.Slot && !unit.IsPlayer && unit.Active && unit.Alive));
+            saveSupplies = lethalCounter || revivals == 0 && enemyHp > currentHp ||
                 opponents > 1 && revivals < opponents ||
                 opponents > 1 && enemyHp > partyHp * 2 ||
                 outOfPotions && currentHp * 2 < partyHp && revivals < PartySelection.PartySize;
@@ -147,6 +160,10 @@ internal static partial class Ff9AutoPlayRoute
             {
                 button = battle.SelectedAbility == flee ? Ff9Session.ConfirmButton : 0x40;
             }
+        }
+        else if (battle.RetreatRevival(runner) is FieldInput support)
+        {
+            return support with { Buttons = support.Buttons | run };
         }
         return new FieldInput(run | button);
     }
@@ -248,7 +265,7 @@ internal static partial class Ff9AutoPlayRoute
                 (9950, 3) => [255, 255, 102],
                 (9950, _) => [],
                 // The palace guardian uses elemental magic against the reserve party.
-                (9825, 1) => [255, 255, 96],
+                (9825, 1) => [255, 126, 96, 255, 199],
                 (9825, 4) => [255, 136, 107, 183, 207],
                 (9825, 5) => [255, 126, 95, 154, 206],
                 (9825, 7) => [255, 118, 96, 151, 199],
@@ -589,7 +606,7 @@ internal static partial class Ff9AutoPlayRoute
                 }
                 bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1 or 2) or (_, 5510, 2) or (1414 or 1425, 5900, 1) or (1463, 6170, 1 or 2) or (1554, 6300 or 6305, 1) or (2050, 8000, 11) or (9005, 9605 or 9615, 1) or (_, 9825, 1 or 2) or (2361, 9950, 1 or 3) or (2503 or 2504 or 2505 or 2506 or 2507 or 2508, 10540, 1 or 3 or 6) or (2714, 10980, 3) or (2901, 11615, 1 or 6) or (2904, 11615, 0 or 3) or (2919, 11720, 6);
                 bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
-                bool restoreCaster = (field.Map, scenario, member.CharacterId) is (2904, 11615, 1) or (2915, 11690, 1 or 6) or (2919, 11720, 1) && member.Hp > 0 && member.Mp * 4 < member.MaxMp * 3 && progress.ItemCount(Elixir) > 0;
+                bool restoreCaster = (field.Map, scenario, member.CharacterId) is (2904, 11615, 1) or (2908, 11645 or 11650, 1 or 6) or (2915, 11690, 1 or 6) or (2919, 11720, 1) && member.Hp > 0 && member.Mp * 4 < member.MaxMp * 3 && progress.ItemCount(Elixir) > 0;
                 int item = restoreCaster ? Elixir : RecoveryItem(session, member, restoreMagic);
                 if (item < 0 || progress.ItemCount(item) == 0)
                 {

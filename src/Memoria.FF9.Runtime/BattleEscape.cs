@@ -57,24 +57,22 @@ public sealed partial class Ff9Battle
             return;
         }
 
-        if (!EscapeAllowed())
-        {
-            return;
-        }
         _escapeHold += Ff9Session.FieldTicksPerBattleTick;
         if (_escapeHold <= Ff9Session.FieldTicksPerSecond)
         {
             return;
         }
         _escapeHold = 0;
-        if (WaitingForInput)
+        if (!EscapeAllowed() || WaitingForInput)
         {
             return;
         }
         int players = AverageLevel(true);
         int enemies = AverageLevel(false);
         int chance = 200 / enemies * players / 16;
-        _escapeQueued = chance > _random.Word() % 100 && (_currentCommand == null || Unit(_currentCommand.Value.Slot).IsPlayer);
+        // CheckEscape precedes TickCommand. The outgoing command has already
+        // finished at its exclusive end, before the next enemy can take over.
+        _escapeQueued = chance > _random.Word() % 100 && (_currentCommand == null || Unit(_currentCommand.Value.Slot).IsPlayer || CurrentTiming?.End <= Frame);
 
         int AverageLevel(bool players)
         {

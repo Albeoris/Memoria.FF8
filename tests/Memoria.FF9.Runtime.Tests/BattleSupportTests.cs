@@ -113,6 +113,7 @@ internal static class BattleSupportTests
 
     internal static void CheckFacingAtContact(Ff9Resources resources)
     {
+        CheckEscapeExposure(resources);
         foreach ((int seed, BattleStartType start, int first, int opening, int repeat) in new[]
         {
             (26, BattleStartType.Normal, 0, 46, 46),
@@ -157,6 +158,44 @@ internal static class BattleSupportTests
                     Require(battle.Units[2].Heading == 180, "the untouched monster still faces away");
                 }
             }
+        }
+    }
+
+    private static void CheckEscapeExposure(Ff9Resources resources)
+    {
+        const int run = 0xc00;
+        Check(1, run, 0, 20);
+        Check(1, 0, run, 30);
+        Check(1, 0, run, 30, zombie: true);
+        Check(7, run, run, 30);
+
+        void Check(int seed, int before, int atImpact, int expected, bool zombie = false)
+        {
+            GameProgress progress = Party(resources, 0);
+            PartyMember member = progress.Party.Members[0];
+            member.Row = seed == 7 ? 0 : 1;
+            if (zombie)
+            {
+                member.Status = (int)BattleCondition.Zombie;
+            }
+            Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, new byte[2048], seed, retainEffectGraphics: false);
+            Prepare(battle, progress, 4);
+            for (int tick = 0; tick < 100 && battle.CurrentTiming == null; tick++)
+            {
+                battle.Tick();
+            }
+            BattleCommandTiming attack = battle.CurrentTiming ?? throw new InvalidOperationException("The opening enemy attack did not start.");
+            Require(attack.Slot == 4 && attack.TargetMask == 1 && battle.Frame < attack.Impact, "the enemy targets the leader before the escape input");
+            while (battle.Frame < attack.Impact)
+            {
+                battle.Tick(new FieldInput(battle.Frame == attack.Impact - 1 ? before : 0));
+            }
+            BattleUnit leader = battle.Units[0];
+            Require((leader.Heading == battle.Units[1].Heading) == (seed == 7), "only a back attack exposes the leader before the escape input");
+            battle.Tick(new FieldInput(atImpact));
+            int damage = battle.Actions.Single().Damage;
+            Require(damage == expected && leader.Hp == 900 - expected, $"escape input {before}/{atImpact}, seed {seed}, zombie={zombie} expected {expected} damage, got {damage}");
+            Require(leader.Heading == 180 && leader.RunningAway == (atImpact == run && !zombie), "turning to face the attacker is independent of the running pose");
         }
     }
 

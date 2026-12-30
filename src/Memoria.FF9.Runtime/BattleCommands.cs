@@ -1061,14 +1061,16 @@ public sealed partial class Ff9Battle
         return (actor.Level + actor.Strength) >> (program is 8 or 100 or 102 or 107 ? 2 : 3);
     }
 
-    private static int PhysicalStrength(BattleUnit actor, BattleUnit target, int program, int strength)
+    private int PhysicalStrength(BattleUnit actor, BattleUnit target, int program, int strength)
     {
         strength = PhysicalStatusMultiplier(actor, target, strength);
         if (IsWeaponStrike(program) && program != 6 && actor.Has(BattleCondition.Trance))
         {
             strength = BattleTrance.Weapon(actor.Member?.Slot, strength);
         }
-        if (program != 19 && actor.Heading == target.Heading)
+        // Holding escape exposes the whole party at contact, even members unable to run.
+        // It shares the rear attack bonus regardless of the displayed pose.
+        if (program != 19 && (actor.Heading == target.Heading || _escapeHeld && target.IsPlayer))
         {
             strength += strength / 2;
         }

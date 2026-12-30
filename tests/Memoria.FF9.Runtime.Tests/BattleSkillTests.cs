@@ -815,10 +815,45 @@ internal static class BattleSkillTests
 
     internal static void CheckShoulderEscape(Ff9Resources resources)
     {
+        CheckEscapeBetweenCommands(resources);
         CheckEscapeGil(resources, fleeGil: true, millionaire: false, reward: 17);
         CheckEscapeGil(resources, fleeGil: true, millionaire: true, reward: 25);
         CheckEscapeGil(resources, fleeGil: true, millionaire: true, reward: 25, initialGil: 9999990, afterEvent: true);
         CheckEscapeGil(resources, fleeGil: false, millionaire: true, reward: 0, afterEvent: true);
+    }
+
+    private static void CheckEscapeBetweenCommands(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 305 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, -1, -1, -1];
+        PartyMember leader = progress.Party.Members[0];
+        leader.Level = 99;
+        leader.Hp = leader.MaxHp = 9999;
+        byte[] globals = new byte[2048];
+        Ff9Battle battle = new(resources.LoadBattle(305), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        for (int tick = 0; tick < 900 && battle.CurrentTiming == null; tick++)
+        {
+            battle.Units[0].Atb = 0;
+            battle.Units[^1].Atb = battle.Units[^1].MaxAtb;
+            battle.Tick();
+        }
+        Require(battle.CurrentTiming is { Kind: BattleActionKind.EnemyCommand }, "an enemy command delays escape");
+        int end = battle.CurrentTiming!.End;
+        while (battle.Frame < end - 1)
+        {
+            battle.Tick();
+        }
+        foreach (int frame in new[] { end - 1, end })
+        {
+            progress.Ticks = frame;
+            Ff9Battle.Snapshot saved = battle.Capture(false);
+            saved = saved with { Escape = saved.Escape with { Held = true, Hold = Ff9Session.FieldTicksPerSecond } };
+            Ff9Battle copy = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+            copy.Tick(new FieldInput(0xc00));
+            Require(progress.EscapeCount == (frame == end ? 1 : 0), "the escape roll is blocked through the last enemy frame and allowed on the command boundary");
+            battle.Tick();
+        }
     }
 
     internal static void CheckEscapeGil(Ff9Resources resources, bool fleeGil, bool millionaire, int reward, int initialGil = 500, bool afterEvent = false, IBattleGuestProvider? guests = null)
