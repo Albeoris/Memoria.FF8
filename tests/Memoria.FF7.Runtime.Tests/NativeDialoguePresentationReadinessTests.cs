@@ -65,8 +65,38 @@ internal static class NativeDialoguePresentationReadinessTests
         }
         FieldDialogueCommand choice = new(0, 42, 1, 2);
         Check(Ready(vm with { PendingRequests = [request with { Command = choice }] }, dialogue with { FirstChoice = 1, LastChoice = 2 }), "An owned choice window could not finish its autonomous reveal before input.");
+        CheckTimedClose(vm, process);
         Check(before == JsonSerializer.Serialize(new { vm, process }), "Readiness mutated native VM, request or dialogue state.");
         Console.WriteLine("Exact native dialogue owners advance autonomous presentation without admitting input waits or stale requests.");
+    }
+
+    private static void CheckTimedClose(FieldVmSnapshot vm, Ff7FieldProcess process)
+    {
+        FieldEntitySnapshot timer = vm.Entities[0] with { ProgramCounter = 1, Priority = 6, WaitCounter = 5, SavedProgramCounters = [0, 0, 0, 0, 0, 0, 0, 10] };
+        Ff7Dialogue hud = process.Dialogues[0] with { AwaitingInput = true, Presentation = new(6, 160, 48) };
+        process = process with { Dialogues = [hud], Windows = [process.Windows[0] with { Flags = 1 }] };
+        byte[] script = [0, 0x24, 5, 0, 0x2E, 0, 0, 0, 0, 0, 0];
+        bool Wait(FieldEntitySnapshot worker, FieldVmSnapshot? source = null)
+        {
+            FieldVmSnapshot current = (source ?? vm) with { Entities = [vm.Entities[0], worker] };
+            return new Ff7AutoPlayNativeReadiness().ShouldWaitForDialogueClose(1, current, process, script);
+        }
+
+        Check(Wait(timer), "An admitted countdown leading directly to a close of the owned window must advance.");
+        script[5] = 1;
+        Check(!Wait(timer), "A timer for another window must not block navigation behind a persistent display.");
+        script[5] = 0;
+        script[4] = 0;
+        Check(!Wait(timer), "An unrelated ambient countdown must not block navigation behind a persistent display.");
+        script[4] = 0x54;
+        Check(Wait(timer), "An admitted countdown leading to a matching CLOSE must advance.");
+        Check(!Wait(timer, vm with { PendingRequests = [] }), "A scheduled window close must not authorize an unowned dialogue.");
+        Check(!Wait(timer with { WaitCounter = 0 }), "A worker with no active countdown must not take control.");
+        Check(Wait(timer with { Priority = 7, SavedProgramCounters = new int[8] }), "A default script with a live timed close must advance.");
+        script[1] = 0;
+        Check(!Wait(timer), "A stale countdown must not authorize an unrelated instruction.");
+        script = [0, 0x24, 5, 0, 0x54];
+        Check(!Wait(timer), "A truncated close must not authorize a wait.");
     }
 
     private static void Check(bool condition, string message)

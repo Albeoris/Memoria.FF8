@@ -125,23 +125,32 @@ public sealed class PcFieldScripts
         return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, new TextDirectory(data, textStarts, japaneseText), japaneseText, field, localizer);
     }
 
-    private sealed class TextDirectory : IReadOnlyList<ReadOnlyMemory<byte>>
+    private sealed class TextDirectory(byte[] data, int[] starts, bool japaneseText) : IReadOnlyList<ReadOnlyMemory<byte>>
     {
-        private readonly Lazy<ReadOnlyMemory<byte>>[] texts;
+        // Zero means unread. Include the terminator so an empty text has a cached extent of one.
+        private readonly int[] extents = new int[starts.Length];
 
-        internal TextDirectory(byte[] data, int[] starts, bool japaneseText)
+        public int Count => starts.Length;
+        public ReadOnlyMemory<byte> this[int index]
         {
-            texts = starts.Select(start => new Lazy<ReadOnlyMemory<byte>>(() => data.AsMemory(start, FieldText.FindTerminatedLength(data.AsSpan(start), japaneseText)))).ToArray();
+            get
+            {
+                int start = starts[index];
+                int extent = Volatile.Read(ref extents[index]);
+                if (extent == 0)
+                {
+                    extent = FieldText.FindTerminatedLength(data.AsSpan(start), japaneseText) + 1;
+                    Volatile.Write(ref extents[index], extent);
+                }
+                return data.AsMemory(start, extent - 1);
+            }
         }
-
-        public int Count => texts.Length;
-        public ReadOnlyMemory<byte> this[int index] => texts[index].Value;
 
         public IEnumerator<ReadOnlyMemory<byte>> GetEnumerator()
         {
-            foreach (Lazy<ReadOnlyMemory<byte>> text in texts)
+            for (int index = 0; index < Count; index++)
             {
-                yield return text.Value;
+                yield return this[index];
             }
         }
 

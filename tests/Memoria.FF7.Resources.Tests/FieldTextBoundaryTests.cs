@@ -47,6 +47,34 @@ public sealed class FieldTextBoundaryTests
     }
 
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void LargeTextDirectoriesDeferBodyReadsWithoutAllocatingAnObjectPerEntry()
+    {
+        const ushort count = 2048;
+        byte[] source = MakeSection();
+        int directory = BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(4));
+        ushort first = 2 + 2 * count;
+        Array.Resize(ref source, directory + first + 2);
+        BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(directory), count);
+        for (int index = 0; index < count; index++)
+        {
+            BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(directory + 2 + 2 * index), index == count - 1 ? (ushort)(first + 1) : first);
+        }
+        source[^2] = 0xFF;
+        source[^1] = 0x21;
+        PcFieldScripts.Read(source);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        PcFieldScripts scripts = PcFieldScripts.Read(source);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(allocated < 32 * count, $"Reading {count} text offsets allocated {allocated} bytes.");
+        Assert.Equal(count, scripts.Texts.Count);
+        Assert.True(scripts.Texts[0].IsEmpty);
+        Assert.True(scripts.Texts[^2].IsEmpty);
+        Assert.True(scripts.Texts.Take(2).All(text => text.IsEmpty));
+        Assert.Throws<InvalidDataException>(() => scripts.Texts[^1]);
+    }
+
+    [Fact]
     public void NativeTextTerminatorCanFollowAnAudioBlockBoundary()
     {
         byte[] source = MakeSection();

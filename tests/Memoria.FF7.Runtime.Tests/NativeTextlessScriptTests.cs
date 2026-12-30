@@ -62,7 +62,16 @@ internal static class NativeTextlessScriptTests
             Check(installed.Scripts.TextOffset == 0x890 && installed.Scripts.AkaoOffsets.Single() == 0x890 && installed.Scripts.Texts.Count == 0 && installed.Scripts.Data.Length == 0x8AC, "The installed finale field must admit its original text/AKAO pointer alias.");
         }
 
-        foreach (ushort textOffset in new ushort[] { 0, 103, 105, 107, ushort.MaxValue })
+        byte[] padded = Section(106, 105);
+        PcFieldScripts paddedScripts = PcFieldScripts.Read(padded);
+        Check(paddedScripts.TextOffset == 105 && paddedScripts.Texts.Count == 0 && paddedScripts.Data.Span.SequenceEqual(padded), "A final zero padding byte must preserve the original empty text allocation.");
+        FieldMachine paddedMachine = new(FieldProgram.FromPcScripts(paddedScripts));
+        paddedMachine.Initialize();
+        paddedMachine.AdvanceTick();
+        Check(paddedMachine.Capture().Entities[0].ProgramCounter == 105, "A final zero padding byte must still serve its original ambient RET entry.");
+        padded[^1] = 1;
+        Reject(padded, "A truncated nonempty directory was accepted as zero padding.");
+        foreach (ushort textOffset in new ushort[] { 0, 103, 107, ushort.MaxValue })
         {
             Reject(Section(106, textOffset), "An overlapping, truncated or outside-section text directory was accepted.");
         }

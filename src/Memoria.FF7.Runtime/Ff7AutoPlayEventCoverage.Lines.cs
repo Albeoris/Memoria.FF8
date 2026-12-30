@@ -1,4 +1,3 @@
-using System.Numerics;
 using Memoria.AutoPlay;
 
 namespace Memoria.FF7.Runtime;
@@ -81,14 +80,7 @@ public sealed partial class Ff7AutoPlayEventCoverage
         {
             return;
         }
-        Ff7Line line = session.Host.Process.Lines.Single(value => value.Entity == target.Entity);
-        if (target.Script == 6)
-        {
-            input = driver.LeaveLine(target.Entity, run: !plan.WalkOnly);
-            handled = true;
-            return;
-        }
-        input = driver.Approach(new Vector3((line.X1 + line.X2) / 2f, (line.Y1 + line.Y2) / 2f, (line.Z1 + line.Z2) / 2f), run: !plan.WalkOnly);
+        input = driver.ApproachLine(target.Entity, Ff7AutoPlayTarget.LineKind(target.Script), run: !plan.WalkOnly);
         handled = true;
     }
 

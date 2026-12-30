@@ -626,7 +626,7 @@ public sealed partial class Ff7AutoplayDriver
     internal static Ff7NativeGraphDebt? ReadRootNativeDebt(Ff7Session branch, IReadOnlyList<Ff7AutoPlayTarget> targets)
     {
         // Already queued native owners are obligations, even if their LINE was disabled after latching.
-        Ff7AutoPlayTarget[] roots = Ff7Session.ReadNativeLineScriptRequests(() => branch.Host).Select(request => targets.FirstOrDefault(target => target.Entity == request.Entity && target.Script == request.Script) ?? new Ff7AutoPlayTarget($"queued-line:{request.Entity}:{request.Script}", request.Entity, request.Script, request.Script switch { 1 => Ff7AutoPlayTargetKind.LineTalk, 2 => Ff7AutoPlayTargetKind.LinePush, 3 => Ff7AutoPlayTargetKind.LineCross, 4 => Ff7AutoPlayTargetKind.LineTouch, 5 => Ff7AutoPlayTargetKind.LineEnter, 6 => Ff7AutoPlayTargetKind.LineLeave, _ => throw new InvalidDataException("Invalid queued native LINE owner.") }, "queued-native-owner", false, default)).ToArray();
+        Ff7AutoPlayTarget[] roots = Ff7Session.ReadNativeLineScriptRequests(() => branch.Host).Select(request => targets.FirstOrDefault(target => target.Entity == request.Entity && target.Script == request.Script) ?? new Ff7AutoPlayTarget($"queued-line:{request.Entity}:{request.Script}", request.Entity, request.Script, Ff7AutoPlayTarget.LineKind(request.Script), "queued-native-owner", false, default)).ToArray();
         Ff7Actor player = branch.Host.Process.Actors.Single(actor => actor.PlayerControlled);
         List<Ff7NativeGraphOwner> owners = [];
         if (branch.Host.Process.PlayerLocked || player.Ladder is not null || branch.Host.HasScriptedMotion(player))
