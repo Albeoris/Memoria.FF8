@@ -79,7 +79,7 @@ public sealed partial class Ff7Session
         }
         List<Ff7MateriaState> inventory = [.. Ff7NativeMateriaInventory.Normalize(Progress.Materia)];
         Ff7MateriaState? replacement = inventorySlot is int slot ? inventory.SingleOrDefault(materia => materia.NativeSlot == slot) : null;
-        if (inventorySlot.HasValue && replacement is null || replacement is null && (equipped.MateriaId == 255 || inventory.Count == 200))
+        if (replacement is null && (inventorySlot.HasValue || equipped.MateriaId == 255 || inventory.Count == Ff7NativeMateriaInventory.SlotCount))
         {
             return false;
         }
@@ -89,8 +89,7 @@ public sealed partial class Ff7Session
         }
         if (equipped.MateriaId != 255)
         {
-            int freeSlot = inventorySlot ?? Enumerable.Range(0, 200).First(slot => inventory.All(materia => materia.NativeSlot != slot));
-            inventory.Add(new(equipped.MateriaId, equipped.AbilityPoints, freeSlot));
+            inventory.Add(new(equipped.MateriaId, equipped.AbilityPoints, inventorySlot));
         }
         Ff7CharacterState[] characters = (Ff7CharacterState[])Progress.Characters.Clone();
         int recordId = Ff7NativeCharacterIdentity.RecordId(characterId);
@@ -107,7 +106,7 @@ public sealed partial class Ff7Session
 
     private FieldHostReply AcquireMateria(FieldMateriaCommand command)
     {
-        if (Progress.Materia.Length == 200)
+        if (Progress.Materia.Length == Ff7NativeMateriaInventory.SlotCount)
         {
             return new(true, unchecked((int)command.Encoded));
         }

@@ -4,6 +4,8 @@ namespace Memoria.FF7.Runtime;
 
 public static class Ff7NativeMateriaInventory
 {
+    public const int SlotCount = 200;
+
     internal static int GrowthMultiplier(int growthRate) => growthRate switch { 0 => 0, 2 => 2, 3 => 3, _ => 1 };
 
     internal static int RankedStatBonus(ReadOnlySpan<byte> materia, uint abilityPoints)
@@ -38,42 +40,50 @@ public static class Ff7NativeMateriaInventory
 
     public static Ff7MateriaState[] Normalize(IReadOnlyList<Ff7MateriaState> inventory)
     {
-        ArgumentNullException.ThrowIfNull(inventory);
-        if (inventory.Count > 200)
-        {
-            throw new InvalidDataException("The native materia inventory exceeds200 slots.");
-        }
-        HashSet<int> occupied = [];
-        foreach (Ff7MateriaState materia in inventory)
-        {
-            if (materia.NativeSlot is int slot && (slot is < 0 or >= 200 || !occupied.Add(slot)))
-            {
-                throw new InvalidDataException("The native materia slot identity is invalid or duplicated.");
-            }
-        }
-        List<Ff7MateriaState> normalized = new(inventory.Count);
-        foreach (Ff7MateriaState materia in inventory)
-        {
-            int slot = materia.NativeSlot ?? Enumerable.Range(0, 200).First(candidate => !occupied.Contains(candidate));
-            occupied.Add(slot);
-            normalized.Add(materia with { NativeSlot = slot });
-        }
-        return normalized.OrderBy(materia => materia.NativeSlot).ToArray();
+        Span<int> owners = stackalloc int[SlotCount];
+        Validate(inventory, owners);
+        return Ff7NativeInventorySlots.Resolve(inventory, owners, static materia => materia.NativeSlot, static (materia, slot) => materia with { NativeSlot = slot });
     }
 
-    public static Ff7MateriaState[] Acquire(IReadOnlyList<Ff7MateriaState> inventory, int materiaId, uint abilityPoints)
+    internal static void Validate(IReadOnlyList<Ff7MateriaState> inventory)
+    {
+        Validate(inventory, stackalloc int[SlotCount]);
+    }
+
+    private static void Validate(IReadOnlyList<Ff7MateriaState> inventory, Span<int> owners)
+    {
+        ArgumentNullException.ThrowIfNull(inventory);
+        if (inventory.Count > SlotCount)
+        {
+            throw new InvalidDataException("The native materia inventory exceeds 200 slots.");
+        }
+        owners.Fill(-1);
+        for (int index = 0; index < inventory.Count; index++)
+        {
+            Ff7MateriaState materia = inventory[index] ?? throw new InvalidDataException("A native materia record is missing.");
+            ValidateMateria(materia.MateriaId, materia.AbilityPoints);
+            Ff7NativeInventorySlots.Reserve(owners, materia.NativeSlot, index);
+        }
+    }
+
+    private static void ValidateMateria(int materiaId, uint abilityPoints)
     {
         if (materiaId is < 0 or > 254 || abilityPoints > 0xFFFFFF)
         {
             throw new InvalidDataException("The native encoded materia is invalid.");
         }
+    }
+
+    public static Ff7MateriaState[] Acquire(IReadOnlyList<Ff7MateriaState> inventory, int materiaId, uint abilityPoints)
+    {
+        ValidateMateria(materiaId, abilityPoints);
         Ff7MateriaState[] normalized = Normalize(inventory);
-        if (normalized.Length == 200)
+        if (normalized.Length == SlotCount)
         {
             return normalized;
         }
-        int slot = Enumerable.Range(0, 200).First(candidate => normalized.All(materia => materia.NativeSlot != candidate));
-        return normalized.Append(new(materiaId, abilityPoints, slot)).OrderBy(materia => materia.NativeSlot).ToArray();
+        int slot = Ff7NativeInventorySlots.FirstFree(normalized, static materia => materia.NativeSlot);
+        return [.. normalized.AsSpan(0, slot), new(materiaId, abilityPoints, slot), .. normalized.AsSpan(slot)];
     }
 
     public static Ff7MateriaState[] Erase(IReadOnlyList<Ff7MateriaState> inventory, int nativeSlot, int materiaId)

@@ -105,7 +105,7 @@ internal sealed partial class RecreateGame
     private void UpdateDialoguePages(TimeSpan elapsed)
     {
         var visible = VisibleDialogues.ToArray();
-        dialoguePages.RetainChannels(visible.Select(dialogue => dialogue.Channel));
+        dialoguePages.RetainChannels(visible, static dialogue => dialogue.Channel);
         foreach (var dialogue in visible)
         {
             var presentation = GetDialoguePages(dialogue);

@@ -9,6 +9,7 @@ internal static class NativeInventorySlotTests
     public static void Run()
     {
         CheckLegacyDefaults();
+        CheckMateriaSlots();
         CheckFieldMutations();
         CheckNativeSaveRoundTrip();
         CheckBattlePublication();
@@ -43,15 +44,30 @@ internal static class NativeInventorySlotTests
         Check(before == JsonSerializer.Serialize(source), "Field inventory mutations changed their immutable source.");
     }
 
+    private static void CheckMateriaSlots()
+    {
+        Ff7MateriaState[] source = [new(53, 12), new(53, 0xFFFFFF, 199), new(53, 9, 0), new(23, 100)];
+        Ff7MateriaState[] acquired = Ff7NativeMateriaInventory.Acquire(source, 53, 42);
+        Check(acquired.SequenceEqual(new Ff7MateriaState[] { new(53, 9, 0), new(53, 12, 1), new(23, 100, 2), new(53, 42, 3), new(53, 0xFFFFFF, 199) }), "Materia acquisition must reserve explicit slots before resolving legacy entries and keep duplicate IDs with distinct AP.");
+        Ff7MateriaState[] removed = Ff7NativeMateriaInventory.Erase(acquired, 1, 53);
+        Ff7MateriaState[] refilled = Ff7NativeMateriaInventory.Acquire(removed, 23, 99);
+        Check(refilled[1] == new Ff7MateriaState(23, 99, 1) && refilled[3] == acquired[3] && refilled[4] == acquired[4], "Refilling a materia hole changed other physical slots or their AP.");
+        Check(source[0].NativeSlot is null && source[3].NativeSlot is null && acquired[1].AbilityPoints == 12, "Materia mutations modified an input inventory.");
+    }
+
     private static void CheckNativeSaveRoundTrip()
     {
-        Ff7Progress progress = Progress([new(90, 3, 4), new(20, 0, 17), new(70, 2, 319)]);
+        Ff7Progress progress = Progress([new(90, 3, 4), new(20, 0, 17), new(70, 2, 319)]) with { Materia = [new(5, 6, 2), new(5, 123, 199)] };
         byte[] staleOriginal = new byte[Ff7NativeSaveSlot.Size];
         BinaryPrimitives.WriteUInt16LittleEndian(staleOriginal.AsSpan(0x4FC), Encode(10, 99));
         Ff7NativeSaveSlot native = Ff7NativeSaveCodec.ExportField(progress, new byte[1280], 123, 0, 0, 0, 0, staleOriginal);
         byte[] encoded = native.Encode();
         Check(BinaryPrimitives.ReadUInt16LittleEndian(encoded.AsSpan(0x4FC)) == ushort.MaxValue && BinaryPrimitives.ReadUInt16LittleEndian(encoded.AsSpan(0x4FC + 4 * 2)) == Encode(90, 3) && BinaryPrimitives.ReadUInt16LittleEndian(encoded.AsSpan(0x4FC + 17 * 2)) == Encode(20, 0), "Native export restored stale source inventory or compacted its current live holes.");
         Ff7Progress restored = Ff7NativeSaveCodec.ImportProgress(native, progress.InitialKernelData);
+        KernelInitialData initial = KernelInitialData.Read(encoded.AsSpan(0x54, 2876));
+        Check(Ff7NativeInventorySlots.Items(initial).SequenceEqual(progress.Inventory), "Initial inventory data lost noncontiguous slots.");
+        Check(Ff7NativeInventorySlots.Materia(initial).SequenceEqual(progress.Materia) && restored.Materia.SequenceEqual(progress.Materia), "Initial and imported materia must preserve the same sparse positions and AP.");
+        Check(Ff7NativeMateriaInventory.Acquire(restored.Materia, 7, 42).SequenceEqual(new Ff7MateriaState[] { new(7, 42, 0), new(5, 6, 2), new(5, 123, 199) }), "Acquiring materia after import must fill the first hole without moving existing records.");
         Check(restored.Inventory.SequenceEqual(progress.Inventory), "Native inventory import/export lost slot positions, order or explicit zero-quantity records.");
         Check(restored.Inventory.SequenceEqual(JsonSerializer.Deserialize<Ff7InventorySlot[]>(JsonSerializer.Serialize(restored.Inventory))!), "Cold inventory restoration lost its native slot identities.");
     }
@@ -79,6 +95,13 @@ internal static class NativeInventorySlotTests
         Reject(() => Ff7NativeInventory.Normalize([new(1, 1, 4), new(2, 1, 4)]));
         Reject(() => Progress([new(1, 1, 4), new(2, 1, 4)]).Validate());
         Reject(() => Ff7NativeBattleInventory.Create([new(1, 1, 4), new(2, 1, 4)], Kernel()));
+        foreach (Ff7MateriaState invalid in new Ff7MateriaState[] { new(-1, 0), new(255, 0), new(1, 0x1000000), new(1, 0, 200), null! })
+        {
+            Reject(() => Ff7NativeMateriaInventory.Normalize([invalid]));
+            Reject(() => (Progress([]) with { Materia = [invalid] }).Validate());
+        }
+        Reject(() => Ff7NativeMateriaInventory.Normalize([new(1, 1, 4), new(1, 2, 4)]));
+        Reject(() => (Progress([]) with { Materia = [new(1, 1, 4), new(1, 2, 4)] }).Validate());
     }
 
     private static void CheckStandaloneCompatibility()

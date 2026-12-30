@@ -504,9 +504,12 @@ public sealed partial class MenuController
             return;
         }
         UiView view = BuildView();
-        if (ScreenId is "item-battle-order" or "item-battle-position" or "ff7-items" or "ff7-item-move" or "ff7-item-swap" or "ff7-key-items" && input is MenuInput.PageLeft or MenuInput.PageRight)
+        if (input is MenuInput.PageLeft or MenuInput.PageRight && (ScreenId is "item-battle-order" or "item-battle-position" || IsFf7PartyPage))
         {
-            view.Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
+            if (!IsFf7PartyPage || view.FocusedElement is UiList { Orientation: UiOrientation.Vertical, Paginated: true } or UiScrollPanel)
+            {
+                view.Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
+            }
             return;
         }
         if (view.FocusedElement is UiList { Orientation: UiOrientation.Horizontal } navigation &&

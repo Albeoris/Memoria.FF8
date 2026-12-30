@@ -212,7 +212,7 @@ public sealed partial class FieldMachine
             case 0x6F:
                 int cameraPartySlot = B(id, 4);
                 int cameraCharacter = cameraPartySlot < 3 ? ReadParty()[cameraPartySlot] : 255;
-                int partyCameraTarget = cameraCharacter != 255 ? Array.FindIndex(entities, actor => actor.PartyCharacter == cameraCharacter) : -1;
+                int partyCameraTarget = FindPartyEntity(cameraCharacter);
                 if (partyCameraTarget < 0 || !entities[partyCameraTarget].ModelBound)
                 {
                     Advance(id, 6);
@@ -228,7 +228,7 @@ public sealed partial class FieldMachine
             case 0x73:
                 int directionPartySlot = B(id, 2);
                 int directionCharacter = directionPartySlot < 3 ? ReadParty()[directionPartySlot] : 255;
-                int partyDirectionTarget = directionCharacter != 255 ? Array.FindIndex(entities, actor => actor.PartyCharacter == directionCharacter) : -1;
+                int partyDirectionTarget = FindPartyEntity(directionCharacter);
                 if (partyDirectionTarget < 0 || !entities[partyDirectionTarget].ModelBound)
                 {
                     Advance(id, 4);
@@ -246,7 +246,7 @@ public sealed partial class FieldMachine
             case 0x75:
                 int positionPartySlot = B(id, 3);
                 int positionCharacter = positionPartySlot < 3 ? ReadParty()[positionPartySlot] : 255;
-                int partyPositionTarget = positionCharacter < 9 ? Array.FindIndex(entities, actor => actor.PartyCharacter == positionCharacter) : -1;
+                int partyPositionTarget = positionCharacter < 9 ? FindPartyEntity(positionCharacter) : -1;
                 return QueryActorPosition(id, partyPositionTarget);
             case 0x7E:
                 return ActorProperty(id, FieldActorPropertyKind.TalkEnabled, B(id, 1) == 0 ? 1 : 0, 2);
@@ -322,7 +322,7 @@ public sealed partial class FieldMachine
                         throw new NotSupportedException("Native party approach reads beyond its script-party bank.");
                     }
                     int movementCharacter = Variables.ReadByte(FieldBank.Persistent1Byte, (byte)(9 + partyApproachSlot));
-                    movementEntity = movementCharacter == 255 ? -1 : Array.FindIndex(entities, actor => actor.PartyCharacter == movementCharacter);
+                    movementEntity = FindPartyEntity(movementCharacter);
                     if (movementEntity < 0)
                     {
                         CancelPreemptedMovement(id);

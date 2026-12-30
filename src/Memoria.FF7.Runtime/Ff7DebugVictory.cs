@@ -8,12 +8,17 @@ public static class Ff7DebugVictory
 {
     public static Ff7Progress Apply(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null)
     {
+        return ApplyRequest(progress, formation, kernel, fieldGeneration, requestId, 0, dormantGuestStoryCharacter, guestStoryCharacters);
+    }
+
+    internal static Ff7Progress ApplyRequest(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, ushort requestFlags, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null)
+    {
         if (kernel.Count < 9)
         {
             throw new InvalidDataException("FFVII victory requires its original growth and equipment kernel sections.");
         }
         Ff7BattleRng random = new(kernel[2].Data.Span, Ff7BattleRng.BeginBattle(progress.BattleRng?.CrtSeed ?? 1));
-        return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters).Progress;
+        return Project(progress, formation, kernel, fieldGeneration, requestId, random, dormantGuestStoryCharacter: dormantGuestStoryCharacter, guestStoryCharacters: guestStoryCharacters, suppressRewards: Ff7BattleSession.RequestSuppressesRewards(requestFlags)).Progress;
     }
 
     internal static Ff7VictoryProjection Project(Ff7Progress progress, SceneFormation formation, IReadOnlyList<KernelSection> kernel, long fieldGeneration, long requestId, Ff7BattleRng random, Func<SceneEnemyInstance, bool>? defeated = null, int? dormantGuestStoryCharacter = null, IReadOnlyCollection<int>? guestStoryCharacters = null, bool suppressRewards = false, Func<SceneEnemyInstance, uint>? experienceReward = null, Func<SceneEnemyInstance, uint>? gilReward = null, int? maximumCharacterLevel = null, Func<SceneEnemyInstance, bool>? suppressItemDrop = null, Func<SceneEnemyInstance, SceneEnemyReward>? occurrenceReward = null, Func<int, bool>? activePetrified = null, short[]? capturedCardEnemyIds = null, Ff7MonsterCardReward[]? droppedMonsterCards = null, Func<SceneEnemyInstance, byte>? ff8AbilityPoints = null, int removedCharacterMask = 0)
@@ -86,7 +91,7 @@ public static class Ff7DebugVictory
         {
             if (item.ItemId >= 384)
             {
-                int accepted = Math.Min(item.Quantity, 200 - materia.Count);
+                int accepted = Math.Min(item.Quantity, Ff7NativeMateriaInventory.SlotCount - materia.Count);
                 for (int count = 0; count < accepted; count++)
                 {
                     materia.Add(new(item.ItemId - 384, 0));
@@ -96,7 +101,7 @@ public static class Ff7DebugVictory
             }
             int index = inventory.FindIndex(slot => slot.ItemId == item.ItemId);
             int previousQuantity = index >= 0 ? inventory[index].Quantity : 0;
-            int acceptedQuantity = index >= 0 || inventory.Count < 320 ? Math.Min(Math.Max(0, 99 - previousQuantity), item.Quantity) : 0;
+            int acceptedQuantity = index >= 0 || inventory.Count < Ff7NativeInventory.SlotCount ? Math.Min(Math.Max(0, 99 - previousQuantity), item.Quantity) : 0;
             if (index >= 0)
             {
                 inventory[index] = inventory[index] with { Quantity = previousQuantity + acceptedQuantity };
@@ -221,7 +226,7 @@ public static class Ff7DebugVictory
                 }
             }
             bool mastered = maximum > 0 && oldAp < maximum && updatedAp >= maximum;
-            bool offspringAdded = mastered && inventory.Count < 200;
+            bool offspringAdded = mastered && inventory.Count < Ff7NativeMateriaInventory.SlotCount;
             uint earnedAp = updatedAp;
             if (mastered)
             {

@@ -8,6 +8,64 @@ namespace Memoria.FF8.Tests;
 public sealed class Ff7DialogueRevealPresentationTests
 {
     [Fact]
+    [Trait("Category", "GameplayRegression")]
+    public void LongGlyphRunsScaleLinearlyAndPreserveColorAndButtonBoundaries()
+    {
+        FieldTextToken glyph = Token(FieldTextTokenKind.Glyph, "X");
+        FieldTextToken red = Token(FieldTextTokenKind.Color) with { Argument = 2 };
+        FieldTextToken[] shortLine = Enumerable.Repeat(glyph, 256).ToArray();
+        FieldTextToken[] longLine = Enumerable.Repeat(glyph, 1024).ToArray();
+        Ff7CommonDialogueText mixed = Create(Dialogue(8), [glyph, glyph, red, glyph, red, glyph, Token(FieldTextTokenKind.ControllerButton), glyph]);
+        var runs = Assert.Single(mixed.Document.Pages[0].Lines).Runs;
+        Assert.Equal(4, runs.Count);
+        Assert.Equal("XX", runs[0].Text);
+        Assert.Equal(Color.White, runs[0].Color);
+        Assert.Equal("XX", runs[1].Text);
+        Assert.Equal(Color.Red, runs[1].Color);
+        Assert.True(runs[2].IsButton);
+        Assert.Equal("X", runs[3].Text);
+        Assert.Equal(Color.Red, runs[3].Color);
+        Assert.Equal(6, mixed.VisibleCharacters);
+        Measure(shortLine);
+        long baseline = Measure(shortLine);
+        long allocated = Measure(longLine);
+        Assert.True(allocated <= 6 * baseline, $"Quadrupling glyph count increased allocation from {baseline} to {allocated} bytes.");
+
+        static long Measure(FieldTextToken[] tokens)
+        {
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            Ff7CommonDialogueText result = Create(Dialogue(tokens.Length), tokens);
+            long size = GC.GetAllocatedBytesForCurrentThread() - start;
+            Assert.Equal(tokens.Length, result.VisibleCharacters);
+            return size;
+        }
+    }
+
+    [Fact]
+    public void QueuedRequestsDoNotReplaceThePhysicalWindowDuringOpeningOrClosing()
+    {
+        Ff7Dialogue dialogue = new(17, 0, 2, null, null, 0);
+        Assert.True(Ff7DialoguePresentationPolicy.OwnsWindow(dialogue));
+        Assert.False(Ff7DialoguePresentationPolicy.OwnsWindow(dialogue with { Presentation = new(0, 0, 0) }));
+        Assert.True(Ff7DialoguePresentationPolicy.OwnsWindow(dialogue with { Presentation = new(1, 8, 8) }));
+        Assert.True(Ff7DialoguePresentationPolicy.OwnsWindow(dialogue with { Presentation = new(7, 8, 8) }));
+        Assert.False(Ff7DialoguePresentationPolicy.OwnsWindow(dialogue with { Completed = true }));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void NativeChoicePointerFitsTheOriginalTabAndLine(int scale)
+    {
+        var pointer = Ff7DialoguePresentationPolicy.NativeChoicePointer(new(4, 10), new(scale));
+        Assert.Equal(4, pointer.X);
+        Assert.Equal(10, pointer.Y);
+        Assert.Equal(24 * scale, pointer.Width);
+        Assert.Equal(16 * scale, pointer.Height);
+        Assert.True(pointer.Width < 30 * scale);
+    }
+
+    [Fact]
     public void BothFontsReadTheSameCurrentPageAndPartialLocalizedExpansion()
     {
         FieldTextToken[] tokens = [
@@ -187,15 +245,17 @@ public sealed class Ff7DialogueRevealPresentationTests
     {
         FieldTextToken[] tokens = Rows(18);
         Ff7Dialogue dialogue = Dialogue(tokens.Length);
-        IReadOnlyList<DialogueVisualPage> before = Layout(Create(dialogue, tokens), dialogue);
-        DialoguePager pager = new();
-        Assert.True(pager.Advance(before.Count));
-        Assert.Equal(8, before[pager.PageIndex].Lines[0].SourceLineIndex);
+        DialoguePageCache cache = new();
+        DialoguePageCache.Opening opening = new(1, dialogue.RequestId, dialogue.Page);
+        DialoguePageCache.Layout layout = new(null, "Arial", 12, "Rows");
+        Memoria.FF8.Events.DialogueState state = new(0, 0, "Rows", 0, 0);
+        var before = cache.Get(state, opening, layout, () => (Layout(Create(dialogue, tokens), dialogue), 12));
+        Assert.True(before.Pager.Advance(before.Pages.Count));
+        Assert.Equal(8, before.Pages[before.Pager.PageIndex].Lines[0].SourceLineIndex);
         dialogue = dialogue with { Presentation = new(2, 212, 57) { ScrollOffset = -16, ScrollRows = 1 } };
-        IReadOnlyList<DialogueVisualPage> after = Layout(Create(dialogue, tokens), dialogue);
-        DialoguePager reflowed = Ff7DialoguePresentationPolicy.ReflowCommonPager(pager, before, after, true);
-        Assert.Equal(0, reflowed.PageIndex);
-        Assert.Contains(after[reflowed.PageIndex].Lines, line => line.SourceLineIndex == 8);
+        var after = cache.Get(state, opening, layout with { RetiredRows = 1 }, () => (Layout(Create(dialogue, tokens), dialogue), 12));
+        Assert.Equal(0, after.Pager.PageIndex);
+        Assert.Contains(after.Pages[after.Pager.PageIndex].Lines, line => line.SourceLineIndex == 8);
     }
 
     private static FieldTextToken[] Rows(int count) => Enumerable.Range(0, count).SelectMany(row => row == count - 1 ? new[] { Token(FieldTextTokenKind.Glyph, "X") } : new[] { Token(FieldTextTokenKind.Glyph, "X"), Token(FieldTextTokenKind.NewLine) }).ToArray();

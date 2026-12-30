@@ -122,7 +122,6 @@ public sealed partial class Ff7Session
             fieldEntryGuests = null;
             fieldLoadIncomplete = false;
         }
-        dialogueTokens.Clear();
         Host.AudioRequested = original.Host.AudioRequested;
         Host.NativeSoundRequested = original.Host.NativeSoundRequested;
         Host.NativeSoundLoopAlreadyPlaying = original.Host.NativeSoundLoopAlreadyPlaying;

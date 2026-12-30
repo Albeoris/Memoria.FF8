@@ -43,8 +43,7 @@ internal sealed partial class Ff7Scene
         RefreshCharacterIdentity();
         appearance = selected;
         BindFieldCostumes();
-        renderer = null;
-        renderedGeneration = -1;
+        ResetFieldRenderer();
         ResetInterpolationPresentation();
         ResetWorldPresentation();
     }

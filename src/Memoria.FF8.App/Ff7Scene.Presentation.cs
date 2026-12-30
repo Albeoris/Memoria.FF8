@@ -25,17 +25,13 @@ internal sealed partial class Ff7Scene
     private void CommitScenePresentation()
     {
         Ff7Session session = Session!;
+        ReleaseDepartedPresentation(session.World);
         if (session.ChocoboRace is null && (chocoboOwner is not null || chocoboVisualSource is not null))
         {
             chocoboOwner = null;
             ReleaseChocoboVisuals();
         }
-        if (session.Battle is not null)
-        {
-            ResetInterpolationPresentation();
-            worldHistory.Reset();
-        }
-        else if (session.Condor is not null || session.Submarine is not null)
+        if (session.Battle is not null || session.Condor is not null || session.Submarine is not null)
         {
             ResetInterpolationPresentation();
             worldHistory.Reset();
@@ -69,6 +65,26 @@ internal sealed partial class Ff7Scene
             }
             fieldHistory.Commit((session.Host, state.Tick), () => PrepareFieldPresentation(session, state));
         }
+    }
+
+    private void ReleaseDepartedPresentation(Ff7WorldRuntime? world)
+    {
+        if (worldPresentationOwner is not null && !ReferenceEquals(worldPresentationOwner, world))
+        {
+            ResetWorldPresentation();
+        }
+        if (world is not null && renderer is not null)
+        {
+            ResetFieldRenderer();
+        }
+    }
+
+    private void ResetFieldRenderer()
+    {
+        renderer = null;
+        renderedModels = null;
+        renderedGeneration = -1;
+        customLightingEffects.Clear();
     }
 
     private void ResetInterpolationPresentation()

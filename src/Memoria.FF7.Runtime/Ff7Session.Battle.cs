@@ -80,10 +80,11 @@ public sealed partial class Ff7Session
     {
         FieldBattleCommand command = request.Command as FieldBattleCommand ?? throw new InvalidDataException("FFVII combat requires an owned battle request.");
         SceneFormation formation = GetBattleFormation(command.Formation);
+        ushort flags = Host.Process.BattleRequestFlags ?? unchecked((ushort)(Host.Process.BattleMode2 != 0 ? Host.Process.BattleMode2 : Host.Process.BattleMode));
+        flags |= Host.StartingEncounterInitiative;
         if (!Progress.FullCombatEnabled)
         {
-            bool isBossBattle = Ff7BattleAnimationResources.HasBossDeath(formation, GetBattleArchive(ref battleArchive, Ff7ResourceRole.BattleArchive));
-            Progress = Ff7DebugVictory.Apply(Progress, formation, battleKernel!, FieldGeneration, request.Id, guestStoryCharacters: GuestFieldVitals?.StoryCharacters);
+            Progress = Ff7DebugVictory.ApplyRequest(Progress, formation, battleKernel!, FieldGeneration, request.Id, flags, guestStoryCharacters: GuestFieldVitals?.StoryCharacters);
             return new(true);
         }
         if (Battle is not null)
@@ -91,8 +92,6 @@ public sealed partial class Ff7Session
             throw new InvalidOperationException("An FFVII field battle already owns this session.");
         }
         LoadBattlePresentationResources();
-        ushort flags = Host.Process.BattleRequestFlags ?? unchecked((ushort)(Host.Process.BattleMode2 != 0 ? Host.Process.BattleMode2 : Host.Process.BattleMode));
-        flags |= Host.StartingEncounterInitiative;
         int track = !Host.Process.BattleMusicSuppressed && Host.Process.NextBattleMusicTrack >= 0 ? Host.ResolveNativeMusicTrack(Host.Process.NextBattleMusicTrack) : 0;
         Battle = CreateBattle(formation, request.Id, flags, Host.Process.BattleRequestMode, track, Machine.Variables);
         return new(false);

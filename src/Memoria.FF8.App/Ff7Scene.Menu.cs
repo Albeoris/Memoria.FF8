@@ -225,9 +225,20 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session ?? throw new InvalidOperationException("FFVII party menus require an active continuation.");
         menuText ??= Ff7KernelTextResources.Load(installation);
-        MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, session.GuestFieldVitals?.ReadAll(), session.Field.Scripts.JapaneseText, installation);
-        if (session.GuestFieldVitals is CrossoverFieldVisitors visitors)
+        IFf7GuestFieldVitals[] guests = MenuGuestParties(session);
+        IReadOnlyList<Ff7GuestFieldVitalsView> vitals = guests.Length switch
         {
+            0 => [],
+            1 => guests[0].ReadAll(),
+            _ => guests.SelectMany(party => party.ReadAll()).ToArray()
+        };
+        MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, vitals, session.Field.Scripts.JapaneseText, installation);
+        foreach (IFf7GuestFieldVitals guest in guests)
+        {
+            if (guest is not CrossoverFieldVisitors visitors)
+            {
+                continue;
+            }
             foreach (MenuCharacter character in data.Characters)
             {
                 if (visitors.Profile(NativeMenuCharacterId(character.Id)) is { } member)
@@ -245,6 +256,47 @@ internal sealed partial class Ff7Scene
         PopulateGuestGameplaySettings(data);
         PopulateQuickSaveRetention(playerMenu, data);
         return data;
+    }
+
+    private IFf7GuestFieldVitals[] MenuGuestParties(Ff7Session session)
+    {
+        IFf7GuestFieldVitals? active = session.GuestFieldVitals;
+        if (session.BeginGuestFieldEntry is not { } begin || storyPartyMenuRequest is null && playerMenu is not { IsOpen: true, ScreenId: "ff7-phs-reserve" })
+        {
+            return active is null ? [] : [active];
+        }
+
+        // PHS and Reform preview reserves without changing the active party or committing a field entry.
+        List<IFf7GuestFieldVitals> parties = [];
+        if (active is not null)
+        {
+            parties.Add(active);
+        }
+        List<int> reserves = [];
+        HashSet<(SessionGame, int)> identities = [];
+        IFf7GuestFieldEntry? preview = null;
+        foreach (CharacterAppearanceMapping mapping in envelope.MappingsFor(SessionGame.Ff7))
+        {
+            int story = mapping.StoryCharacter;
+            if ((session.Progress.AvailableCharacters & (1 << story)) == 0 || Ff7NativeCharacterIdentity.IsPartyMember(session.Progress.Party, story))
+            {
+                continue;
+            }
+            if (identities.Add((mapping.AppearanceGame, mapping.AppearanceCharacter)))
+            {
+                reserves.Add(story);
+            }
+            else if ((preview ??= begin()).ForParty([story]) is { } duplicate)
+            {
+                // Older saves can associate the same guest with several mutually exclusive slots.
+                parties.Add(duplicate);
+            }
+        }
+        if (reserves.Count != 0 && (preview ?? begin()).ForParty(reserves) is { } party)
+        {
+            parties.Add(party);
+        }
+        return parties.ToArray();
     }
 
     private static string PlayerMenuLocation(Ff7Session session, MenuController menu) => session.World is null ? Ff7PlayerMenuProjection.FieldLocationName(session.Host.Process, session.Field.Scripts.Texts, readText: session.Field.Scripts.ReadText) ?? menu.SystemText("ff7.menu.location.field", "Field") : menu.SystemText("ff7.menu.location.world", "World map");

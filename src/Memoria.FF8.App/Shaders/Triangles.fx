@@ -243,10 +243,9 @@ struct Ff7UnderwaterVSInput
     float3 Position : POSITION0;
     float2 Uv : TEXCOORD0;
     float3 Normal : NORMAL0;
-    float Deform : TEXCOORD1;
-    float3 Next : TEXCOORD2;
-    float3 Last : TEXCOORD3;
-    float Corner : TEXCOORD4;
+    float3 Next : TEXCOORD1;
+    float3 Last : TEXCOORD2;
+    float Corner : TEXCOORD3;
 };
 float3 Ff7UnderwaterPalette(int index)
 {

@@ -95,6 +95,10 @@ internal sealed partial class Ff7Scene
         StopAudio();
         session.Dispose();
         Session = null;
+        ResetFieldRenderer();
+        ResetInterpolationPresentation();
+        ResetWorldPresentation();
+        commonDialoguePages.Clear();
         InitializeTitleLanguages();
         tickRemainder = 0;
         titleSeconds = 0;

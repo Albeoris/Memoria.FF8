@@ -42,13 +42,16 @@ public sealed partial class Ff7Session
         {
             throw new InvalidDataException("The FFVII submarine module lost its unfinished native field departure.");
         }
-        if (advanceClock)
+        if (!submarine.Finished)
         {
-            AdvanceNominalClockCallbacks();
+            if (advanceClock)
+            {
+                AdvanceNominalClockCallbacks();
+            }
+            submarine.Advance(submarineHeld, submarinePressed);
+            submarinePressed = 0;
+            Host.AdvanceNativeMusicClock();
         }
-        submarine.Advance(submarineHeld, submarinePressed);
-        submarinePressed = 0;
-        Host.AdvanceNativeMusicClock();
         if (!submarine.Finished)
         {
             return;

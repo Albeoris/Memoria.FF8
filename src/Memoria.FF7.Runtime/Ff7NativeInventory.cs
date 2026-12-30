@@ -3,32 +3,47 @@ namespace Memoria.FF7.Runtime;
 public static class Ff7NativeInventory
 {
     public const int SlotCount = 320;
+    internal const int ItemIdCount = 512;
 
     public static int Quantity(IReadOnlyList<Ff7InventorySlot> inventory, int itemId) => inventory.FirstOrDefault(slot => slot.ItemId == itemId)?.Quantity ?? 0;
 
     public static Ff7InventorySlot[] Normalize(IReadOnlyList<Ff7InventorySlot> inventory)
     {
+        Span<int> owners = stackalloc int[SlotCount];
+        Validate(inventory, owners);
+        return Ff7NativeInventorySlots.Resolve(inventory, owners, static item => item.NativeSlot, static (item, slot) => item with { NativeSlot = slot });
+    }
+
+    internal static void Validate(IReadOnlyList<Ff7InventorySlot> inventory)
+    {
+        Validate(inventory, stackalloc int[SlotCount]);
+    }
+
+    private static void Validate(IReadOnlyList<Ff7InventorySlot> inventory, Span<int> owners)
+    {
         ArgumentNullException.ThrowIfNull(inventory);
-        if (inventory.Count > SlotCount || inventory.Any(slot => slot is null || slot.ItemId is < 0 or > 511 || slot.Quantity is < 0 or > 127 || slot.ItemId == 511 && slot.Quantity == 127) || inventory.Select(slot => slot.ItemId).Distinct().Count() != inventory.Count)
+        if (inventory.Count > SlotCount)
+        {
+            throw new InvalidDataException("The native inventory exceeds 320 slots.");
+        }
+        owners.Fill(-1);
+        Span<bool> seen = stackalloc bool[ItemIdCount];
+        seen.Clear();
+        for (int index = 0; index < inventory.Count; index++)
+        {
+            Ff7InventorySlot item = inventory[index] ?? throw new InvalidDataException("A native inventory item is missing.");
+            ValidateItem(seen, item.ItemId, item.Quantity);
+            Ff7NativeInventorySlots.Reserve(owners, item.NativeSlot, index);
+        }
+    }
+
+    internal static void ValidateItem(Span<bool> seen, int itemId, int quantity)
+    {
+        if ((uint)itemId >= ItemIdCount || quantity is < 0 or > 127 || itemId == 511 && quantity == 127 || seen[itemId])
         {
             throw new InvalidDataException("The native inventory contains invalid or duplicated item records.");
         }
-        HashSet<int> occupied = [];
-        foreach (Ff7InventorySlot item in inventory)
-        {
-            if (item.NativeSlot is int slot && (slot is < 0 or >= SlotCount || !occupied.Add(slot)))
-            {
-                throw new InvalidDataException("The native inventory slot identity is invalid or duplicated.");
-            }
-        }
-        List<Ff7InventorySlot> normalized = new(inventory.Count);
-        foreach (Ff7InventorySlot item in inventory)
-        {
-            int slot = item.NativeSlot ?? Enumerable.Range(0, SlotCount).First(candidate => !occupied.Contains(candidate));
-            occupied.Add(slot);
-            normalized.Add(item with { NativeSlot = slot });
-        }
-        return normalized.OrderBy(item => item.NativeSlot).ToArray();
+        seen[itemId] = true;
     }
 
     public static Ff7InventorySlot[] Remove(Ff7InventorySlot[] inventory, ushort encoded)
@@ -45,17 +60,15 @@ public static class Ff7NativeInventory
         {
             return [.. normalized.AsSpan(0, index), .. normalized.AsSpan(index + 1)];
         }
-        Ff7InventorySlot[] result = normalized;
-        result[index] = result[index] with { Quantity = remaining };
-        return result;
+        normalized[index] = normalized[index] with { Quantity = remaining };
+        return normalized;
     }
 
     public static Ff7InventorySlot[] Acquire(IReadOnlyList<Ff7InventorySlot> inventory, ushort encoded)
     {
-        Ff7InventorySlot[] normalized = Normalize(inventory);
+        Ff7InventorySlot[] result = Normalize(inventory);
         int itemId = encoded & 511;
         int quantity = encoded >> 9;
-        Ff7InventorySlot[] result = normalized;
         int existing = Array.FindIndex(result, slot => slot.ItemId == itemId);
         if (existing >= 0)
         {
@@ -66,7 +79,7 @@ public static class Ff7NativeInventory
         {
             return result;
         }
-        int nativeSlot = Enumerable.Range(0, SlotCount).First(candidate => result.All(slot => slot.NativeSlot != candidate));
-        return result.Append(new(itemId, quantity, nativeSlot)).OrderBy(slot => slot.NativeSlot).ToArray();
+        int nativeSlot = Ff7NativeInventorySlots.FirstFree(result, static item => item.NativeSlot);
+        return [.. result.AsSpan(0, nativeSlot), new(itemId, quantity, nativeSlot), .. result.AsSpan(nativeSlot)];
     }
 }

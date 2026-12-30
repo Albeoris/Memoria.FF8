@@ -15,11 +15,11 @@ public sealed partial class Ff7WorldRuntime
 
     private static Ff7Window CreateNativeWindow() => new(0, 8, 149, 304, 73);
 
-    private readonly IFf7TextLocalizer? localizer;
+    private readonly Ff7DialogueTextTable dialogueTexts;
 
-    private string? Translation(int index) => localizer?.Find(Ff7TextKeys.World(index));
+    private string? Translation(int index) => dialogueTexts.Translation(index);
 
-    public IReadOnlyList<FieldTextToken> ReadText(int index) => Ff7DialogueText.Resolve(Texts[index].Span, japaneseText, Translation(index));
+    public IReadOnlyList<FieldTextToken> ReadText(int index) => dialogueTexts.Read(index);
 
     private WorldHostReply? ExecuteDialogue(WorldHostRequest request)
     {

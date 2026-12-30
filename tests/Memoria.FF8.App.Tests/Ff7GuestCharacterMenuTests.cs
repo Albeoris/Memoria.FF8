@@ -1,14 +1,92 @@
+using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
+using Memoria.FF9.Resources;
 using Microsoft.Xna.Framework.Graphics;
+using Ff9Session = Memoria.FF9.Runtime.Ff9Session;
 
 namespace Memoria.FF8.App.Tests;
 
 [Collection("GPU rendering")]
 public sealed class Ff7GuestCharacterMenuTests
 {
+    [Theory]
+    [InlineData(SessionGame.Ff8)]
+    [InlineData(SessionGame.Ff9)]
+    public void ReservePreviewMatchesTheGuestAfterPartyExchange(SessionGame origin)
+    {
+        string? seventh = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? eighth = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        string? ninth = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(seventh) && Directory.Exists(eighth) && (origin != SessionGame.Ff9 || Directory.Exists(ninth)), "Select installed FFVII, FFVIII and visiting resources.");
+        Ff7Installation installation = Ff7Installation.Discover(seventh!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        original.Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 29, 1);
+        original.Machine.Variables.WriteByte(FieldBank.Persistent0Byte, 31, 0);
+        Ff7SessionSave initial = original.Capture();
+        CombinedSessionSave source = new()
+        {
+            ActiveGame = SessionGame.Ff7,
+            Ff7 = initial with { Progress = initial.Progress with { Party = [0, 255, 255], AvailableCharacters = 3, LockedCharacters = 0 } },
+            Mappings = CharacterMappingAssociations.Assign([], SessionGame.Ff7, 1, origin, 0)
+        };
+        if (origin == SessionGame.Ff8)
+        {
+            using GameAssets assets = new(eighth!);
+            source = CrossoverSaveAdapter.WithFf8(source, GameplaySaveSessionLoaderTests.Document(assets, false));
+        }
+        else
+        {
+            using Ff9Resources resources = new(ninth!);
+            source = source with { Ff9Payload = Ff9Session.NewGame(resources).Capture() };
+        }
+
+        using GpuTestDevice device = new();
+        using SpriteBatch batch = new(device.Device);
+        LaunchOptions options = new() { GameDirectory = eighth!, Ff7GameDirectory = seventh, Ff9GameDirectory = ninth };
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false, appearanceOptions: options) { Ff9GameDirectory = ninth };
+        MenuController menu = Ff7ProfileTestResources.OpenFieldMenu(scene, batch, eighth!, source);
+        menu.SelectEntry("main", "phs");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("ff7-phs", "ff7-character/0");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("ff7-phs-reserve", "ff7-character/1");
+        menu.BuildView();
+        MenuCharacter preview = menu.Data.Characters.Single(character => character.Id == "ff7-character/1");
+        Assert.False(preview.InParty);
+        Assert.Equal([0, 255, 255], scene.Session!.Progress.Party);
+        Assert.Null(preview.Ff7LimitGauge);
+        Assert.Equal(origin == SessionGame.Ff9, preview.Stats.ContainsKey("MP"));
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("ff7-phs", menu.ScreenId);
+        MenuCharacter active = Assert.Single(menu.Data.Characters, character => character.InParty);
+        Assert.Equal(preview.Id, active.Id);
+        Assert.Equal(preview.Level, active.Level);
+        Assert.Equal(preview.Experience, active.Experience);
+        Assert.Equal(menu.Ff7SheetHitPoints(preview), menu.Ff7SheetHitPoints(active));
+        Assert.Equal(menu.Ff7SheetMagicPoints(preview), menu.Ff7SheetMagicPoints(active));
+
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("ff7-phs-reserve", "ff7-character/0");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Execute(new("ff7-close"));
+        Ff7Session session = scene.Session!;
+        FieldHostRequest request = new((1L << 40) + 1, session.Host.Process.Actors.First().Entity, 6, 0, new FieldMenuCommand(7, 0));
+        Assert.False(session.Host.Execute(request).Completed);
+        scene.Update(new Microsoft.Xna.Framework.GameTime(), default);
+        menu.SelectEntry("ff7-story-party", "slot-1");
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry("ff7-story-party-reserve", "ff7-character/1");
+        menu.BuildView();
+        MenuCharacter draft = menu.Data.Characters.Single(character => character.Id == active.Id);
+        Assert.Equal(menu.Ff7SheetHitPoints(active), menu.Ff7SheetHitPoints(draft));
+        Assert.Equal(menu.Ff7SheetMagicPoints(active), menu.Ff7SheetMagicPoints(draft));
+        Assert.Equal([0, 255, 255], session.Progress.Party);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

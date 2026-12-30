@@ -239,8 +239,16 @@ public sealed partial class GpuTriangleRenderer
 
     private readonly struct Ff7UnderwaterGpuVertex : IVertexType
     {
-        internal static readonly VertexDeclaration Declaration = new(new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0), new VertexElement(12, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 0), new VertexElement(20, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0), new VertexElement(32, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 1), new VertexElement(36, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 2), new VertexElement(48, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 3), new VertexElement(60, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 4));
-        private readonly WorldGpuVertex vertex;
+        internal static readonly VertexDeclaration Declaration = new(
+            new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0),
+            new VertexElement(12, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 0),
+            new VertexElement(20, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0),
+            new VertexElement(32, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 1),
+            new VertexElement(44, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 2),
+            new VertexElement(56, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 3));
+        private readonly Vector3 position;
+        private readonly Vector2 uv;
+        private readonly Vector3 normal;
         private readonly Vector3 next;
         private readonly Vector3 last;
         private readonly float corner;
@@ -249,7 +257,9 @@ public sealed partial class GpuTriangleRenderer
 
         public Ff7UnderwaterGpuVertex(WorldTerrainVertex source, Ff7WorldTriangleMetadata metadata)
         {
-            vertex = new(source);
+            position = new(source.Position.X, source.Position.Y, source.Position.Z);
+            uv = new(source.Uv.X, source.Uv.Y);
+            normal = new(source.Normal.X, source.Normal.Y, source.Normal.Z);
             next = new(metadata.Next.X, metadata.Next.Y, metadata.Next.Z);
             last = new(metadata.Last.X, metadata.Last.Y, metadata.Last.Z);
             corner = metadata.Corner;

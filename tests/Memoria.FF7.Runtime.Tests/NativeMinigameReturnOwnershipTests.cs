@@ -1,5 +1,7 @@
+using System.Reflection;
 using System.Text.Json;
 using Memoria.FF7.Events;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
 internal static class NativeMinigameReturnOwnershipTests
@@ -72,6 +74,85 @@ internal static class NativeMinigameReturnOwnershipTests
         }
         Check(before == JsonSerializer.Serialize(new { active, source, receipt }), "Inspecting or accounting for a module return mutated source ownership or ordered native metadata.");
         Console.WriteLine("Owned native minigame returns preserve exact source lifetime without fabricated root RET.");
+        CheckInstalledReturnRetries();
+    }
+
+    private static void CheckInstalledReturnRetries()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        if (string.IsNullOrWhiteSpace(directory))
+        {
+            Console.WriteLine("SKIP minigame field return retries. Configure MEMORIA_FF7_GAME_DIR.");
+            return;
+        }
+        Ff7Installation installation = Ff7Installation.Discover(directory);
+        List<byte> advanced = [];
+        foreach (byte game in new byte[] { 2, 3, 4 })
+        {
+            using Ff7Session session = Ff7Session.NewGame(installation);
+            ushort map = session.MapId;
+            long generation = session.FieldGeneration;
+            Ff7FieldHost host = new(session.Field, (_, _) => 1, new() { NativeMusicTrack = 2 });
+            byte[] code = [0, 0x20, (byte)map, (byte)(map >> 8), 0, 0, 0, 0, 0, 0, 0, game, 0];
+            FieldMachine machine = new(new(code, [new ushort[32]]), session.Machine.Variables, host: host);
+            typeof(Ff7Session).GetProperty(nameof(Ff7Session.Host))!.SetValue(session, host);
+            typeof(Ff7Session).GetProperty(nameof(Ff7Session.Machine))!.SetValue(session, machine);
+            machine.Initialize();
+            machine.Variables.WriteByte(FieldBank.Persistent3Byte, 0x5D, 0);
+            machine.AdvanceTick();
+            FieldHostRequest request = host.PendingMinigame!;
+            session.AdvanceTick();
+            PrepareFinalCallback(session);
+            InvalidDataException failure = new("Rejected field entry.");
+            session.ValidateFieldDestination = _ => throw failure;
+            RejectEntry();
+            Ff7ClockState clock = session.Clock;
+            long music = host.Process.MusicTicks;
+            RejectEntry();
+            if (session.Clock != clock || host.Process.MusicTicks != music)
+            {
+                advanced.Add(game);
+            }
+            session.ValidateFieldDestination = null;
+            session.AdvanceTick();
+            Check(session.MapId == map && session.FieldGeneration == generation + 1 && session.Host.PendingMinigame is null && session.Machine.Tick == 0, $"Minigame {game} did not commit its field return exactly once.");
+            session.AdvanceTick(advanceClock: false);
+            Check(session.Machine.Tick == 1, $"Minigame {game} did not release control to the destination field.");
+
+            void RejectEntry()
+            {
+                try
+                {
+                    session.AdvanceTick();
+                }
+                catch (FieldExecutionException error) when (ReferenceEquals(error.InnerException, failure))
+                {
+                    Check(session.FieldGeneration == generation && session.Host.PendingMinigame == request && session.Machine == machine, $"Minigame {game} lost its return owner after a rejected destination.");
+                    return;
+                }
+                throw new InvalidOperationException($"Minigame {game} did not attempt its pending field return.");
+            }
+        }
+        Check(advanced.Count == 0, $"Retrying field entry advanced retired minigame clocks for games {string.Join(", ", advanced)}.");
+    }
+
+    private static void PrepareFinalCallback(Ff7Session session)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        if (session.Snowboard is { } snowboard)
+        {
+            FieldInfo stage = typeof(Ff7SnowboardRuntime).GetField("stage", flags)!;
+            stage.SetValue(snowboard, Enum.Parse(stage.FieldType, "FinishBlack"));
+            typeof(Ff7SnowboardRuntime).GetField("finishFade", flags)!.SetValue(snowboard, 4 * Ff7SnowboardRuntime.NativeSubstepsPerTick);
+        }
+        else if (session.Condor is { } condor)
+        {
+            typeof(Ff7CondorRuntime).GetField("state", flags)!.SetValue(condor, condor.Capture() with { Phase = Ff7CondorPhase.Returning });
+        }
+        else if (session.Submarine is { } submarine)
+        {
+            typeof(Ff7SubmarineRuntime).GetField("state", flags)!.SetValue(submarine, submarine.Capture() with { Phase = Ff7SubmarinePhase.Returning });
+        }
     }
 
     private static Ff7AutoPlayActiveEvent? Read(Ff7AutoPlayActiveEvent active, Ff7NativeMinigameReturn receipt) => Ff7AutoPlayPolicy.ReadCompletedMinigameReturn(active, receipt, 324, 4);

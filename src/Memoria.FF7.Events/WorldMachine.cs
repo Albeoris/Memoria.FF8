@@ -56,7 +56,11 @@ public sealed partial class WorldMachine
 
     public void CompleteUnload()
     {
-        EnsureHealthy();
+        ExecuteCycle(completeUnload: true);
+    }
+
+    private void UnloadScripts()
+    {
         StartSystem(1);
         for (int pass = 0; system.Pc != 0 || models.Any(entity => !entity.Detached && entity.Pc != 0); pass++)
         {
@@ -222,9 +226,19 @@ public sealed partial class WorldMachine
 
     public void Tick()
     {
+        ExecuteCycle(completeUnload: false);
+    }
+
+    private void ExecuteCycle(bool completeUnload)
+    {
         EnsureHealthy();
         try
         {
+            if (completeUnload)
+            {
+                UnloadScripts();
+                return;
+            }
             ExecuteScripts();
             TickCount++;
         }
@@ -245,8 +259,7 @@ public sealed partial class WorldMachine
             if (!entity.Detached)
             {
                 Run(entity);
-                int freeModelIndex = Array.IndexOf(freeModels.ToArray(), entity);
-                host.ModelScriptCompleted(entity.Model, freeModelIndex < 0 ? null : freeModelIndex);
+                host.ModelScriptCompleted(entity.Model, FreeModelIndex(entity));
             }
             entity = entity.Next;
         }
@@ -256,7 +269,7 @@ public sealed partial class WorldMachine
     {
         if (faulted)
         {
-            throw new InvalidOperationException("FFVII world execution failed during a tick; restore the last completed snapshot before continuing or saving.");
+            throw new InvalidOperationException("FFVII world execution failed. Restore the last completed snapshot before continuing or saving.");
         }
     }
 

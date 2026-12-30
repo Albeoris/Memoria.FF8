@@ -228,12 +228,6 @@ if (args.Contains("--palette-only", StringComparer.Ordinal))
     return 0;
 }
 
-if (args.Contains("--world-only", StringComparer.Ordinal))
-{
-    WorldMachineTests.Run();
-    return 0;
-}
-
 if (args.Contains("--audit-installed", StringComparer.Ordinal))
 {
     return InstalledAudit.Run();
@@ -261,8 +255,8 @@ if (args.Contains("--model-effect-only", StringComparer.Ordinal))
     return 0;
 }
 
-var tests = new (string Name, Action Run)[]
-{
+(string Name, Action Run)[] tests = args.Contains("--world-only", StringComparer.Ordinal) ? WorldMachineTests.Cases :
+[
     ("native PTURA operands and cold continuation", NativePartyTurnOpcodeTests.Run),
     ("native SLIP raw operands and cold continuation", ExtendedTests.LineSlipOperandsAndContinuation),
     ("typed bank aliases and widths", BankWidths),
@@ -283,6 +277,7 @@ var tests = new (string Name, Action Run)[]
     ("short forward and backward control flow", ShortBranches),
     ("long forward and backward operand widths", LongBranches),
     ("native script dispatch observation", NativeScriptDispatchTests.Run),
+    ("native instruction variable observation", InstructionVariableAccessTests.Run),
     ("request completion and suspended continuation", RequestCompletion),
     ("request busy skip versus wait", BusyRequests),
     ("lower priority queued behind urgent request", QueuedRequest),
@@ -319,6 +314,7 @@ var tests = new (string Name, Action Run)[]
     ("native window number operands", NativeWindowNumberOpcodeTests.Run),
     ("native read-only script dependency analysis", NativeScriptAnalysisTests.Run),
     ("native field relative branches and analysis", RelativeBranchTests.Run),
+    .. WorldMachineTests.Cases,
     ("native read-only world script analysis", WorldScriptAnalysisTests.Run),
     ("native read-only scripted input demands", NativeScriptedInputTests.Run),
     ("native read-only autonomous spatial demands", NativeSpatialInputTests.Run),
@@ -347,7 +343,7 @@ var tests = new (string Name, Action Run)[]
     ("native fade operands and yield", ExtendedTests.FadeOperandsAndYield),
     ("native coordinate query and signed remainder", ExtendedTests.CoordinateQueryAndRemainder),
     ("native party coordinate operands and continuation", ExtendedTests.PartyCoordinateQuery)
-};
+];
 int failed = 0;
 foreach (var test in tests)
 {

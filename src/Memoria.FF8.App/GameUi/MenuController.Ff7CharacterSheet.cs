@@ -332,7 +332,7 @@ public sealed partial class MenuController
         return false;
     }
 
-    private void HandleFf7CharacterSheetWheel(int x, int y, int delta)
+    private void HandleFf7MenuWheel(int x, int y, int delta)
     {
         UiView view = BuildView();
         (float pointX, float pointY) = view.ToDesignPoint(x, y);
@@ -346,7 +346,7 @@ public sealed partial class MenuController
         {
             scroll.ScrollBy(-delta / 120f * 66 * TextScale);
         }
-        else if (hovered is UiList commands)
+        else if (hovered is UiList { Orientation: UiOrientation.Vertical } commands)
         {
             commands.Key(delta > 0 ? UiKey.Up : UiKey.Down);
         }

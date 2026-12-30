@@ -199,7 +199,7 @@ public sealed partial class FieldMachine
                 return false;
             }
             int character = ReadParty()[target];
-            target = character == byte.MaxValue ? -1 : Array.FindIndex(entities, actor => actor.PartyCharacter == character);
+            target = FindPartyEntity(character);
         }
         if ((uint)target >= entities.Length)
         {

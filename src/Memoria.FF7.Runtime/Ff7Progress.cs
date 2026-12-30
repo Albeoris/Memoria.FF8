@@ -91,11 +91,12 @@ public sealed record Ff7Progress
         {
             throw new InvalidDataException("FFVII character progression is invalid.");
         }
-        if (Party.Any(character => character != 255 && Characters.All(candidate => candidate.Id != Ff7NativeCharacterIdentity.RecordId(character))) || Inventory.Length > Ff7NativeInventory.SlotCount || Inventory.Any(item => item is null || item.ItemId is < 0 or > 511 || item.Quantity is < 0 or > 127 || item.ItemId == 511 && item.Quantity == 127) || Inventory.Select(item => item.ItemId).Distinct().Count() != Inventory.Length || Materia.Length > 200 || Materia.Any(materia => materia.MateriaId is < 0 or > 254 || materia.AbilityPoints > 0xFFFFFF))
+        if (Party.Any(character => character != 255 && Characters.All(candidate => candidate.Id != Ff7NativeCharacterIdentity.RecordId(character))))
         {
-            throw new InvalidDataException("FFVII party or inventory is invalid.");
+            throw new InvalidDataException("FFVII party is invalid.");
         }
-        _ = Ff7NativeInventory.Normalize(Inventory);
+        Ff7NativeInventory.Validate(Inventory);
+        Ff7NativeMateriaInventory.Validate(Materia);
         if (CompletedBattles.Any(receipt => receipt.FieldGeneration < 0 || receipt.RequestId < 1 || receipt.Reward is null ||
             receipt.Reward.CapturedCardEnemyIds?.Any(id => id < 0) == true ||
             receipt.Reward.DroppedMonsterCards?.Any(offer => offer is null || offer.EnemyId < 0 || offer.Card is not { DefeatRate: not null }) == true) ||
@@ -111,6 +112,5 @@ public sealed record Ff7Progress
         {
             throw new InvalidDataException("FFVII field battle result receipts are invalid.");
         }
-        _ = Ff7NativeMateriaInventory.Normalize(Materia);
     }
 }

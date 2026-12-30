@@ -106,6 +106,9 @@ internal static class NativeBattleInventoryTests
         Ff7BattleInventorySlot[] corrupt = slots.ToArray();
         corrupt[0] = new(ushort.MaxValue, 1, 0x0A);
         Reject(() => Ff7NativeBattleInventory.Validate(corrupt));
+        corrupt[0] = new(4, 0, 0x0B);
+        Reject(() => Ff7NativeBattleInventory.Validate(corrupt));
+        Reject(() => Ff7NativeBattleInventory.Project(corrupt));
         KernelSection[] truncated = kernel.ToArray();
         truncated[6] = new(6, new byte[32 * 36 - 1]);
         Reject(() => Ff7NativeBattleInventory.Create([], truncated));

@@ -9,7 +9,6 @@ namespace Memoria.FF8;
 
 internal sealed partial class Ff7Scene
 {
-    private readonly Dictionary<(long Generation, int Text), IReadOnlyList<FieldTextToken>> dialogueTokens = new();
     private readonly LocationMovementGate locationMovement = new();
     private ushort heldKeys;
     private ushort pendingPressedKeys;
@@ -105,12 +104,7 @@ internal sealed partial class Ff7Scene
 
     private IReadOnlyList<FieldTextToken> Tokens(Ff7Dialogue dialogue)
     {
-        var identity = (DialogueGeneration, dialogue.Text);
-        if (!dialogueTokens.TryGetValue(identity, out IReadOnlyList<FieldTextToken>? tokens))
-        {
-            tokens = Session!.World?.ReadText(dialogue.Text) ?? Session.Field.Scripts.ReadText(dialogue.Text);
-            dialogueTokens.Add(identity, tokens);
-        }
+        IReadOnlyList<FieldTextToken> tokens = Session!.World?.ReadText(dialogue.Text) ?? Session.Field.Scripts.ReadText(dialogue.Text);
         Ff7DialogueCursor.Validate(dialogue, tokens);
         return tokens;
     }
@@ -121,8 +115,14 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        foreach (Ff7Dialogue dialogue in ActiveDialogues.Where(item => !item.Completed))
+        IReadOnlyList<Ff7Dialogue> dialogues = ActiveDialogues;
+        RetainDialoguePages(dialogues);
+        foreach (Ff7Dialogue dialogue in dialogues)
         {
+            if (!Ff7DialoguePresentationPolicy.OwnsWindow(dialogue))
+            {
+                continue;
+            }
             Ff7Window window = ActiveWindows.Single(item => item.Id == dialogue.Window);
             if (window.Style is not (0 or 1 or 2))
             {
@@ -199,7 +199,7 @@ internal sealed partial class Ff7Scene
                 case FieldTextTokenKind.ChoiceTab:
                     if (dialogue.ChoiceReady && row == dialogue.Selected)
                     {
-                        font.DrawPlain(batch, ">", position, scale, color, clip);
+                        dialogueCanvas!.MenuPointer(Ff7DialoguePresentationPolicy.NativeChoicePointer(position, scale));
                     }
                     position.X += 10 * 3 * scale.X;
                     break;

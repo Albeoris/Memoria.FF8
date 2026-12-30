@@ -38,13 +38,16 @@ public sealed partial class Ff7Session
         {
             throw new InvalidDataException("The FFVII Condor module lost its unfinished field departure.");
         }
-        if (advanceClock)
+        if (!condor.Finished)
         {
-            AdvanceNominalClockCallbacks();
+            if (advanceClock)
+            {
+                AdvanceNominalClockCallbacks();
+            }
+            condor.Advance(condorHeld, condorPressed);
+            condorPressed = 0;
+            Host.AdvanceNativeMusicClock();
         }
-        condor.Advance(condorHeld, condorPressed);
-        condorPressed = 0;
-        Host.AdvanceNativeMusicClock();
         if (!condor.Finished)
         {
             return;

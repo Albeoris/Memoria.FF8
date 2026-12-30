@@ -18,12 +18,25 @@ internal sealed class DialoguePager
     }
 
 
-    public void ReflowFrom(DialoguePager previous, IReadOnlyList<DialogueVisualPage> pages)
+    public void ReflowFrom(DialoguePager previous, IReadOnlyList<DialogueVisualPage> pages, IReadOnlyList<DialogueVisualPage>? beforeScroll = null)
     {
         PageIndex = Math.Clamp(previous.PageIndex, 0, Math.Max(0, pages.Count - 1));
         elapsed = previous.elapsed;
         reveal.RevealAll(Math.Min(previous.VisibleCharacters, CharacterCount(pages[PageIndex])));
         lastPresentedChoice = previous.lastPresentedChoice;
+        if (beforeScroll is not null && beforeScroll[previous.PageIndex].Lines.Count > 0)
+        {
+            int sourceRow = beforeScroll[previous.PageIndex].Lines[0].SourceLineIndex;
+            int page = 0;
+            for (int index = 0; index < pages.Count; index++)
+            {
+                if (pages[index].Lines.Any(line => line.SourceLineIndex <= sourceRow))
+                {
+                    page = index;
+                }
+            }
+            SelectPreviewPage(page, pages);
+        }
     }
 
     internal bool PresentChoiceCursor(int row)

@@ -10,7 +10,20 @@ public sealed partial class Ff7Session
 
     public string ExpandDialogueToken(FieldTextToken token)
     {
-        int[] scriptParty = Enumerable.Range(9, 3).Select(address => (int)(World?.ReadPersistentByte(256 + address) ?? Machine.Variables.ReadByte(FieldBank.Persistent1Byte, (byte)address))).ToArray();
+        if (token.Kind == FieldTextTokenKind.Glyph)
+        {
+            return token.Text;
+        }
+        int[] scriptParty = [];
+        if (token.Kind == FieldTextTokenKind.PartyName)
+        {
+            scriptParty = new int[3];
+            for (int slot = 0; slot < scriptParty.Length; slot++)
+            {
+                byte address = (byte)(9 + slot);
+                scriptParty[slot] = World?.ReadPersistentByte(256 + address) ?? Machine.Variables.ReadByte(FieldBank.Persistent1Byte, address);
+            }
+        }
         return Ff7DialogueCursor.ExpandToken(token, Progress, scriptParty, installation.Localizer is null ? PresentationNameResolver : ResolvePresentationName);
 
         string ResolvePresentationName(int identity, string name)
@@ -63,7 +76,6 @@ public sealed partial class Ff7Session
     }
 
     private int ReadEncounterCloudLevel() => ReadGuestRosterLevel?.Invoke(0) ?? Progress.Characters.FirstOrDefault(character => character.Id == 0)?.Level ?? 0;
-    private readonly Dictionary<(long Generation, int Text), IReadOnlyList<FieldTextToken>> dialogueTokens = [];
 
     private Ff7Dialogue AdvanceDialogue(Ff7Dialogue dialogue, Ff7Window window)
     {
@@ -71,12 +83,7 @@ public sealed partial class Ff7Session
         {
             throw new InvalidDataException("FFVII dialogue continuation references an absent native text.");
         }
-        var identity = (FieldGeneration, dialogue.Text);
-        if (!dialogueTokens.TryGetValue(identity, out IReadOnlyList<FieldTextToken>? tokens))
-        {
-            tokens = Field.Scripts.ReadText(dialogue.Text);
-            dialogueTokens.Add(identity, tokens);
-        }
+        IReadOnlyList<FieldTextToken> tokens = Field.Scripts.ReadText(dialogue.Text);
         byte speed = DialogueMessageSpeed?.Invoke(Progress.NativeMessageSpeed) ?? Progress.NativeMessageSpeed;
         return Ff7DialogueCursor.AdvanceTick(dialogue, tokens, window, speed, (Machine.Input.Held & 0x20) != 0, expandToken: token => ExpandDialogueToken(dialogue, token));
     }

@@ -56,6 +56,22 @@ internal static class CycleCursorTests
         }
         Reject<InvalidDataException>(() => FieldMachine.Restore(program, first with { Initialized = false }, coldHost));
         FirstHandlerAndUnsupportedFault();
+        IdleEntitiesDoNotAllocateCursors();
+    }
+
+    private static void IdleEntitiesDoNotAllocateCursors()
+    {
+        FieldMachine machine = new(new FieldProgram([0, 0], [new ushort[32], new ushort[32], new ushort[32]]));
+        machine.Initialize();
+        machine.AdvanceTick();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 256; pass++)
+        {
+            machine.AdvanceTick();
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+        Equal(257L, machine.Tick);
+        Equal(0L, bytes);
     }
 
     private static void FirstHandlerAndUnsupportedFault()

@@ -130,12 +130,10 @@ public sealed partial class Ff7Session
             return null;
         }
 
-        Ff7InventorySlot[] inventory = Ff7NativeInventory.Normalize(Progress.Inventory);
+        Ff7InventorySlot[] inventory = Progress.Inventory;
         if (incoming is not null)
         {
-            inventory = incoming.Quantity == 1
-                ? inventory.Where(item => item.ItemId != incoming.ItemId).ToArray()
-                : inventory.Select(item => item.ItemId == incoming.ItemId ? item with { Quantity = item.Quantity - 1 } : item).ToArray();
+            inventory = Ff7NativeInventory.Remove(inventory, (ushort)(incoming.ItemId | 512));
         }
         if (equipped is int returned)
         {
@@ -209,7 +207,7 @@ public sealed partial class Ff7Session
                     return new("ff7.equip.restriction.accessory-effects", "This accessory requires a battle command that is unavailable.");
                 }
             }
-            if (Progress.Materia.Length + DisplacedMateria(character, slot, incoming.ItemId).Count > 200)
+            if (Progress.Materia.Length + DisplacedMateria(character, slot, incoming.ItemId).Count > Ff7NativeMateriaInventory.SlotCount)
             {
                 return new("ff7.equip.restriction.materia-capacity", "Make room in materia inventory for the displaced materia.");
             }

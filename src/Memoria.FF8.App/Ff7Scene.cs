@@ -177,19 +177,29 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             bool retainDormant = IsTitle && suspendedGuests.HasPayload;
             Ff7Session fresh = Ff7Session.NewGame(installation);
-            if (retainDormant)
+            try
             {
-                CombinedSessionSave saved = CrossoverSaveAdapter.WithNewFf7Campaign(envelope, fresh.Capture());
-                Attach(fresh, saved, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
-            }
-            else
-            {
-                bool discardMappedAppearance = envelope.Ff8GuestsInFf7.Length != 0;
-                CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
-                Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
-                if (discardMappedAppearance)
+                if (retainDormant)
                 {
-                    appearance = null;
+                    CombinedSessionSave saved = CrossoverSaveAdapter.WithNewFf7Campaign(envelope, fresh.Capture());
+                    Attach(fresh, saved, suspendedGuests, retainedBattleAtbMode, originGameplayProfile);
+                }
+                else
+                {
+                    bool discardMappedAppearance = envelope.Ff8GuestsInFf7.Length != 0;
+                    CombinedSessionSave saved = new() { ActiveGame = SessionGame.Ff7 };
+                    Attach(fresh, saved, new(saved), retainedMode: null, profile: null);
+                    if (discardMappedAppearance)
+                    {
+                        appearance = null;
+                    }
+                }
+            }
+            finally
+            {
+                if (!ReferenceEquals(fresh, Session))
+                {
+                    fresh.Dispose();
                 }
             }
         });
@@ -450,6 +460,7 @@ internal sealed partial class Ff7Scene : IDisposable
         {
             return;
         }
+        ReleaseDepartedPresentation(Session?.World);
         ObserveBattleEntry();
         if (battleEntry is { } entry && error is null && !debugMenu)
         {
@@ -695,9 +706,7 @@ internal sealed partial class Ff7Scene : IDisposable
         ReplaceOriginGameplayProfile(profile);
         autoSave.Reset(restoring && session is not null ? ReadAutoSaveLocation(session) : null);
         nativeOnlyBattle = session?.Battle is { GuestVitalsBindings.Count: 0 } nativeBattle ? nativeBattle : null;
-        renderedGeneration = -1;
-        renderedModels = null;
-        renderer = null;
+        ResetFieldRenderer();
         ResetBattlePresentation();
         if (session is not null)
         {
@@ -724,7 +733,6 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         ResetWorldPresentation();
         ResetInterpolationPresentation();
-        dialogueTokens.Clear();
         commonDialoguePages.Clear();
         reportCheckpoint = null;
         error = null;

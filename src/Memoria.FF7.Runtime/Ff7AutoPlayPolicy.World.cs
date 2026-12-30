@@ -32,6 +32,19 @@ public sealed partial class Ff7AutoPlayPolicy
     private readonly HashSet<Ff7AutoPlayWorldChunk> queuedWorldChunks = [];
     private string? worldVisit;
 
+    private void StopObservingWorld()
+    {
+        if (observedWorld is null)
+        {
+            return;
+        }
+        observedWorld.NativeMeshDispatched -= ObserveWorldDispatch;
+        observedWorld.NativeModelDispatched -= ObserveWorldModelDispatch;
+        observedWorld.Machine.ScriptDispatched -= ObserveWorldOwnedDispatch;
+        observedWorld.NativeHostOperationObserved -= ObserveWorldHostOperation;
+        observedWorld = null;
+    }
+
     private void ObserveWorldAllocation()
     {
         Ff7WorldRuntime? world = session.World;
@@ -39,13 +52,7 @@ public sealed partial class Ff7AutoPlayPolicy
         {
             return;
         }
-        if (observedWorld is not null)
-        {
-            observedWorld.NativeMeshDispatched -= ObserveWorldDispatch;
-            observedWorld.NativeModelDispatched -= ObserveWorldModelDispatch;
-            observedWorld.Machine.ScriptDispatched -= ObserveWorldOwnedDispatch;
-            observedWorld.NativeHostOperationObserved -= ObserveWorldHostOperation;
-        }
+        StopObservingWorld();
         observedWorld = world;
         CancelWorldBoardingPlanning();
         worldCatalogs.Clear();

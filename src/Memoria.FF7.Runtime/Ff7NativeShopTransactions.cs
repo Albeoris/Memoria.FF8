@@ -34,7 +34,7 @@ public static class Ff7NativeShopTransactions
                 return 1;
             }
             Ff7ShopStockEntry materia = resources.Get(shopId).Stock.Single(item => item.Kind == stockKind && item.NativeId == nativeId);
-            return progress.Materia.Length < 200 && progress.Gil >= materia.Price ? 1 : 0;
+            return progress.Materia.Length < Ff7NativeMateriaInventory.SlotCount && progress.Gil >= materia.Price ? 1 : 0;
         }
         int owned = progress.Inventory.SingleOrDefault(item => item.ItemId == nativeId)?.Quantity ?? 0;
         if (kind == Ff7ShopTransactionKind.Sell)
@@ -89,13 +89,12 @@ public static class Ff7NativeShopTransactions
                     updated = progress with { Gil = unchecked(progress.Gil + total), Materia = Ff7NativeMateriaInventory.Erase(progress.Materia, transaction.NativeSlot, transaction.NativeId) };
                 }
             }
-            else if (transaction.Kind == Ff7ShopTransactionKind.Buy)
-            {
-                updated = progress with { Gil = progress.Gil - total, Inventory = Ff7NativeInventory.Acquire(progress.Inventory, checked((ushort)(transaction.NativeId | transaction.Quantity << 9))) };
-            }
             else
             {
-                updated = progress with { Gil = (uint)Math.Min(uint.MaxValue, (ulong)progress.Gil + total), Inventory = Ff7NativeInventory.Normalize(progress.Inventory).Where(entry => entry.ItemId != transaction.NativeId || entry.Quantity != transaction.Quantity).Select(entry => entry.ItemId == transaction.NativeId ? entry with { Quantity = entry.Quantity - transaction.Quantity } : entry).ToArray() };
+                ushort encoded = checked((ushort)(transaction.NativeId | transaction.Quantity << 9));
+                updated = transaction.Kind == Ff7ShopTransactionKind.Buy
+                    ? progress with { Gil = progress.Gil - total, Inventory = Ff7NativeInventory.Acquire(progress.Inventory, encoded) }
+                    : progress with { Gil = (uint)Math.Min(uint.MaxValue, (ulong)progress.Gil + total), Inventory = Ff7NativeInventory.Remove(progress.Inventory, encoded) };
             }
             updated.Validate();
         }

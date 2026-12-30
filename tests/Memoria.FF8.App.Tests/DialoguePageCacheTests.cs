@@ -5,6 +5,40 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class DialoguePageCacheTests
 {
+    [Fact]
+    public void ScriptedWindowsReflowWithoutRetainingPreviousRequestsOrClosedChannels()
+    {
+        DialoguePageCache cache = new();
+        DialogueState state = new(0, 3, "Prompt", 0, 0, 1, 2, 1);
+        DialoguePageCache.Opening opening = new(1, 10, 0);
+        DialoguePageCache.Layout layout = new(new(0, 0, 0, 160, 80), "Arial", 8, state.Text);
+        var first = cache.Get(state, opening, layout, () => (CreatePages(), 10));
+        Assert.True(first.Pager.Advance(first.Pages.Count));
+        var selected = cache.Get(state with { InitialChoice = 2 }, opening, layout, () => throw new InvalidOperationException());
+        Assert.Same(first, selected);
+
+        var resized = cache.Get(state, opening, layout with { Window = layout.Window! with { Width = 260 } }, () => (CreatePages(), 12));
+        Assert.NotSame(first.Pages, resized.Pages);
+        Assert.Equal(1, resized.Pager.PageIndex);
+        Assert.Equal(12, resized.LineHeight);
+        foreach (var next in new[] { new DialoguePageCache.Opening(1, 10, 1), new DialoguePageCache.Opening(1, 11, 1), new DialoguePageCache.Opening(2, 11, 1) })
+        {
+            Assert.Equal(1, cache.Read(state.Channel, opening)!.Pager.PageIndex);
+            var replacement = cache.Get(state, next, layout, () => (CreatePages(), 10));
+            Assert.Equal(0, replacement.Pager.PageIndex);
+            Assert.Null(cache.Read(state.Channel, opening));
+            Assert.Same(replacement, cache.Read(state.Channel, next));
+            Assert.True(replacement.Pager.Advance(replacement.Pages.Count));
+            opening = next;
+        }
+        cache.Get(state with { Channel = 1 }, opening, layout, () => (CreatePages(), 10));
+        cache.RetainChannels(new[] { state }, static item => item.Channel);
+        Assert.Null(cache.Read(1, opening));
+        Assert.NotNull(cache.Read(0, opening));
+        cache.RetainChannels([]);
+        Assert.Null(cache.Read(0, opening));
+    }
+
     private static IReadOnlyList<DialogueVisualPage> CreatePages()
     {
         return [new DialogueVisualPage(null, [], 10, 10, false), new DialogueVisualPage(null, [], 10, 10, false)];

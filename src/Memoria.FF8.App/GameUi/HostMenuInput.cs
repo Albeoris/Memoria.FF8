@@ -75,7 +75,7 @@ internal readonly record struct HostMenuInput(KeyboardInput Keyboard, InputFrame
                 {
                     Navigate(menuInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
                 }
-                if ((guestParty || menu.IsModManager || menu.ScreenId == "shop-purchase") && sharedInput.UiCharacterPage != 0)
+                else if (sharedInput.UiCharacterPage != 0 && (guestParty || menu.UsesMenuCharacterPage))
                 {
                     Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
                 }

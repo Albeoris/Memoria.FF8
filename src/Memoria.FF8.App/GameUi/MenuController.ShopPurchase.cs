@@ -115,11 +115,6 @@ public sealed partial class MenuController
 
     private bool NavigateShopPurchase(MenuInput input)
     {
-        if (ScreenId is "shop-buy" or "shop-sell" && input is MenuInput.PageLeft or MenuInput.PageRight && _screens.ContainsKey("shop-sale"))
-        {
-            BuildView().Key(input == MenuInput.PageLeft ? UiKey.PageUp : UiKey.PageDown);
-            return true;
-        }
         if (ScreenId is not ("shop-purchase" or "shop-sale"))
         {
             return false;

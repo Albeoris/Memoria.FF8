@@ -6,6 +6,7 @@ public sealed partial class FieldMachine
     public const string SemanticProfile = "ff7-ps1-field-2.5-subset-v1";
     private readonly FieldProgram program;
     private readonly Entity[] entities;
+    private (int Entity, int HandlersCompleted, int ProgramCounter)? activeCycle;
 
     /// <summary>Initial entity PCs are explicit prior-state facts, needed only for preemption before an entity begins initialization.</summary>
     public FieldMachine(FieldProgram program, FieldVariables? variables = null, IReadOnlyList<ushort>? initialEntityProgramCounters = null, IFieldHost? host = null)
@@ -27,7 +28,7 @@ public sealed partial class FieldMachine
     public bool Initialized { get; private set; }
     public bool HasCompletedInitialCycle => Initialized && Tick > 0;
     public FieldInputState Input { get; private set; } = new();
-    public FieldCycleCursor? CycleCursor { get; private set; }
+    public FieldCycleCursor? CycleCursor => activeCycle is { } cursor ? new(cursor.Entity, cursor.HandlersCompleted, cursor.ProgramCounter) : null;
     public Action<FieldScriptReturn>? ScriptReturned { get; set; }
     public Action<int, int, int, byte>? InstructionExecuted { get; set; }
 
@@ -131,8 +132,8 @@ public sealed partial class FieldMachine
         {
             throw new InvalidOperationException("Initialize the field before advancing ticks.");
         }
-        CycleCursor ??= new FieldCycleCursor(0, 0, entities[0].Pc);
-        while (CycleCursor is FieldCycleCursor cursor)
+        activeCycle ??= (0, 0, entities[0].Pc);
+        while (activeCycle is { } cursor)
         {
             int id = cursor.Entity;
             if (cursor.ProgramCounter != entities[id].Pc)
@@ -144,11 +145,11 @@ public sealed partial class FieldMachine
             int completed = cursor.HandlersCompleted + 1;
             if (yielded || completed == 8)
             {
-                CycleCursor = id + 1 < entities.Length ? new FieldCycleCursor(id + 1, 0, entities[id + 1].Pc) : null;
+                activeCycle = id + 1 < entities.Length ? (id + 1, 0, entities[id + 1].Pc) : null;
             }
             else
             {
-                CycleCursor = new FieldCycleCursor(id, completed, entities[id].Pc);
+                activeCycle = (id, completed, entities[id].Pc);
             }
         }
         Tick++;
@@ -170,7 +171,7 @@ public sealed partial class FieldMachine
         {
             ReadOpcode(id);
         }
-        if (CycleCursor is FieldCycleCursor cursor && cursor.ProgramCounter != entities[cursor.Entity].Pc)
+        if (activeCycle is { } cursor && cursor.ProgramCounter != entities[cursor.Entity].Pc)
         {
             throw new InvalidOperationException("The active FFVII cycle cursor lost its entity program counter owner.");
         }
@@ -231,7 +232,7 @@ public sealed partial class FieldMachine
             {
                 throw new InvalidDataException("Invalid FFVII active cycle cursor or entity program counter owner.");
             }
-            machine.CycleCursor = cursor;
+            machine.activeCycle = (cursor.Entity, cursor.HandlersCompleted, cursor.ProgramCounter);
         }
         if (machine.Input.Horizontal is < -1 or > 1 || machine.Input.Vertical is < -1 or > 1)
         {
@@ -244,37 +245,34 @@ public sealed partial class FieldMachine
     {
         int priority = entities[id].Priority;
         int pc = entities[id].Pc;
-        bool yielded;
-        if (InstructionVariableAccessed is null)
-        {
-            yielded = ExecuteCore(id);
-        }
-        else
-        {
-            Action<FieldVariableRead>? previousRead = Variables.ReadObserved;
-            Action<FieldVariableRead>? previousWrite = Variables.WriteObserved;
-            Variables.ReadObserved = read =>
-            {
-                previousRead?.Invoke(read);
-                InstructionVariableAccessed?.Invoke(read, false);
-            };
-            Variables.WriteObserved = write =>
-            {
-                previousWrite?.Invoke(write);
-                InstructionVariableAccessed?.Invoke(write, true);
-            };
-            try
-            {
-                yielded = ExecuteCore(id);
-            }
-            finally
-            {
-                Variables.ReadObserved = previousRead;
-                Variables.WriteObserved = previousWrite;
-            }
-        }
+        bool yielded = InstructionVariableAccessed is null ? ExecuteCore(id) : ExecuteObserved(id);
         InstructionExecuted?.Invoke(id, priority, pc, program.Read(pc));
         return yielded;
+    }
+
+    private bool ExecuteObserved(int id)
+    {
+        Action<FieldVariableRead>? previousRead = Variables.ReadObserved;
+        Action<FieldVariableRead>? previousWrite = Variables.WriteObserved;
+        Variables.ReadObserved = read =>
+        {
+            previousRead?.Invoke(read);
+            InstructionVariableAccessed?.Invoke(read, false);
+        };
+        Variables.WriteObserved = write =>
+        {
+            previousWrite?.Invoke(write);
+            InstructionVariableAccessed?.Invoke(write, true);
+        };
+        try
+        {
+            return ExecuteCore(id);
+        }
+        finally
+        {
+            Variables.ReadObserved = previousRead;
+            Variables.WriteObserved = previousWrite;
+        }
     }
 
     private bool ExecuteCore(int id)
@@ -307,8 +305,7 @@ public sealed partial class FieldMachine
                     {
                         throw new InvalidDataException("FFVII party request targets an invalid slot.");
                     }
-                    int character = ReadParty()[slot];
-                    int target = character == 255 ? -1 : Array.FindIndex(entities, actor => actor.PartyCharacter == character);
+                    int target = FindPartyEntity(ReadParty()[slot]);
                     return Request(id, (byte)(opcode - 3), target < 0 ? byte.MaxValue : checked((byte)target), Byte(2));
                 case 0x07:
                     return Transfer(id, Byte(1));

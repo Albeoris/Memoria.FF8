@@ -584,7 +584,7 @@ public sealed partial class FieldMachine
                         return;
                     }
                     int character = detached.ReadParty()[target];
-                    target = character == 255 ? -1 : Array.FindIndex(detached.entities, actor => actor.PartyCharacter == character);
+                    target = detached.FindPartyEntity(character);
                 }
                 if ((uint)target >= detached.entities.Length)
                 {

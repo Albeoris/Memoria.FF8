@@ -1251,11 +1251,7 @@ public sealed partial class Ff7AutoPlayPolicy : IDisposable
         session.NativeFieldDeparting -= ObserveNativeFieldDeparture;
         session.WorldBattleStarting -= SaveWorldBattleBoundary;
         session.WorldFieldDeparting -= ObserveWorldFieldDeparture;
-        if (observedWorld is not null)
-        {
-            observedWorld.NativeMeshDispatched -= ObserveWorldDispatch;
-            observedWorld.NativeHostOperationObserved -= ObserveWorldHostOperation;
-        }
+        StopObservingWorld();
     }
 
     private void SaveWorldBattleBoundary()

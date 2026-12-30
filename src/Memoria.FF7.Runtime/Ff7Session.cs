@@ -113,8 +113,8 @@ public sealed partial class Ff7Session : IDisposable
                 InitialKernelData = initial.NativeData.ToArray(),
                 Characters = initial.Characters.Select((character, slot) => new Ff7CharacterState(slot, Ff7GameTextExport.OriginalCharacterName(installation, slot), character.Level, character.Experience, character.CurrentHp, character.CurrentMp, character.Raw.ToArray())).ToArray(),
                 Party = session.executable.InitialParty.Select(character => (int)character).ToArray(),
-                Inventory = initial.Inventory.Select((item, index) => (item, index)).Where(value => value.item.Encoded != 0xFFFF).Select(value => new Ff7InventorySlot(value.item.ItemId, value.item.Quantity, value.index)).ToArray(),
-                Materia = initial.Materia.Where(materia => materia.MateriaId != 255).Select(materia => new Ff7MateriaState(materia.MateriaId, materia.AbilityPoints)).ToArray(),
+                Inventory = Ff7NativeInventorySlots.Items(initial),
+                Materia = Ff7NativeInventorySlots.Materia(initial),
                 Gil = initial.Gil,
                 Clock = new Ff7ClockState(),
                 NativeBattleSpeed = Ff7Progress.DefaultNativeBattleSpeed,
@@ -505,10 +505,6 @@ public sealed partial class Ff7Session : IDisposable
         Machine.ScriptDispatched = ObserveNativeScriptDispatch;
         Machine.InstructionExecuted = ObserveNativeInstruction;
         Host.NativeOperationExecuted += ObserveNativeHostOperation;
-        if (prepareHost is null)
-        {
-            dialogueTokens.Clear();
-        }
         if (enteringField)
         {
             Progress = Progress with { Encounters = Progress.Encounters with { MovementCounter = 0 } };

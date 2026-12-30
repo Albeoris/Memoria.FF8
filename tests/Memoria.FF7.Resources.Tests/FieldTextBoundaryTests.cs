@@ -5,6 +5,47 @@ namespace Memoria.FF7.Resources.Tests;
 
 public sealed class FieldTextBoundaryTests
 {
+    private sealed class Translation : IFf7TextLocalizer
+    {
+        public string? Text { get; set; }
+
+        public string? LastKey { get; private set; }
+
+        public string? Find(string key)
+        {
+            LastKey = key;
+            return Text;
+        }
+    }
+
+    [Fact]
+    public void RepeatedReadsShareTokensOnlyForTheCurrentTextAndTranslation()
+    {
+        Translation translation = new();
+        PcFieldScripts scripts = PcFieldScripts.ReadLocalized(MakeSection(), false, "example", translation);
+        IReadOnlyList<FieldTextToken> original = scripts.ReadText(0);
+        string? key = translation.LastKey;
+        Assert.Equal(Ff7TextKeys.Field("example", 0), key);
+        Assert.Same(original, scripts.ReadText(0));
+        Assert.Same(key, translation.LastKey);
+        translation.Text = "New";
+        IReadOnlyList<FieldTextToken> replacement = scripts.ReadText(0);
+        Assert.Equal("New", Ff7DialogueText.Export(replacement));
+        Assert.Same(replacement, scripts.ReadText(0));
+        translation.Text = null;
+        Assert.Equal(original, scripts.ReadText(0));
+        Assert.NotSame(replacement, scripts.ReadText(0));
+
+        Ff7DialogueTextTable world = new(scripts.Texts, false, translation);
+        Assert.Equal(original, world.Read(0));
+        string? worldKey = translation.LastKey;
+        Assert.Equal(Ff7TextKeys.World(0), worldKey);
+        translation.Text = "World";
+        Assert.Equal("World", world.Translation(0));
+        Assert.Equal("World", Ff7DialogueText.Export(world.Read(0)));
+        Assert.Same(worldKey, translation.LastKey);
+    }
+
     [Fact]
     public void NativeTextTerminatorCanFollowAnAudioBlockBoundary()
     {

@@ -8,7 +8,7 @@ public sealed record Ff7BattleInventorySlot(ushort ItemId, byte Quantity, byte F
 /// <summary>Ordered native battle inventory. Mutations preserve working slots until field publication.</summary>
 public static class Ff7NativeBattleInventory
 {
-    public const int SlotCount = 320;
+    public const int SlotCount = Ff7NativeInventory.SlotCount;
     public const ushort EmptyItem = ushort.MaxValue;
 
     public static Ff7BattleInventorySlot[] Create(IReadOnlyList<Ff7InventorySlot> inventory, IReadOnlyList<KernelSection> kernel)
@@ -17,7 +17,8 @@ public static class Ff7NativeBattleInventory
         ArgumentNullException.ThrowIfNull(kernel);
         ValidateKernel(kernel);
         Ff7InventorySlot[] normalized = Ff7NativeInventory.Normalize(inventory);
-        Ff7BattleInventorySlot[] working = Enumerable.Range(0, SlotCount).Select(_ => new Ff7BattleInventorySlot(EmptyItem, 0, 0x0B)).ToArray();
+        Ff7BattleInventorySlot[] working = new Ff7BattleInventorySlot[SlotCount];
+        Array.Fill(working, new Ff7BattleInventorySlot(EmptyItem, 0, 0x0B));
         foreach (Ff7InventorySlot slot in normalized)
         {
             working[slot.NativeSlot!.Value] = new(checked((ushort)slot.ItemId), checked((byte)slot.Quantity), ReadFlags(slot.ItemId, kernel));
@@ -107,9 +108,23 @@ public static class Ff7NativeBattleInventory
     public static void Validate(IReadOnlyList<Ff7BattleInventorySlot> inventory)
     {
         ArgumentNullException.ThrowIfNull(inventory);
-        if (inventory.Count != SlotCount || inventory.Any(slot => slot is null || slot.ItemId != EmptyItem && slot.ItemId > 511 || slot.Quantity > 127 || slot.ItemId == EmptyItem && slot.Quantity != 0 || slot.ItemId == 511 && slot.Quantity == 127))
+        if (inventory.Count != SlotCount)
         {
             throw new InvalidDataException("FFVII working battle inventory requires 320 valid native slots.");
+        }
+        Span<bool> seen = stackalloc bool[Ff7NativeInventory.ItemIdCount];
+        seen.Clear();
+        for (int index = 0; index < inventory.Count; index++)
+        {
+            Ff7BattleInventorySlot slot = inventory[index];
+            if (slot is null || slot.ItemId == EmptyItem && slot.Quantity != 0)
+            {
+                throw new InvalidDataException("The FFVII working battle inventory contains an invalid slot.");
+            }
+            if (slot.ItemId != EmptyItem)
+            {
+                Ff7NativeInventory.ValidateItem(seen, slot.ItemId, slot.Quantity);
+            }
         }
     }
 

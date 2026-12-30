@@ -7,7 +7,7 @@ public sealed record PcFieldEntity(string Name, IReadOnlyList<ushort> ScriptOffs
 
 public sealed class PcFieldScripts
 {
-    private PcFieldScripts(byte[] data, byte modelCount, short scale, ushort textOffset, string creator, string name, PcFieldEntity[] entities, uint[] akaoOffsets, IReadOnlyList<ReadOnlyMemory<byte>> texts, bool japaneseText)
+    private PcFieldScripts(byte[] data, byte modelCount, short scale, ushort textOffset, string creator, string name, PcFieldEntity[] entities, uint[] akaoOffsets, IReadOnlyList<ReadOnlyMemory<byte>> texts, bool japaneseText, string field, IFf7TextLocalizer? localizer)
     {
         Data = data;
         ModelCount = modelCount;
@@ -19,6 +19,7 @@ public sealed class PcFieldScripts
         AkaoOffsets = Array.AsReadOnly(akaoOffsets);
         Texts = texts;
         JapaneseText = japaneseText;
+        dialogue = new(texts, japaneseText, localizer, field);
     }
     public ReadOnlyMemory<byte> Data { get; }
     public byte ModelCount { get; }
@@ -31,9 +32,9 @@ public sealed class PcFieldScripts
     public IReadOnlyList<ReadOnlyMemory<byte>> Texts { get; }
     public bool JapaneseText { get; }
 
-    private Func<int, string?>? translation;
-    public string? Translation(int index) => translation?.Invoke(index);
-    public IReadOnlyList<FieldTextToken> ReadText(int index) => Ff7DialogueText.Resolve(Texts[index].Span, JapaneseText, Translation(index));
+    private readonly Ff7DialogueTextTable dialogue;
+    public string? Translation(int index) => dialogue.Translation(index);
+    public IReadOnlyList<FieldTextToken> ReadText(int index) => dialogue.Read(index);
 
     public bool IsAudioPointer(int index)
     {
@@ -42,17 +43,12 @@ public sealed class PcFieldScripts
         return AkaoOffsets.Contains((uint)start) && Data.Span[start..].StartsWith("AKAO"u8);
     }
 
-    public static PcFieldScripts ReadLocalized(ReadOnlySpan<byte> source, bool japaneseText, string field, IFf7TextLocalizer? localizer)
+    public static PcFieldScripts Read(ReadOnlySpan<byte> source, bool japaneseText = false)
     {
-        PcFieldScripts scripts = Read(source, japaneseText);
-        if (localizer is not null)
-        {
-            scripts.translation = index => localizer.Find(Ff7TextKeys.Field(field, index));
-        }
-        return scripts;
+        return ReadLocalized(source, japaneseText, string.Empty, null);
     }
 
-    public static PcFieldScripts Read(ReadOnlySpan<byte> source, bool japaneseText = false)
+    public static PcFieldScripts ReadLocalized(ReadOnlySpan<byte> source, bool japaneseText, string field, IFf7TextLocalizer? localizer)
     {
         BinaryCursor cursor = new(source);
         if (cursor.U16() != 0x0502)
@@ -106,7 +102,7 @@ public sealed class PcFieldScripts
         if (textless)
         {
             // An empty text allocation can end with one zero padding byte, at section end, or at its first audio allocation.
-            return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, [], japaneseText);
+            return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, [], japaneseText, field, localizer);
         }
         cursor.Seek(textOffset);
         ushort textCount = cursor.U16();
@@ -126,7 +122,7 @@ public sealed class PcFieldScripts
             }
             textStarts[i] = start;
         }
-        return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, new TextDirectory(data, textStarts, japaneseText), japaneseText);
+        return new PcFieldScripts(data, models, scale, textOffset, creator, name, entities, akao, new TextDirectory(data, textStarts, japaneseText), japaneseText, field, localizer);
     }
 
     private sealed class TextDirectory : IReadOnlyList<ReadOnlyMemory<byte>>

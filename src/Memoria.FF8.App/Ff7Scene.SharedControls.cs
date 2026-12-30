@@ -75,7 +75,15 @@ internal sealed partial class Ff7Scene
 
     private void SampleSharedInput(KeyboardState keys, GamePadState pad)
     {
-        sharedInput.NativeButtonsOwnInput = false;
+        bool duelOwnsInput = InputLimitProcess?.DuelProcess is { WidgetClosed: false }
+            && unavailableBattleCommand is null && displayedEnemyScan is null && mixedCombat?.ActiveGuest?.ScanOwnsPresentation != true
+            && !userPaused && !debugMenu && error is null;
+        if (duelOwnsInput && !sharedInput.NativeButtonsOwnInput)
+        {
+            // Wait for release after opening Duel or dismissing a notice over the recipe list.
+            sharedInput.SuppressHeldUiInput();
+        }
+        sharedInput.NativeButtonsOwnInput = duelOwnsInput;
         var menu = ActivePlayerMenu;
         sharedInput.TextEntryEnabled = error is null && (namingMenus?.IsTypingName == true || menu?.IsTypingName == true || menu?.IsModSearchEditing == true);
         sharedInput.NamingNavigationEnabled = error is null && (namingMenus?.IsOpen == true || menu?.IsEditingName == true);

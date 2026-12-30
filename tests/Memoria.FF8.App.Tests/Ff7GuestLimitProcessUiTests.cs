@@ -7,13 +7,17 @@ using Memoria.FF8.GameUi;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7GuestLimitProcessUiTests
 {
-    [Fact]
-    public void Duel_panel_shows_native_recipes_and_forwards_raw_button_state()
+    [Theory]
+    [InlineData(ControlDevice.Keyboard)]
+    [InlineData(ControlDevice.Controller)]
+    public void DuelPanelUsesTheDisplayedBindingsAndOwnsInputUntilDismissed(ControlDevice device)
     {
         using CrossoverCompositeActionTests.Fixture fixture = new("Duel", 1, 4, nativeProcess: true);
         fixture.OpenNativeSelection();
@@ -21,14 +25,52 @@ public sealed class Ff7GuestLimitProcessUiTests
         CrossoverGuestHostActions provider = fixture.ProcessProvider;
         Ff7Scene scene = Scene(fixture);
         KeyboardInput input = Get<KeyboardInput>(scene, "sharedInput");
-        Set(input, "<HeldFieldButtons>k__BackingField", (ushort)0x20);
+        input.Profile = input.Profile.SwapDuelButtons(device, ControlAction.Confirm, ControlAction.Menu);
+        MethodInfo sampleInput = typeof(Ff7Scene).GetMethod("SampleSharedInput", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Set(scene, "acceptsInput", true);
+        Sample(false);
+        Sample(true, withShortcut: true);
         Assert.True(Read(scene));
+        Assert.Equal((ushort)0x40, input.HeldControlButtons);
         Assert.Equal((ushort)0x20, Get<ushort>(provider, "processButtons"));
+        Assert.Equal(input.NativeButtonBindingHint(0x40), input.DuelButtonBindingHint(0x20));
         BattleUiTests.TestCanvas canvas = Draw(scene);
         foreach (BattleNativeDuelChoice choice in provider.DuelProcessChoices.Where(choice => choice.Learned))
         {
             Assert.Contains(choice.Name, canvas.Texts);
-            Assert.Contains(string.Join(" ", choice.Buttons.Select(input.NativeButtonBindingHint)), canvas.Texts);
+            Assert.Contains(string.Join(" ", choice.Buttons.Select(input.DuelButtonBindingHint)), canvas.Texts);
+        }
+        InputFrame hostInput = Get<InputFrame>(scene, "semanticInput");
+        bool openedDebug = input.DebugRoomRequested;
+
+        Sample(false);
+        Assert.True(Read(scene));
+        Assert.Equal((ushort)0, Get<ushort>(provider, "processButtons"));
+        Set(scene, "unavailableBattleCommand", new Ff7BattleCommandOption(Ff7BattleCommand.Magic, 0, 0, true, false));
+        Sample(true);
+        Assert.True(Get<InputFrame>(scene, "semanticInput").Confirm);
+        Assert.True((bool)typeof(Ff7Scene).GetMethod("ReadUnavailableBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [false])!);
+        Assert.Null(Get<object?>(scene, "unavailableBattleCommand"));
+        Sample(true);
+        Assert.True(Read(scene));
+        Assert.Multiple(
+            () => Assert.Equal(default(InputFrame), hostInput),
+            () => Assert.False(openedDebug),
+            () => Assert.Equal((ushort)0, Get<ushort>(provider, "processButtons")));
+        Sample(false);
+        Sample(true);
+        Assert.True(Read(scene));
+        Assert.Equal((ushort)0x20, Get<ushort>(provider, "processButtons"));
+
+        void Sample(bool pressed, bool withShortcut = false)
+        {
+            KeyboardState keys = default;
+            if (pressed && device == ControlDevice.Keyboard)
+            {
+                keys = withShortcut ? new(Keys.X, Keys.F2) : new(Keys.X);
+            }
+            GamePadState pad = new(Vector2.Zero, Vector2.Zero, 0, 0, pressed && device == ControlDevice.Controller ? Buttons.A : Buttons.None);
+            sampleInput.Invoke(scene, [keys, pad]);
         }
     }
 

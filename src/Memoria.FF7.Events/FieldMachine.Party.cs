@@ -34,7 +34,31 @@ public sealed partial class FieldMachine
         WriteParty(bank);
     }
 
-    private int[] ReadParty() => Enumerable.Range(9, 3).Select(address => (int)Variables.ReadByte(FieldBank.Persistent1Byte, (byte)address)).ToArray();
+    private int FindPartyEntity(int character)
+    {
+        if (character != byte.MaxValue)
+        {
+            for (int id = 0; id < entities.Length; id++)
+            {
+                if (entities[id].PartyCharacter == character)
+                {
+                    return id;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private int[] ReadParty()
+    {
+        int[] party = new int[3];
+        for (int slot = 0; slot < party.Length; slot++)
+        {
+            party[slot] = Variables.ReadByte(FieldBank.Persistent1Byte, (byte)(9 + slot));
+        }
+        return party;
+    }
+
     private void WriteParty(int[] party)
     {
         for (int slot = 0; slot < 3; slot++)
