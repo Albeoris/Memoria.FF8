@@ -520,7 +520,7 @@ public sealed partial class Ff9Battle
 
     private FieldInput? PlanThrow(BattleUnit actor, BattleUnit enemy)
     {
-        if (!ActiveCommands(actor).Contains(15) || actor.Has(BattleCondition.LowHp) ||
+        if (!ActiveCommands(actor).Contains(15) || actor.Has(BattleCondition.LowHp) || actor.HealsWithWeapon && !IsUndead(enemy) ||
             enemy.MaxHp <= Units.Where(unit => unit.IsPlayer && unit.Active).Sum(unit => unit.MaxHp))
         {
             return null;
@@ -1038,14 +1038,17 @@ public sealed partial class Ff9Battle
                 // A regular strike faces the opponent before its damage is evaluated.
                 multiplier += multiplier / 2;
             }
-            PhysicalStrike strike = PrepareStrike(actor, enemy, multiplier, defense, weapon.Element, (weapon.Category & 3) == 1, actor.Guest?.WeaponElementPercent);
+            PhysicalStrike strike = PrepareStrike(actor, enemy, multiplier, defense, weapon.Program == 6 ? 0 : weapon.Element, (weapon.Category & 3) == 1, actor.Guest?.WeaponElementPercent);
             return Math.Clamp(strike.Amount(power, false), 0, Math.Min(enemy.Hp, NativeDamageLimit));
         }
-        int element = ability.Program is 9 or 63 or 85 ? ability.Element : weapon.Element;
+        if (ability.Program == 19)
+        {
+            multiplier = PhysicalStatusMultiplier(actor, enemy, multiplier);
+            PhysicalStrike strike = PrepareStrike(actor, enemy, multiplier, defense, weapon.Element, false, null, ability.Element);
+            return Math.Clamp(strike.Amount(power, false), 0, Math.Min(enemy.Hp, NativeDamageLimit));
+        }
         bool absorbed = false;
-        bool hits = ability.Program is 9 or 63 or 85
-            ? ApplyMagicElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed) == BattleImpactSymbol.None
-            : ApplyElement(actor, enemy, element, ref multiplier, ref defense, ref absorbed);
+        bool hits = MagicElementResponse(actor, enemy, ability.Element, ref multiplier, ref defense, ref absorbed) == BattleImpactSymbol.None;
         if (!hits || absorbed)
         {
             return 0;

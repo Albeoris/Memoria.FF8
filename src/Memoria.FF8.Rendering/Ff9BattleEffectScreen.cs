@@ -40,7 +40,7 @@ public sealed partial class Ff9BattleEffectRenderer
         }
         foreach (TargetState state in targets.Values)
         {
-            if (texture == state.DisplayCopy?.Page.Texture || texture == state.Snapshot?.Page.Texture || texture == state.Previous?.Texture || texture == state.Ground?.Texture)
+            if (texture == state.Snapshot?.Page.Texture || texture == state.Previous?.Texture || texture == state.Ground?.Texture)
             {
                 return true;
             }
@@ -69,8 +69,8 @@ public sealed partial class Ff9BattleEffectRenderer
 
     private IFramebufferTexture AcquireScreen(IFramebufferTextureRenderer renderer, int columns, int rows)
     {
-        // Keep both sides of the feedback loop and all concurrent display
-        // copies alive. A later capture flushes the preceding draws first.
+        // Keep both sides of the feedback loop and all frozen images alive.
+        // A later capture flushes the preceding draws first.
         foreach (IFramebufferTexture texture in captures)
         {
             if (texture.Width == columns && texture.Height == rows && !InUse(texture))
@@ -148,11 +148,8 @@ public sealed partial class Ff9BattleEffectRenderer
         }
     }
 
-    // E7 copies reference the current scene at display resolution, unlike
-    // motion feedback, which intentionally uses the preceding blurred view.
-    private void PrepareCopies(ITriangleRenderer renderer, Ff9Battle battle, BattlePerformance performance, int width, int height)
+    private void PrepareSnapshots(ITriangleRenderer renderer, Ff9Battle battle, BattlePerformance performance, int width, int height)
     {
-        ScreenSample? currentScene = null;
         foreach (BattlePerformance.Playback effect in performance.Effects)
         {
             int index = battle.Frame - 1 - effect.Start;
@@ -161,7 +158,7 @@ public sealed partial class Ff9BattleEffectRenderer
                 continue;
             }
             Ff9BattleEffectFrame frame = effect.Frames[index];
-            if (frame.Screen == null && frame.Snapshot == null)
+            if (frame.Snapshot is not int previous || previous >= index)
             {
                 continue;
             }
@@ -171,28 +168,18 @@ public sealed partial class Ff9BattleEffectRenderer
                 targets.Add(effect, state);
             }
             // Older saves lack the captured scene. Freeze the first restored presentation once.
-            if (frame.Snapshot is int previous && previous < index && state.Snapshot?.Matches(battle, effect.Start + previous, width, height) != true)
+            if (state.Snapshot?.Matches(battle, effect.Start + previous, width, height) != true)
             {
                 state.Snapshot = CaptureScreen(renderer, battle, effect.Start + previous, width, height);
-            }
-            if (frame.Screen is not { } copy)
-            {
-                continue;
-            }
-            int requested = effect.Start + copy.Frame;
-            if (state.DisplayCopy?.Matches(battle, requested, width, height) != true)
-            {
-                currentScene ??= CaptureScreen(renderer, battle, requested, width, height, nativeSize: true);
-                state.DisplayCopy = currentScene with { Frame = requested };
             }
         }
     }
 
-    private ScreenSample CaptureScreen(ITriangleRenderer renderer, Ff9Battle battle, int frame, int width, int height, bool nativeSize = false)
+    private ScreenSample CaptureScreen(ITriangleRenderer renderer, Ff9Battle battle, int frame, int width, int height)
     {
         PixelBounds viewport = ViewportLayout.Fit(320, 220, width, height);
-        int columns = nativeSize ? 320 : Math.Max(1, viewport.Width / 4);
-        int rows = nativeSize ? 220 : Math.Max(1, viewport.Height / 4);
+        int columns = Math.Max(1, viewport.Width / 4);
+        int rows = Math.Max(1, viewport.Height / 4);
         if (renderer is IFramebufferTextureRenderer gpu)
         {
             IFramebufferTexture texture = AcquireScreen(gpu, columns, rows);

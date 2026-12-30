@@ -8,11 +8,11 @@ using Memoria.FF9.Resources;
 
 namespace Memoria.FF9.Runtime;
 
-internal sealed record Ff9BattleScreenCapture(int Frame, int SourceX, int SourceY, int Width, int Height, int X, int Y);
+internal readonly record struct Ff9BattleImageSource(int UntilOffset, Ff9BattleEffectMemory Memory);
 
 internal sealed record Ff9BattleGroundCapture(int Frame, int X, int Y, int Width, int Height, int CameraX, int CameraY, int CameraZ);
 
-internal sealed record Ff9BattleEffectFrame(byte[] Packets, int[] Depths, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, ControllerVibration Vibration, Ff9BattleGroundCapture? Ground, bool WritesArea, bool SamplesScreen, Ff9BattleScreenCapture? Screen, int NativeFrame, int? Snapshot);
+internal sealed record Ff9BattleEffectFrame(byte[] Packets, int[] Depths, Ff9BattleEffectMemory Memory, float[] Camera, (int Slot, Ff9BattleEffectPose Pose)[] Poses, bool StatusTextureInUse, int BackgroundIntensity, BattleSoundCue[] Sounds, ControllerVibration Vibration, Ff9BattleGroundCapture? Ground, bool WritesArea, bool SamplesScreen, int InitialPage, int NativeFrame, int? Snapshot, IReadOnlyList<Ff9BattleImageSource>? ImageSources);
 
 /// <summary>Adapter for the installed PC effect ABI. The module owns a single global effect machine.</summary>
 internal sealed partial class Ff9BattleEffectNative
@@ -32,7 +32,7 @@ internal sealed partial class Ff9BattleEffectNative
     private int cameraNumber;
     private int light = 128;
     private Ff9BattleGroundCapture? ground;
-    private Ff9BattleScreenCapture? screen;
+    private int currentPage;
     private int? snapshot;
 
     public List<(int Frame, int TargetMask)> Impacts { get; } = [];
@@ -47,11 +47,13 @@ internal sealed partial class Ff9BattleEffectNative
     public int TargetSlot { get; }
     public bool Overlay { get; private set; }
     public bool AutoPotion { get; init; }
+    public bool FixedCamera { get; init; }
 
     private Ff9BattleEffectNative(Ff9Resources resources, Ff9Battle battle, Ff9BattleEffectRig? rig = null)
     {
         this.resources = resources;
         this.battle = battle;
+        FixedCamera = battle.Configuration.Settings.FixedCamera;
         int players = battle.Units.Count(unit => unit.IsPlayer);
         BattlePattern formation = battle.Resources.Scene.Patterns[battle.PatternIndex];
         rig ??= new Ff9BattleEffectRig(resources);
@@ -111,7 +113,7 @@ internal sealed partial class Ff9BattleEffectNative
 
     // Independent battle actions can overlap. Collect one complete stream at a time,
     // leaving no DLL handles or native pointers in the frame history.
-    public IReadOnlyList<Ff9BattleEffectFrame> Capture(Ff9BattleEffectSequence? sequence, int index)
+    public IReadOnlyList<Ff9BattleEffectFrame> Capture(Ff9BattleEffectSequence? sequence, int index, Func<bool>? selectOpeningCamera = null)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -135,6 +137,10 @@ internal sealed partial class Ff9BattleEffectNative
             _ = BattleEffectArchive.Read(data);
         }
         Overlay = data != null;
+        if (Overlay && sequence is { HasOptionalOpeningCamera: true, OpeningCamera: null })
+        {
+            sequence.OpeningCamera = selectOpeningCamera?.Invoke();
+        }
         return RunModule<IReadOnlyList<Ff9BattleEffectFrame>>(module =>
         {
             if (data == null && !memory.IsResident(cue.Id))
@@ -147,8 +153,20 @@ internal sealed partial class Ff9BattleEffectNative
             LateUpdate finish = Bind<LateUpdate>(module, "SFX_LateUpdate");
             BeginRender begin = Bind<BeginRender>(module, "SFX_BeginRender");
             NextPacket next = Bind<NextPacket>(module, "SFX_GetPrim");
-            Bind<Configure>(module, "SFX_InitBattle")(MakeScene(battle));
-            cameraNumber = sequence?.CameraAt(sequence.Timing(index).Request) ?? 0;
+            StartBattleCamera(module);
+            if (sequence != null)
+            {
+                int request = sequence.Timing(index).Request;
+                if (Overlay)
+                {
+                    for (int tick = 0; tick < request; tick++)
+                    {
+                        ApplySequenceCamera(module, send, sequence, tick);
+                        ReadCamera(camera);
+                    }
+                }
+                cameraNumber = sequence.CameraAt(request, out _);
+            }
             Bind<Play>(module, "SFX_Play")(cue.Id, data, data?.Length ?? 0, MakeRequest(action ?? throw new InvalidOperationException()));
 
             int counter = 0;
@@ -160,12 +178,7 @@ internal sealed partial class Ff9BattleEffectNative
                 if (sequence != null)
                 {
                     int tick = sequence.Timing(index).Request + frames.Count;
-                    actors[1 << sequence.Slot].SequencePose = tick < sequence.Count ? sequence[tick] : null;
-                    cameraNumber = sequence.CameraAt(tick);
-                    if (sequence.AnimationEnds.Contains(tick))
-                    {
-                        send(7);
-                    }
+                    ApplySequenceCamera(module, send, sequence, tick);
                 }
                 int running = advance(ref counter);
                 CheckCallback();
@@ -196,11 +209,13 @@ internal sealed partial class Ff9BattleEffectNative
                 CheckCallback();
                 bool writesArea = false;
                 bool samplesScreen = false;
+                int initialPage = currentPage;
+                List<Ff9BattleImageSource>? images = null;
                 depths.Clear();
-                byte[] packets = begin() != 0 ? ReadDraws(next, ref buffer, depths, style, out writesArea, out samplesScreen) : [];
+                byte[] packets = begin() != 0 ? ReadDraws(next, ref buffer, depths, style, out writesArea, out samplesScreen, out images) : [];
                 var poses = actors.Values.Where(actor => actor.Modified).Select(actor => (actor.Unit.Slot, actor.Pose())).ToArray();
                 ControllerVibration vibration = vibrationClip != null ? vibrationPlayback!.Advance(vibrationClip) : default;
-                frames.Add(new Ff9BattleEffectFrame(packets, depths.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), vibration, ground, writesArea, samplesScreen, screen, counter, snapshot));
+                frames.Add(new Ff9BattleEffectFrame(packets, depths.ToArray(), memory, matrix, poses, send(12) != 0, light, TakeSounds(), vibration, ground, writesArea, samplesScreen, initialPage, counter, snapshot, images));
                 foreach (Actor actor in actors.Values)
                 {
                     actor.Advance();
@@ -247,13 +262,14 @@ internal sealed partial class Ff9BattleEffectNative
         }
     }
 
-    private byte[] ReadDraws(NextPacket next, ref byte[] buffer, List<int> depths, BattleEffectStyle style, out bool writesArea, out bool samplesScreen)
+    private byte[] ReadDraws(NextPacket next, ref byte[] buffer, List<int> depths, BattleEffectStyle style, out bool writesArea, out bool samplesScreen, out List<Ff9BattleImageSource>? images)
     {
         const int limit = 4 * 1024 * 1024;
         writesArea = false;
         samplesScreen = false;
         int depth = 0;
-        int currentPage = 0;
+        images = null;
+        bool readsMemory = false;
         int bytes = 0;
         int retained = 0;
         Ff9BattleEffectBuffer source = default;
@@ -283,8 +299,20 @@ internal sealed partial class Ff9BattleEffectNative
             }
             if (packet.Code == 0xE7)
             {
-                CopyRectangle(packet.ImageMove);
-                continue;
+                // Both commands split the player's mesh lists. A display move
+                // records offsets only. A VRAM move runs after the earlier
+                // draws and must leave their texture words available.
+                var (sourceX, sourceY, width, height, x, y) = packet.ImageMove;
+                if (sourceX >= 320 || sourceY >= 240)
+                {
+                    if (readsMemory)
+                    {
+                        (images ??= []).Add(new Ff9BattleImageSource(retained, memory));
+                        shared = true;
+                        readsMemory = false;
+                    }
+                    WritableMemory().Move(sourceX, sourceY, width, height, x, y);
+                }
             }
             if (!battle.RetainEffectGraphics)
             {
@@ -304,26 +332,15 @@ internal sealed partial class Ff9BattleEffectNative
             {
                 writesArea = true;
             }
-            else if (!samplesScreen && packet.Code < 0xE0 && packet.Textured && style.Transfer != EffectImageTransfer.Capture)
+            else if (packet.Code < 0xE0 && packet.Textured)
             {
                 int page = packet.Page(currentPage);
-                samplesScreen = BattleDrawPacket.IsDisplay(page) || style.Screen is { } binding && binding.Key == EffectPageKey.FromPacket(page, packet.Palette);
+                bool display = BattleDrawPacket.IsDisplay(page) || style.Screen is { } binding && binding.Key == EffectPageKey.FromPacket(page, packet.Palette);
+                samplesScreen |= display && style.Transfer != EffectImageTransfer.Capture;
+                readsMemory |= !display;
             }
         }
         return buffer.AsSpan(0, retained).ToArray();
-    }
-
-    private void CopyRectangle(BattleImageMove command)
-    {
-        var (sourceX, sourceY, width, height, x, y) = command;
-        // E7 reads from the display when its origin is inside the screen
-        // area. The signed Y coordinate can place part of the crop above it.
-        if (sourceX < 320 && sourceY < 240)
-        {
-            screen = new Ff9BattleScreenCapture(frames.Count, sourceX, sourceY, width, height, x, y);
-            return;
-        }
-        WritableMemory().Move(sourceX, sourceY, width, height, x, y);
     }
 
     private Ff9BattleEffectMemory WritableMemory()
@@ -336,7 +353,7 @@ internal sealed partial class Ff9BattleEffectNative
         return memory;
     }
 
-    private int Handle(int code, int a, int b, int c, int d, nint address)
+    internal int Handle(int code, int a, int b, int c, int d, nint address)
     {
         try
         {
@@ -420,7 +437,7 @@ internal sealed partial class Ff9BattleEffectNative
                     cameraTransition = true;
                     return 0;
                 case 111:
-                    return battle.Configuration.Settings.FixedCamera ? 1 : 0;
+                    return FixedCamera ? 1 : 0;
                 case 112:
                     // The battle clock owns script state. Rendering must never mutate the event VM.
                     SignalFrames.Add(frames.Count);
@@ -429,14 +446,14 @@ internal sealed partial class Ff9BattleEffectNative
                     TitleFrames.Add(frames.Count);
                     return 0;
                 case 114:
-                    commandFlag = a;
+                    commandFlag = a == 0 ? 0 : 1;
                     return 0;
                 case 115:
                     return commandFlag;
                 case 117:
                     return light;
                 case 118:
-                    light = a;
+                    light = unchecked((byte)a);
                     return 0;
                 case 119:
                     SetVibration(a, address);
@@ -448,7 +465,16 @@ internal sealed partial class Ff9BattleEffectNative
                     ground = new Ff9BattleGroundCapture(frames.Count, capture[0], capture[1], capture[2], capture[3], capture[4], capture[5], capture[6]);
                     return 0;
                 case 121:
-                    return battle.ActiveMask & 15;
+                    // The bonus roster is indexed by party position, not the compact combat slot.
+                    int members = 0;
+                    foreach (Actor participant in actors.Values)
+                    {
+                        if (participant.Unit is { IsPlayer: true, Expelled: false } player)
+                        {
+                            members |= 1 << player.Position;
+                        }
+                    }
+                    return members;
                 case 122:
                     return (int)battle.StartType;
                 case 123:

@@ -76,14 +76,15 @@ public sealed partial class Ff9BattleEffectRenderer
         }
     }
 
-    private void FlushPrimitives(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style, bool writing)
+    private void FlushPrimitives(ITriangleRenderer renderer, Ff9BattleEffectFrame frame, int image, float scale, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style, bool writing)
     {
+        Ff9BattleEffectMemory memory = frame.ImageSources is { } sources && image < sources.Count ? sources[image].Memory : frame.Memory;
         foreach (List<DrawBatch> layer in layers)
         {
             foreach (DrawBatch batch in layer)
             {
                 BattleDrawPacket first = new(frame.Packets.AsSpan(batch.Items[0].Offset));
-                BatchMaterial material = ResolveMaterial(frame, first, batch.Page, screen, generated, state, pages, style, writing);
+                BatchMaterial material = ResolveMaterial(memory, first, batch.Page, screen, generated, state, pages, style, writing);
                 foreach (Primitive item in batch.Items)
                 {
                     BattleDrawPacket packet = new(frame.Packets.AsSpan(item.Offset));
@@ -142,7 +143,8 @@ public sealed partial class Ff9BattleEffectRenderer
             style = style with { SubtractOrder = style.SubtractOrderAt(frame.NativeFrame) };
         }
         ScreenSample? sample = style.Transfer == EffectImageTransfer.Capture ? state?.Snapshot : writing ? pending : source;
-        int page = 0;
+        int page = frame.InitialPage;
+        int image = 0;
         int primitive = 0;
         bool inArea = false;
         int write = 0;
@@ -166,9 +168,18 @@ public sealed partial class Ff9BattleEffectRenderer
                 offset = packet.Position;
                 continue;
             }
+            if (command == 0xE7)
+            {
+                FlushPrimitives(renderer, frame, image, scale, sample, generated, state, pages, style, writing);
+                if (frame.ImageSources is { } sources && image < sources.Count && sources[image].UntilOffset == frame.Packets.Length - packets.Length - length)
+                {
+                    image++;
+                }
+                continue;
+            }
             if (command == 0xE4)
             {
-                FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style, writing);
+                FlushPrimitives(renderer, frame, image, scale, sample, generated, state, pages, style, writing);
                 bool opening = packet.OpensArea;
                 if (opening)
                 {
@@ -208,12 +219,12 @@ public sealed partial class Ff9BattleEffectRenderer
         {
             throw new InvalidDataException("Unclosed battle effect drawing area.");
         }
-        FlushPrimitives(renderer, frame, scale, sample, generated, state, pages, style, writing);
+        FlushPrimitives(renderer, frame, image, scale, sample, generated, state, pages, style, writing);
     }
 
     private readonly record struct BatchMaterial(TriangleMaterial Surface, Vector2 Size, Vector2 Offset, float Strength, float ShadedStrength);
 
-    private BatchMaterial ResolveMaterial(Ff9BattleEffectFrame frame, BattleDrawPacket packet, int texturePage, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style, bool writing)
+    private BatchMaterial ResolveMaterial(Ff9BattleEffectMemory memory, BattleDrawPacket packet, int texturePage, ScreenSample? screen, CapturedPage? generated, TargetState? state, IReadOnlyDictionary<EffectPageKey, EffectTexture>? pages, BattleEffectStyle style, bool writing)
     {
         bool copy = packet.ScreenCopy;
         bool textured = packet.Textured;
@@ -238,21 +249,15 @@ public sealed partial class Ff9BattleEffectRenderer
         else if (feedback)
         {
             capture = screen?.Page ?? throw new NotSupportedException("The selected effect has no captured scene to sample.");
-            uvSize = new Vector2(320, 240);
-            uvOffset.X = copy && (texturePage & 31) != 0 ? 128 : 0;
-            uvOffset.Y = copy ? -1 : -0.5f;
+            // The copied image is top-down. Ordinary polygons already use
+            // that orientation, while full-screen quads supply bottom-up V.
+            uvSize = new Vector2(320, copy ? -240 : 240);
+            uvOffset.Y = copy ? -240 : -0.5f;
         }
         else if (textured && (texturePage & 0x180) == 0x100)
         {
             int pageX = (texturePage & 15) * 64;
-            int pageY = (texturePage & 16) * 16;
-            if (frame.Screen is { } display && (uint)(pageX - display.X) < display.Width && (uint)(pageY - display.Y) < display.Height)
-            {
-                capture = state?.DisplayCopy?.Page ?? throw new NotSupportedException("The selected effect has no display copy to sample.");
-                uvOffset = new Vector2(display.SourceX + pageX - display.X, display.SourceY + pageY - display.Y);
-                uvSize = new Vector2(320, 220);
-            }
-            else if (state?.Request is { } ground && (texturePage & 31) == ((ground.X >> 6) | (ground.Y >> 8 << 4)))
+            if (state?.Request is { } ground && (texturePage & 31) == ((ground.X >> 6) | (ground.Y >> 8 << 4)))
             {
                 capture = state.Ground;
             }
@@ -271,7 +276,7 @@ public sealed partial class Ff9BattleEffectRenderer
         }
         int pass = !semi ? 0 : abr == 2 ? 2 : 1;
         TriangleMaterial statePass = passes[pass, textured ? 1 : 0];
-        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? Texture(frame.Memory, texturePage, palette) : null);
+        PixelImage? image = capture != null ? capture.Image : target ?? (textured ? Texture(memory, texturePage, palette) : null);
         TriangleSampler sampler = packet.PointSample ? TriangleSampler.PointClamp : TriangleSampler.LinearClamp;
         float cutoff = !semi && textured ? style.Threshold : 0;
         // Generated RGB565 pages have no depth attachment. Their opaque pass
@@ -303,7 +308,18 @@ public sealed partial class Ff9BattleEffectRenderer
             {
                 Vector4 color = new(packet.Color(vertex) * strength, 1);
                 Vector2 position = packet.PolygonPosition(vertex);
-                Vector2 uv = textured ? packet.PolygonTexel(vertex) + new Vector2(0.5f) : default;
+                Vector2 uv = textured ? packet.PolygonTexel(vertex) : default;
+                if (packet.ScreenCopy)
+                {
+                    // This transform belongs to the primitive, before the
+                    // texture binding applies its own scale and translation.
+                    uv.X += (packet.Page(0) & 31) == 0 ? 0 : 128;
+                    uv.Y = 240 - uv.Y;
+                }
+                if (textured)
+                {
+                    uv += new Vector2(0.5f);
+                }
                 vertices[vertex] = new TriangleVertex(start + position * scale, depth, 1, (uv + material.Offset) / material.Size, color);
             }
         }

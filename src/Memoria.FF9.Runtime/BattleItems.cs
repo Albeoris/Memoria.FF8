@@ -193,7 +193,8 @@ public sealed partial class Ff9Battle
         {
             target.FaceOpponent();
         }
-        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp, showZeroHp: displayHp == 0, hitMotion: hitMotion);
+        bool direct = item.Program is 71 or 72 || item.Program == 62 && previousHp != target.Hp;
+        target.ShowImpact(Frame, miss ? null : hp, false, 0, displayMp, directHp: direct, showZeroHp: displayHp == 0, hitMotion: hitMotion);
         NotifyEnemy(Unit(command.Slot), target, command);
 
         Record(command, item.Program, hp, miss);

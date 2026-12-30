@@ -20,7 +20,9 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
     public Ff9BattleEffectMemory()
     {
         tiles = new short[TileCount][];
-        Array.Fill(tiles, new short[TileWidth * TileHeight]);
+        short[] initial = new short[TileWidth * TileHeight];
+        Array.Fill(initial, (short)0x00FF);
+        Array.Fill(tiles, initial);
     }
 
     private Ff9BattleEffectMemory(short[][] pixels)
@@ -107,10 +109,16 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
         Validate(sourceX, sourceY, width, height);
         Validate(x, y, width, height);
         Span<short> line = stackalloc short[width];
-        for (int i = 0; i < height; i++)
+        // The player copies in ascending address order. Overlapping moves
+        // can read words written earlier on this line or a preceding one.
+        int repeat = y == sourceY && x > sourceX ? x - sourceX : width;
+        for (int row = 0; row < height; row++)
         {
-            int row = y > sourceY ? height - 1 - i : i;
             CopyRow(sourceX, sourceY + row, MemoryMarshal.Cast<short, ushort>(line));
+            for (int i = repeat; i < width; i++)
+            {
+                line[i] = line[i - repeat];
+            }
             int column = 0;
             while (column < width)
             {
@@ -142,16 +150,26 @@ internal sealed class Ff9BattleEffectMemory : IPsxTextureSource
             return true;
         }
 
-        // Pages use whole tiles and wrap horizontally within each source row.
-        for (int y = layout.Y; y < layout.Y + PsxTexturePage.Size; y += TileHeight)
+        // A column beyond the right edge starts one row later. Include its
+        // last row and ignore the part of its first tile above the page.
+        for (int x = layout.X; x < layout.X + layout.RowWords; x += TileWidth)
         {
-            for (int x = layout.X; x < layout.X + layout.RowWords; x += TileWidth)
+            int y = layout.Y + x / Width;
+            int end = y + PsxTexturePage.Size;
+            while (y < end)
             {
-                int tile = Index(x % Width, y);
+                int tile = Index(x % Width, y % Height);
+                int rows = Math.Min(TileHeight - y % TileHeight, end - y);
                 if (!ReferenceEquals(tiles[tile], other.tiles[tile]))
                 {
-                    return false;
+                    int offset = y % TileHeight * TileWidth;
+                    int count = rows * TileWidth;
+                    if (rows == TileHeight || !tiles[tile].AsSpan(offset, count).SequenceEqual(other.tiles[tile].AsSpan(offset, count)))
+                    {
+                        return false;
+                    }
                 }
+                y += rows;
             }
         }
 

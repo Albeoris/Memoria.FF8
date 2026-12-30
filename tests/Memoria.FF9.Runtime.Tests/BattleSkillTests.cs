@@ -139,13 +139,25 @@ internal static class BattleSkillTests
         progress.Ticks = battle.Frame;
         Ff9Battle copy = BattleSnapshotTests.Resume(resources, battle, progress, globals, out GameProgress other, out _);
         Require(copy.Performance!.Effects.Single().EffectId == effect, "the restored cast keeps its originally chosen visual");
+        GameplayRandom rolls = new() { State = progress.Random.State };
+        // Each successful hit rolls the multiplier and then the secondary status, even at zero chance.
+        int first = miss ? 0 : Hit();
+        int second = miss ? 0 : Hit();
         battle.Tick();
         copy.Tick();
 
         BattleAction action = battle.Actions.Single();
-        Require(action.Miss == miss && action.Damage == (miss ? 0 : 9944) && battle.Units[0].Mp == 358, "one hit decision and one MP cost for both monsters");
+        Require(action.Miss == miss && action.Damage == (miss ? 0 : 5456) && battle.Units[0].Mp == 358, "one hit decision and one MP cost for both monsters");
+        Require(battle.Figures.Select(figure => figure.Amount).SequenceEqual([first, second]) && progress.Random.State == rolls.State, "each Meteor hit consumes its own multiplier and status rolls");
         Require(battle.Figures.Count == 2 && battle.Figures.All(figure => figure.Kind == (miss ? BattleFigureKind.Miss : BattleFigureKind.Hp)), "the two recipients agree with the selected animation");
         Require(copy.Actions.Single() == action && copy.Figures.SequenceEqual(battle.Figures) && progress.Random.State == other.Random.State, "loading does not reroll Meteor");
+
+        int Hit()
+        {
+            int multiplier = Math.Max(1, rolls.Word() % (caster.Level + caster.Magic));
+            rolls.Word();
+            return Math.Min(9999, multiplier * resources.Party.Abilities[46].Power);
+        }
 
         void Press(int button)
         {

@@ -23,7 +23,7 @@ public readonly ref struct BattleDrawPacket
     public int PolygonSize => (Code & 8) != 0 || ScreenCopy ? 4 : 3;
     public int Palette => Textured ? Word(14) : 0;
     public bool OpensArea => Word(10) != 0;
-    public Vector2 Position => Point(8);
+    public Vector2 Position => Code == 0xE5 ? new Vector2(Word(8), Word(10)) : Point(8);
     public Vector2 LineEnd => Point(Shaded ? 16 : 12);
     public Vector2 SpriteOrigin => Textured ? Texel(12) : default;
     public Vector2 SpriteSize => (Code & 24) switch

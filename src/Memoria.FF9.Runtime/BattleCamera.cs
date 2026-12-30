@@ -9,15 +9,16 @@ public sealed partial class Ff9Battle
 
     internal bool SelectEnemyCamera(BattleCommandTiming timing, bool required)
     {
-        if (required)
-        {
-            return true;
-        }
+        return required || SelectOptionalCamera(timing.Slot, timing.TargetMask);
+    }
+
+    private bool SelectOptionalCamera(int slot, int targets)
+    {
         if (Configuration.Settings.FixedCamera)
         {
             return false;
         }
-        int mask = timing.TargetMask | (1 << timing.Slot);
+        int mask = targets | (1 << slot);
         if (Units.Any(unit => (unit.Mask & mask) != 0 && unit.Has(BattleCondition.Mini | BattleCondition.Vanish)))
         {
             return false;

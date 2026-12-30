@@ -154,6 +154,103 @@ public sealed class Ff9BattleEffectRenderingTests
         Assert.True(styles[251].AcceptsPacket(0x3C));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InstalledEffectMeshesPreserveTransferOrderAndPerVertexModulation(bool feedback)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(OperatingSystem.IsWindows() && Directory.Exists(path) && Environment.GetEnvironmentVariable("MEMORIA_FF9_TEST_THEATRE_EFFECTS") == "1", "Select the installed FFIX theatre effect checks.");
+        using Ff9Resources resources = new(path);
+        using Ff9BattleEffectRenderer effects = new(resources);
+        GameProgress progress = new();
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Slots = [0, 5, 6, 7];
+        Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], 1);
+        for (int tick = 0; tick < 600 && battle.Performance == null; tick++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        BattlePerformance performance = Assert.IsType<BattlePerformance>(battle.Performance);
+        performance.Effects.Clear();
+        Ff9BattleEffectMemory before = new();
+        nint buffer = Marshal.AllocHGlobal(sizeof(short));
+        try
+        {
+            Marshal.WriteInt16(buffer, 31);
+            before.Transfer(384, 0, 1, 1, buffer, store: false);
+            Marshal.WriteInt16(buffer, 31 << 5);
+            before.Transfer(448, 0, 1, 1, buffer, store: false);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+        Ff9BattleEffectMemory after = before.Copy();
+        after.Move(448, 0, 1, 1, 384, 0);
+
+        // A sprite inherits page 0x106. The display move prevents a later
+        // opaque tile from jumping in front of it. Only the second move
+        // replaces the first texel, from red to green.
+        byte[] first =
+        [
+            0, 0, 0, 4, 64, 128, 160, 0x64, 3, 0, 4, 0, 0, 0, 0, 0, 4, 0, 2, 0,
+            0, 0, 0, 4, 0, 0, 0, 0xE7, 232, 255, 32, 0, 0, 1, 0, 1, 0, 0, 128, 1,
+            0, 0, 0, 2, 128, 128, 128, 0x68, 3, 0, 4, 0
+        ];
+        byte[] packets =
+        [
+            .. first,
+            0, 0, 0, 4, 0, 0, 0, 0xE7, 0, 0, 192, 1, 1, 0, 1, 0, 0, 0, 128, 1,
+            0, 0, 0, 2, 0, 0, 0, 0xE5, 4, 0, 7, 0,
+            0, 0, 0, 12, 16, 32, 48, 0x48, 255, 255, 4, 0, 1, 2, 0, 0,
+            32, 64, 96, 0, 3, 0, 4, 0, 4, 2, (byte)(feedback ? 2 : 6), 1,
+            48, 96, 144, 0, 255, 255, 6, 0, 1, 4, 0, 0,
+            64, 128, 192, 0, 3, 0, 6, 0, 4, 4, 0, 0
+        ];
+        float[] camera = [4096, 0, 0, 0, 4096, 0, 0, 0, 4096, 0, 0, 2800, 280];
+        Ff9BattleEffectFrame frame = new(packets, [8, 12, 16], after, camera, [], false, 128, [], default, null, false, feedback, 0x106, 1, null, [new Ff9BattleImageSource(first.Length, before)]);
+        performance.Effects.Add(new BattlePerformance.Playback(362, battle.Frame - 1, true, 0, default, [frame]));
+        List<(TriangleVertex A, TriangleVertex B, TriangleVertex C, TriangleMaterial Pass)> draws = [];
+        Sink sink = new() { Draws = draws };
+        effects.Draw(sink, battle, 320, 220, Center);
+        Assert.Equal(feedback ? 1 : 0, sink.Captures);
+        Assert.Equal(6, draws.Count);
+        Assert.Equal(248, draws[0].Pass.Texture!.Pixels[0].R);
+        Assert.Equal(new Vector2(0.5f, 0.5f) / 256, draws[0].A.Uv);
+        Assert.Equal(new Vector2(3.5f, 1.5f) / 256, draws[1].C.Uv);
+        Assert.Null(draws[2].Pass.Texture);
+        Assert.Equal(new Vector2(3, 11), draws[4].A.Position);
+        Assert.Equal(new Vector2(7, 13), draws[5].C.Position);
+        if (feedback)
+        {
+            Assert.Equal(new Vector2(129.5f / 320, 1.5f / 240), draws[4].A.Uv);
+            Assert.Equal(new Vector2(132.5f / 320, 3.5f / 240), draws[5].C.Uv);
+        }
+        else
+        {
+            Assert.Equal(248, draws[4].Pass.Texture!.Pixels[0].G);
+            Assert.Equal(new Vector2(129.5f, 238.5f) / 256, draws[4].A.Uv);
+            Assert.Equal(new Vector2(132.5f, 236.5f) / 256, draws[5].C.Uv);
+        }
+        float intensity = resources.BattleEffectStyles[362].Intensity;
+        Assert.Equal(64 * intensity / 255, draws[0].A.Color.X, 6);
+        Assert.Equal(16 * intensity * 128 / (255 * 255), draws[4].A.Color.X, 6);
+        Assert.Equal(192 * intensity * 128 / (255 * 255), draws[5].C.Color.Z, 6);
+        Assert.Equal(280f / (280 + 20 + 16), draws[4].A.Depth, 6);
+    }
+
+    [Fact]
+    public void EffectDrawingOffsetUsesUnsignedWordsButGeometryUsesSignedWords()
+    {
+        byte[] source = [0, 0, 0, 2, 0, 0, 0, 0xE5, 0xF0, 0xFF, 0x00, 0x80];
+        BattleDrawPacket offset = new(source);
+        Assert.Equal(new Vector2(65520, 32768), offset.Position);
+        source[7] = 0x68;
+        BattleDrawPacket pixel = new(source);
+        Assert.Equal(new Vector2(-16, -32768), pixel.Position);
+    }
+
     [Fact]
     public void DirectBytePairsPreserveBothChannelsAcrossPageAndTileBoundaries()
     {
@@ -166,13 +263,22 @@ public sealed class Ff9BattleEffectRenderingTests
         try
         {
             Marshal.WriteInt16(buffer, unchecked((short)0x89AB));
-            changed.Transfer(0, 0, 1, 1, buffer, store: false);
+            changed.Transfer(0, 1, 1, 1, buffer, store: false);
             Assert.False(changed.SharesTexture(original, page));
             byte[] pixels = new byte[256 * 256 * 4];
             PsxTexturePage.DecodeRgba32(changed, page.Page, page.Palette, pixels);
-            Assert.Equal(new byte[] { 0, 0, 0, 255, 0xAB, 0x89, 0, 255 }, pixels[(63 * 4)..(65 * 4)]);
+            Assert.Equal(new byte[] { 255, 0, 0, 255, 0xAB, 0x89, 0, 255 }, pixels[(63 * 4)..(65 * 4)]);
             PsxTexturePage.DecodeRgba32(original, page.Page, 0, pixels);
-            Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixels[(64 * 4)..(65 * 4)]);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, pixels[(64 * 4)..(65 * 4)]);
+
+            Ff9BattleEffectMemory next = changed.Copy();
+            next.Transfer(0, 0, 1, 1, buffer, store: false);
+            Assert.True(changed.SharesTexture(next, page));
+            next.Transfer(0, 256, 1, 1, buffer, store: false);
+            Assert.False(changed.SharesTexture(next, page));
+            PsxTexturePage.DecodeRgba32(next, page.Page, page.Palette, pixels);
+            int last = (255 * 256 + 64) * 4;
+            Assert.Equal(new byte[] { 0xAB, 0x89, 0, 255 }, pixels[last..(last + 4)]);
         }
         finally
         {
@@ -212,6 +318,7 @@ public sealed class Ff9BattleEffectRenderingTests
             Assert.True(original.SharesTexture(next, direct));
             next.Transfer(10, 0, 1, 1, buffer, store: false);
             Assert.False(original.SharesTexture(next, indexed));
+            Assert.True(original.SharesTexture(next, direct));
             next.Transfer(10, 200, 1, 1, buffer, store: false);
             Assert.False(original.SharesTexture(next, direct));
             Ff9BattleEffectMemory changed = next.Copy();
@@ -226,7 +333,7 @@ public sealed class Ff9BattleEffectRenderingTests
     }
 
     [Fact]
-    public void PageMovesAcrossTilesKeepBothVersionsIndependent()
+    public void PageMovesReadEarlierWritesInRowOrderAndKeepSnapshotsIndependent()
     {
         Ff9BattleEffectMemory before = new();
         short[] original = Enumerable.Range(1, 200).Select(i => (short)i).ToArray();
@@ -237,13 +344,14 @@ public sealed class Ff9BattleEffectRenderingTests
             before.Transfer(58, 15, 100, 2, buffer, store: false);
             Ff9BattleEffectMemory after = before.Copy();
             after.Move(58, 15, 100, 2, 60, 16);
-            Assert.Equal(original, Read(after, 60, 16));
+            short[] moved = [.. original[..100], 101, 102, .. original[..98]];
+            Assert.Equal(moved, Read(after, 60, 16));
             Assert.Equal(original, Read(before, 58, 15));
             before.Move(58, 15, 99, 2, 59, 15);
             short[] shifted = Read(before, 58, 15);
-            Assert.Equal(original[..99], shifted[1..100]);
-            Assert.Equal(original[100..199], shifted[101..200]);
-            Assert.Equal(original, Read(after, 60, 16));
+            Assert.All(shifted[..100], word => Assert.Equal(1, word));
+            Assert.All(shifted[100..], word => Assert.Equal(101, word));
+            Assert.Equal(moved, Read(after, 60, 16));
             Assert.Throws<InvalidDataException>(() => after.Move(0, 0, 64, 16, 961, 0));
         }
         finally
@@ -882,6 +990,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
     private sealed class Sink : ITriangleRenderer, IFramebufferCaptureRenderer
     {
+        public List<(TriangleVertex A, TriangleVertex B, TriangleVertex C, TriangleMaterial Pass)>? Draws { get; init; }
         private int pixelCount = 320 * 220;
         public int Feedback { get; private set; }
         public int FeedbackNumber { get; private set; }
@@ -922,6 +1031,7 @@ public sealed class Ff9BattleEffectRenderingTests
 
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
+            Draws?.Add((a, b, c, material));
             if (material.DepthComparison != TriangleDepthComparison.Always && (a.ReciprocalW != 1 || a.Depth != b.Depth || b.Depth != c.Depth || material.Sampler is not (TriangleSampler.PointClamp or TriangleSampler.LinearClamp)))
             {
                 Scene++;

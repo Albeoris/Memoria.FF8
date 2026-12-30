@@ -62,7 +62,7 @@ public static class BattleRuntimeTests
         {
             BattleGiftTests.Run(resources);
         }
-        foreach (int id in new[] { 224, 236, 238, 239, 240, 242, 244, 250, 252, 253, 254 })
+        for (int id = 224; id <= 254; id++)
         {
             if (Environment.GetEnvironmentVariable($"MEMORIA_FF9_TEST_BATTLE_ITEM_{id}") == "1")
             {
@@ -273,7 +273,7 @@ public static class BattleRuntimeTests
         }
         BattleAction action = battle.Actions.Single();
         Require(action.Kind == BattleActionKind.EnemyCommand && action.Program == program && action.TargetMask == mask, "AI selected the expected attack and targets");
-        Require(action.Damage == damage && battle.Units.Where(unit => unit.IsPlayer).Sum(unit => unit.MaxHp - unit.Hp) == damage, "program delivers the expected damage across the indicated targets");
+        Require(action.Damage == damage && battle.Units.Where(unit => unit.IsPlayer).Sum(unit => unit.MaxHp - unit.Hp) == damage, $"program {program} delivers the expected damage across the indicated targets, expected {damage}, got {action.Damage}");
         Require(action.Frame == battle.CurrentTiming?.Impact, "program and effect share one impact");
     }
 

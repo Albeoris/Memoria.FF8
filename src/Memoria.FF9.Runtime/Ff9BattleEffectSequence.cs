@@ -15,7 +15,10 @@ internal sealed class Ff9BattleEffectSequence
     private readonly List<Ff9BattleEffectPose> frames = [];
     private readonly CueTiming[] timings;
     private readonly Dictionary<int, List<BattleVisualStep>> changes = [];
-    private readonly List<(int Tick, int Number)> cameras = [];
+    private readonly List<(int Tick, int Number, BattleVisualOperation Operation)> cameras = [];
+    private readonly bool defaultCamera;
+    public bool? OpeningCamera { get; set; }
+    public bool HasOptionalOpeningCamera => !defaultCamera && cameras.Any(camera => camera.Tick == 0 && camera.Operation == BattleVisualOperation.Camera);
     public HashSet<int> AnimationEnds { get; } = [];
 
     internal sealed class CueTiming
@@ -39,6 +42,8 @@ internal sealed class Ff9BattleEffectSequence
     {
         this.rig = rig;
         this.sequence = sequence;
+        var attacks = battle.Resources.Scene.Attacks;
+        defaultCamera = (uint)action.Ability < attacks.Count && attacks[action.Ability].DefaultCamera;
         timings = sequence.Effects.Select(_ => new CueTiming()).ToArray();
         unit = battle.Units.First(actor => actor.Slot == action.Slot);
         int players = battle.Units.Count(actor => actor.IsPlayer);
@@ -74,13 +79,16 @@ internal sealed class Ff9BattleEffectSequence
         }
     }
 
-    public int CameraAt(int tick)
+    public int CameraAt(int tick, out bool run)
     {
+        run = false;
         for (int i = cameras.Count - 1; i >= 0; i--)
         {
-            if (cameras[i].Tick <= tick)
+            var camera = cameras[i];
+            if (camera.Tick <= tick && (camera.Operation != BattleVisualOperation.Camera || defaultCamera || camera.Tick == 0 && OpeningCamera == true))
             {
-                return cameras[i].Number;
+                run = camera.Tick == tick && camera.Operation != BattleVisualOperation.CameraNumber;
+                return camera.Number;
             }
         }
         return 0;
@@ -110,6 +118,7 @@ internal sealed class Ff9BattleEffectSequence
         Calculations.Clear();
         Sounds.Clear();
         int due = -1;
+        bool cameraTimeKnown = true;
         CueTiming current = new();
         int animation = -1;
         int animationStart = 0;
@@ -181,12 +190,14 @@ internal sealed class Ff9BattleEffectSequence
                     current.Request = frames.Count + sequence.Effects[value].Delay;
                     break;
                 case BattleVisualOperation.WaitLoaded:
+                    cameraTimeKnown &= current.Loaded.HasValue;
                     Advance(current.Request + current.Loaded.GetValueOrDefault() - frames.Count, position);
                     break;
                 case BattleVisualOperation.Start:
                     current.Start = frames.Count - current.Request;
                     break;
                 case BattleVisualOperation.Finish:
+                    cameraTimeKnown &= current.Finish != 0;
                     Advance(current.Request + current.Finish - frames.Count, position);
                     break;
                 case BattleVisualOperation.Turn:
@@ -251,11 +262,18 @@ internal sealed class Ff9BattleEffectSequence
                     Change(step);
                     break;
                 case BattleVisualOperation.CameraNumber:
-                    cameras.Add((frames.Count, value));
-                    break;
                 case BattleVisualOperation.Camera:
                 case BattleVisualOperation.ForcedCamera:
-                    Change(step);
+                    // A provisional sample places unresolved waits at zero. Never
+                    // send those shots to the module before it signals readiness.
+                    if (cameraTimeKnown)
+                    {
+                        cameras.Add((frames.Count, value, step.Operation));
+                    }
+                    if (step.Operation != BattleVisualOperation.CameraNumber)
+                    {
+                        Change(step);
+                    }
                     break;
                 case BattleVisualOperation.Fade:
                     for (int i = 0; i < value; i++)

@@ -58,7 +58,11 @@ public sealed partial class Ff9Battle
             }
             return;
         }
-        if (!impact.DirectHp && impact.Damage is int amount && (amount != 0 || impact.ShowZeroHp))
+        if (impact.DirectHp)
+        {
+            return;
+        }
+        if (impact.Damage is int amount && (amount != 0 || impact.ShowZeroHp))
         {
             if (impact.Critical)
             {

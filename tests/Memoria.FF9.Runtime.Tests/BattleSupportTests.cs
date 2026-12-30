@@ -15,6 +15,100 @@ internal static class BattleSupportTests
         CheckCoverAndMagic(resources);
         CheckSpellCost(resources);
         CheckDoubleCast(resources);
+        CheckDamagePrograms(resources);
+    }
+
+    private static void CheckDamagePrograms(Ff9Resources resources)
+    {
+        // The Red Hat boosts Fire before elemental resistance. Shock checks the sword's
+        // element against the target, but only the skill's own element receives the boost.
+        CheckContact(resources, 25, BattleCondition.Freeze, 140);
+        CheckContact(resources, 25, BattleCondition.Freeze, 98, BattleCondition.Freeze, neutral: true);
+        CheckContact(resources, 25, BattleCondition.Freeze, 0, BattleCondition.Freeze, immune: true);
+        CheckContact(resources, 29, BattleCondition.Heat, 70);
+        CheckContact(resources, 45, BattleCondition.Heat, 320);
+        CheckContact(resources, 176, 0, 184);
+        CheckContact(resources, 152, BattleCondition.Freeze, 966);
+        CheckContact(resources, 1, BattleCondition.Petrify, 0);
+        CheckContact(resources, 5, BattleCondition.Zombie, 2000);
+        CheckContact(resources, 43, BattleCondition.Zombie, -1000);
+        CheckContact(resources, 142, 0, 0);
+    }
+
+    private static void CheckContact(Ff9Resources resources, int ability, BattleCondition ailment, int expected, BattleCondition remaining = 0, bool neutral = false, bool immune = false)
+    {
+        bool weapon = ability == 176;
+        int slot = ability switch
+        {
+            1 or 5 => 2,
+            142 or 152 or 176 => 3,
+            _ => 1
+        };
+        GameProgress progress = Party(resources, slot);
+        progress.LastBattle = 915;
+        PartyMember caster = progress.Party.Members[slot];
+        caster.Level = caster.Spirit = 1;
+        caster.Strength = caster.Magic = 5;
+        caster.Mp = caster.MaxMp = 100;
+        caster.Row = 0;
+        caster.Equipment[1] = 127;
+        if (slot == 3)
+        {
+            caster.Equipment[0] = 23;
+        }
+        if (neutral)
+        {
+            Equip(caster, SupportAbility.MagicElementNull);
+        }
+        if (weapon)
+        {
+            Equip(caster, SupportAbility.Accuracy);
+        }
+
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(915), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        while (initial.Frame < 6)
+        {
+            initial.Tick();
+        }
+        progress.Ticks = initial.Frame;
+        initial.Units[0].Queued = true;
+        initial.Units[0].Atb = initial.Units[0].MaxAtb;
+        int command = weapon ? 1 : Array.FindIndex(resources.Party.Commands, entry => entry.Abilities.Contains(ability));
+        Ff9Battle.Command order = new(weapon ? BattleActionKind.Attack : BattleActionKind.Spell, 0, 16, ability, command);
+        Ff9Battle.Snapshot saved = initial.Capture(false) with { Queue = [order] };
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        for (int tick = 0; tick < 60 && battle.CurrentTiming == null; tick++)
+        {
+            battle.Tick();
+        }
+        BattleCommandTiming timing = battle.CurrentTiming ?? throw new InvalidOperationException($"No cast for {ability}.");
+        Require(timing.Ability == ability && timing.Slot == 0, $"Expected ability {ability} to act first.");
+        while (battle.Frame < timing.Impact)
+        {
+            battle.Tick();
+        }
+        BattleUnit target = battle.Units[1];
+        target.MaxHp = 3000;
+        target.Hp = 2000;
+        target.Defense = target.MagicDefense = 0;
+        target.Heading = 0;
+        target.Elements = new((byte)(immune || neutral ? 1 : 0), 0, 0, 1);
+        target.Status |= (uint)ailment;
+        target.StatusTime[24] = target.StatusTime[25] = 2000;
+        ((IBattleEventHost)battle).WriteMember(target.Slot, 77, 0);
+        battle.Tick();
+        Require(target.Hp == 2000 - expected && battle.Actions.Single().Damage == expected, $"ability {ability} with neutral={neutral}, immune={immune} expected {expected} damage, got {2000 - target.Hp}");
+        Require((target.Status & (uint)(BattleCondition.Freeze | BattleCondition.Heat)) == (uint)remaining, $"ability {ability} must leave {remaining} after elemental checks");
+        Require((target.LastImpact?.Symbols == BattleImpactSymbol.Guard) == immune, $"ability {ability} reports immunity independently of elemental suppression");
+        if (ability is 1 or 142)
+        {
+            Require(battle.Figures.Single() is { Kind: BattleFigureKind.Hp, Amount: 0 }, $"ability {ability} reports zero HP for a successful zero roll");
+        }
+        if (ability is 5 or 43)
+        {
+            Require(battle.Figures.Count == 0 && target.LastImpact is { DirectHp: true, HasHitMotion: false }, $"ability {ability} sets undead HP directly");
+        }
     }
 
     internal static void CheckFacingAtContact(Ff9Resources resources)
@@ -130,6 +224,8 @@ internal static class BattleSupportTests
         {
             GameProgress progress = Party(resources, 2, 0);
             progress.LastBattle = 915;
+            // An available Phoenix Down takes priority against the undead opponents.
+            progress.Inventory.Clear();
             PartyMember caster = progress.Party.Members[2];
             caster.Hp = caster.MaxHp = 800;
             caster.Abilities = [];
@@ -180,7 +276,7 @@ internal static class BattleSupportTests
             {
                 battle.Tick();
             }
-            Require(battle.Actions is [{ Kind: BattleActionKind.Attack, TargetMask: 2, Miss: false }], "the weapon strike reaches its selected ally");
+            Require(battle.Actions is [{ Kind: BattleActionKind.Attack, TargetMask: 2, Miss: false }], $"the weapon strike reaches its selected ally with weapon {weapon}, status {status}, menu={menu}, automatic={automatic}, got {string.Join(", ", battle.Actions)}");
             int damage = battle.Actions[0].Damage;
             Require(battle.Units[1].Hp == 400 - damage, "the recorded effect agrees with HP");
             if (status == BattleCondition.Petrify)
@@ -326,14 +422,18 @@ internal static class BattleSupportTests
             277 => (85, 83),
             _ => throw new ArgumentOutOfRangeException(nameof(effect))
         };
-        foreach (bool power in new[] { false, true })
+        foreach ((bool power, bool healer) in new[] { (false, false), (true, false), (true, true) })
         {
             GameProgress progress = Party(resources, 7);
             progress.Party.Join(resources.Party, 7, false, 7, 0, 7);
             PartyMember caster = progress.Party.Members[7];
             caster.Level = 15;
             caster.Abilities = [];
-            if (power)
+            if (healer)
+            {
+                Equip(caster, SupportAbility.PowerThrow, SupportAbility.Healer);
+            }
+            else if (power)
             {
                 Equip(caster, SupportAbility.PowerThrow);
             }
@@ -368,7 +468,7 @@ internal static class BattleSupportTests
             battle.Tick();
             Require(((IEventHost)battle).ReadSystem(28) == 15 && ((IEventHost)battle).ReadSystem(29) == id, "the enemy script sees Throw and the selected item ID at contact");
             int expected = (power ? 36 : 24) * (2 * resources.Party.Weapons[id].Power - battle.Units[1].Defense);
-            Require(battle.Actions.Single() is { Kind: BattleActionKind.Throw, Program: 42 } action && action.Damage == expected, "damage uses the projectile and Power Throw");
+            Require(battle.Actions.Single() is { Kind: BattleActionKind.Throw, Program: 42 } action && action.Damage == (healer ? -expected : expected), $"Throw uses the projectile, Power Throw ({power}) and Healer ({healer})");
             Require(progress.ItemCount(id) == stock - 1 && battle.AvailableItemCount(id) == stock - 1, "impact spends the weapon and releases its reservation");
 
             void Press(int button)
@@ -480,10 +580,11 @@ internal static class BattleSupportTests
             Prepare(battle, progress, 0);
             for (int tick = 0; tick < 60 && battle.Actions.Count == 0; tick++)
             {
-                battle.Tick(battle.AutoPlayInput());
+                // Select Attack explicitly, including the deliberate use of Healer on an enemy.
+                battle.Tick(battle.ReadySlot == 0 ? new FieldInput(Ff9Session.ConfirmButton) : default);
             }
             BattleAction action = battle.Actions.Single();
-            Require(action.Kind == BattleActionKind.Attack && action.Damage == damage && battle.Units[0].Mp == mp, $"weapon modifiers for {string.Join(", ", abilities)}");
+            Require(action.Kind == BattleActionKind.Attack && action.Damage == damage && battle.Units[0].Mp == mp, $"weapon modifiers for {string.Join(", ", abilities)}, got {action} and {battle.Units[0].Mp} MP");
         }
     }
 

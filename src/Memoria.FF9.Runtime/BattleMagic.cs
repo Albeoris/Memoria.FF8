@@ -38,6 +38,7 @@ public sealed partial class Ff9Battle
                 }
                 if (ability.Program == 14 && IsUndead(target))
                 {
+                    directHp = true;
                     return target.Has(BattleCondition.Petrify | BattleCondition.Death) ? null : target.Hp - target.MaxHp;
                 }
                 if (!(ability.Program == 109 && target.Has(BattleCondition.Mini)) && !MagicHits(actor, target, ability))
@@ -50,6 +51,7 @@ public sealed partial class Ff9Battle
             case 12:
                 return RemoveStatuses(target, AbilityStatuses(ability)) == 0 ? null : 0;
             case 13:
+                directHp = IsUndead(target);
                 return Revive(actor, target, ability);
             case 17:
             case 91:
@@ -77,12 +79,12 @@ public sealed partial class Ff9Battle
             case 19:
             {
                 ItemWeapon weapon = actor.Weapon ?? throw new InvalidDataException("A weapon is required for this combat skill.");
-                if ((weapon.Element & target.Elements.Immune) != 0)
+                int? damage = Damage(actor, target, 19, WeaponSkillPower(weapon.Power, ability.Power), false, out _, weapon.Element, boostElement: ability.Element);
+                if (!damage.HasValue)
                 {
                     symbols = BattleImpactSymbol.Guard;
                     return null;
                 }
-                int damage = Damage(actor, target, 19, WeaponSkillPower(weapon.Power, ability.Power), false, out _, weapon.Element);
                 if (ability.Rate > _random.Word() % 100)
                 {
                     symbols |= AlterStatus(target, ability) & BattleImpactSymbol.Death;
@@ -158,7 +160,12 @@ public sealed partial class Ff9Battle
             case 83:
                 return SpearDamage(actor, target, ability);
             case 49:
-                return target.IsPlayer ? Revive(actor, target, _catalog.Abilities[73]) : MagicDamage(actor, target, ability with { Program = 9 }, ref symbols, ref mpDamage);
+                if (target.IsPlayer)
+                {
+                    directHp = IsUndead(target);
+                    return Revive(actor, target, _catalog.Abilities[73]);
+                }
+                return MagicDamage(actor, target, _catalog.Abilities[72] with { Program = 9 }, ref symbols, ref mpDamage);
             case 50:
                 return SixDragons(target);
             case 51:
@@ -282,7 +289,7 @@ public sealed partial class Ff9Battle
                     FollowMessage(10);
                     return null;
                 }
-                int stolenHit = ability.Program == 102 ? Damage(actor, target, 102, ability.Power, true, out _) : 0;
+                int? stolenHit = ability.Program == 102 ? Damage(actor, target, 102, ability.Power, true, out _) : 0;
                 if (_progress.ItemCount(ability.Rate) == 0)
                 {
                     FollowMessage(10);
@@ -364,7 +371,7 @@ public sealed partial class Ff9Battle
         {
             chance /= 2;
         }
-        if (ability.Program is not (14 or 27) && SplitCast(ability))
+        if (ability.Program is 11 or 17 or 91 or 99 or 108 or 109 && SplitCast(ability))
         {
             chance /= 2;
         }
@@ -376,9 +383,32 @@ public sealed partial class Ff9Battle
         return ability.Cursor is >= 3 and <= 5 && _guestCast?.Links.ScaleDamage == null && BitOperations.PopCount((uint)(CurrentTiming?.TargetMask ?? _guestCast?.Targets ?? 0)) > 1;
     }
 
-    private static BattleImpactSymbol ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool checkFlight = true)
+    private void RemoveElementalAilments(BattleUnit target, int element)
     {
-        if (!actor.Supports(SupportAbility.MagicElementNull) && !ApplyElement(actor, target, element, ref multiplier, ref defense, ref recovery, magic: true))
+        if ((element & 0x12) != 0)
+        {
+            RemoveStatuses(target, (uint)BattleCondition.Heat);
+        }
+        if ((element & 1) != 0)
+        {
+            RemoveStatuses(target, (uint)BattleCondition.Freeze);
+        }
+    }
+
+    private BattleImpactSymbol ApplyMagicElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool checkFlight = true)
+    {
+        BattleImpactSymbol result = MagicElementResponse(actor, target, element, ref multiplier, ref defense, ref recovery, checkFlight);
+        if (result != BattleImpactSymbol.Guard && !actor.Supports(SupportAbility.MagicElementNull))
+        {
+            RemoveElementalAilments(target, element);
+        }
+        return result;
+    }
+
+    private static BattleImpactSymbol MagicElementResponse(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool checkFlight = true)
+    {
+        BoostElement(actor, element, ref multiplier);
+        if (!actor.Supports(SupportAbility.MagicElementNull) && !ApplyElement(target, element, ref multiplier, ref defense, ref recovery, magic: true))
         {
             return BattleImpactSymbol.Guard;
         }
@@ -390,7 +420,15 @@ public sealed partial class Ff9Battle
         return BattleImpactSymbol.None;
     }
 
-    private static bool ApplyElement(BattleUnit actor, BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool magic = false)
+    private static void BoostElement(BattleUnit actor, int element, ref int multiplier)
+    {
+        if ((element & actor.ElementBoost) != 0)
+        {
+            multiplier += multiplier / 2;
+        }
+    }
+
+    private static bool ApplyElement(BattleUnit target, int element, ref int multiplier, ref int defense, ref bool recovery, bool magic = false)
     {
         BattleElementDefense resistance = target.Elements;
         int? source = element != 0 && target.Guest is { ElementPercent: { } scale } guest && (element & BattleUnit.ChangedElements(guest.Elements, resistance)) == 0
@@ -399,10 +437,6 @@ public sealed partial class Ff9Battle
         if (source == 0 || source == null && (element & resistance.Immune) != 0)
         {
             return false;
-        }
-        if ((element & actor.ElementBoost) != 0)
-        {
-            multiplier += multiplier / 2;
         }
         if (source is int percent)
         {
@@ -467,7 +501,7 @@ public sealed partial class Ff9Battle
         bool undead = IsUndead(target);
         if (ability.Program == 10)
         {
-            if (target.Has(BattleCondition.Death | BattleCondition.Petrify))
+            if (target.Has(BattleCondition.Death))
             {
                 return null;
             }
@@ -488,7 +522,7 @@ public sealed partial class Ff9Battle
         bool recovery = drain && undead;
         if (ability.Program is 9 or 18 or 23 or 85)
         {
-            if (ability.Program != 23 && SplitCast(ability))
+            if (ability.Program is 9 or 18 && SplitCast(ability))
             {
                 multiplier /= 2;
             }
@@ -498,7 +532,7 @@ public sealed partial class Ff9Battle
                 return null;
             }
 
-            if (ability.Program is 9 or 85 && ability.Rate > _random.Word() % 100)
+            if (ability.Program is 9 or 18 or 85 && ability.Rate > _random.Word() % 100)
             {
                 symbols |= AlterStatus(target, ability) & BattleImpactSymbol.Death;
             }

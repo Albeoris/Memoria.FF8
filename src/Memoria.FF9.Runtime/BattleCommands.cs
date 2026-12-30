@@ -151,7 +151,8 @@ public sealed partial class Ff9Battle
         if (step.Operation is BattleVisualOperation.Camera or BattleVisualOperation.ForcedCamera)
         {
             bool required = step.Operation == BattleVisualOperation.ForcedCamera || Resources.Scene.Attacks[timing.Ability].DefaultCamera;
-            if (SelectEnemyCamera(timing, required))
+            bool? opening = Frame == timing.Start && !required ? Performance?.Sequence?.OpeningCamera : null;
+            if (opening ?? SelectEnemyCamera(timing, required))
             {
                 SetActionCamera(step.Value, timing);
             }
@@ -388,7 +389,7 @@ public sealed partial class Ff9Battle
         }
         _currentCommand = command;
         BattleAction scheduled = new(Frame, command.Kind, command.Slot, command.TargetMask, command.Ability, program, 0, false, false);
-        Performance = new BattlePerformance(this, scheduled, reflection, command);
+        Performance = new BattlePerformance(this, scheduled, reflection, command, selectOpeningCamera: () => SelectOptionalCamera(scheduled.Slot, scheduled.TargetMask));
         VoiceCommand(command, actor);
         if (submitted && !actor.CommandIdle)
         {
@@ -675,13 +676,13 @@ public sealed partial class Ff9Battle
                 bool weaponElement = weaponStrike || contact?.UsesWeaponElement == true;
                 int element = weaponElement ? actor.Weapon!.Element : ability.Element;
                 byte? elementPercent = weaponElement ? actor.Guest?.WeaponElementPercent : contact?.ElementPercent;
-                if ((element & target.Elements.Immune) != 0 && elementPercent is null or 100)
+                result = Damage(actor, target, program, power, shortRange, out targetCritical, element, elementPercent);
+                if (!result.HasValue)
                 {
                     symbols = BattleImpactSymbol.Guard;
                 }
                 else
                 {
-                    result = Damage(actor, target, program, power, shortRange, out targetCritical, element, elementPercent);
                     critical |= targetCritical;
                     if (program == 6)
                     {
@@ -708,6 +709,11 @@ public sealed partial class Ff9Battle
                 }
             }
 
+            if (result > 0 && program is >= 1 and <= 5 or 7 or 8 or 42 or 48 && actor.HealsWithWeapon && !IsUndead(target))
+            {
+                target.FaceOpponent();
+                result = -result.Value;
+            }
             if (symbols == BattleImpactSymbol.Guard)
             {
                 missed = false;
@@ -723,7 +729,11 @@ public sealed partial class Ff9Battle
             {
                 missed = false;
                 amount = ResolveContactAmount(actor, target, ability, amount, directHp, damageAtZero, ref mpDamage, out showZeroHp);
-                if (!directHp && amount > 0 && target != actor)
+                // Life and Death on undead assign HP without a damage reaction. A direct
+                // reduction to a nonzero HP value can still trigger the target's hit pose.
+                bool setHp = directHp && program is 22 or 25 or 27 && ability.Power != 0;
+                bool damageContact = directHp ? setHp || program is 93 or 105 : amount > 0 || amount == 0 && damageAtZero;
+                if (setHp || !directHp && damageContact && target != actor && !target.Has(BattleCondition.Petrify))
                 {
                     // A rear hit turns its recipient at contact, before a second
                     // attacker can benefit from the same opening.
@@ -731,7 +741,7 @@ public sealed partial class Ff9Battle
                 }
                 result = amount;
                 // Capture the recipient's pose before a fatal hit changes its state.
-                hitMotion = (amount > 0 || directHp) && target.CanPlayHitMotion(actor, ability.Category, weaponStatus);
+                hitMotion = damageContact && target.CanPlayHitMotion(actor, ability.Category, weaponStatus);
                 damage += amount;
                 bool alive = target.Alive;
                 (int hp, int mp) = _guestCast?.ActiveLinks?.Absorb?.Invoke(amount, target.Hp, target.Mp) ?? default;
@@ -759,7 +769,7 @@ public sealed partial class Ff9Battle
                 {
                     ShareTroubleDamage(target, amount);
                 }
-                if ((amount > 0 || directHp) && !actor.IsPlayer && target.IsPlayer)
+                if (damageContact && !actor.IsPlayer && target.IsPlayer)
                 {
                     if (target.Alive && amount > 0)
                     {
@@ -910,7 +920,7 @@ public sealed partial class Ff9Battle
         {
             target.Status &= ~((uint)BattleCondition.Vanish & ~target.PermanentStatuses);
         }
-        if (Performance?.Reflection is { } reflection && reflection.Counts[target.Slot] > 0)
+        if (!directHp && Performance?.Reflection is { } reflection && reflection.Counts[target.Slot] > 0)
         {
             int multiplier = reflection.Counts[target.Slot] * (actor.Supports(SupportAbility.ReflectDouble) ? 2 : 1);
             amount = (int)Math.Clamp((long)amount * multiplier, -NativeDamageLimit, contactLimit ?? NativeDamageLimit);
@@ -932,6 +942,7 @@ public sealed partial class Ff9Battle
                 mpDamage = 0;
             }
         }
+        showZeroHp |= amount == 0 && damageAtZero;
         return amount;
     }
 
@@ -969,7 +980,7 @@ public sealed partial class Ff9Battle
         }
 
         int evasion = !target.CanEvade || actor.Has(BattleCondition.Trance | BattleCondition.Vanish) ? 0 : target.Evasion;
-        return _random.Word() % 100 < hit && (actor == target || _random.Word() % 100 >= evasion);
+        return _random.Word() % 100 < hit && (_random.Word() % 100 >= evasion || actor == target);
     }
 
     private static int PhysicalStatusMultiplier(BattleUnit actor, BattleUnit target, int strength)
@@ -1100,18 +1111,19 @@ public sealed partial class Ff9Battle
         }
     }
 
-    private static PhysicalStrike PrepareStrike(BattleUnit actor, BattleUnit target, int strength, int defense, int element, bool shortRange, byte? elementPercent)
+    private static PhysicalStrike PrepareStrike(BattleUnit actor, BattleUnit target, int strength, int defense, int element, bool shortRange, byte? elementPercent, int? boostElement = null)
     {
         // The elemental part may ignore defense on absorption. Both parts use the same variance and critical roll.
+        strength = RowStrength(actor, target, strength, shortRange);
         int neutralStrength = strength;
         int neutralDefense = defense;
         bool absorb = false;
-        bool blocked = element != 0 && elementPercent != 0 && !ApplyElement(actor, target, element, ref strength, ref defense, ref absorb);
-        return new PhysicalStrike(RowStrength(actor, target, strength, shortRange), defense, absorb, blocked,
-            RowStrength(actor, target, neutralStrength, shortRange), neutralDefense, elementPercent ?? 100);
+        BoostElement(actor, boostElement ?? element, ref strength);
+        bool blocked = element != 0 && elementPercent != 0 && !ApplyElement(target, element, ref strength, ref defense, ref absorb);
+        return new PhysicalStrike(strength, defense, absorb, blocked, neutralStrength, neutralDefense, elementPercent ?? 100);
     }
 
-    private int Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0, byte? elementPercent = null)
+    private int? Damage(BattleUnit actor, BattleUnit target, int program, int power, bool shortRange, out bool critical, int element = 0, byte? elementPercent = null, int? boostElement = null)
     {
         int spread = PhysicalSpread(actor, program);
         int variation = _random.Word() % (spread + 1);
@@ -1131,24 +1143,37 @@ public sealed partial class Ff9Battle
         {
             power = WeaponPower(actor, power);
             strength = actor.WeaponPowerMultiplier(target, strength);
-            if (actor.Mp > 0 && actor.Supports(SupportAbility.MpAttack))
-            {
-                int cost = actor.MaxMp / 8;
-                actor.Mp = cost == 0 ? 0 : Math.Max(0, actor.Mp - cost);
-            }
         }
         strength = PhysicalStrength(actor, target, program, strength);
 
         int defense = _guestCast?.Current.IgnoreDefense == true ? 0 : target.Defense;
-        if (defense > 0 && target.Supports(SupportAbility.GambleDefense))
+        if (program != 19 && defense > 0 && target.Supports(SupportAbility.GambleDefense))
         {
             defense = _random.Word() % (defense * 2);
         }
-        PhysicalStrike strike = PrepareStrike(actor, target, strength, defense, element, shortRange, elementPercent);
+        if (program == 6)
+        {
+            element = 0;
+        }
+        else if (program is 8 or 100 or 107 && actor.Supports(SupportAbility.MagicElementNull))
+        {
+            boostElement = element;
+            element = 0;
+        }
+        PhysicalStrike strike = PrepareStrike(actor, target, strength, defense, element, shortRange, elementPercent, boostElement);
         if (strike is { Blocked: true, ElementPercent: 100 })
         {
             critical = false;
-            return 0;
+            return null;
+        }
+        if (!strike.Blocked && elementPercent != 0)
+        {
+            RemoveElementalAilments(target, element);
+        }
+        if (weaponStrike && actor.Mp > 0 && actor.Supports(SupportAbility.MpAttack))
+        {
+            int cost = actor.MaxMp / 8;
+            actor.Mp = cost == 0 ? 0 : Math.Max(0, actor.Mp - cost);
         }
 
         int criticalRange = actor.Spirit / 4;
@@ -1159,11 +1184,6 @@ public sealed partial class Ff9Battle
         if (program == 6)
         {
             recovery = IsUndead(target);
-        }
-        else if (weaponStrike && actor.HealsWithWeapon && !IsUndead(target))
-        {
-            target.FaceOpponent();
-            recovery = true;
         }
         amount = Math.Min(Math.Abs(amount), HitPointLimit(recovery));
         return recovery ? -amount : amount;

@@ -18,7 +18,6 @@ public sealed partial class Ff9BattleEffectRenderer
         public int Frame = -1;
         public Ff9BattleGroundCapture? Request;
         public CapturedPage? Ground;
-        public ScreenSample? DisplayCopy;
         public ScreenSample? Snapshot;
         public CapturedPage? Previous;
         public readonly List<CapturedPage> Writes = [];

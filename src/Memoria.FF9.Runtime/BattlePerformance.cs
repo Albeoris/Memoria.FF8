@@ -35,7 +35,7 @@ internal sealed class BattlePerformance
 {
     internal sealed record Playback(int EffectId, int Start, bool Overlay, int TargetSlot, Vector3 Target, IReadOnlyList<Ff9BattleEffectFrame> Frames);
 
-    internal sealed record Launch(BattleAction Action, Ff9Battle.Command Command, BattleUnit.Appearance[] Actors);
+    internal sealed record Launch(BattleAction Action, Ff9Battle.Command Command, BattleUnit.Appearance[] Actors, bool FixedCamera = false, bool? OpeningCamera = null);
     internal sealed record Snapshot(Launch Opening, BattleCommandTiming Timing, BattleReflection? Reflection, bool ItemSpent, bool Miss, int? Sacrifice,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BattleStill? Still = null);
 
@@ -136,9 +136,11 @@ internal sealed class BattlePerformance
         }
     }
 
-    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command, BattleCommandTiming? restoredTiming = null)
+    public BattlePerformance(Ff9Battle battle, BattleAction action, BattleReflection? reflection, Ff9Battle.Command command, BattleCommandTiming? restoredTiming = null, Launch? restoredLaunch = null, Func<bool>? selectOpeningCamera = null)
     {
-        opening = new Launch(action, command, battle.Units.Select(unit => unit.CapturePose()).ToArray());
+        // These inputs describe only this performance. Host preferences can
+        // change without changing an already sampled effect during restoration.
+        opening = new Launch(action, command, battle.Units.Select(unit => unit.CapturePose()).ToArray(), restoredLaunch?.FixedCamera ?? battle.Configuration.Settings.FixedCamera, restoredLaunch?.OpeningCamera);
         Reflection = reflection;
         BattleAction first = reflection == null ? action : action with { TargetMask = reflection.FirstTargets };
         Ff9Resources resources = battle.Resources.Assets;
@@ -225,6 +227,7 @@ internal sealed class BattlePerformance
             default:
                 BattleVisualSequence script = BattleVisualSequence.Read(resources.BattleSequence(battle.Resources.Id).Span, action.Ability);
                 Sequence = new Ff9BattleEffectSequence(battle.Rig, script, battle, action);
+                Sequence.OpeningCamera = opening.OpeningCamera;
                 cues = script.Effects;
                 break;
         }
@@ -243,9 +246,14 @@ internal sealed class BattlePerformance
             BattleEffectCue cue = cues[i];
             Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, first, cue, reflection?.Sources ?? 0)
             {
-                AutoPotion = command.CommandId == 51
+                AutoPotion = command.CommandId == 51,
+                FixedCamera = opening.FixedCamera
             };
-            IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(Sequence, i);
+            IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(Sequence, i, selectOpeningCamera);
+            if (Sequence?.OpeningCamera != opening.OpeningCamera)
+            {
+                opening = opening with { OpeningCamera = Sequence?.OpeningCamera };
+            }
             Sequence?.Finish(i, frames.Count);
             int offset = Sequence?.Timing(i).Request ?? 0;
             Effects.Add(new Playback(cue.Id, start + offset, execution.Overlay, execution.TargetSlot, execution.Target, frames));
@@ -283,7 +291,7 @@ internal sealed class BattlePerformance
             // direct portion first and then requests a second effect pass.
             int offset = duration;
             BattleAction returned = action with { Frame = start + offset, TargetMask = reflection.Destinations };
-            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, returned, new BattleEffectCue(reflection.Effect, Flags: 17));
+            Ff9BattleEffectNative execution = new(resources, battle.Rig, battle, returned, new BattleEffectCue(reflection.Effect, Flags: 17)) { FixedCamera = opening.FixedCamera };
             IReadOnlyList<Ff9BattleEffectFrame> frames = execution.Capture(null, 0);
             Effects.Add(new Playback(reflection.Effect, returned.Frame, execution.Overlay, execution.TargetSlot, execution.Target, frames));
             duration += frames.Count;

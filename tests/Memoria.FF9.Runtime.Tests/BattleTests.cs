@@ -31,7 +31,7 @@ public static class BattleTests
         Require(geometry.Dimensions(428).Radius == 449 && geometry.Dimensions(429).Radius == 264, "independent model radii");
         GameProgress progress = new();
         PartyState.Initialize(resources.Party, progress);
-        progress.Party.Slots = [0, 1, -1, -1];
+        progress.Party.Slots = [0, -1, -1, 1];
         Ff9Battle battle = new(resources.LoadBattle(336), progress, resources.Party, new byte[2048], seed: 1, pattern: 0);
         byte[] init = Ff9BattleEffectNative.MakeScene(battle);
         Require(init.Length == 352 && battle.Units.Count > 3, "battle with multiple enemy records");
@@ -41,8 +41,27 @@ public static class BattleTests
             int spell = BinaryPrimitives.ReadInt32LittleEndian(record[8..]);
             int model = BinaryPrimitives.ReadInt32LittleEndian(record[12..]);
             int height = BinaryPrimitives.ReadInt32LittleEndian(record[16..]);
-            Require(BinaryPrimitives.ReadInt16LittleEndian(record[20..]) == unit.Mask, "the dense record retains the sparse unit mask");
+            Require(BinaryPrimitives.ReadInt16LittleEndian(record[20..]) == unit.Mask && record[3] == unit.Position, "the dense battle mask and original party position remain separate");
             Require((spell, model, height) == (unit.IsPlayer ? (256, 256, 512) : (720, 449, 1440)), $"leader bounds for {unit.Slot} were {spell}, {model}, {height}");
+        }
+
+        BattleAction action = new(0, BattleActionKind.Attack, 0, 16, 0, 1, 0, false, false);
+        Ff9BattleEffectNative native = new(resources, battle.Rig, battle, action, new BattleEffectCue(100));
+        Require(Callback(121) == 9, "battle membership uses original party positions");
+        battle.Units[1].Active = false;
+        Require(Callback(121) == 9 && Callback(123) == 1, "membership is retained when a unit leaves the active roster");
+        battle.Units[1].Expelled = true;
+        Require(Callback(121) == 1, "expulsion clears the original party position");
+        Callback(114, -1);
+        Require(Callback(115) == 1, "the command status is a single flag");
+        Callback(114, 0);
+        Require(Callback(115) == 0, "the command status can be cleared");
+        Callback(118, 256);
+        Require(Callback(117) == 0, "background intensity is an unsigned byte");
+
+        int Callback(int operation, int value = 0)
+        {
+            return native.Handle(operation << 24, value, 0, 0, 0, 0);
         }
     }
 
@@ -126,6 +145,7 @@ public static class BattleTests
         TestVram memory = new();
         memory.Words[0] = 0x7fff;
         memory.Words[1] = 0x8000;
+        memory.Words[PsxTexturePage.Width] = 0x0010;
         memory.Words[PsxTexturePage.Width * 256] = 0x1110;
         byte[] image = new byte[256 * 256 * 4];
         PsxTexturePage.DecodeRgba32(memory, 0x90, 0x7fff, image);
@@ -133,7 +153,7 @@ public static class BattleTests
         PsxTexturePage.DecodeRgba32(memory, 0, 0, image);
         Require(image[3] == 0, "transparent zero in a four-bit palette");
         PsxTexturePage.DecodeRgba32(memory, 0x10f, 0, image);
-        Require(image[64 * 4] == 248, "direct page wraps at the horizontal edge");
+        Require(image[64 * 4] == 128, "direct page continues on the next VRAM row");
     }
 
     private sealed class TestVram : IPsxTextureSource

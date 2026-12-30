@@ -39,7 +39,7 @@ internal sealed partial class Ff9BattleEffectNative
     public static (IReadOnlyList<BattleCameraSample> Samples, int FadeStart) CaptureVictoryCamera(Ff9Battle battle)
     {
         Ff9BattleEffectNative context = new(battle.Resources.Assets, battle, battle.Rig);
-        IReadOnlyList<BattleCameraSample> samples = context.RunModule(module => context.ActionTrack(module, 2, null, victory: true));
+        IReadOnlyList<BattleCameraSample> samples = context.RunModule(module => context.ActionTrack(module, context.resources.BattleCameras.VictoryShot, null, victory: true));
         return (samples, context.victoryTransitionFrame ?? throw new InvalidDataException("The victory camera did not signal the end of the sequence."));
     }
 
@@ -53,30 +53,18 @@ internal sealed partial class Ff9BattleEffectNative
     {
         // The native camera resolves shots in the battle's own sequence file.
         // Select the action after the opening has released the camera controller.
-        CameraTrack(module);
+        StartBattleCamera(module);
         cameraTransition = false;
         Camera camera = Bind<Camera>(module, "SFX_UpdateCamera");
         Send send = Bind<Send>(module, "SFX_SendIntData");
         Ff9BattleEffectSequence? sequence = battle.Performance?.Sequence;
         if (timing == null)
         {
-            send(3, number, number == 2 ? 150 : 0);
+            send(3, number, resources.BattleCameras.ScriptArgument(battle.Resources.Id, number));
         }
         else
         {
-            Actor[] targets = actors.Values.Where(actor => (actor.Unit.Mask & timing.TargetMask) != 0).ToArray();
-            if (targets.Length == 0)
-            {
-                throw new InvalidDataException($"Camera {number} requires an action target.");
-            }
-            int owner = 1 << timing.Slot;
-            float x = MathF.Truncate(targets.Average(target => target.Position.X));
-            float z = MathF.Truncate(targets.Average(target => target.Position.Z));
-            Bind<SendPosition>(module, "SFX_SendFloatData")(1, 0, x, 0, z);
-            send(1, owner);
-            send(2, targets[0].Unit.Mask);
-            cameraNumber = number;
-            send(4, owner);
+            StartEnemyCamera(module, send, timing.Slot, timing.TargetMask, number);
         }
 
         // A shot can outlive the issuing script command. Keep only changes to
@@ -113,13 +101,59 @@ internal sealed partial class Ff9BattleEffectNative
         return samples;
     }
 
+    private void ApplySequenceCamera(nint module, Send send, Ff9BattleEffectSequence sequence, int tick)
+    {
+        actors[1 << sequence.Slot].SequencePose = tick < sequence.Count ? sequence[tick] : null;
+        cameraNumber = sequence.CameraAt(tick, out bool run);
+        if (sequence.AnimationEnds.Contains(tick))
+        {
+            send(7);
+        }
+        if (Overlay && run)
+        {
+            // The overlay projects its packets with the same shot used by the
+            // scene, including shots issued while the effect is loading.
+            StartEnemyCamera(module, send, sequence.Slot, action!.TargetMask, cameraNumber);
+        }
+    }
+
+    private void StartEnemyCamera(nint module, Send send, int slot, int targetMask, int number)
+    {
+        Actor[] targets = actors.Values.Where(actor => (actor.Unit.Mask & targetMask) != 0).ToArray();
+        if (targets.Length == 0)
+        {
+            throw new InvalidDataException($"Camera {number} requires an action target.");
+        }
+        int owner = 1 << slot;
+        // The sequence accumulates signed 16-bit coordinates before dividing.
+        short x = 0;
+        short z = 0;
+        foreach (Actor target in targets)
+        {
+            x += (short)target.Position.X;
+            z += (short)target.Position.Z;
+        }
+        Bind<SendPosition>(module, "SFX_SendFloatData")(1, 0, x / targets.Length, 0, z / targets.Length);
+        send(1, owner);
+        send(2, targets[0].Unit.Mask);
+        cameraNumber = number;
+        send(4, owner, resources.BattleCameras.Enemy.GetValueOrDefault(battle.Resources.Id));
+    }
+
     public static IReadOnlyList<float[]> CaptureCamera(Ff9Resources resources, Ff9Battle battle)
     {
         Ff9BattleEffectNative context = new(resources, battle);
-        return context.RunModule(context.CameraTrack);
+        return context.RunModule(module =>
+        {
+            List<float[]> opening = [];
+            context.StartBattleCamera(module, opening);
+            return opening;
+        });
     }
 
-    private IReadOnlyList<float[]> CameraTrack(nint module)
+    // Every isolated effect needs the scene's camera program and its return
+    // position. Only the opening renderer retains the intermediate matrices.
+    private void StartBattleCamera(nint module, List<float[]>? opening = null)
     {
         byte[] sequence = resources.BattleSequence(battle.Resources.Id).ToArray();
         if (sequence.Length < 8 || BinaryPrimitives.ReadInt16LittleEndian(sequence) != 4)
@@ -137,21 +171,23 @@ internal sealed partial class Ff9BattleEffectNative
         GCHandle handle = GCHandle.Alloc(sequence, GCHandleType.Pinned);
         try
         {
-            Bind<StartCamera>(module, "SFX_StartPlungeCamera")(handle.AddrOfPinnedObject(), sequence.Length, offset, 0);
+            Bind<StartCamera>(module, "SFX_StartPlungeCamera")(handle.AddrOfPinnedObject(), sequence.Length, offset, resources.BattleCameras.ProjectionOffset(battle.Resources.Id));
             if (battle.RandomEncounter && battle.Configuration.Settings.SkipBattleCamera)
             {
                 Bind<SkipCamera>(module, "SFX_SkipCameraAnimation")(-1);
             }
-            List<float[]> track = [];
-            while (track.Count < 4096)
+            float[]? buffer = opening == null ? new float[13] : null;
+            for (int tick = 0; tick < 4096; tick++)
             {
-                track.Add(ReadCamera(camera));
+                float[] view = ReadCamera(camera, buffer);
+                opening?.Add(view);
                 if (send(10) == 1)
                 {
                     Bind<Configure>(module, "SFX_InitBattle")(MakeScene(battle));
                     send(11, 0);
-                    track.Add(ReadCamera(camera));
-                    return track;
+                    view = ReadCamera(camera, buffer);
+                    opening?.Add(view);
+                    return;
                 }
             }
             throw new InvalidDataException("Unterminated battle camera sequence.");

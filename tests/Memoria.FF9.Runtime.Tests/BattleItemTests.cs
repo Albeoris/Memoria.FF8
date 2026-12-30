@@ -146,13 +146,19 @@ internal static class BattleItemTests
         progress.AddItem(id, 2);
         PartyMember leader = progress.Party.Members[0];
         leader.MaxHp = 300;
-        leader.Hp = id == 240 ? 0 : 51;
+        leader.Hp = id is 240 or 249 ? 0 : 51;
         leader.MaxMp = 215;
         leader.Mp = 3;
         leader.Status = id switch
         {
-            242 => 1,
-            244 => 16,
+            241 => (int)BattleCondition.Silence,
+            242 => (int)BattleCondition.Petrify,
+            243 => (int)BattleCondition.Poison,
+            244 or 247 => (int)BattleCondition.Blind,
+            245 => (int)BattleCondition.Zombie,
+            246 => (int)BattleCondition.Virus,
+            248 => (int)BattleCondition.Trouble,
+            251 => (int)BattleCondition.Berserk,
             _ => 0
         };
 
@@ -196,9 +202,9 @@ internal static class BattleItemTests
         Require(impact.Frame == first.Impact && progress.ItemCount(id) == 1, "one item consumed at impact");
         switch (id)
         {
-            case 224:
+            case >= 224 and <= 235:
             case 254:
-                int recovery = id == 224 ? 24 : 8;
+                int recovery = id == 254 ? 8 : 24 + 16 * (id - 224);
                 Require(target.Hp == initialHp + recovery && impact.Damage == -recovery, "gem restores HP based on inventory before consumption");
                 break;
             case 250:
@@ -207,7 +213,9 @@ internal static class BattleItemTests
                 Require(impact.Damage == damage && target.Hp == Math.Max(0, initialHp - damage), "offensive item applies damage to the selected enemy");
                 break;
             case 236:
-                Require(target.Hp == 201 && target.Mp == 3 && impact is { Damage: -150, MpDamage: null }, "potion heals HP");
+            case 237:
+                int potion = id == 236 ? 150 : 450;
+                Require(target.Hp == Math.Min(300, initialHp + potion) && target.Mp == 3 && impact.Damage == -potion && impact.MpDamage == null, "potion heals HP");
                 break;
             case 238:
                 Require(target.Hp == 51 && target.Mp == 153 && impact is { Damage: 0, MpDamage: -150 }, "ether heals MP");
@@ -220,17 +228,20 @@ internal static class BattleItemTests
                 break;
             case 239:
                 Require(target.Hp == 300 && target.Mp == 215 && impact is { Damage: -249, MpDamage: -212 }, "elixir restores both points");
+                Require(!battle.Figures.Any(figure => figure.Slot == target.Slot), "Elixir assigns both pools without a numerical recovery figure");
                 break;
             case 240:
+            case 249:
                 Require(target.Alive && target.Hp is >= 1 and <= 10 && impact.Damage == -target.Hp, "revival");
+                Require(!battle.Figures.Any(figure => figure.Slot == target.Slot), "revival items set HP directly without a damage or recovery figure");
                 Require(target.Knockout is { Motion: 6, Frame: 0 }, "Phoenix Down starts the recovery animation on impact");
                 break;
             case 253:
                 Require(target.Hp == 201 && target.Mp == 110 && impact is { Damage: -150, MpDamage: -107 }, "tent restores half the maximum HP and MP");
                 Require(target.Status == (seed == 0 ? 0x10018 : 0), "tent poison, blind and silence share one roll");
                 break;
-            case 242:
-            case 244:
+            case >= 241 and <= 248:
+            case 251:
                 Require(target.Status == 0 && impact.Damage == 0 && target.Hp == 51 && target.Mp == 3, "status removal");
                 break;
             default:

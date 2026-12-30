@@ -58,7 +58,9 @@ public static class PsxTexturePage
             source.CopyRow(startX, startY + y, row[..available]);
             if (available < words)
             {
-                source.CopyRow(0, startY + y, row[available..]);
+                // The PC converter increments the word address through the
+                // right edge. Each new scan line still starts at the page X.
+                source.CopyRow(0, (startY + y + 1) & (Height - 1), row[available..]);
             }
             for (int x = 0; x < Size; x++)
             {
