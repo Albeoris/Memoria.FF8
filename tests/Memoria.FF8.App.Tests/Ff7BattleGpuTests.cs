@@ -5,6 +5,7 @@ using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Media;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -14,6 +15,51 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7BattleGpuTests
 {
+    [Fact]
+    public void StandaloneScanAndTargetSelectionRenderWithAnEmptyFf8Directory()
+    {
+        Ff7Installation installation = Installation();
+        DirectoryInfo empty = Directory.CreateTempSubdirectory();
+        try
+        {
+            using GpuTestDevice device = new();
+            using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
+            scene.OpenOriginGameplayResources = _ => throw new InvalidOperationException("FFVII hints must not open FFVIII.");
+            scene.ConfigureCharacterIdentity(empty.FullName);
+            using SpriteBatch batch = new(device.Device);
+            using Texture2D pixel = new(device.Device, 1, 1);
+            pixel.SetData(new[] { Color.White });
+            using SystemTextRenderer text = new(device.Device);
+            using MonoGameUiCanvas canvas = new(device.Device, batch, pixel, text, empty.FullName) { ReadFf7MenuResources = () => scene.MenuResources };
+            scene.ConfigureDialoguePresentation(() => new UiPreferences(), text, canvas);
+            UiTheme theme = scene.Ff7MenuTheme();
+            BattleHudLayout layout = new(new(0, 0, 960, 672));
+            using RenderTarget2D output = device.CreateTarget(960, 672);
+            Ff7TargetScan scan = new(1, 4, "Sense", "Target", "", 4, 50, 100, 1, 1, 1, 1, 1, 1, [-100, 0, 0, 0, 0, 0, 0, 0, 0], Ff7NativeBattleActionResolver.Poison);
+            var profile = ((ushort)1, Ff7NativeBattleActionResolver.Poison);
+            BattleResistanceBadge[] known = Ff7Scene.Ff7ResistanceBadges(profile, scan, scene.ScanPresentation);
+            BattleResistanceBadge[] unknown = Ff7Scene.Ff7ResistanceBadges(profile, null, scene.ScanPresentation);
+            Draw(() => Ff7Scene.DrawBattleTargetChoices(canvas, theme, layout, 1, [new(4, "Known", ResistanceBadges: known), new(5, "Unknown", ResistanceBadges: unknown)], 0, false));
+            Draw(() => BattleHudElement.DrawModelResistanceHint(canvas, theme, 1, 1, layout.Bounds, new(400, 200, 80, 120), [], known));
+            Draw(() => Ff7Scene.DrawScanResult(canvas, theme, layout, 1, scan, scene.ScanPresentation));
+
+            void Draw(Action draw)
+            {
+                device.Device.SetRenderTarget(output);
+                device.Device.Clear(Color.Transparent);
+                canvas.BeginFrame(TimeSpan.Zero);
+                batch.Begin();
+                draw();
+                batch.End();
+                Assert.Contains(GpuTestDevice.Read(output), color => color.A != 0);
+            }
+        }
+        finally
+        {
+            empty.Delete();
+        }
+    }
+
     [Fact]
     public void InstalledArenaFamiliesRasterizeOriginalTexturesAndActors()
     {

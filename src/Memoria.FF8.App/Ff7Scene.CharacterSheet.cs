@@ -209,7 +209,7 @@ internal sealed partial class Ff7Scene
 
     private string EquipmentElementName(int index)
     {
-        return index < 9 ? Ff7ScanElement(index, 0, playerMenu!.SystemText, installation.Localizer).Name : playerMenu!.FormatSystemText("ff7.sheet.element-id", "Element {0}", index);
+        return index < 9 ? new Ff7ScanPresentation(playerMenu!.SystemText, installation.Localizer).Element(index, 0).Name : playerMenu!.FormatSystemText("ff7.sheet.element-id", "Element {0}", index);
     }
 
     private IReadOnlyList<Ff7CharacterSheetRow> ReadEquipmentReactionRows(IReadOnlyList<Ff7EquipmentReaction> reactions)

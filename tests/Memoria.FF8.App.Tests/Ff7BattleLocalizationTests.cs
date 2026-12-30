@@ -20,7 +20,7 @@ public sealed class Ff7BattleLocalizationTests
             [Ff7TextKeys.Executable("element", 5)] = "Гравитация"
         });
         Assert.Equal("Яд", Assert.Single(Ff7Scene.Ff7StatusBadges(8, localizer)).Name);
-        var hints = Ff7Scene.Ff7ResistanceBadges((32, 8), null, localizer: localizer);
+        var hints = Ff7Scene.Ff7ResistanceBadges((32, 8), null, new(Localizer: localizer));
         Assert.Equal(new[] { "Гравитация", "Яд" }, hints.Select(badge => badge.Label));
     }
 

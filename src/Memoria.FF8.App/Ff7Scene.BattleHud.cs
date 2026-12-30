@@ -46,7 +46,7 @@ internal sealed partial class Ff7Scene
         {
             if (scanGuest.VisibleScan is { } scan)
             {
-                DrawScanResult(canvas, theme, layout, textScale, scan);
+                DrawScanResult(canvas, theme, layout, textScale, scan, ScanPresentation);
             }
             return;
         }
@@ -508,7 +508,7 @@ internal sealed partial class Ff7Scene
             }
             bool matchesPreview = displayedGuestSmartPreview is not { Ability: BattleAbility.Magic or BattleAbility.Draw } preview || preview.TargetIndex == slot;
             BattleResistanceBadge[]? badges = scans is not null && slot >= 4 && (action.ValidTargets & (1 << slot)) != 0 && matchesPreview
-                ? Ff7ResistanceBadges(profile, scans.GetValueOrDefault(slot), localizeSystemText, installation.Localizer)
+                ? Ff7ResistanceBadges(profile, scans.GetValueOrDefault(slot), ScanPresentation)
                 : null;
             return new(slot, name, battle.GuestAbilityTargetUnsupportedReason(ready, action.Command, action.Argument, slot), target.Actor.Statuses, badges);
         }
