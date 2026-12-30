@@ -40,6 +40,8 @@ internal static class SessionTests
         TestNamePrompts(resources);
         TestPartySelection(resources);
         TestSouthGateRoute(resources);
+        TestCleyraRest(resources);
+        TestRevivalReserve(resources);
         TestPalaceLeaders(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
         var scene = resources.LoadField(guard.Field);
@@ -162,6 +164,47 @@ internal static class SessionTests
         game.ChangeField(801);
         AdvanceUntil(game, field => field.Map != 801, 2200);
         Require(game.State.Map == 802, "the route continues to the station after a bounded search stops short of its exit");
+    }
+
+    private static void TestCleyraRest(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        game.Progress.Party.Slots = [0, 1, 4, 5];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(game.Machine.Globals, 4980);
+        game.ChangeField(1109);
+        AdvanceUntil(game, field => field.UserControl, 500);
+        PartyMember[] members = PartyMenu.Members(game.Progress);
+        game.Progress.Inventory.Clear();
+        game.Progress.AddItem(236, 15);
+        members[0].Hp = members[0].MaxHp * 3 / 4;
+        members[1].Hp = members[1].MaxHp * 3 / 4;
+        Require(Ff9AutoPlayRoute.Objective(game, 4980, Vector3.Zero) == "22/2", "without a Tent the party can still leave Cleyra");
+        game.Progress.AddItem(253, 5);
+        members[1].Hp = members[1].MaxHp;
+        Require(Ff9AutoPlayRoute.Objective(game, 4980, Vector3.Zero) == "22/2", "one injury does not warrant a Tent");
+        members[1].Hp = members[1].MaxHp * 3 / 4;
+        AdvanceUntil(game, field => field.Map != 1109, 1500);
+        Require(game.State.Map == 1108 && game.Progress.ItemCount(253) == 4 && game.Progress.ItemCount(236) == 15, "the party uses one Tent at Cleyra before spending Potions");
+        Require(PartyMenu.Members(game.Progress).All(member => member.Hp == member.MaxHp), "the moogle restores the party before evacuation");
+    }
+
+    private static void TestRevivalReserve(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        game.Progress.Party.Slots = [0, 1, 2, 5];
+        game.Progress.Inventory.Clear();
+        game.Progress.AddItem(236, 10);
+        game.Progress.AddItem(240, 1);
+        game.StartFieldBattle(89, 0, random: true);
+        Ff9Battle battle = game.Battle!;
+        foreach (BattleUnit unit in battle.Units.Where(unit => unit.IsPlayer))
+        {
+            unit.Hp = unit.MaxHp = 500;
+        }
+        const int run = 0xc00;
+        Require(Ff9AutoPlayRoute.BattleInput(game, battle).Buttons == run, "retreat from three optional opponents before the last revival is spent");
+        game.Progress.AddItem(240, 2);
+        Require((Ff9AutoPlayRoute.BattleInput(game, battle).Buttons & run) == 0, "fight when the party can cover each opponent");
     }
 
     private static void TestReturnRoute()

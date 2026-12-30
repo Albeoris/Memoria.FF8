@@ -186,6 +186,14 @@ internal static class ShopTests
     {
         Ff9Session game = Ff9Session.NewGame(resources);
         game.Progress.Inventory.Clear();
+        game.Progress.Gil = 5649;
+        game.Progress.AddItem(240, 18);
+        game.Progress.AddItem(253, 3);
+        Visit(1054, 4700, 27);
+        Require(game.Progress.ItemCount(236) == 40 && game.Progress.ItemCount(253) == 3 && game.Progress.Gil == 3649, "save the cost of redundant tents for the return through Cleyra");
+
+        game = Ff9Session.NewGame(resources);
+        game.Progress.Inventory.Clear();
         game.Progress.Gil = 4042;
         game.Progress.AddItem(236, 18);
         game.Progress.AddItem(240, 6);
@@ -203,6 +211,12 @@ internal static class ShopTests
         Require(game.Progress.ItemCount(242) == 3 && game.Progress.ItemCount(240) == 4, "a partial budget buys essential items without waiting for a full stock");
         Visit(1456, 6208, 9);
         Require(game.Progress.ItemCount(4) == 1 && game.Progress.Gil == 50, "the village weapon purchase remains affordable");
+
+        game = Ff9Session.NewGame(resources);
+        game.Progress.Inventory.Clear();
+        game.Progress.Gil = resources.Party.Items[4].Price + 3 * resources.Party.Items[242].Price + 20 * resources.Party.Items[240].Price + 12 * resources.Party.Items[237].Price;
+        Visit(1460, 6208, 28);
+        Require(game.Progress.ItemCount(240) == 20 && game.Progress.ItemCount(237) == 12 && game.Progress.Gil == resources.Party.Items[4].Price, "reserve feathers for both the mountain and the tree before buying extra healing items");
 
         foreach ((ushort scenario, int potions, int feathers, int tents) in new (ushort, int, int, int)[] { (11615, 18, 36, 3), (11660, 12, 32, 3), (11765, 15, 32, 7) })
         {

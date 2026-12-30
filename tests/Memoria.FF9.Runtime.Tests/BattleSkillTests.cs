@@ -397,6 +397,7 @@ internal static class BattleSkillTests
     internal static void CheckSpellPlanning(Ff9Resources resources)
     {
         CheckPendingFinisher(resources);
+        CheckHealerWait(resources);
         foreach (int ability in new[] { 51, 67 })
         {
             GameProgress progress = SetupParty(resources, ability, false);
@@ -443,6 +444,55 @@ internal static class BattleSkillTests
             battle.Tick(shortcut);
             Require(battle.SelectedAbility == 1, "Cure suffices for a smaller deficit");
         }
+    }
+
+    internal static void CheckHealerWait(Ff9Resources resources)
+    {
+        GameProgress progress = new() { LastBattle = 932 };
+        PartyState.Initialize(resources.Party, progress);
+        progress.Party.Join(resources.Party, 6, false, 6, 2, 6);
+        progress.Party.Slots = [0, 6, -1, -1];
+        PartyMember healer = progress.Party.Members[6];
+        healer.Abilities = [1];
+        healer.Mp = healer.MaxMp = 100;
+        byte[] globals = new byte[2048];
+        Ff9Battle initial = new(resources.LoadBattle(932), progress, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        foreach (BattleUnit unit in initial.Units)
+        {
+            unit.Atb = unit.IsPlayer ? unit.MaxAtb : 0;
+        }
+        while (initial.ReadySlot == null && initial.Frame < 900)
+        {
+            initial.Units[^1].Atb = 0;
+            initial.Tick();
+        }
+        Require(initial.ReadySlot == 0, $"expected the leader to have the first ready turn, got {initial.ReadySlot} at frame {initial.Frame}");
+        initial.Units[0].Status |= (uint)BattleCondition.Heat;
+        initial.Units[0].StatusTime[24] = 1000;
+        initial.Units[^1].Queued = true;
+        progress.Ticks = initial.Frame;
+        Ff9Battle.Snapshot saved = initial.Capture(false) with
+        {
+            Queue = [new(BattleActionKind.EnemyCommand, 4, 1, 0)]
+        };
+        Ff9Battle battle = Ff9Battle.Restore(resources, progress, globals, saved, retainEffectGraphics: false);
+        battle.Configuration.Settings = battle.Configuration.Settings with { ActiveTime = false };
+        for (int tick = 0; tick < 8 && battle.ReadySlot == 0; tick++)
+        {
+            battle.Tick(battle.AutoPlayInput());
+        }
+        Require(battle.ReadySlot == 1 && !battle.SelectingCommand && !battle.ChoosingTarget && battle.Choices.Any(choice => choice.Kind == BattleActionKind.Spell && choice.Ability == 1), "Heat passes the turn to the healer with the ability list open");
+        progress.Ticks = battle.Frame;
+        Ff9Battle.Snapshot list = battle.Capture(false);
+        Require(battle.CurrentTiming == null && list.Queue is [{ Kind: BattleActionKind.EnemyCommand }], "Wait holds the queued enemy attack while the list is open");
+        battle.Tick(battle.AutoPlayInput());
+        Require(battle.SelectingCommand && battle.ReadySlot == 1 && !battle.Units[1].Queued, "the healer returns to the command panel without spending a turn");
+        Require(battle.CurrentTiming is { Kind: BattleActionKind.EnemyCommand, Slot: 4, TargetMask: 1 }, "the enemy strike starts as soon as the healer releases Wait");
+
+        Ff9Battle active = Ff9Battle.Restore(resources, progress, globals, list, retainEffectGraphics: false);
+        active.Configuration.Settings = active.Configuration.Settings with { ActiveTime = true };
+        active.Tick(active.AutoPlayInput());
+        Require(!active.SelectingCommand && active.ReadySlot == 1 && active.CurrentTiming is { Kind: BattleActionKind.EnemyCommand, Slot: 4 }, "Active lets the same strike start without closing the list");
     }
 
     internal static void CheckPendingFinisher(Ff9Resources resources)

@@ -107,7 +107,8 @@ internal static partial class Ff9AutoPlayRoute
                 }
             }
             int revivals = session.Progress.ItemCount(PhoenixDown);
-            saveSupplies = revivals == 0 && (opponents > 1 || enemyHp > currentHp) ||
+            saveSupplies = revivals == 0 && enemyHp > currentHp ||
+                opponents > 1 && revivals < opponents ||
                 opponents > 1 && enemyHp > partyHp * 2 ||
                 outOfPotions && currentHp * 2 < partyHp && revivals < PartySelection.PartySize;
         }
@@ -347,9 +348,9 @@ internal static partial class Ff9AutoPlayRoute
             return SupportAbility.ReturnMagic;
         }
         // Reflected water magic heals Kraken.
-        if (scenario == 11690)
+        if (scenario == 11690 && member.HasSupport(SupportAbility.ReturnMagic))
         {
-            return member.HasSupport(SupportAbility.ReturnMagic) ? SupportAbility.ReturnMagic : null;
+            return SupportAbility.ReturnMagic;
         }
         // There are no more AP rewards after Deathguise. Trade the AP bonus
         // for faster Trance on Eiko.
@@ -399,8 +400,8 @@ internal static partial class Ff9AutoPlayRoute
             (11700, 4) => [SupportAbility.AutoFloat, SupportAbility.Antibody, SupportAbility.Counter],
             (11700, _) => [SupportAbility.Antibody, SupportAbility.Locomotion, SupportAbility.Hp20],
             (11765, _) => [],
-            (11615, 0) => [SupportAbility.Hp20],
-            (11615, _) => [],
+            (11615 or 11690, 0) => [SupportAbility.Hp20],
+            (11615 or 11690, _) => [],
             (11100, 1) => [SupportAbility.ReturnMagic],
             (11100, _) => [],
             (10960, 0) => [SupportAbility.Distract, SupportAbility.ManEater, SupportAbility.HighTide, SupportAbility.Locomotion],
@@ -444,6 +445,11 @@ internal static partial class Ff9AutoPlayRoute
         return null;
     }
 
+    private static bool NeedsHealing(PartyMember member)
+    {
+        return member.Hp * 10 < member.MaxHp * 9;
+    }
+
     private static int RecoveryItem(Ff9Session session, PartyMember member, bool restoreMagic)
     {
         PartyCatalog catalog = session.Catalog;
@@ -485,7 +491,7 @@ internal static partial class Ff9AutoPlayRoute
         }
         if (session.Progress.ItemCount(Potion) != 0)
         {
-            return member.Hp * 10 < member.MaxHp * 9 ? Potion : -1;
+            return NeedsHealing(member) ? Potion : -1;
         }
         return member.Hp * 4 < member.MaxHp * 3 ? HiPotion : -1;
     }
@@ -500,8 +506,8 @@ internal static partial class Ff9AutoPlayRoute
         int ability = revive ? 5 : 1;
         BattleAttack spell = session.Catalog.Abilities[ability];
         int caster = Array.FindIndex(members, member => member.Abilities.Contains(ability) && FieldMagic.CanCast(member, spell, session.HighSpellCost));
-        bool NeedsHealing(PartyMember member) => member.Hp * 10 < member.MaxHp * 9 && FieldMagic.CanTarget(session.Catalog, spell, member);
-        int target = Array.FindIndex(members, NeedsHealing);
+        bool CanHeal(PartyMember member) => NeedsHealing(member) && FieldMagic.CanTarget(session.Catalog, spell, member);
+        int target = Array.FindIndex(members, CanHeal);
         if (caster < 0 || target < 0 || spell.Program != (revive ? 13 : 10))
         {
             return 0;
@@ -534,7 +540,7 @@ internal static partial class Ff9AutoPlayRoute
                 }
                 if (menu.Page == PartyPage.MagicTarget && selected == ability)
                 {
-                    bool split = FieldMagic.CanSplit(spell) && members.Count(NeedsHealing) > 2;
+                    bool split = FieldMagic.CanSplit(spell) && members.Count(CanHeal) > 2;
                     if (menu.AllTargets != split)
                     {
                         return Ff9Session.SpecialButton;
@@ -555,9 +561,9 @@ internal static partial class Ff9AutoPlayRoute
         {
             return null;
         }
-        // Rest after Deathguise. Revive fallen party members first so they
-        // benefit from the Tent, then leave ordinary healing to the crystal.
-        bool camping = scenario == 11770 && field.Map is 2925 or 2926 && NeedsTent(session);
+        // Revive fallen party members before resting at Cleyra or after Deathguise
+        // so they benefit from the Tent. Save ordinary healing supplies for battle.
+        bool camping = (field.Map, scenario) is (1109, 4980) or (2925 or 2926, 11770) && NeedsTent(session);
         // Use Life before the party reaches the magic seal. The field menu
         // remains available even when Phoenix Downs have run out.
         if (scenario is 9605 or 9615 or 9700 or 9750 && CureInput(session, true) is > 0 and var life)
@@ -582,7 +588,7 @@ internal static partial class Ff9AutoPlayRoute
                 }
                 bool caster = (field.Map, scenario, member.CharacterId) is (1017, 4660, 1) or (_, 4910, 1) or (1202, 5075, 1) or (1201, 5160, 1 or 2) or (_, 5510, 2) or (1414 or 1425, 5900, 1) or (1463, 6170, 1 or 2) or (1554, 6300 or 6305, 1) or (2050, 8000, 11) or (9005, 9605 or 9615, 1) or (_, 9825, 1 or 2) or (2361, 9950, 1 or 3) or (2503 or 2504 or 2505 or 2506 or 2507 or 2508, 10540, 1 or 3 or 6) or (2714, 10980, 3) or (2901, 11615, 1 or 6) or (2904, 11615, 0 or 3) or (2919, 11720, 6);
                 bool restoreMagic = caster && member.Hp > 0 && member.Mp * 2 < member.MaxMp && progress.ItemCount(Ether) > 0;
-                bool restoreCaster = (field.Map, scenario, member.CharacterId) is (2915, 11690, 1 or 6) or (2919, 11720, 1) && member.Hp > 0 && member.Mp * 4 < member.MaxMp * 3 && progress.ItemCount(Elixir) > 0;
+                bool restoreCaster = (field.Map, scenario, member.CharacterId) is (2904, 11615, 1) or (2915, 11690, 1 or 6) or (2919, 11720, 1) && member.Hp > 0 && member.Mp * 4 < member.MaxMp * 3 && progress.ItemCount(Elixir) > 0;
                 int item = restoreCaster ? Elixir : RecoveryItem(session, member, restoreMagic);
                 if (item < 0 || progress.ItemCount(item) == 0)
                 {

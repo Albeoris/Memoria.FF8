@@ -624,7 +624,7 @@ public sealed partial class Ff9Battle
             bool directHp = false;
             bool damageAtZero = false;
             BattleImpactSymbol symbols = BattleImpactSymbol.None;
-            bool trouble = program is 1 or 2 or 3 or 4 or 5 or 7 or 8 && target.Has(BattleCondition.Trouble);
+            bool trouble = SpreadsTroubleDamage(program) && target.Has(BattleCondition.Trouble);
             bool targetCritical = false;
             uint weaponStatus = 0;
             if (_guestCast?.Current.TargetLevelMultiple is > 0 and int divisor && target.Level % divisor != 0)

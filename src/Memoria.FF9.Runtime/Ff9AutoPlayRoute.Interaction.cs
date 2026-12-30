@@ -249,7 +249,8 @@ internal static partial class Ff9AutoPlayRoute
             (2916, 11700, 4, 454) when ChangingEquipment(session.Progress) => 2,
             (2905 or 2909 or 2916, _, _, 454 or 455) => NeedsTent(session) ? 1 : dialog.ChoiceCount - 1,
             (2905 or 2909 or 2916, _, _, 458) => 0,
-            (1553, 6300, 7, 3) => NeedsTent(session) ? 1 : 6,
+            (1109, 4980, 16, 3) or (1553, 6300, 7, 3) => NeedsTent(session) ? 1 : 6,
+            (1109, 4980, 16, 5) => 0,
             _ => null
         };
     }
@@ -284,7 +285,15 @@ internal static partial class Ff9AutoPlayRoute
 
     private static bool NeedsTent(Ff9Session session)
     {
-        if (session.Progress.ItemCount(Tent) == 0 || session.Progress.Party.Find(1) is not { Hp: > 0 } vivi)
+        if (session.Progress.ItemCount(Tent) == 0)
+        {
+            return false;
+        }
+        if (session.State.Map == 1109)
+        {
+            return PartyMenu.Members(session.Progress).Count(member => member.Hp > 0 && NeedsHealing(member)) >= 2;
+        }
+        if (session.Progress.Party.Find(1) is not { Hp: > 0 } vivi)
         {
             return false;
         }
@@ -365,7 +374,7 @@ internal static partial class Ff9AutoPlayRoute
             (2925, 11765 or 11770) when scenario == 11765 && RestockBeforeMemoria(session) || NeedsTent(session) => new Vector3(-436, 1330, 1831),
             (2916, 11700) when ChangingEquipment(session.Progress) => new Vector3(790, -1131, 1338),
             (2916, 11700 or 11765) when NeedsTent(session) => new Vector3(790, -1131, 1338),
-            (2905, 11630 or 11765) when NeedsTent(session) => new Vector3(386, 0, 589),
+            (2905, 11630 or 11660 or 11765) when NeedsTent(session) => new Vector3(386, 0, 589),
             (2909, 11660 or 11765) when NeedsTent(session) => new Vector3(476, -1100, 4474),
             (2222, 9825) when session.State.Actors.ContainsKey(3) && !FlagSet(0xde8) => new Vector3(-2820, 890, 2490),
             _ => null

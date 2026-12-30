@@ -93,6 +93,10 @@ public sealed partial class Ff9Battle
         }
     }
 
+    // In Wait mode the ability list stops both the status clock and queued
+    // orders. Return to the command panel before waiting for a turn or a hit.
+    private FieldInput WaitForBattle() => WaitingForInput ? PressMenu(Ff9Session.CancelButton) : default;
+
     private FieldInput PlanCommand(BattleUnit actor, bool allowTent)
     {
         // A command dispatched under Heat kills its user. Use the same
@@ -103,12 +107,12 @@ public sealed partial class Ff9Battle
             {
                 return PressMenu(Ff9Session.CancelButton);
             }
-            return _readyOrder.Count > 1 ? PressMenu(Ff9Session.MenuButton) : default;
+            return _readyOrder.Any(slot => !Unit(slot).Has(BattleCondition.Heat)) ? PressMenu(Ff9Session.MenuButton) : WaitForBattle();
         }
 
         if (HeatPending(actor))
         {
-            return default;
+            return WaitForBattle();
         }
 
         // Against Heat, queueing the healer before another enemy turn can
@@ -118,7 +122,7 @@ public sealed partial class Ff9Battle
         if (enemyTurn && Resources.Scene.Attacks.Any(attack => (_catalog.AddedStatuses[attack.AddedStatus] & (uint)BattleCondition.Heat) != 0) &&
             LearnedSpells(actor).Any(choice => _abilities[choice.Ability].Program == 10))
         {
-            return default;
+            return WaitForBattle();
         }
 
         // A hit in progress can unlock a stronger command or change the only
@@ -133,7 +137,7 @@ public sealed partial class Ff9Battle
             bool sweep = threat.Program is 18 or 100 && (incoming.TargetMask & (incoming.TargetMask - 1)) != 0;
             if (nearTrance || canHeal || sweep || threat.Program == 93)
             {
-                return default;
+                return WaitForBattle();
             }
         }
 
@@ -142,7 +146,7 @@ public sealed partial class Ff9Battle
         {
             if (RestorativePending(enemy) || _actions.LastOrDefault()?.Kind == BattleActionKind.Item)
             {
-                return default;
+                return WaitForBattle();
             }
             if (CanUseBattleItem(gem, enemy))
             {
@@ -171,7 +175,7 @@ public sealed partial class Ff9Battle
                 // reach of Eat. Recheck its actual HP after the impact.
                 if (enemy.Hp - PendingHits(enemy) <= enemy.MaxHp / attack.Power)
                 {
-                    return default;
+                    return WaitForBattle();
                 }
             }
         }
@@ -196,13 +200,13 @@ public sealed partial class Ff9Battle
         {
             return opening;
         }
-        if (enemy != null && PrepareForLastHit(enemy) is FieldInput restock)
+        if (enemy != null && PrepareForSweep(enemy) is FieldInput restock)
         {
             return restock;
         }
-        if (enemy != null && PlanEther(actor, enemy) is FieldInput ether)
+        if (enemy != null && PlanMagicRecovery(actor, enemy) is FieldInput magicRecovery)
         {
-            return ether;
+            return magicRecovery;
         }
         if (enemy != null && PlanThrow(actor, enemy) is FieldInput projectile)
         {
@@ -215,7 +219,7 @@ public sealed partial class Ff9Battle
             _actions.LastOrDefault(action => action.Kind == BattleActionKind.EnemyCommand) is { Program: 100 } lastHit && (lastHit.TargetMask & actor.Mask) != 0;
         if (autoRecovery && RestorativePending(actor) && actor.Hp * 2 <= actor.MaxHp)
         {
-            return default;
+            return WaitForBattle();
         }
         // The last actor cannot rely on someone else to heal or revive.
         // A potion may be insufficient after a devastating party-wide hit
@@ -228,6 +232,14 @@ public sealed partial class Ff9Battle
             {
                 return ChooseItem(elixir, actor);
             }
+        }
+        bool shareCounter = actor.Has(BattleCondition.Trouble) && enemy != null &&
+            _actions.Any(action => action.Kind == BattleActionKind.Counter && action.Slot == enemy.Slot && SpreadsTroubleDamage(action.Program)) &&
+            Units.Any(CanTakeOverAttack);
+        bool switchAttacker = shareCounter && _readyOrder.Any(slot => CanTakeOverAttack(Unit(slot)));
+        if (switchAttacker && MenuSwitchTarget != null)
+        {
+            return PressMenu(Ff9Session.MenuButton);
         }
         if (_choices.Count > 0)
         {
@@ -349,6 +361,13 @@ public sealed partial class Ff9Battle
             return Aim(actor.Slot, -1);
         }
 
+        // A counter on a troubled attacker spreads damage to the rest of the party.
+        // Let unaffected allies attack while this character stays ready to heal.
+        if (shareCounter)
+        {
+            return switchAttacker ? PressMenu(Ff9Session.MenuButton) : default;
+        }
+
         // A counter immediately after a party-wide HP reduction can wipe out
         // the party. Once both moves have been seen, keep half of the party
         // out of the attack queue so healing can begin before more counters.
@@ -363,23 +382,37 @@ public sealed partial class Ff9Battle
         return actor.HealsWithWeapon && !IsUndead(enemy) ? PressMenu(Ff9Session.CancelButton) : Aim(enemy.Slot, 0);
     }
 
-    // A monster with a death script may get one more physical sweep.
-    // With time for one recovery and one attack, keep at least one
-    // ally healthy enough to survive that last hit.
-    private FieldInput? PrepareForLastHit(BattleUnit enemy)
+    private static bool CanTakeOverAttack(BattleUnit unit)
     {
-        if ((enemy.Monster!.Flags & 1) == 0)
+        return unit.IsPlayer && unit.CanAct && !unit.HealsWithWeapon && !unit.Has(BattleCondition.Trouble | BattleCondition.Heat | BattleCondition.Confuse | BattleCondition.Berserk);
+    }
+
+    // Keep at least one ally healthy enough to survive a repeat of an observed
+    // physical sweep, or a last hit from a monster with a death script.
+    private FieldInput? PrepareForSweep(BattleUnit enemy)
+    {
+        int elixir = FindItem(71);
+        if (elixir < 0 || Units.Any(unit => unit.IsPlayer && unit.Active && unit.Has(BattleCondition.AutoLife)))
         {
             return null;
         }
-        BattleAttack? sweep = Resources.Scene.Attacks.Where(attack => attack is { Program: 100, Element: 0, Cursor: 7 }).MaxBy(attack => attack.Power);
+        BattleAttack? sweep = null;
+        int ability = -1;
+        for (int i = 0; i < Resources.Scene.Attacks.Count; i++)
+        {
+            BattleAttack attack = Resources.Scene.Attacks[i];
+            if (attack is { Program: 100, Element: 0, Cursor: 7 } && (sweep == null || attack.Power > sweep.Power))
+            {
+                sweep = attack;
+                ability = i;
+            }
+        }
         if (sweep == null)
         {
             return null;
         }
-        int elixir = FindItem(71);
-        if (elixir < 0 || Units.Any(unit => unit.IsPlayer && unit.Active && unit.Has(BattleCondition.AutoLife)) ||
-            enemy.Hp > 2 * Units.Where(unit => unit.IsPlayer && unit.CanAct).Sum(unit => ExpectedDamage(unit, enemy, null)) + PendingHits(enemy))
+        bool observed = _actions.Any(action => action.Slot == enemy.Slot && action.Kind == BattleActionKind.EnemyCommand && action.Ability == ability && action.Program == sweep.Program);
+        if (!observed && ((enemy.Monster!.Flags & 1) == 0 || enemy.Hp > 2 * Units.Where(unit => unit.IsPlayer && unit.CanAct).Sum(unit => ExpectedDamage(unit, enemy, null)) + PendingHits(enemy)))
         {
             return null;
         }
@@ -515,9 +548,15 @@ public sealed partial class Ff9Battle
         return best >= 0 ? ChooseFromMenu(BattleActionKind.Throw, best, enemy) : null;
     }
 
-    private FieldInput? PlanEther(BattleUnit actor, BattleUnit enemy)
+    private FieldInput? PlanMagicRecovery(BattleUnit actor, BattleUnit enemy)
     {
-        if (_firstCast.HasValue || FindItem(70) is not (>= 0 and var ether))
+        if (_firstCast.HasValue)
+        {
+            return null;
+        }
+        int ether = FindItem(70);
+        int item = ether >= 0 ? ether : FindItem(71);
+        if (item < 0)
         {
             return null;
         }
@@ -531,6 +570,11 @@ public sealed partial class Ff9Battle
             {
                 continue;
             }
+            // Save Elixirs for casters who need both HP and MP.
+            if (ether < 0 && (mage.Hp * 2 > mage.MaxHp || RestorativePending(mage)))
+            {
+                continue;
+            }
             BattleAction? last = _actions.LastOrDefault(action => action.Slot == mage.Slot && action.Kind == BattleActionKind.Spell &&
                 action.Program == 9 && action.TargetMask == enemy.Mask && action.Damage > 0);
             if (last == null)
@@ -539,7 +583,8 @@ public sealed partial class Ff9Battle
             }
             BattleAttack spell = _abilities[last.Ability];
             int cost = SpellCost(mage, spell);
-            if (cost <= mage.Mp || mage.Mp + BattleItem(ether)!.Power * 15 < cost)
+            int restored = ether >= 0 ? Math.Min(mage.MaxMp, mage.Mp + BattleItem(ether)!.Power * 15) : mage.MaxMp;
+            if (cost <= mage.Mp || restored < cost)
             {
                 continue;
             }
@@ -547,7 +592,7 @@ public sealed partial class Ff9Battle
             int damage = ExpectedDamage(mage, enemy, spell, last.Ability);
             if (damage > 2 * attack && enemy.Hp > PendingHits(enemy) + attack)
             {
-                return ChooseItem(ether, mage);
+                return ChooseItem(item, mage);
             }
         }
         return null;

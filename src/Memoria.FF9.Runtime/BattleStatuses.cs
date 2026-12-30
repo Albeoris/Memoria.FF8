@@ -67,6 +67,8 @@ public sealed partial class Ff9Battle
         }
     }
 
+    private static bool SpreadsTroubleDamage(int program) => program is 1 or 2 or 3 or 4 or 5 or 7 or 8;
+
     private void ShareTroubleDamage(BattleUnit target, int amount)
     {
         foreach (BattleUnit ally in Units)

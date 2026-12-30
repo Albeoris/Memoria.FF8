@@ -88,7 +88,9 @@ internal static partial class Ff9AutoPlayRoute
             (DragonGateShop, Potion) => field == 912 ? 24 : 45,
             (CleyraItemShop, Potion) => field == 1104 ? 60 : 40,
             (CleyraItemShop, PhoenixDown) => 15,
-            (CleyraItemShop, Tent) => field == 1054 ? 6 : 3,
+            // Budget one for the opening status attempt, one for resting and a spare.
+            // Buying extra tents here can leave the next party without healing supplies.
+            (CleyraItemShop, Tent) => 3,
             (DragonGateShop, PhoenixDown) => field == 912 ? 20 : 18,
             // Both the climb and the summit can require a second attempt at Silence.
             (DragonGateShop, Tent) => field == 602 ? 4 : 2,
@@ -198,7 +200,9 @@ internal static partial class Ff9AutoPlayRoute
         {
             return budget;
         }
-        return ReserveBudget(session, item, budget, [(242, 3), (PhoenixDown, 12), (HiPotion, 12), (Potion, 20)]);
+        // The descent through the tree needs feathers against the undead even if
+        // the mountain encounter consumes the ordinary revival reserve.
+        return ReserveBudget(session, item, budget, [(242, 3), (PhoenixDown, 20), (HiPotion, 12), (Potion, 20)]);
     }
 
     private static int ReserveBudget(Ff9Session session, int item, int budget, ReadOnlySpan<(int Item, int Count)> essentials)

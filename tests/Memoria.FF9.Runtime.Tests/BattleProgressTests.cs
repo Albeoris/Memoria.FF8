@@ -801,6 +801,23 @@ internal static class BattleProgressTests
         }
         Require(resumed.ItemCount(238) == 1 && copy.Units[1].Mp == caster.MaxMp, "the submitted Ether restores MP once after loading");
         Require(PlanTurn(copy, 1) is { Kind: BattleActionKind.Spell, Ability: 34, TargetMask: 16 }, "the restored MP pays for the next offensive spell");
+
+        progress.Inventory.Clear();
+        progress.AddItem(239, 2);
+        Ff9Battle healthy = Ff9Battle.Restore(resources, progress, globals, saved, false);
+        Require(PlanTurn(healthy, 0) is not { Kind: BattleActionKind.Item, Ability: 239 }, "save Elixirs when the mage only needs MP");
+        Ff9Battle wounded = Ff9Battle.Restore(resources, progress, globals, saved, false);
+        wounded.Units[1].Hp = wounded.Units[1].MaxHp / 2;
+        Require(PlanTurn(wounded, 0) is { Kind: BattleActionKind.Item, Ability: 239, TargetMask: 2 }, "restore both HP and MP when the party is out of Ether");
+        progress.Ticks = wounded.Frame;
+        copy = BattleSnapshotTests.Resume(resources, wounded, progress, globals, out resumed, out _);
+        for (int tick = 0; tick < 240 && resumed.ItemCount(239) == 2; tick++)
+        {
+            copy.Units[^1].Atb = 0;
+            copy.Tick();
+        }
+        Require(resumed.ItemCount(239) == 1 && copy.Units[1].Hp == caster.MaxHp && copy.Units[1].Mp == caster.MaxMp, "the submitted Elixir restores both pools once after loading");
+        Require(PlanTurn(copy, 1) is { Kind: BattleActionKind.Spell, Ability: 34, TargetMask: 16 }, "the mage can act after consuming the Elixir");
     }
 
     internal static void TestLastSurvivor(Ff9Resources resources)
@@ -850,6 +867,24 @@ internal static class BattleProgressTests
         reactive.Units[1].Member!.EquippedSupport |= 1UL << (int)SupportAbility.AutoPotion;
         reactive.Units[1].Hp = 560;
         Require(PlanTurn(reactive, 1) is { Kind: BattleActionKind.Item, Ability: 239, TargetMask: 2 }, "an automatic potion must not hide a threatening party-wide strike");
+
+        GameProgress team = Party(resources, 0, 3);
+        team.LastBattle = 931;
+        team.Inventory.Clear();
+        team.AddItem(239, 1);
+        team.AddItem(237, 3);
+        team.Party.Members[3].MaxHp = 4000;
+        team.Party.Members[3].Hp = 100;
+        Ff9Battle dragon = new(resources.LoadBattle(931), team, resources.Party, globals, seed: 1, retainEffectGraphics: false);
+        Ff9Battle.Snapshot start = dragon.Capture(false);
+        Ff9Battle before = Ff9Battle.Restore(resources, team, globals, start, retainEffectGraphics: false);
+        Require(PlanTurn(before, 0) is not { Kind: BattleActionKind.Item, Ability: 239 }, "keep the Elixir before seeing a sweep");
+        Ff9Battle.Snapshot hit = start with
+        {
+            Actions = [new BattleAction(0, BattleActionKind.EnemyCommand, 4, 3, 2, 100, 2300, false, false)]
+        };
+        Ff9Battle after = Ff9Battle.Restore(resources, team, globals, hit, retainEffectGraphics: false);
+        Require(PlanTurn(after, 0) is { Kind: BattleActionKind.Item, Ability: 239, TargetMask: 2 }, "restore the ally who could survive another Shockwave before entering the finishing phase");
     }
 
     internal static void TestFinishingStrike(Ff9Resources resources)
@@ -1534,6 +1569,39 @@ internal static class BattleProgressTests
         Require(waiting.AutoPlayInput() == default, "keep a healing reserve after a party-wide HP reduction and a counter");
         Ff9Battle ready = Ff9Battle.Restore(resources, progress, globals, state with { Queue = strikes[..1] }, retainEffectGraphics: false);
         Require(ready.AutoPlayInput().Buttons == Ff9Session.ConfirmButton, "resume attacks as the queue empties");
+
+        Ff9Battle handoff = Ff9Battle.Restore(resources, progress, globals, state with { Queue = [] }, retainEffectGraphics: false);
+        foreach (BattleUnit unit in handoff.Units.Where(unit => unit.IsPlayer))
+        {
+            unit.Status |= (uint)BattleCondition.Trouble;
+            unit.Atb = unit.MaxAtb;
+            unit.Mp = 0;
+        }
+        handoff.Units[^1].Atb = 0;
+        handoff.Tick();
+        Require(handoff.ReadySlot == 0 && handoff.AutoPlayInput().Buttons == Ff9Session.ConfirmButton, "when everyone has Trouble the party can still attack");
+
+        handoff.Units[3].Status &= ~(uint)BattleCondition.Trouble;
+        progress.Ticks = handoff.Frame;
+        Ff9Battle.Snapshot charged = handoff.Capture(false);
+        Ff9Battle overheated = Ff9Battle.Restore(resources, progress, globals, charged, retainEffectGraphics: false);
+        overheated.Units[3].Status |= (uint)BattleCondition.Heat;
+        overheated.Units[3].StatusTime[24] = 1000;
+        overheated.Tick(overheated.AutoPlayInput());
+        Require(overheated.Units[0].Queued, "the only actor without Trouble has Heat, so passing the turn would cycle back to the same attacker");
+
+        BattleAction magic = charged.Actions[1] with { Ability = 1, Program = 9 };
+        Ff9Battle safe = Ff9Battle.Restore(resources, progress, globals, charged with { Actions = [charged.Actions[0], magic] }, retainEffectGraphics: false);
+        Require(safe.AutoPlayInput().Buttons == Ff9Session.ConfirmButton, "a damaging magic counter does not spread through Trouble");
+
+        for (int tick = 0; tick < 16 && !handoff.Units.Any(unit => unit.IsPlayer && unit.Queued); tick++)
+        {
+            handoff.Tick(handoff.AutoPlayInput());
+        }
+        Require(handoff.Units[3].Queued && handoff.ReadySlot == 0, "the menu reaches the unaffected attacker without cycling through the same troubled allies");
+        BattleCommandTiming strike = BattleTestInput.WaitForCommand(handoff, "the unaffected attacker did not dispatch an order");
+        Require(strike is { Kind: BattleActionKind.Attack, Slot: 3, TargetMask: 16 }, "the unaffected ally attacks the countering enemy");
+        Require(handoff.AutoPlayInput() == default && handoff.Units.Take(3).All(unit => !unit.Queued && unit.Atb == unit.MaxAtb), "the troubled actors remain ready for support while the attack is in progress");
     }
 
     internal static void TestOpeningDefense(Ff9Resources resources)
