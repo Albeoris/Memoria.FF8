@@ -85,6 +85,8 @@ An interactive launch opens the title. Use `--new-game` to skip straight to the 
 
 With a new game, `--language` selects US English (`US`, the default), British English (`UK`), French (`FR`), German (`GR`), Italian (`IT`), Spanish (`ES`) or Japanese (`JP`). With `--resume`, an explicitly specified language must match the save.
 
+Both the graphical host and unattended runs accept `--mods-dir`. Add `--isolated-mods` to restrict mod discovery to that directory. For a run with just the installed game resources, select an empty directory and use both options. Use the same selection when resuming the save.
+
 ## Automatic play
 
 For an unattended run, place `--auto-play` before `--ff9`. This runs without a window, using the installed event scripts, combat data and command timing. The controller sends gameplay input. It can stop at an unsupported operation or on defeat. A step budget limits the number of game ticks. Without a budget the controller runs until the session ends or the process stops.
@@ -95,6 +97,8 @@ For an unattended run, place `--auto-play` before `--ff9`. This runs without a w
 ```
 
 Use a separate output file. The engine updates that file at field transitions and when the requested budget ends, including during battle. It retains the preceding save on defeat. The console reports the tick, field, battle and ending phase. Exit code 0 also covers reaching a step limit. Check the ending phase to distinguish completion. Exit code 2 reports a data or execution error during play and 3 reports game over.
+
+The save preserves the game state. Automatic play plans a fresh path from that position after loading. During a chase, the new path can change which encounters occur.
 
 To watch a run, place `--auto-play` **after** `--ff9`. This opens the graphical host, where pause, focus and speed settings apply.
 
