@@ -35,6 +35,17 @@ public readonly record struct OriginalAchievementObservedEvent(AchievementEventI
 public sealed partial class GameSession
 {
     private bool originalAchievementStateObserved;
+    private DateTime nextOriginalAchievementObservation;
+
+    public void PollOriginalAchievements(DateTime utcNow, bool force, bool? nativeLanguage12 = null)
+    {
+        if (!force && utcNow < nextOriginalAchievementObservation)
+        {
+            return;
+        }
+        ObserveOriginalAchievements(nativeLanguage12);
+        nextOriginalAchievementObservation = utcNow.AddSeconds(1);
+    }
 
     /// <summary>Called by the player host after accepted gameplay; an active battle retains separate transaction ownership.</summary>
     public void ObserveOriginalAchievements(bool? nativeLanguage12 = null)

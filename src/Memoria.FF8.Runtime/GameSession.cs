@@ -250,11 +250,12 @@ public sealed partial class GameSession : IEventServices
         liveFieldMemory = null;
         preparedFieldMemory = null;
         liveBattle = null;
-            AcceptBattleObservation(null);
+        AcceptBattleObservation(null);
         Dialog = null;
         movieReturnScene = SceneKind.Field;
         acceleratingMovie = false;
         originalAchievementStateObserved = false;
+        nextOriginalAchievementObservation = DateTime.MinValue;
         originalAchievementActionBranch = Guid.NewGuid().ToString("N");
     }
 
