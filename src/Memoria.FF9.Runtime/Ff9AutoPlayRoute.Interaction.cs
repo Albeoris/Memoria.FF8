@@ -262,7 +262,15 @@ internal static partial class Ff9AutoPlayRoute
 
     private static bool TrainingStage(Ff9Session session)
     {
-        return session.State.Map == 2916 && BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals) == 11765;
+        if (session.State.Map != 2916)
+        {
+            return false;
+        }
+        int scenario = BinaryPrimitives.ReadUInt16LittleEndian(session.Machine.Globals);
+        // LV5 Death bypasses Earth absorption and Float. Take a normal
+        // training encounter before the guardian if Zidane is vulnerable.
+        return scenario == 11765 || scenario == 11700 && session.Progress.Party.Find(0)?.Level % 5 == 0 &&
+            session.Progress.ItemCount(Tent) > 0 && session.Progress.ItemCount(PhoenixDown) >= 15;
     }
 
     private static bool TrainAtRestPoint(Ff9Session session)

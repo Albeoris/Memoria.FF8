@@ -22,9 +22,10 @@ internal static partial class Ff9AutoPlayRoute
 
     private static bool NeedsFloat(GameProgress progress)
     {
+        // Keep the healer if LV5 Death would bypass the substitute's Float.
         return !BorrowGaiaGear(progress) && progress.ItemCount(GaiaGear) == 0 &&
             progress.Party.Find(1)?.Equipment[3] != GaiaGear && progress.Party.Find(4) is { Available: true } freya &&
-            freya.Abilities.Contains(192 + (int)SupportAbility.AutoFloat);
+            freya.Level % 5 != 0 && freya.Abilities.Contains(192 + (int)SupportAbility.AutoFloat);
     }
 
     private static bool ChangingEquipment(GameProgress progress)

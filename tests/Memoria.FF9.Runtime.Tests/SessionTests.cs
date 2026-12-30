@@ -42,6 +42,7 @@ internal static class SessionTests
         TestSouthGateRoute(resources);
         TestCleyraRest(resources);
         TestRevivalReserve(resources);
+        TestEarthGuardianPreparation(resources);
         TestPalaceLeaders(resources);
         FieldExpressionGuard guard = resources.Catalog.ExpressionGuard;
         var scene = resources.LoadField(guard.Field);
@@ -205,6 +206,32 @@ internal static class SessionTests
         Require(Ff9AutoPlayRoute.BattleInput(game, battle).Buttons == run, "retreat from three optional opponents before the last revival is spent");
         game.Progress.AddItem(240, 2);
         Require((Ff9AutoPlayRoute.BattleInput(game, battle).Buttons & run) == 0, "fight when the party can cover each opponent");
+    }
+
+    private static void TestEarthGuardianPreparation(Ff9Resources resources)
+    {
+        Ff9Session game = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(game.Machine.Globals, 11700);
+        game.ChangeField(2916);
+        PartyState party = game.Progress.Party;
+        party.Slots = [0, 6, 3, 1];
+        party.Members[0].Level = 35;
+        PartyMember freya = party.Members[4];
+        freya.Available = true;
+        freya.Abilities = [resources.Party.Abilities.Length + (int)SupportAbility.AutoFloat];
+        freya.Level = 15;
+        game.Progress.Inventory.Clear();
+        Require(Ff9AutoPlayRoute.PromptTarget(game, 11700) == null, "keep the healer when LV5 Death can bypass Float");
+        freya.Level++;
+        Require(Ff9AutoPlayRoute.PromptTarget(game, 11700).HasValue, "use the party switch for a safe Float user");
+
+        game.Progress.AddItem(253, 2);
+        game.Progress.AddItem(240, 30);
+        game.StartFieldBattle(950, 0, random: true);
+        const int run = 0xc00;
+        Require((Ff9AutoPlayRoute.BattleInput(game, game.Battle!).Buttons & run) == 0, "take a training opportunity when the Earth survivor is vulnerable to LV5 Death");
+        party.Members[0].Level++;
+        Require((Ff9AutoPlayRoute.BattleInput(game, game.Battle!).Buttons & run) == run, "conserve supplies after moving out of danger");
     }
 
     private static void TestReturnRoute()
