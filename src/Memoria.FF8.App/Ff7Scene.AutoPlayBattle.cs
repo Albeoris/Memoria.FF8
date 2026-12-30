@@ -140,7 +140,7 @@ internal sealed partial class Ff7Scene
 
     internal static bool ShouldAutoPlayBattleRetreat(Ff7BattleSession battle, (Ff7BattleCommandOption Command, int TargetSlot)? choice)
     {
-        bool recovery = choice is { Command.Command: Ff7BattleCommand.Item or Ff7BattleCommand.Magic };
+        bool recovery = choice is { Command.Command: Ff7BattleCommand.Item or Ff7BattleCommand.Magic } or { Command.HealingWeapon: true };
         AutoPlayBattleRecoveryTarget[] targets = battle.Actors.Where(actor => actor.Actor.Slot < 3 && !actor.RemovedFromParty).Select(actor => new AutoPlayBattleRecoveryTarget(actor.Actor.HitPoints, actor.Actor.MaxHitPoints, actor.Actor.HitPoints == 0 || (actor.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0)).ToArray();
         return AutoPlayBattlePolicy.ShouldRetreat(battle.CanAttemptEscape, recovery, targets);
     }
@@ -154,7 +154,7 @@ internal sealed partial class Ff7Scene
             for (int commandIndex = 0; commandIndex < commands.Count; commandIndex++)
             {
                 Ff7BattleCommandOption candidate = commands[commandIndex];
-                if (candidate.UnsupportedReason is not null || candidate.Command is not (Ff7BattleCommand.Item or Ff7BattleCommand.Magic))
+                if (candidate.UnsupportedReason is not null || !candidate.HealingWeapon && candidate.Command is not (Ff7BattleCommand.Item or Ff7BattleCommand.Magic))
                 {
                     continue;
                 }
@@ -215,10 +215,14 @@ internal sealed partial class Ff7Scene
         {
             return maintenance;
         }
-        Ff7BattleCommandOption? command = commands.FirstOrDefault(option => (option.Command is Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll or Ff7BattleCommand.DoubleCut or Ff7BattleCommand.Flash or Ff7BattleCommand.FourCut) && option.UnsupportedReason is null)
+        Ff7BattleCommandOption? command = commands.FirstOrDefault(option => !option.HealingWeapon && (option.Command is Ff7BattleCommand.Attack or Ff7BattleCommand.SlashAll or Ff7BattleCommand.DoubleCut or Ff7BattleCommand.Flash or Ff7BattleCommand.FourCut) && option.UnsupportedReason is null)
             ?? commands.FirstOrDefault(option => option.Command == Ff7BattleCommand.Limit && option.UnsupportedReason is null);
         if (command is null)
         {
+            if (commands.Any(option => option.HealingWeapon) && commands.FirstOrDefault(option => option.Command == Ff7BattleCommand.Defend && option.UnsupportedReason == null && option.ValidTargets != 0) is { } defend)
+            {
+                return (defend, System.Numerics.BitOperations.TrailingZeroCount(defend.ValidTargets));
+            }
             throw new NotSupportedException("Automatic combat requires an available native attack or Limit command.");
         }
         AutoPlayBattleDecision decision = AutoPlayBattlePolicy.Choose(false, true, "Fighting", true, false,

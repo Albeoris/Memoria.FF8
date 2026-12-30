@@ -9,6 +9,11 @@ public sealed partial class Ff7BattleSession
 {
     private byte WeaponTargetFlags(Ff7BattleCommand command, Ff7BattlePlayerStats stats)
     {
+        if (command == Ff7BattleCommand.Attack && stats.Attack.Healing)
+        {
+            // Default to the party and allow either side, retaining the weapon's reach.
+            return (byte)(stats.AttackTargetFlags & ~0x12);
+        }
         if (command is not (Ff7BattleCommand.SlashAll or Ff7BattleCommand.DoubleCut or Ff7BattleCommand.Flash or Ff7BattleCommand.FourCut))
         {
             return stats.AttackTargetFlags;

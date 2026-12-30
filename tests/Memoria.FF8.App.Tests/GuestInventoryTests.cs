@@ -108,7 +108,7 @@ public sealed class GuestInventoryTests
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(path), "Select installed FFVII resources.");
-        LaunchOptions options = new() { Ff7GameDirectory = path };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff7GameDirectory = path };
         Ff7Installation installation = Ff7Installation.Discover(path!);
         using Ff7Session home = Ff7Session.NewGame(installation);
         Ff7SessionSave initial = home.Capture();
@@ -142,7 +142,7 @@ public sealed class GuestInventoryTests
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(path), "Select installed FFVIII resources.");
-        LaunchOptions options = new() { GameDirectory = path! };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { GameDirectory = path! };
         using GameAssets assets = new(path!);
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
         int cure = Enumerable.Range(1, 56).Single(id => catalog.MagicName(id) == "Cure");
@@ -187,11 +187,64 @@ public sealed class GuestInventoryTests
     }
 
     [Fact]
+    public void EightInventoryInSevenUsesTheDraftBraceletAndLevelForItemAndMagicRecovery()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? viii = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(viii), "Select installed FFVII and FFVIII resources.");
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff7GameDirectory = vii, GameDirectory = viii! };
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session seven = Ff7Session.NewGame(installation);
+        using GameAssets assets = new(viii!);
+        GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false);
+        NativeCharacterVitals vitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
+        const int cure = 21;
+        const int fire = 1;
+        vitals = vitals.ChangeMagicStock(0, cure, 4, MagicOperationReason.ScriptReward, out _);
+        vitals = vitals.ChangeMagicStock(0, fire, 100 - vitals.GetMagicCount(0, fire), MagicOperationReason.ScriptReward, out _);
+        NativeCharacterVital guest = vitals.Records[0];
+        byte[] junctions = guest.Junction.MagicJunctions.ToArray();
+        junctions[0] = fire;
+        vitals.Records[0] = guest with { Experience = 99000, Junction = guest.Junction with { MagicJunctions = junctions } };
+        Ff7GuestBalance rules = Ff7Scene.ReadGuestInventoryBalance(options, installation.Language);
+        CrossoverGuestBalance balance = new(seven, () => rules, () => null);
+        NativeCharacterVitals projected = vitals with { Definitions = vitals.Definitions with { StatPolicies = balance.Resolve([new(0, 0)]) } };
+        ushort maximum = projected.GetMagicMaximumHitPoints(0);
+        Assert.True(maximum < vitals.GetMagicMaximumHitPoints(0));
+        vitals = vitals.WithSavedHitPoints(0, maximum - 1);
+        CombinedSessionSave source = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff7, Ff7 = seven.Capture() }, document with { Characters = GameplaySaveCharacters.Capture(vitals) });
+        CharacterAppearanceMapping actor = Guest(SessionGame.Ff7, SessionGame.Ff8);
+        CombinedSessionSave beforeVisit = source with { Ff7 = null, ActiveGame = SessionGame.Ff8 };
+        using (GuestInventory preview = GuestInventory.Open(options, beforeVisit, actor, [actor]))
+        {
+            Assert.Equal($"HP {maximum - 1}/{maximum}", preview.Summary);
+            CombinedSessionSave edited = Choices(preview, GuestInventorySection.Items).Single(entry => entry.Title == "Potion").Commit(beforeVisit);
+            Assert.Null(edited.Ff7);
+            Assert.Equal(maximum, CrossoverSaveAdapter.ReadFf8(edited).Characters.Records[0].HitPoints.Minimum);
+        }
+        using GuestInventory inventory = GuestInventory.Open(options, source, actor, [actor]);
+        Assert.Equal($"HP {maximum - 1}/{maximum}", inventory.Summary);
+        CombinedSessionSave healed = Choices(inventory, GuestInventorySection.Items).Single(entry => entry.Title == "Potion").Commit(source);
+        inventory.Refresh(healed);
+        Assert.Equal($"HP {maximum}/{maximum}", inventory.Summary);
+        GameplaySaveComponentDocument restored = CrossoverSaveAdapter.ReadFf8(RoundTrip(healed));
+        Assert.Equal(maximum, restored.Characters.Records[0].HitPoints.Minimum);
+        Assert.Equal(vitals.Records[0].Experience, restored.Characters.Records[0].Experience);
+        Assert.Equal(6, restored.Economy.Restore(assets.ReadNewGameEconomy()).Items[0].Count);
+        using GuestInventory casting = GuestInventory.Open(options, source, actor, [actor]);
+        GuestInventory.Entry target = Assert.Single(Choices(casting, GuestInventorySection.Magic).Single(entry => entry.Title == "Cure").Open());
+        Assert.Equal(casting.Summary, target.Detail);
+        NativeCharacterVitals result = CrossoverSaveAdapter.ReadFf8(RoundTrip(target.Commit(source))).RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
+        Assert.Equal(maximum, result.Records[0].HitPoints.Minimum);
+        Assert.Equal(vitals.GetMagicCount(0, cure) - 1, result.GetMagicCount(0, cure));
+    }
+
+    [Fact]
     public void NineRosterUsesTheCurrentActorOfEachSlotAndKeepsCustomNames()
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
-        LaunchOptions options = new() { Ff9GameDirectory = path };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff9GameDirectory = path };
         using Ff9Resources resources = new(path!);
         Ff9Session home = Ff9Session.NewGame(resources, retainEffectGraphics: false);
         string[] initial = home.Progress.Party.Members.Select(home.CharacterName).ToArray();
@@ -210,7 +263,7 @@ public sealed class GuestInventoryTests
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
-        LaunchOptions options = new() { Ff9GameDirectory = path };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff9GameDirectory = path };
         using Ff9Resources resources = new(path!);
         Ff9Session home = Ff9Session.NewGame(resources, retainEffectGraphics: false);
         PartyMember caster = home.Progress.Party.Members[2];
@@ -249,7 +302,7 @@ public sealed class GuestInventoryTests
     {
         string? path = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(path), "Select installed FFIX resources.");
-        LaunchOptions options = new() { Ff9GameDirectory = path };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff9GameDirectory = path };
         using Ff9Resources resources = new(path!);
         Ff9Session home = Ff9Session.NewGame(resources, retainEffectGraphics: false);
         PartyMember member = home.Progress.Party.Members[1];
@@ -289,7 +342,7 @@ public sealed class CrossWorldGuestInventoryTests
         string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(ix), "Select installed FFVII and FFIX resources.");
-        LaunchOptions options = new() { Ff7GameDirectory = vii, Ff9GameDirectory = ix };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff7GameDirectory = vii, Ff9GameDirectory = ix };
         Ff7Installation installation = Ff7Installation.Discover(vii!);
         using Ff7Session home = Ff7Session.NewGame(installation);
         Ff7SessionSave initial = home.Capture();

@@ -154,6 +154,8 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ImmutableDictionary<int, int>? VisitorStockSpent { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int VisitorSuccessfulThefts { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<short> BeatRushPositions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public Ff7CaitSlotsState CaitSlots { get; init; }
@@ -396,6 +398,10 @@ public sealed partial class Ff7BattleSession
             actorSlotIndices[initialActors[index].Actor.Slot] = index;
         }
         random = new(kernel[2].Data.Span, snapshot?.Random ?? previousFormation?.Random ?? Ff7BattleRng.BeginBattle(progress.BattleRng?.CrtSeed ?? 1));
+        if ((snapshot ?? previousFormation) is { VisitorSuccessfulThefts: < 0 })
+        {
+            throw new InvalidDataException("A visiting party cannot have a negative theft count.");
+        }
         if ((snapshot ?? previousFormation)?.VisitorStockSpent is { } spent)
         {
             sourceInventory.Restore(spent);
@@ -442,7 +448,7 @@ public sealed partial class Ff7BattleSession
         if (previousFormation is not null)
         {
             CarryFormationState(previousFormation);
-            state = state with { VisitorStockSpent = previousFormation.VisitorStockSpent };
+            state = state with { VisitorStockSpent = previousFormation.VisitorStockSpent, VisitorSuccessfulThefts = previousFormation.VisitorSuccessfulThefts };
         }
         RestoreNativeAiState(initialSaveBank1, progress.Gil, fresh: true);
         RestoreEconomyState();

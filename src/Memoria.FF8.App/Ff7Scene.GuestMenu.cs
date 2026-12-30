@@ -172,15 +172,7 @@ internal sealed partial class Ff7Scene
         }
         NativeCharacterVital[] rows = vitals.Records.Select((record, row) => record with { CharacterId = checked((byte)row) }).ToArray();
         vitals = CrossoverGuestRecord.WithLoadoutMaximumHp(vitals with { CombatParty = party, DreamEnabled = false, Records = rows }, document.BattleLoadouts);
-        foreach (int row in party.Where(id => id != 255))
-        {
-            ushort maximum = vitals.GetMagicMaximumHitPoints(row);
-            NativeCharacterVital character = rows[row];
-            if (character.HitPoints.Maximum > maximum)
-            {
-                rows[row] = character with { HitPoints = new(Math.Min(character.HitPoints.Minimum, maximum), maximum) };
-            }
-        }
+        CrossoverGuestBalance.ClampHitPoints(vitals, active);
         return new()
         {
             Scene = document.Resume.Kind == GameplaySaveResumeKind.Field ? SceneKind.Field : SceneKind.WorldMap,

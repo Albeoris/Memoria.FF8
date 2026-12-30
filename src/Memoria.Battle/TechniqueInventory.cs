@@ -82,7 +82,7 @@ public static class TechniqueAdmission
         {
             return "The character is silenced.";
         }
-        if (technique.Cost < 0 || technique.Cost > points)
+        if (technique.Cost < 0 || technique.Cost > points || technique.MinimumMp > points)
         {
             return "Insufficient MP for the selected command.";
         }

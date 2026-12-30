@@ -49,6 +49,9 @@ internal sealed class CrossoverUnityActor
     private readonly Ff9ModelTextures textures;
     private readonly UnitySkinCache skins = new();
     private readonly UnityModel model;
+    internal UnityModel Model => model;
+    internal string Geometry { get; }
+    internal Matrix4x4[] ReferencePose() => model.Transforms(idle);
     private readonly bool? shortHair;
     private readonly bool battleEquipment;
     private readonly bool field;
@@ -110,7 +113,9 @@ internal sealed class CrossoverUnityActor
                 }
             }
         }
-        model = resources.ReadModel(catalog.Resolve(geometry));
+        int resolved = catalog.Resolve(geometry);
+        model = resources.ReadModel(resolved);
+        Geometry = catalog.Names[resolved];
         shortHair = resources.Party.Appearance.BattleHair(catalog, geometry, serial);
         idle = field ? clips[CrossoverMotion.Standing] : resources.ReadAnimation(models.PlayerMotion(serial, Idle));
         if (battle)
@@ -165,7 +170,7 @@ internal sealed class CrossoverUnityActor
         return new(parts.ToArray(), height);
     }
 
-    private List<CrossoverActorPart> Body(Matrix4x4[] transforms)
+    internal List<CrossoverActorPart> Body(Matrix4x4[] transforms)
     {
         List<CrossoverActorPart> parts = [];
         foreach (UnityModelPart part in skins.Update(model, transforms))

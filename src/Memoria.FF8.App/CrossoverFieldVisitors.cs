@@ -3,7 +3,7 @@ using Memoria.FF9.Runtime;
 
 namespace Memoria.FF8;
 
-internal sealed class CrossoverFieldVisitors : IFf7GuestFieldRecovery, IFf7GuestArmorEquipment
+internal sealed class CrossoverFieldVisitors : IFf7GuestFieldRecovery, IFf7GuestArmorEquipment, IFf7GuestFieldRows
 {
     private readonly CharacterAppearanceMapping[] mappings;
     private readonly IFf7GuestFieldVitals? eight;
@@ -58,7 +58,13 @@ internal sealed class CrossoverFieldVisitors : IFf7GuestFieldRecovery, IFf7Guest
             int slot = mapping.AppearanceCharacter;
             CrossoverVisitor visitor = visitors.Read(slot);
             profiles.Add(mapping.StoryCharacter, visitor);
-            views.Add(new(mapping.StoryCharacter, visitor.Name, visitor.Level, checked((ushort)visitor.Hp), checked((ushort)visitor.MaxHp)) { Experience = checked((uint)visitors.Member(slot).Experience) });
+            views.Add(new(mapping.StoryCharacter, visitor.Name, visitor.Level, checked((ushort)visitor.Hp), checked((ushort)visitor.MaxHp))
+            {
+                Experience = checked((uint)visitors.Member(slot).Experience),
+                Mp = checked((ushort)visitor.Mp),
+                MaximumMp = checked((ushort)visitor.MaxMp),
+                BackRow = visitor.BackRow
+            });
         }
         projected = source;
     }
@@ -124,6 +130,25 @@ internal sealed class CrossoverFieldVisitors : IFf7GuestFieldRecovery, IFf7Guest
         }
     }
 
+    public void SetFieldVitals(int storyCharacter, ushort hitPoints, ushort magicPoints)
+    {
+        if (Change(storyCharacter, member =>
+        {
+            member.Hp = hitPoints;
+            member.Mp = magicPoints;
+        }))
+        {
+            return;
+        }
+        if (eight is not IFf7GuestFieldRecovery recovery || !recovery.StoryCharacters.Contains(storyCharacter))
+        {
+            throw new InvalidOperationException("The selected guest has no recovery owner.");
+        }
+        recovery.SetFieldVitals(storyCharacter, hitPoints, magicPoints);
+    }
+
+    public bool TryToggleRow(int storyCharacter) => Change(storyCharacter, PartyMenu.ToggleRow);
+
     private bool Change(int story, Action<PartyMember> update)
     {
         if (Prepare([story], update) is not { } payload)
@@ -145,9 +170,9 @@ internal sealed class CrossoverFieldVisitors : IFf7GuestFieldRecovery, IFf7Guest
         {
             PartyMember member = visitors.Member(mapping.AppearanceCharacter);
             edit(member);
-            if ((uint)member.Hp > member.MaxHp)
+            if ((uint)member.Hp > member.MaxHp || (uint)member.Mp > member.MaxMp)
             {
-                throw new InvalidDataException("Field recovery exceeds the current guest maximum HP.");
+                throw new InvalidDataException("Field recovery exceeds the current guest's maximum HP or MP.");
             }
         }
         return visitors.Capture();

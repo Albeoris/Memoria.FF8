@@ -71,6 +71,34 @@ public sealed class CrossWorldSessionTests
         Assert.Throws<InvalidDataException>(() => (linked with { Ff9Payload = [] }).Validate());
     }
 
+    [Theory]
+    [InlineData(true, SessionGame.Ff8)]
+    [InlineData(false, SessionGame.Ff8)]
+    [InlineData(true, SessionGame.Ff9)]
+    [InlineData(false, SessionGame.Ff9)]
+    public void AttachingAWorldKeepsSevensCombatSettingsWithoutRecordingTravel(bool turnBased, SessionGame origin)
+    {
+        CombinedSessionSave home = new() { ActiveGame = SessionGame.Ff7, Ff7 = CrossoverSaveAdapterTests.Ff7Fixture(), EnemyIntegration = new(), TurnBasedBattle = turnBased };
+        CombinedSessionSave source = origin == SessionGame.Ff8
+            ? new() { ActiveGame = origin, Ff8Payload = [8], Ff8PayloadFormat = "test" }
+            : new() { ActiveGame = origin, Ff9Payload = [9] };
+        CombinedSessionSave edited = RoundTrip(WorldSwitch.Prepare(CrossWorldSession.AttachSource(home, source), SessionGame.Ff7));
+        Assert.Equal(turnBased ? BattleAtbMode.TurnBased : BattleAtbMode.Normal, Ff7Scene.ReadBattleAtbMode(edited.TurnBasedBattle));
+        Assert.Equal(home.EnemyIntegration, edited.EnemyIntegration);
+        Assert.False(edited.EnemyIntegration!.Effective);
+    }
+
+    [Fact]
+    public void AutomaticIntegrationRequiresTravelFromEightAndRemembersItAfterPartyEdits()
+    {
+        CombinedSessionSave journey = new() { ActiveGame = SessionGame.Ff9, Ff9Payload = [9], Ff8Payload = [8], Ff8PayloadFormat = "test", Ff7 = CrossoverSaveAdapterTests.Ff7Fixture(), EnemyIntegration = new() };
+        CombinedSessionSave fromNine = WorldSwitch.Prepare(journey, SessionGame.Ff7);
+        Assert.False(fromNine.EnemyIntegration!.Effective);
+        CombinedSessionSave fromEight = WorldSwitch.Prepare(WorldSwitch.Prepare(fromNine, SessionGame.Ff8), SessionGame.Ff7);
+        Assert.True(fromEight.EnemyIntegration!.Effective);
+        Assert.True(RoundTrip(WorldSwitch.Prepare(fromEight, SessionGame.Ff7)).EnemyIntegration!.Effective);
+    }
+
     [Fact]
     public void SharedQuickSaveCanBeReadButNotPrunedByAnotherWorld()
     {

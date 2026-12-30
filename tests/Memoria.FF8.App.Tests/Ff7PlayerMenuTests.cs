@@ -276,7 +276,7 @@ public sealed class Ff7PlayerMenuTests
         Assert.Equal(new int?[] { 400, 3150 }, data.Characters.Select(character => character.CurrentHp));
         Assert.Equal(new[] { new UiImageSource(UiImageKind.HostArtwork, 9), new UiImageSource(UiImageKind.HostArtwork, 10) }, data.Characters.Select(character => character.Portrait!.Value));
         Assert.All(data.Characters, character => Assert.True(character.InParty));
-        IReadOnlyList<MenuEntry> order = Ff7Scene.ReadNativeOrderEntries(data.Characters, progress, 9);
+        IReadOnlyList<MenuEntry> order = Ff7Scene.ReadNativeOrderEntries(data.Characters, 9);
         Assert.Equal("Neo   Front", order[0].Label);
         Assert.Equal("Sephiroth   Back", order[1].Label);
         Assert.Equal(before, JsonSerializer.Serialize(progress));

@@ -78,18 +78,19 @@ internal sealed partial class Ff7Scene
         }
         using CrossoverFf9Guest visitors = new(Ff9GameDirectory, source.Ff9Payload ?? throw new InvalidDataException("A visiting FFIX party requires its saved world."));
         visitorSpellCatalog ??= Ff7NativeBattleSpells.Catalog(KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path))).ToArray();
-        return mappings.Select(mapping => PrepareBattleVisitor(mapping.StoryCharacter, visitors, mapping.AppearanceCharacter, visitorSpellCatalog)).ToArray();
+        int[] deployedSlots = mappings.Select(mapping => mapping.AppearanceCharacter).ToArray();
+        return mappings.Select(mapping => PrepareBattleVisitor(mapping.StoryCharacter, visitors, mapping.AppearanceCharacter, visitorSpellCatalog, deployedSlots)).ToArray();
     }
 
-    internal static Ff7BattleVisitor PrepareBattleVisitor(int story, CrossoverFf9Guest visitors, int slot, IReadOnlyList<Ff7BattleSpell> catalog)
+    internal static Ff7BattleVisitor PrepareBattleVisitor(int story, CrossoverFf9Guest visitors, int slot, IReadOnlyList<Ff7BattleSpell> catalog, IReadOnlyList<int>? deployedSlots = null)
     {
         CombatGaugeRules? gauge = visitors.Trance(slot);
-        Ff7BattleVisitor visitor = PrepareBattleVisitor(story, visitors.Read(slot), catalog);
+        Ff7BattleVisitor visitor = PrepareBattleVisitor(story, visitors.Read(slot, deployedSlots: deployedSlots), catalog);
         return visitor with
         {
             OriginSlot = slot,
             Gauge = gauge,
-            ActiveCommands = gauge == null ? null : VisitorMenu(visitors.Read(slot, true), catalog)
+            ActiveCommands = gauge == null ? null : VisitorMenu(visitors.Read(slot, true, deployedSlots), catalog)
         };
     }
 
@@ -98,11 +99,12 @@ internal sealed partial class Ff7Scene
         static byte ByteStat(int value) => (byte)Math.Clamp(value, 0, byte.MaxValue);
         Ff7BattleDamageActor actor = new(checked((ushort)guest.Level), ByteStat(guest.Strength + guest.Attack), ByteStat(guest.Magic), ByteStat(guest.Speed), ByteStat(guest.Luck), ByteStat(guest.Evade), ByteStat(guest.MagicEvade), checked((ushort)guest.Defense), checked((ushort)guest.MagicDefense), BackRow: guest.BackRow);
         Ff7EquipmentEffects equipment = Ff7BattleProfile.Equipment(guest.Equipment);
-        Ff7BattleDamageAction attack = new(0x11, 16, ByteStat(guest.Accuracy), LongRange: guest.LongRange, CanBeBlinded: true, UsePhysicalStats: true) { NativeElements = equipment.AttackElements, NativePhysicalCategory = true };
+        Ff7BattleDamageAction attack = new(0x11, 16, ByteStat(guest.Accuracy), LongRange: guest.LongRange, Healing: guest.HealsWithWeapon, CanBeBlinded: true, UsePhysicalStats: true) { NativeElements = equipment.AttackElements, NativePhysicalCategory = true };
         Ff7BattlePlayerStats stats = new(actor, attack, guest.LongRange ? (byte)0x13 : (byte)0x33, equipment.AttackElements) { Equipment = equipment, AttackFlags = 0xFFFB };
         return new(story, guest.Name, checked((ushort)guest.Hp), checked((ushort)guest.MaxHp), checked((ushort)guest.Mp), checked((ushort)guest.MaxMp), stats, VisitorMenu(guest, catalog))
         {
-            WeaponStatusThreshold = Ff7BattleProfile.StatusThreshold(guest.Equipment.OnHitChance)
+            WeaponStatusThreshold = Ff7BattleProfile.StatusThreshold(guest.Equipment.OnHitChance),
+            UnmappedConditions = guest.Equipment.Initial & ~Ff7BattleProfile.Conditions.Supported
         };
     }
 
@@ -166,6 +168,7 @@ internal sealed partial class Ff7Scene
     {
         using CrossoverFf9Guest visitors = new(gameDirectory, payload);
         visitors.Spend(battle.VisitorStockSpent);
+        visitors.Session.Progress.RecordSuccessfulThefts(battle.VisitorSuccessfulThefts);
         foreach (Ff7BattleActorState participant in battle.Actors.Where(actor => battle.IsVisitor(actor.Actor.Slot)))
         {
             int slot = participant.VisitorOriginSlot ?? throw new InvalidDataException("The visiting participant has no bound source party member.");

@@ -19,7 +19,7 @@ internal static class Ff7AppearanceSelection
         return new Selection(CharacterMappingAssociations.Normalize(mappings), installation, assets ?? throw new InvalidOperationException("A mapped character requires the primary game resources."));
     }
 
-    internal sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance
+    internal sealed class Selection(CharacterAppearanceMapping[] mappings, Ff7Installation installation, GameAssets assets) : IFf7ActorAppearance, IFf7SnowboardAppearance
     {
         private readonly Dictionary<(int Story, int Appearance, string Hrc, string NeutralClip, Ff7ActorPoseDomain Domain), Ff7ModelAppearance> profiles = [];
 
@@ -75,6 +75,16 @@ internal static class Ff7AppearanceSelection
 
         public bool SupportsPartVisibility => true;
         public bool SupportsVertexColorBindings => true;
+
+        public Ff7SnowboardRig? BindSnowboardRider(int story)
+        {
+            if (mappings.SingleOrDefault(mapping => mapping.StoryCharacter == story) is not { } mapping)
+            {
+                return null;
+            }
+            var (anatomy, entry, model) = Ff7ModelAppearance.LoadFieldCharacter(assets, mapping.AppearanceCharacter, fieldActors);
+            return Ff7SnowboardRig.Eighth(anatomy, model with { Animations = assets.ResolveNativeFieldClips(entry, model) });
+        }
 
         public bool TryCreate(Ff7ActorVisual actor, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, out IReadOnlyList<Ff7AppearanceTriangle> triangles)
         {

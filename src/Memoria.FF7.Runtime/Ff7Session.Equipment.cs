@@ -33,8 +33,13 @@ public sealed partial class Ff7Session
 
     public int? EquippedMenuItem(Ff7CharacterState character, Ff7EquipmentSlot slot)
     {
+        return EquippedMenuItem(character.NativeRecord, slot);
+    }
+
+    public static int? EquippedMenuItem(ReadOnlySpan<byte> nativeRecord, Ff7EquipmentSlot slot)
+    {
         var layout = EquipmentLayout(slot);
-        int index = character.NativeRecord[layout.CharacterOffset];
+        int index = nativeRecord[layout.CharacterOffset];
         if (index == byte.MaxValue)
         {
             return null;

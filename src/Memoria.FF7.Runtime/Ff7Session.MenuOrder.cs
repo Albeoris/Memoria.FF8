@@ -64,6 +64,10 @@ public sealed partial class Ff7Session
             PublishFieldParty(Progress with { Party = members });
             return true;
         }
+        if (GuestFieldVitals is IFf7GuestFieldRows rows && rows.TryToggleRow(characterId))
+        {
+            return true;
+        }
         Ff7CharacterState[] characters = (Ff7CharacterState[])Progress.Characters.Clone();
         int recordId = Ff7NativeCharacterIdentity.RecordId(characterId);
         int index = Array.FindIndex(characters, character => character.Id == recordId);

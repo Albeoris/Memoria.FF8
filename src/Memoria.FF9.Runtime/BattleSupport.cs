@@ -51,7 +51,7 @@ public sealed partial class BattleUnit
         }
     }
 
-    internal bool HealsWithWeapon => Weapon?.Program != 6 && (Guest == null && Member?.Equipment[0] == 60 || Supports(SupportAbility.Healer));
+    public bool HealsWithWeapon => Weapon?.Program != 6 && (Guest == null && Member?.Equipment[0] == 60 || Supports(SupportAbility.Healer));
 
     internal bool MatchesKiller(BattleUnit target)
     {

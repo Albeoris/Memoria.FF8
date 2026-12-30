@@ -42,6 +42,7 @@ public sealed record Ff7VisitorMenu(IReadOnlyList<Ff7BattleSpell> Spells)
 public sealed record Ff7BattleVisitor(int StoryCharacter, string Name, ushort Hp, ushort MaximumHp, ushort Mp, ushort MaximumMp, Ff7BattlePlayerStats Stats, Ff7VisitorMenu Commands)
 {
     public int? OriginSlot { get; init; }
+    public CombatCondition UnmappedConditions { get; init; }
     public byte WeaponStatusThreshold { get; init; }
     public CombatGaugeRules? Gauge { get; init; }
     public Ff7VisitorMenu? ActiveCommands { get; init; }
@@ -65,6 +66,8 @@ public sealed partial class Ff7BattleSession
     private readonly Dictionary<int, Ff7BattleVisitor> visitors = [];
 
     public bool IsVisitor(int slot) => visitors.ContainsKey(slot);
+
+    private bool VisitorIsZombie(int slot) => visitors.TryGetValue(slot, out Ff7BattleVisitor? visitor) && (visitor.UnmappedConditions & CombatCondition.Zombie) != 0;
 
     public string? VisitorCommandName(int slot, byte command, ushort argument)
     {

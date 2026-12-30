@@ -32,11 +32,20 @@ public sealed partial class Ff7BattleSession
         return menu.Techniques[index];
     }
 
-    private static string? TechniqueUnavailable(BattleTechnique technique, Ff7BattleActorState actor, TechniqueInventory inventory)
+    private string? TechniqueUnavailable(BattleTechnique technique, Ff7BattleActorState actor, TechniqueInventory inventory)
     {
-        if (technique.Unavailable(actor.VisitorGauge, inventory, actor.Actor.MagicPoints, TechniqueConditions(actor)) is { } reason)
+        CombatCondition conditions = TechniqueConditions(actor);
+        if (technique.Unavailable(actor.VisitorGauge, inventory, actor.Actor.MagicPoints, conditions) is { } reason)
         {
             return reason;
+        }
+        if (technique.Partner is { } required)
+        {
+            Ff7BattleActorState? partner = state.Actors.FirstOrDefault(candidate => candidate.VisitorOriginSlot == required.SourceSlot);
+            if ((conditions & required.BlockedCaster) != 0 || partner == null || partner.Actor.Slot == actor.Actor.Slot || !CanAct(partner) || (TechniqueConditions(partner) & required.BlockedPartner) != 0)
+            {
+                return "The required partners cannot act together.";
+            }
         }
         if (technique.Meal != null || technique.Inspect)
         {
@@ -74,9 +83,13 @@ public sealed partial class Ff7BattleSession
             byte.MaxValue, 0x0A, 0, 0, statusChance, byte.MaxValue, 0, statuses, elements, contact is { Physical: false } ? ushort.MaxValue : (ushort)0xFFFB);
     }
 
-    private static CombatCondition TechniqueConditions(Ff7BattleActorState actor)
+    private CombatCondition TechniqueConditions(Ff7BattleActorState actor)
     {
         CombatCondition conditions = Ff7BattleProfile.Conditions.Read(actor.Actor.Statuses);
+        if (visitors.TryGetValue(actor.Actor.Slot, out Ff7BattleVisitor? visitor))
+        {
+            conditions |= visitor.UnmappedConditions;
+        }
         if (actor.Defending)
         {
             conditions |= CombatCondition.Defend;

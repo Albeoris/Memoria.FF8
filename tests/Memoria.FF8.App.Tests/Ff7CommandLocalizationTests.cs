@@ -15,10 +15,9 @@ public sealed class Ff7CommandLocalizationTests
         record[14] = 2;
         record[15] = 128;
         Ff7CharacterState character = new(0, "Cloud", 6, 0, 314, 54, record);
-        Ff7Progress progress = new() { InitialKernelData = [1], Characters = [character], Party = [0, 255, 255], Inventory = [], Materia = [] };
-        MenuCharacter member = new() { Id = "ff7-character/0", Name = "Cloud", InParty = true };
+        MenuCharacter member = new() { Id = "ff7-character/0", Name = "Cloud", InParty = true, Ff7BackRow = true };
 
-        MenuEntry row = Assert.Single(Ff7Scene.ReadNativeOrderEntries([member], progress, 0, menu.SystemText));
+        MenuEntry row = Assert.Single(Ff7Scene.ReadNativeOrderEntries([member], 0, menu.SystemText));
         Assert.Equal("Cloud   Задний", row.Label);
         Assert.Equal("Переместите персонажа в другой ряд.", row.Help);
         Assert.Equal(new MenuAction("ff7-order-apply", member.Id), row.Action);

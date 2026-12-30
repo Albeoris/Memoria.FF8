@@ -113,7 +113,7 @@ public static class Ff7NativeFieldRecovery
         }
         else
         {
-            guestRecovery!.SetFieldHitPoints(targetId, checked((ushort)recovery.HitPoints));
+            guestRecovery!.SetFieldVitals(targetId, checked((ushort)recovery.HitPoints), checked((ushort)recovery.MagicPoints));
         }
         return true;
     }
@@ -267,7 +267,7 @@ public static class Ff7NativeFieldRecovery
         }
         if (guestRecovery is not null && Array.IndexOf(progress.Party, identity) >= 0 && FindGuest(guestViews ??= guestRecovery.ReadAll(), identity) is { } guest)
         {
-            return new(null, guest.Hp, guest.MaximumHp, 0, 0);
+            return new(null, guest.Hp, guest.MaximumHp, guest.Mp, guest.MaximumMp);
         }
         return null;
     }

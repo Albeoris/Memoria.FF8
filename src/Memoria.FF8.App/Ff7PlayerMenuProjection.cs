@@ -50,6 +50,7 @@ internal static class Ff7PlayerMenuProjection
             string nativeName = Ff7CharacterDisplayName.Resolve(progress.Characters, story, japaneseText, installation);
             Ff7CharacterDisplayIdentity identity = identities.Resolve(story, nativeName);
             int slot = Array.IndexOf(slots, story);
+            Ff7GuestFieldVitalsView? guest = guests?.SingleOrDefault(view => view.StoryCharacter == story);
             MenuCharacter display = new()
             {
                 Id = "ff7-character/" + story,
@@ -57,14 +58,19 @@ internal static class Ff7PlayerMenuProjection
                 InParty = partyOrder.Contains(story),
                 Portrait = portrait(identity),
                 Ff7PartySlot = slot >= 0 ? slot : null,
-                Ff7BackRow = (character.NativeRecord[32] & 1) == 0
+                Ff7BackRow = guest?.BackRow ?? (character.NativeRecord[32] & 1) == 0
             };
-            if (guests?.SingleOrDefault(guest => guest.StoryCharacter == story) is { } guest)
+            if (guest is not null)
             {
                 display.Level = guest.Level;
                 display.CurrentHp = guest.Hp;
                 display.MaximumHp = guest.MaximumHp;
                 display.Experience = guest.Experience;
+                if (guest.MaximumMp != 0)
+                {
+                    display.Stats["MP"] = guest.Mp;
+                    display.Stats["Max MP"] = guest.MaximumMp;
+                }
             }
             else
             {

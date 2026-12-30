@@ -142,16 +142,16 @@ internal sealed partial class Ff7Scene
     }
 
     private IReadOnlyList<MenuEntry> ReadNativeOrder(MenuController menu, Ff7CharacterState _)
-        => ReadNativeOrderEntries(menu.Data.Characters, Session!.Progress, selectedNativeMenuCharacter, menu.SystemText);
+        => ReadNativeOrderEntries(menu.Data.Characters, selectedNativeMenuCharacter, menu.SystemText);
 
-    internal static IReadOnlyList<MenuEntry> ReadNativeOrderEntries(IEnumerable<MenuCharacter> characters, Ff7Progress progress, int selectedCharacter, Func<string, string, string>? text = null)
+    internal static IReadOnlyList<MenuEntry> ReadNativeOrderEntries(IEnumerable<MenuCharacter> characters, int selectedCharacter, Func<string, string, string>? text = null)
     {
         text ??= static (_, original) => original;
         return characters.Where(character => character.InParty).Select(character =>
         {
             int id = NativeMenuCharacterId(character.Id);
             bool same = id == selectedCharacter;
-            string row = (Ff7NativeCharacterIdentity.ActiveRecord(progress, id)!.NativeRecord[32] & 1) == 0 ? text("ff7.sheet.back", "Back") : text("ff7.sheet.front", "Front");
+            string row = character.Ff7BackRow ? text("ff7.sheet.back", "Back") : text("ff7.sheet.front", "Front");
             string help = !same ? text("ff7.order.swap", "Swap the two party slots.") : text("ff7.order.row", "Switch this character's front/back row.");
             return new MenuEntry(character.Id, $"{character.Name}   {row}", help, Action: new("ff7-order-apply", character.Id));
         }).ToArray();

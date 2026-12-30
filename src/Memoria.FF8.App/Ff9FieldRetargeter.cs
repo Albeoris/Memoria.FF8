@@ -53,10 +53,7 @@ internal sealed class Ff9FieldRetargeter
 
     internal static Ff9FieldRetargeter Eighth(FieldModel model, Ff8FieldAnatomy anatomy, Matrix4x4 basis, float height)
     {
-        Ff9FieldAnatomy rig = new(0, 2, 1, anatomy.Head, LimbOf(anatomy.LeftArm), LimbOf(anatomy.RightArm), LimbOf(anatomy.LeftLeg), LimbOf(anatomy.RightLeg));
-        return new(rig, model.Bones.Select(bone => bone.Parent).ToArray(), model.ReadBoneTransforms(0, 0).Select(transform => transform * basis).ToArray(), height, joint => model.Vertices.Where(vertex => vertex.Bone == joint).Select(vertex => vertex.Position));
-
-        static Limb LimbOf(int[] chain) => new(chain[^3], chain[^2], chain[^1]);
+        return new(Ff9FieldAnatomy.Eighth(anatomy), model.Bones.Select(bone => bone.Parent).ToArray(), model.ReadBoneTransforms(0, 0).Select(transform => transform * basis).ToArray(), height, joint => model.Vertices.Where(vertex => vertex.Bone == joint).Select(vertex => vertex.Position));
     }
 
     internal static Ff9FieldRetargeter Seventh(Ff7FieldModelResources model, Ff7FieldPose neutral, float height)

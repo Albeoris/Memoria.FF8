@@ -18,7 +18,7 @@ public sealed class WorldSwitch
     {
         ArgumentNullException.ThrowIfNull(captured);
         CombinedSessionSave candidate = captured with { ActiveGame = destination };
-        if (destination == SessionGame.Ff7 && captured.HasWorld(SessionGame.Ff8))
+        if (destination == SessionGame.Ff7 && captured.ActiveGame == SessionGame.Ff8 && captured.HasWorld(SessionGame.Ff8))
         {
             candidate = candidate with { EnemyIntegration = (candidate.EnemyIntegration ?? new()) with { EnteredFromFf8 = true } };
         }

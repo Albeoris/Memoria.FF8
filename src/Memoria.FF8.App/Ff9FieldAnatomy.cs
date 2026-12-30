@@ -9,6 +9,13 @@ internal sealed record Ff9FieldAnatomy(int Root, int Hip, int Chest, int Head, L
 {
     internal readonly record struct Limb(int Upper, int Lower, int End, int Grip = -1);
 
+    internal static Ff9FieldAnatomy Eighth(Ff8FieldAnatomy anatomy)
+    {
+        return new(0, 2, 1, anatomy.Head, LimbOf(anatomy.LeftArm), LimbOf(anatomy.RightArm), LimbOf(anatomy.LeftLeg), LimbOf(anatomy.RightLeg));
+
+        static Limb LimbOf(int[] chain) => new(chain[^3], chain[^2], chain[^1]);
+    }
+
     internal static Ff9FieldAnatomy Resolve(string geometry, UnityModel model)
     {
         // Use the resolved model file. Positive local X matches the left chains of the guest rigs.

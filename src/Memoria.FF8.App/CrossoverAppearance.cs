@@ -96,12 +96,17 @@ internal sealed partial class CrossoverAppearance : ICrossoverAppearance, IDispo
                 SessionGame.Ff7 => Ff7BattleCharacter(character),
                 SessionGame.Ff8 when !battle => Ff8FieldCharacter(character),
                 SessionGame.Ff8 => Ff8BattleCharacter(character),
-                SessionGame.Ff9 => new CrossoverUnityActor(ff9!.Resources, ff9.Member(character), battle, ff9.Session.State.Actors.Values.Where(actor => (actor.Flags & 1) != 0).Select(actor => actor.Model), trance).Sample,
+                SessionGame.Ff9 => CreateNinthActor(character, battle, trance).Sample,
                 _ => throw new NotSupportedException($"Unsupported character source {mapping.AppearanceGame}.")
             };
             sources.Add(key, sample);
         }
         return sample(pose with { Frame = Math.Max(0, pose.Frame) });
+    }
+
+    private CrossoverUnityActor CreateNinthActor(int character, bool battle, bool trance)
+    {
+        return new(ff9!.Resources, ff9.Member(character), battle, ff9.Session.State.Actors.Values.Where(actor => (actor.Flags & 1) != 0).Select(actor => actor.Model), trance);
     }
 
     private Func<CrossoverPose, CrossoverActorMesh> Ff7BattleCharacter(int character)

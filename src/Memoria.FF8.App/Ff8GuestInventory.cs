@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Albeoris.Games.FF8.Jsm.Core;
 using Memoria.Battle;
@@ -19,6 +20,7 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
     private GameState state = null!;
     private MenuData data = null!;
     private MenuCharacter member = null!;
+    private ImmutableArray<NativeCharacterStatPolicy> statPolicies = [];
     private NativeCharacterVitals Vitals => state.CharacterVitals!;
     private NativeInputConfiguration Input => state.InputConfiguration!;
     internal override string Name => CrossoverGuestFieldVitals.ReadGuestName(document, Character);
@@ -28,6 +30,11 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
     {
         document = CrossoverSaveAdapter.ReadFf8(Source);
         GameplaySaveProgression progress = document.Progression ?? throw new InvalidDataException("This FFVIII save has no menu owners.");
+        if (OwnerMappings.First().StoryGame == SessionGame.Ff7 && (Source.Ff7 is not null || !string.IsNullOrWhiteSpace(options.Ff7GameDirectory)))
+        {
+            Ff7EnemyLevelRules levels = Ff7Scene.EnemyIntegrationLevelRules(document, progress.Rules.Preferences.Difficulty);
+            statPolicies = CrossoverGuestBalance.InventoryPolicies(options, Source, OwnerMappings, levels.MaximumCharacterLevel);
+        }
         host = GameResourceHost.OpenForPlayerLoad(options, progress.Rules.Preferences.Difficulty);
         game = new(options.GameDirectory, resources: host.Resources);
         catalog = LiveMenuCatalog.ReadInstalled(game);
@@ -50,6 +57,11 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
         NativeCharacterVital[] records = saved.Records.Select((record, row) => record with { CharacterId = checked((byte)row) }).ToArray();
         byte[] party = Party.Prepend(Character).Distinct().Where(id => CrossoverGuestRecord.FindOriginalRow(saved, id) >= 0).Take(3).Select(id => checked((byte)id)).Concat(Enumerable.Repeat(byte.MaxValue, 3)).Take(3).ToArray();
         NativeCharacterVitals projected = CrossoverGuestRecord.WithLoadoutMaximumHp(saved with { CombatParty = party, DreamEnabled = false, Records = records }, document.BattleLoadouts);
+        if (!statPolicies.IsEmpty)
+        {
+            projected = projected with { Definitions = projected.Definitions with { StatPolicies = statPolicies } };
+            CrossoverGuestBalance.ClampHitPoints(projected, Party);
+        }
         NativeInputConfiguration input = game.ReadNewGameInputConfiguration();
         if (progress.Rules.Input is { } configuration)
         {
@@ -342,7 +354,12 @@ internal sealed class Ff8GuestInventory(CombinedSessionSave source, CharacterApp
     private GameplaySaveCharacters SaveCharacters(NativeCharacterVitals next)
     {
         GameplaySaveCharacters original = document.Characters;
-        NativeCharacterVital[] records = next.Records.Select((record, row) => record with { CharacterId = original.Records[row].CharacterId }).ToArray();
+        // Opening a capped guest menu or paying for another guest must not lower untouched home HP.
+        NativeCharacterVital[] records = next.Records.Select((record, row) => record with
+        {
+            CharacterId = original.Records[row].CharacterId,
+            HitPoints = record.HitPoints == Vitals.Records[row].HitPoints ? original.Records[row].HitPoints : record.HitPoints
+        }).ToArray();
         return GameplaySaveCharacters.Capture(next with { Records = records, CombatParty = original.CombatParty, DreamEnabled = original.DreamEnabled });
     }
 }

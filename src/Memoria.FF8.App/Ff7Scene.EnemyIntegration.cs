@@ -29,28 +29,39 @@ internal sealed partial class Ff7Scene
         enemyIntegrationModLocations = modLocations;
     }
 
+    private static ModRuntime CreateEnemyIntegrationMods(string? directory, ModDirectories? locations, string language, bool watch, Func<bool> requiresBalance, Action<Ff7EnemyExtensionCatalog, Ff7GuestBalance?> publish)
+    {
+        return new ModRuntime(ApplicationInstallation.DataDirectory, ModCompatibility.IsCompatibleWithFf7, candidate =>
+        {
+            if (!Ff7EnemyExtensionMods.TryPrepare(candidate, out Ff7EnemyExtensionCatalog prepared, out Ff7GuestBalance? balance, out IReadOnlyList<ModDiagnostic> diagnostics))
+            {
+                return new(false, Diagnostics: diagnostics);
+            }
+            if (requiresBalance() && balance is null)
+            {
+                return new(false, Diagnostics: [.. diagnostics, new("guest-balance", "FFVIII guests require the FFVII Enemy Integration bracelet rules.", ModRuntime.Ff7EnemyIntegrationPackageId, Ff7EnemyExtensionMods.GuestBalancePath)]);
+            }
+            return new(true, Diagnostics: diagnostics, Commit: () => publish(prepared, balance));
+        }, watch: watch, modsDirectory: directory, modLocations: locations, useReadGenerations: true, edition: ModLibraryProfile.Ff7Edition, language: language);
+    }
+
+    internal static Ff7GuestBalance ReadGuestInventoryBalance(LaunchOptions options, string language)
+    {
+        Ff7GuestBalance? rules = null;
+        using ModRuntime mods = CreateEnemyIntegrationMods(options.ModsDirectory, options.ModLocations, language, false, () => true, (_, balance) => rules = balance);
+        mods.SetFf7BridgeEnemyIntegration(true);
+        PublishEnemyIntegration(mods, needRules: true);
+        return rules ?? throw MissingGuestBalance(mods);
+    }
+
     private void AttachEnemyIntegration()
     {
         bool initialLoad = enemyIntegrationMods is null;
-        if (enemyIntegrationMods is null)
+        enemyIntegrationMods ??= CreateEnemyIntegrationMods(enemyIntegrationModsDirectory, enemyIntegrationModLocations, installation.Language, true, () => RequiresGuestBalance, (prepared, balance) =>
         {
-            enemyIntegrationMods = new ModRuntime(ApplicationInstallation.DataDirectory, ModCompatibility.IsCompatibleWithFf7, candidate =>
-            {
-                if (!Ff7EnemyExtensionMods.TryPrepare(candidate, out Ff7EnemyExtensionCatalog prepared, out Ff7GuestBalance? balance, out IReadOnlyList<ModDiagnostic> diagnostics))
-                {
-                    return new(false, Diagnostics: diagnostics);
-                }
-                if (RequiresGuestBalance && balance is null)
-                {
-                    return new(false, Diagnostics: [.. diagnostics, new("guest-balance", "FFVIII guests require the FFVII Enemy Integration bracelet rules.", ModRuntime.Ff7EnemyIntegrationPackageId, Ff7EnemyExtensionMods.GuestBalancePath)]);
-                }
-                return new(true, Diagnostics: diagnostics, Commit: () =>
-                {
-                    enemyExtensionCatalog = prepared;
-                    guestBalance = balance;
-                });
-            }, modsDirectory: enemyIntegrationModsDirectory, modLocations: enemyIntegrationModLocations, useReadGenerations: true, edition: ModLibraryProfile.Ff7Edition, language: installation.Language);
-        }
+            enemyExtensionCatalog = prepared;
+            guestBalance = balance;
+        });
         UpdateEnemyIntegrationBridge(initialLoad);
         ApplyEnemyIntegration();
     }
@@ -67,9 +78,14 @@ internal sealed partial class Ff7Scene
         }
         if (RequiresGuestBalance && guestBalance is null)
         {
-            string? detail = mods?.Diagnostics.FirstOrDefault(diagnostic => diagnostic.Code is "guest-balance" or "Memoria.InvalidFf7GuestBalance" or "reload-failed")?.Message;
-            throw new InvalidDataException($"FFVIII guests require a valid FFVII Enemy Integration package with bracelet rules. {detail}".TrimEnd());
+            throw MissingGuestBalance(mods);
         }
+    }
+
+    private static InvalidDataException MissingGuestBalance(ModRuntime? mods)
+    {
+        string? detail = mods?.Diagnostics.FirstOrDefault(diagnostic => diagnostic.Code is "guest-balance" or "Memoria.InvalidFf7GuestBalance" or "reload-failed")?.Message;
+        return new($"FFVIII guests require a valid FFVII Enemy Integration package with bracelet rules. {detail}".TrimEnd());
     }
 
     internal static void PublishEnemyIntegration(ModRuntime mods, bool needRules)
@@ -117,7 +133,11 @@ internal sealed partial class Ff7Scene
         {
             return null;
         }
-        BattleDifficulty difficulty = campaign?.Progression?.Rules.Preferences.Difficulty ?? PresentationPreferences.Difficulty;
+        return EnemyIntegrationLevelRules(campaign, campaign?.Progression?.Rules.Preferences.Difficulty ?? PresentationPreferences.Difficulty);
+    }
+
+    internal static Ff7EnemyLevelRules EnemyIntegrationLevelRules(GameplaySaveComponentDocument? campaign, BattleDifficulty difficulty)
+    {
         GameplayLevelRules rules = campaign?.NewGamePlus?.LevelRules ?? GameplayLevelRules.ForDifficulty(difficulty);
         return new(rules.MaximumEnemyLevel, rules.MaximumCharacterLevel, rules.AdditionalPartyLevel) { CapFixedEnemyLevels = campaign is not null };
     }

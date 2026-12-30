@@ -307,7 +307,7 @@ internal sealed partial class CrossWorldMenu : IDisposable
         else if (cursor == ApplyRow && input == MenuInput.Confirm)
         {
             pendingAction = PendingAction.Apply;
-            pending = Task.Run(() => CrossWorldSession.Prepare(Campaign, Host, mappings, options, fullCombat, preferences, StartFf9));
+            pending = Task.Run(() => CrossWorldSession.Prepare(Campaign, Host, mappings, options, fullCombat, preferences, StartFf9, starting: starting));
         }
     }
 

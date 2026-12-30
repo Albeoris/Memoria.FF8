@@ -87,13 +87,22 @@ internal sealed partial class CrossoverAppearance
         return fieldSelection;
     }
 
-    internal sealed class FieldSelection(ICrossoverAppearance provider, IFf7ActorAppearance? other) : IFf7ActorAppearance
+    internal sealed class FieldSelection(ICrossoverAppearance provider, IFf7ActorAppearance? other) : IFf7ActorAppearance, IFf7SnowboardAppearance
     {
         private sealed record Metrics(float Minimum, float Height, Matrix4x4 InverseRoot);
         private readonly ConditionalWeakTable<Ff7FieldModelResources, Metrics> dimensions = new();
         internal IFf7ActorAppearance? Other { get; } = other;
         public bool SupportsPartVisibility => true;
         public bool SupportsVertexColorBindings => true;
+
+        public Ff7SnowboardRig? BindSnowboardRider(int story)
+        {
+            if (provider is CrossoverAppearance source && source.mappings.TryGetValue(story, out var mapping))
+            {
+                return Ff7SnowboardRig.Ninth(source.CreateNinthActor(mapping.AppearanceCharacter, battle: false, trance: false));
+            }
+            return (Other as IFf7SnowboardAppearance)?.BindSnowboardRider(story);
+        }
 
         public bool TryCreate(Ff7ActorVisual actor, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, out IReadOnlyList<Ff7AppearanceTriangle> triangles)
         {

@@ -69,9 +69,9 @@ public sealed partial class Ff9Session : IEventHost
         return BattleRewards.Award(member, Catalog, Machine.Globals, experience, abilityPoints);
     }
 
-    public IEnumerable<BattleChoice> LearnedSpells(PartyMember member, bool trance = false)
+    public IEnumerable<BattleChoice> LearnedSpells(PartyMember member, bool trance = false, PartyMember? swordSource = null)
     {
-        return Ff9Battle.LearnedSpells(Catalog, member, trance, HighSpellCost, null);
+        return Ff9Battle.LearnedSpells(Catalog, member, trance, HighSpellCost, index => swordSource?.Abilities.Contains(resources.SwordSpell(index)) == true);
     }
 
     private const int StealCommand = 2;

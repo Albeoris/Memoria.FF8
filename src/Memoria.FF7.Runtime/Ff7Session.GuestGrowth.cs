@@ -18,9 +18,14 @@ public sealed partial class Ff7Session
         }
         battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
         guestGrowth ??= new(KernelGrowthTables.Read(battleKernel[2].Data.Span));
+        return GuestReferenceLevel(resident, guestExperience, guestGrowth, AutolevelCharacterCap ?? Ff7NativeGrowth.NativeMaximumLevel);
+    }
+
+    public static int GuestReferenceLevel(Ff7CharacterState resident, long guestExperience, Ff7NativeGrowth growth, int maximum)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(guestExperience);
         int level = resident.Level;
-        int maximum = AutolevelCharacterCap ?? Ff7NativeGrowth.NativeMaximumLevel;
-        while (level < maximum && guestGrowth.ReadThreshold(resident.Id, level) <= resident.Experience + guestExperience)
+        while (guestExperience > 0 && level < maximum && growth.ReadThreshold(resident.Id, level) <= resident.Experience + guestExperience)
         {
             level++;
         }

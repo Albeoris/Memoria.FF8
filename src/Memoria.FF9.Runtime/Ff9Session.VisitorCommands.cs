@@ -6,7 +6,7 @@ namespace Memoria.FF9.Runtime;
 
 public sealed partial class Ff9Session
 {
-    public IReadOnlyList<BattleTechnique> VisitorTechniques(PartyMember member, bool trance)
+    public IReadOnlyList<BattleTechnique> VisitorTechniques(PartyMember member, bool trance, IReadOnlyList<int>? deployedSlots = null)
     {
         List<BattleChoice> choices = [];
         Ff9Battle.AddWeaponChoices(choices, Catalog, Ff9Battle.ActiveCommands(Catalog, member, trance), member.HasSupport(SupportAbility.Mug), Progress.ItemCount);
@@ -38,7 +38,8 @@ public sealed partial class Ff9Session
                 });
             }
         }
-        foreach (BattleChoice choice in LearnedSpells(member, trance).DistinctBy(choice => choice.Ability))
+        PartyMember? swordSource = deployedSlots?.Select(slot => Progress.Party.Members[slot]).FirstOrDefault(Ff9Battle.IsSwordSource);
+        foreach (BattleChoice choice in LearnedSpells(member, trance, swordSource).DistinctBy(choice => choice.Ability))
         {
             BattleAttack attack = Catalog.Abilities[choice.Ability];
             if (!IsVisitorTechnique(attack))
@@ -71,6 +72,24 @@ public sealed partial class Ff9Session
             {
                 technique = technique with { Inspect = true, Targets = targets with { Allies = false, EitherSide = false } };
             }
+            else if (attack.Program == 63)
+            {
+                if (swordSource == null || swordSource == member)
+                {
+                    continue;
+                }
+                int power = actor.Weapon!.Power + attack.Power;
+                byte element = member.HasSupport(SupportAbility.MagicElementNull) ? (byte)0 : attack.Element;
+                var effect = new SpellEffect(CombatOperation.Damage, Ff9BattleProfile.Elements(element));
+                ConditionMap conditions = Ff9BattleProfile.Conditions;
+                technique = technique with
+                {
+                    MinimumMp = attack.MpCost,
+                    Partner = new(swordSource.Slot, conditions.Read((uint)Ff9Battle.SwordCasterBlocked), conditions.Read((uint)Ff9Battle.SwordPartnerBlocked)),
+                    Contact = new(effect, targets, power, 0) { Physical = true, AlwaysHits = true },
+                    Damage = Ff9Battle.SwordContact(actor.Level, actor.Strength, power, (actor.ElementBoost & element) != 0)
+                };
+            }
             else if (attack.Program == 65)
             {
                 technique = technique with { Name = category, Meal = new(attack.Power) };
@@ -89,7 +108,7 @@ public sealed partial class Ff9Session
         return techniques;
     }
 
-    public static bool IsVisitorTechnique(BattleAttack attack) => Ff9BattleProfile.SupportsVisitorTargeting(attack) && attack.Program is 19 or 20 or 59 or 65 or 66 or 67 or 68;
+    public static bool IsVisitorTechnique(BattleAttack attack) => Ff9BattleProfile.SupportsVisitorTargeting(attack) && attack.Program is 19 or 20 or 59 or 63 or 65 or 66 or 67 or 68;
 
     public void SpendVisitorWeapons(IReadOnlyDictionary<int, int> spent)
     {

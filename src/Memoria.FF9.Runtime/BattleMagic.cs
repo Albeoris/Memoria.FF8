@@ -197,7 +197,7 @@ public sealed partial class Ff9Battle
                 return 0;
             case 63:
             {
-                int multiplier = actor.Strength + _random.Word() % (1 + ((actor.Level + actor.Strength) >> 3));
+                int multiplier = SwordStrength(actor.Level, actor.Strength, _random.Word());
                 int defense = target.Defense;
                 bool absorbed = false;
                 symbols = ApplyMagicElement(actor, target, ability.Element, ref multiplier, ref defense, ref absorbed);
@@ -206,7 +206,7 @@ public sealed partial class Ff9Battle
                     return null;
                 }
                 int power = actor.Weapon!.Power + ability.Power;
-                int damage = Math.Min(9999, Math.Max(1, power - defense) * Math.Max(1, multiplier));
+                int damage = PhysicalAmount(multiplier, power, defense);
                 return absorbed ? -damage : damage;
             }
             case 64:

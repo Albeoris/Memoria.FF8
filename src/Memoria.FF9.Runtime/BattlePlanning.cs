@@ -899,12 +899,16 @@ public sealed partial class Ff9Battle
         return fallback;
     }
 
-    private BattleUnit? SwordSource => Units.FirstOrDefault(unit => unit.Active && unit.Guest == null && unit.Member?.SerialId == 2);
+    internal const BattleCondition SwordCasterBlocked = BattleCondition.Mini;
+    internal const BattleCondition SwordPartnerBlocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Silence | BattleCondition.Death | BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Heat | BattleCondition.Freeze | BattleCondition.Mini;
+
+    internal static bool IsSwordSource(PartyMember? member) => member?.SerialId == 2;
+
+    private BattleUnit? SwordSource => Units.FirstOrDefault(unit => unit.Active && unit.Guest == null && IsSwordSource(unit.Member));
 
     private BattleUnit? SwordPartner(BattleUnit actor)
     {
-        const BattleCondition blocked = BattleCondition.Petrify | BattleCondition.Venom | BattleCondition.Silence | BattleCondition.Death | BattleCondition.Confuse | BattleCondition.Berserk | BattleCondition.Stop | BattleCondition.Sleep | BattleCondition.Heat | BattleCondition.Freeze | BattleCondition.Mini;
-        return !actor.Has(BattleCondition.Mini) && SwordSource is { Alive: true } partner && !partner.Has(blocked) ? partner : null;
+        return !actor.Has(SwordCasterBlocked) && SwordSource is { Alive: true } partner && !partner.Has(SwordPartnerBlocked) ? partner : null;
     }
 
     private BattleUnit? PreferredEnemy()

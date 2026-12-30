@@ -108,6 +108,31 @@ public sealed class CrossoverWorldSwitchMenuTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void OnlySwitchingFromLiveEightRecordsAnEntryIntoSeven(bool starting)
+    {
+        LaunchOptions options = InstalledOptions();
+        Assert.SkipUnless(Directory.Exists(options.GameDirectory) && Directory.Exists(options.Ff7GameDirectory), "Select installed FFVII and FFVIII resources.");
+        using GameAssets assets = new(options.GameDirectory);
+        CombinedSessionSave source = CrossoverSaveAdapter.WithFf8(new() { ActiveGame = SessionGame.Ff8 }, GameplaySaveSessionLoaderTests.Document(assets, world: false));
+        using GpuTestDevice device = new();
+        CombinedSessionSave? accepted = null;
+        using CrossWorldMenu menu = new(device.Device, options, source, default, value => accepted = value, () => Assert.Fail("Unexpected cancellation"), starting: starting);
+        if (starting)
+        {
+            menu.Apply(MenuInput.Left);
+        }
+        menu.Apply(MenuInput.PageDown);
+        menu.Apply(MenuInput.Confirm);
+        WaitForPreparation(menu, device.Device.Viewport.Bounds);
+        Assert.NotNull(accepted);
+        Assert.Equal(SessionGame.Ff7, accepted.ActiveGame);
+        Assert.Equal(!starting, accepted.EnemyIntegration?.EnteredFromFf8 ?? false);
+        Assert.Same(source.Ff8Payload, accepted.Ff8Payload);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void OnlyTheEditedGuestWorldSurvivesRosterPreview(bool previewFirst)
     {
         LaunchOptions options = InstalledOptions();
@@ -214,6 +239,7 @@ public sealed class CrossoverWorldSwitchMenuTests
         roles = CharacterMappingAssociations.Assign(roles, SessionGame.Ff7, 1, SessionGame.Ff9, 1);
         GameplayPreferences preferences = new() { SharedMagicStock = true, AtbMode = BattleAtbMode.TurnBased };
         CombinedSessionSave target = CrossWorldSession.Prepare(new() { ActiveGame = SessionGame.Ff8 }, SessionGame.Ff7, roles, options, preferences: preferences);
+        Assert.False(target.EnemyIntegration?.EnteredFromFf8 ?? false);
         PreparedCrossover prepared = Program.PrepareCombined(options, target);
         Assert.True(prepared.Ff8.GameplayPreferences.SharedMagicStock);
         Assert.Equal(BattleAtbMode.TurnBased, prepared.Ff8.GameplayPreferences.AtbMode);

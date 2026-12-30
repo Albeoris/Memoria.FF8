@@ -6,11 +6,11 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverAppearance
 {
-    private Func<CrossoverPose, CrossoverActorMesh> Ff8FieldCharacter(int character)
+    internal static Matrix4x4 Ff8FieldBasis => Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateRotationX(MathF.PI / 2);
+
+    internal static (CrossoverActorPart Part, int[] Vertices)[] FieldSurfaces(FieldModel model)
     {
-        var (anatomy, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character, ff8Save?.Progression?.FieldContinuation?.Actors);
-        FieldModel model = target with { Animations = Ff8!.ResolveNativeFieldClips(entry, target) };
-        var surfaces = model.Faces.GroupBy(face => (face.Texture, face.SemiTransparent)).Select(group =>
+        return model.Faces.GroupBy(face => (face.Texture, face.SemiTransparent)).Select(group =>
         {
             int texture = group.Key.Texture;
             Vector2 size = ResourceTextureList.LogicalSize(model.Textures, texture);
@@ -30,7 +30,14 @@ internal sealed partial class CrossoverAppearance
             CrossoverActorPart part = new(new Vector3[vertices.Count], uvs.ToArray(), Enumerable.Range(0, vertices.Count).ToArray(), material, colors.ToArray());
             return (Part: part, Vertices: vertices.ToArray());
         }).ToArray();
-        Matrix4x4 basis = Matrix4x4.CreateRotationZ(MathF.PI / 2) * Matrix4x4.CreateRotationX(MathF.PI / 2);
+    }
+
+    private Func<CrossoverPose, CrossoverActorMesh> Ff8FieldCharacter(int character)
+    {
+        var (anatomy, entry, target) = Ff7ModelAppearance.LoadFieldCharacter(Ff8!, character, ff8Save?.Progression?.FieldContinuation?.Actors);
+        FieldModel model = target with { Animations = Ff8!.ResolveNativeFieldClips(entry, target) };
+        var surfaces = FieldSurfaces(model);
+        Matrix4x4 basis = Ff8FieldBasis;
         float height = CrossoverActorMesh.Measure(model.Pose(0, 0).Select(vertex => Vector3.Transform(vertex, basis)));
         CrossoverActorMesh mesh = new(surfaces.Select(surface => surface.Part).ToArray(), height);
         Ff9FieldRetargeter? retargeter = null;

@@ -115,6 +115,8 @@ public sealed partial class Ff7BattleSession
             : null;
     }
 
+    public int VisitorSuccessfulThefts => state.VisitorSuccessfulThefts;
+
     internal void ApplyPlayerTheftResult(int sourceSlot, int targetSlot, Ff7PlayerTheftResult result)
     {
         if (sourceSlot is < 0 or >= 3 || targetSlot < 4 && result.Outcome != Ff7PlayerTheftOutcome.NothingToSteal)
@@ -138,8 +140,9 @@ public sealed partial class Ff7BattleSession
                 throw new InvalidDataException("The enemy's previously stolen item cannot be published twice.");
             }
             Ff7BattleEconomyState economy = Ff7BattleEconomy.Enqueue(state.Economy!, 0, new(3, checked((byte)sourceSlot), result.Item!.Value));
+            int successfulThefts = IsVisitor(sourceSlot) ? checked(state.VisitorSuccessfulThefts + 1) : state.VisitorSuccessfulThefts;
             Replace(target with { PlayerTheftConsumed = true });
-            state = state with { Economy = economy };
+            state = state with { Economy = economy, VisitorSuccessfulThefts = successfulThefts };
         }
         state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, text) };
     }

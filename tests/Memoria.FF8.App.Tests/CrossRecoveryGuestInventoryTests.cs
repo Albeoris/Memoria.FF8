@@ -35,7 +35,7 @@ public sealed class CrossRecoveryGuestInventoryTests
         string? viii = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(viii) && Directory.Exists(ix), "Select installed FFVIII and FFIX resources.");
-        LaunchOptions options = new() { GameDirectory = viii!, Ff9GameDirectory = ix };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { GameDirectory = viii!, Ff9GameDirectory = ix };
         using GameAssets assets = new(viii!);
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false);
@@ -132,7 +132,7 @@ public sealed class CrossRecoveryGuestInventoryTests
         string? viii = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
         Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(viii) && Directory.Exists(ix), "Select installed FFVII, FFVIII and FFIX resources.");
-        LaunchOptions options = new() { Ff7GameDirectory = vii, GameDirectory = viii!, Ff9GameDirectory = ix };
+        LaunchOptions options = CrossoverWorldSwitchMenuTests.InstalledOptions() with { Ff7GameDirectory = vii, GameDirectory = viii!, Ff9GameDirectory = ix };
         Ff7Installation installation = Ff7Installation.Discover(vii!);
         using Ff7Session seven = Ff7Session.NewGame(installation);
         Ff7SessionSave initial = seven.Capture();
@@ -249,6 +249,28 @@ public sealed class CrossRecoveryGuestInventoryTests
             CombinedSessionSave result = Execute(owner, "Potion", baseline);
             Assert.True(Nine(result).Progress.Party.Members[2].Hp > 1);
             Assert.Equal(6, CrossoverSaveAdapter.ReadFf8(result).Economy.Restore(assets.ReadNewGameEconomy()).Items[0].Count);
+        }
+        NativeCharacterVitals veteran = vitals.DeepCopy();
+        veteran.Records[0] = veteran.Records[0] with { Experience = 99000 };
+        ushort nativeMaximum = veteran.GetMagicMaximumHitPoints(0);
+        CombinedSessionSave fullEight = CrossoverSaveAdapter.WithFf8(baseline, document with { Characters = GameplaySaveCharacters.Capture(veteran.WithSavedHitPoints(0, nativeMaximum)) });
+        using (GuestInventory owner = Open(SessionGame.Ff8, SessionGame.Ff9, fullEight))
+        {
+            CombinedSessionSave paid = Execute(owner, "Potion", fullEight);
+            Assert.Equal(nativeMaximum, Eight(paid).Records[0].HitPoints.Minimum);
+        }
+        Ff7GuestBalance rules = Ff7Scene.ReadGuestInventoryBalance(options, installation.Language);
+        CrossoverGuestBalance balance = new(seven, () => rules, () => null);
+        NativeCharacterVitals projected = veteran with { Definitions = veteran.Definitions with { StatPolicies = balance.Resolve([new(1, 0)]) } };
+        ushort maximum = projected.GetMagicMaximumHitPoints(0);
+        Assert.True(maximum < nativeMaximum);
+        CombinedSessionSave wounded = CrossoverSaveAdapter.WithFf8(baseline, document with { Characters = GameplaySaveCharacters.Capture(veteran.WithSavedHitPoints(0, maximum - 1)) });
+        using (GuestInventory owner = Open(SessionGame.Ff9, SessionGame.Ff8, wounded))
+        {
+            CombinedSessionSave result = Execute(owner, nine.SpellName(spell), wounded);
+            Assert.Equal(maximum, Eight(result).Records[0].HitPoints.Minimum);
+            Assert.NotNull(Assert.Single(Actions(owner)).Unavailable);
+            Assert.Equal(caster.Mp - FieldMagic.Cost(nine.Catalog.Abilities[spell], nine.HighSpellCost), Nine(result).Progress.Party.Members[2].Mp);
         }
         using (GuestInventory owner = Open(SessionGame.Ff9, SessionGame.Ff7, baseline))
         {

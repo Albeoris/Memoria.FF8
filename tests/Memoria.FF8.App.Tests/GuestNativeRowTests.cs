@@ -6,6 +6,7 @@ using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -44,8 +45,10 @@ public sealed class GuestNativeRowTests
         byte[] record = new byte[132];
         record[32] = (byte)(0xA4 | (back ? 0 : 1));
         Ff7Progress progress = new() { InitialKernelData = [1], Characters = [new(0, "Cloud", 6, 0, 314, 54, record)], Party = [0, 255, 255], Inventory = [], Materia = [] };
-        MenuCharacter guest = new() { Id = "ff7-character/0", Name = "Squall", InParty = true };
-        MenuEntry row = Assert.Single(Ff7Scene.ReadNativeOrderEntries([guest], progress, 0));
+        Ff7CharacterPresentationIdentity identity = new(CharacterMappingAssociations.Assign([], 0, 0));
+        MenuData data = Ff7PlayerMenuProjection.Create(progress, progress.Party, identity, new Dictionary<int, string>(), new Dictionary<int, string>(), "field", TimeSpan.Zero, false, value => new(UiImageKind.CharacterPortrait, value.PortraitCharacter), [new(0, "Squall", 13, 790, 1000)]);
+        MenuCharacter guest = Assert.Single(data.Characters);
+        MenuEntry row = Assert.Single(Ff7Scene.ReadNativeOrderEntries([guest], 0));
         Assert.True(row.Enabled);
         Assert.Equal("Squall   " + (back ? "Back" : "Front"), row.Label);
         Assert.Equal("Switch this character's front/back row.", row.Help);

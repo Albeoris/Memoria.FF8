@@ -47,6 +47,21 @@ public sealed partial class Ff9Battle
 
     internal static int WeaponSkillPower(int weapon, int power) => weapon * power / 10;
 
+    private static int SwordStrength(int level, int strength, int randomWord) => strength + StrengthVariation(level, strength, randomWord);
+
+    internal static Func<TechniqueTarget, int> SwordContact(int level, int strength, int power, bool boosted)
+    {
+        return target =>
+        {
+            int multiplier = SwordStrength(level, strength, target.RandomWord());
+            if (boosted)
+            {
+                multiplier += multiplier / 2;
+            }
+            return PhysicalAmount(multiplier, power, target.Defense);
+        };
+    }
+
     internal static int ProgressDamage(int program, GameProgress progress, int level, int dexterity)
     {
         return program switch

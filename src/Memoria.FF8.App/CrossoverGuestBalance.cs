@@ -1,5 +1,8 @@
 using System.Collections.Immutable;
+using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -18,6 +21,53 @@ internal sealed class CrossoverGuestBalance(Ff7Session session, Func<Ff7GuestBal
     private static Ff7CharacterState Resident(Ff7Progress progress, int story)
     {
         return progress.Characters.Single(character => character.Id == Ff7NativeCharacterIdentity.RecordId(story));
+    }
+
+    internal static void ClampHitPoints(NativeCharacterVitals vitals, IEnumerable<int> rows)
+    {
+        foreach (int row in rows)
+        {
+            ushort maximum = vitals.GetMagicMaximumHitPoints(row);
+            NativeCharacterVital character = vitals.Records[row];
+            if (character.HitPoints.Maximum > maximum)
+            {
+                vitals.Records[row] = character with { HitPoints = new(Math.Min(character.HitPoints.Minimum, maximum), maximum) };
+            }
+        }
+    }
+
+    internal static ImmutableArray<NativeCharacterStatPolicy> InventoryPolicies(LaunchOptions options, CombinedSessionSave source, IEnumerable<CharacterAppearanceMapping> mappings, int maximumLevel)
+    {
+        using SeventhHeavenMount mount = new();
+        Ff7Installation installation = mount.Open(options);
+        Ff7GuestBalance balance = Ff7Scene.ReadGuestInventoryBalance(options, installation.Language);
+        if (source.Ff7 is null)
+        {
+            // Read the starting equipment without opening a world or advancing a field script.
+            KernelInitialData initial = Ff7InitialGameData.Load(installation);
+            return mappings.Select(mapping =>
+            {
+                KernelCharacterData resident = initial.Characters[Ff7NativeCharacterIdentity.RecordId(mapping.StoryCharacter)];
+                int? bracelet = Ff7Session.EquippedMenuItem(resident.Raw.Span, Ff7EquipmentSlot.Armor);
+                return CreatePolicy(balance, mapping.AppearanceCharacter, bracelet, resident.Level);
+            }).ToImmutableArray();
+        }
+
+        Ff7Progress progress = source.Ff7.Progress;
+        long[] earned = EarnedExperience(progress.CompletedBattles, source.GuestBattleSettlements);
+        Ff7NativeGrowth? growth = null;
+        return mappings.Select(mapping =>
+        {
+            Ff7CharacterState resident = Resident(progress, mapping.StoryCharacter);
+            int level = resident.Level;
+            if (earned[resident.Id] > 0)
+            {
+                growth ??= new(KernelGrowthTables.Read(KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path))[2].Data.Span));
+                level = Ff7Session.GuestReferenceLevel(resident, earned[resident.Id], growth, maximumLevel);
+            }
+            int? bracelet = Ff7Session.EquippedMenuItem(resident.NativeRecord, Ff7EquipmentSlot.Armor);
+            return CreatePolicy(balance, mapping.AppearanceCharacter, bracelet, level);
+        }).ToImmutableArray();
     }
 
     public ImmutableArray<NativeCharacterStatPolicy> Resolve(IReadOnlyList<Ff7MixedCombatBinding> bindings, Ff7Progress? preview = null)

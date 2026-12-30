@@ -84,6 +84,12 @@ public sealed partial class Ff7BattleSession
             record = hit.StatusRecord;
             kind = ClassifyRecovery(action, record);
         }
+        else if (command.HealingWeapon)
+        {
+            Ff7BattleDamageAction weapon = party[slot]!.Value.Attack;
+            action = weapon with { Affinity = ResolveBattleAffinity(targetSlot, weapon.NativeElements, weapon.Affinity) };
+            kind = VisitorIsZombie(targetSlot) ? Ff7BattleRecoveryKind.None : ClassifyRecovery(action);
+        }
         else
         {
             record = command.Command switch

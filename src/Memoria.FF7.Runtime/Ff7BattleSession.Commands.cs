@@ -45,6 +45,7 @@ public sealed record Ff7BattleCommandOption(Ff7BattleCommand Command, ushort Arg
     public string? Category { get; init; }
     public string? UnsupportedReason { get; init; }
     public bool CapabilityPending { get; init; }
+    public bool HealingWeapon { get; init; }
 }
 
 public sealed partial class Ff7BattleSession
@@ -275,7 +276,7 @@ public sealed partial class Ff7BattleSession
             }
             else
             {
-                commands.Add(Option(Ff7BattleCommand.Attack, 0, stats.AttackTargetFlags));
+                commands.Add(Option(Ff7BattleCommand.Attack, 0, WeaponTargetFlags(Ff7BattleCommand.Attack, stats)));
             }
         }
         foreach (Ff7BattleSpell spell in NativeBattleSpells(slot))
@@ -518,8 +519,9 @@ public sealed partial class Ff7BattleSession
                 _ => null
             };
             uint removed = Ff7NativeBattleStatuses.ReadRecordMode(recovery) == 1 ? Ff7NativeBattleStatuses.ReadRecordMask(recovery) : 0;
-            ushort validTargets = Mask(state.Actors.Where(target => (!IsGuestVitalsSlot(target.Actor.Slot) || SupportsResidentCommandOnGuest(command, argument, recovery)) && (!locked || (target.Actor.Slot >= 4) == enemies) && ValidRecipient(target)));
-            return new(command, argument, validTargets, (flags & 4) == 0 || (flags & 8) != 0, enemies, cost);
+            bool healingWeapon = command == Ff7BattleCommand.Attack && stats.Attack.Healing;
+            ushort validTargets = Mask(state.Actors.Where(target => (healingWeapon || !IsGuestVitalsSlot(target.Actor.Slot) || SupportsResidentCommandOnGuest(command, argument, recovery)) && (!locked || (target.Actor.Slot >= 4) == enemies) && ValidRecipient(target)));
+            return new(command, argument, validTargets, (flags & 4) == 0 || (flags & 8) != 0, enemies, cost) { HealingWeapon = healingWeapon };
 
             bool ValidRecipient(Ff7BattleActorState target)
             {
@@ -1543,6 +1545,10 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleActorState source = Actor(command.ActorSlot);
         Ff7BattleActorState target = Actor(targetSlot);
+        if (record == null && action.Healing && IsVisitor(command.ActorSlot) && VisitorIsZombie(targetSlot))
+        {
+            action = action with { Healing = false };
+        }
         if (action.Formula >> 4 is 1 or 0xB || action.Formula == Ff7NativeBattleDamage.EnemyLevelWeaponFormula)
         {
             (source, action) = ProjectPhysicalFacing(source, target, action);

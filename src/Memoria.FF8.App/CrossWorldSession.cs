@@ -45,7 +45,7 @@ internal static class CrossWorldSession
         }
         CombinedSessionSave result = current.ActiveGame switch
         {
-            SessionGame.Ff7 => source with { Ff7 = current.Ff7, EnemyIntegration = current.EnemyIntegration },
+            SessionGame.Ff7 => source with { Ff7 = current.Ff7, EnemyIntegration = current.EnemyIntegration, TurnBasedBattle = current.TurnBasedBattle },
             SessionGame.Ff8 => source with { Ff8Payload = current.Ff8Payload, Ff8PayloadFormat = current.Ff8PayloadFormat },
             SessionGame.Ff9 => source with { Ff9Payload = current.Ff9Payload },
             _ => throw new ArgumentOutOfRangeException(nameof(current))
@@ -53,7 +53,7 @@ internal static class CrossWorldSession
         return result with { ActiveGame = current.ActiveGame, ImportedSource = true };
     }
 
-    internal static CombinedSessionSave Prepare(CombinedSessionSave current, SessionGame destination, CharacterAppearanceMapping[] mappings, LaunchOptions options, bool fullCombat = true, GameplayPreferences? preferences = null, Func<byte[]>? startFf9 = null)
+    internal static CombinedSessionSave Prepare(CombinedSessionSave current, SessionGame destination, CharacterAppearanceMapping[] mappings, LaunchOptions options, bool fullCombat = true, GameplayPreferences? preferences = null, Func<byte[]>? startFf9 = null, bool starting = false)
     {
         CharacterMappingAssociations.Validate(mappings);
         WorldRoster.Validate(mappings);
@@ -71,7 +71,9 @@ internal static class CrossWorldSession
         }
         if (destination == SessionGame.Ff7)
         {
-            next = next with { MixedCombat = null, MixedCombatBindings = null, MixedBattlePayload = null };
+            // A title-screen import or a newly prepared roster has no outgoing live world.
+            SessionGame origin = starting || !current.HasWorld(current.ActiveGame) ? destination : current.ActiveGame;
+            next = next with { ActiveGame = origin, MixedCombat = null, MixedCombatBindings = null, MixedBattlePayload = null };
         }
         return WorldSwitch.Prepare(next, destination, candidate =>
         {

@@ -11,6 +11,163 @@ namespace Memoria.FF8.App.Tests;
 public sealed class CrossoverNineInSevenTests
 {
     [Fact]
+    public void WeaponHealingAndReachSurviveTheHostDamageCalculation()
+    {
+        CrossoverVisitor guest = new("Visitor", 24, 450, 450, 20, 20, 35, 40, 10, 8, 8, 12, 4, 3, 10, true, false, default, [], []);
+        int Strike(CrossoverVisitor source)
+        {
+            Ff7BattlePlayerStats stats = Ff7Scene.PrepareBattleVisitor(0, source, []).Stats;
+            Ff7BattleDamageActor target = stats.Actor with { BackRow = false };
+            Ff7BattleRng random = new(new byte[3988], Ff7BattleRng.BeginBattle());
+            return Ff7NativeBattleDamage.Resolve(stats.Actor, target, stats.Attack, random).Damage;
+        }
+
+        int ordinary = Strike(guest);
+        int reached = Strike(guest with { LongRange = true });
+        Assert.True(ordinary > 0);
+        Assert.True(reached > ordinary);
+        Assert.Equal(Strike(guest with { BackRow = false }), reached);
+        Assert.Equal(-reached, Strike(guest with { LongRange = true, HealsWithWeapon = true }));
+    }
+
+    [Fact]
+    public void SuccessfulTheftsRespectTheSourceCounterLimit()
+    {
+        GameProgress progress = new() { StealCount = 9997 };
+        progress.RecordSuccessfulThefts(0);
+        Assert.Equal(9997, progress.StealCount);
+        progress.RecordSuccessfulThefts(1);
+        Assert.Equal(9998, progress.StealCount);
+        progress.RecordSuccessfulThefts(2);
+        Assert.Equal(9999, progress.StealCount);
+        Assert.Throws<ArgumentOutOfRangeException>(() => progress.RecordSuccessfulThefts(-1));
+    }
+
+    [Fact]
+    public void InstalledWeaponSupportsAndSwordMagicRecheckTheDeployedPartnerAfterResume()
+    {
+        string? vii = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(vii) && Directory.Exists(ix), "Select installed FFVII and FFIX resources.");
+        Ff7Installation installation = Ff7Installation.Discover(vii!);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        using Ff9Resources resources = new(ix!);
+        Ff9Session nine = Ff9Session.NewGame(resources, retainEffectGraphics: false);
+        using CrossoverFf9Guest visitors = new(ix!, nine.Capture());
+        PartyMember knight = visitors.Member(3);
+        PartyMember mage = visitors.Member(1);
+        knight.EquippedSupport = 0;
+        mage.Abilities = [];
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7BattleSpell[] spells = Ff7NativeBattleSpells.Catalog(kernel).ToArray();
+        int[] deployed = [knight.Slot, mage.Slot];
+        Ff7BattleVisitor Knight() => Ff7Scene.PrepareBattleVisitor(0, visitors, knight.Slot, spells, deployed);
+        Ff7BattleVisitor ordinary = Knight();
+        Assert.False(ordinary.Stats.Attack.Healing);
+        Assert.False(ordinary.Stats.Attack.LongRange);
+        Assert.DoesNotContain(ordinary.Commands.Techniques, technique => technique.Partner.HasValue);
+        mage.Abilities = [resources.SwordSpell(0)];
+        Assert.DoesNotContain(Ff7Scene.PrepareBattleVisitor(0, visitors, knight.Slot, spells, [knight.Slot]).Commands.Techniques, technique => technique.Partner.HasValue);
+        knight.EquippedSupport = 1UL << (int)SupportAbility.Healer | 1UL << (int)SupportAbility.LongReach | 1UL << (int)SupportAbility.HalfMp;
+        Ff7BattleVisitor caster = Knight();
+        Assert.True(caster.Stats.Attack.Healing);
+        Assert.True(caster.Stats.Attack.LongRange);
+        BattleTechnique sword = caster.Commands.Techniques.First(technique => technique.Partner.HasValue);
+        Assert.Equal(mage.Slot, sword.Partner!.Value.SourceSlot);
+        Assert.Equal(visitors.Session.Catalog.Abilities[sword.SourceId].MpCost, sword.MinimumMp);
+        Assert.Equal(sword.MinimumMp / 2, sword.Cost);
+        Assert.True(sword.Cost > 0);
+        Assert.Equal(knight.Attack + visitors.Session.Catalog.Abilities[sword.SourceId].Power, sword.Contact!.Power);
+        Ff7BattleVisitor partner = Ff7Scene.PrepareBattleVisitor(1, visitors, mage.Slot, spells, deployed);
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[324];
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        var modifiers = Ff7PcExecutableData.Load(installation).NativeMateriaStatModifiers;
+        Ff7BattleSession Open(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress with { Party = [0, 1, 255] }, kernel, modifiers, 1, requestFlags: 4, animations: animations, battleVisitors: [caster, partner], snapshot: snapshot);
+        Ff7BattleSession host = Open();
+        AdvanceUntil(() => host.ReadyPlayer == 0);
+        Ff7BattleSnapshot ready = host.Capture();
+        Ff7BattleActorState[] injured = ready.Actors.ToArray();
+        injured[1] = injured[1] with { Actor = injured[1].Actor with { HitPoints = 1 } };
+        host = Open(ready with { Actors = injured });
+        Ff7BattleCommandOption strike = host.PlayerMenuCommands(0).Single(choice => choice.Command == Ff7BattleCommand.Attack);
+        Assert.False(strike.DefaultsToEnemies);
+        Assert.True((strike.ValidTargets & 2) != 0);
+        Assert.Equal(Ff7BattleRecoveryKind.HitPoints, host.DescribeRecovery(0, strike, 1));
+        var rescue = Ff7Scene.ReadAutoPlayBattleTurn(host, 0).Choice;
+        Assert.True(rescue is { Command.HealingWeapon: true, TargetSlot: 1 });
+        Assert.True(host.Submit(0, strike.Command, strike.Argument, 2));
+        AdvanceUntil(() => host.LastHit?.Source == 0);
+        Assert.True(host.LastHit!.Damage.Damage < 0);
+        Assert.True(host.Actors[1].Actor.HitPoints > 1);
+        Ff7BattleVisitor living = partner;
+        partner = living with { UnmappedConditions = CombatCondition.Zombie };
+        host = Open(ready);
+        Assert.Equal(Ff7BattleRecoveryKind.None, host.DescribeRecovery(0, strike, 1));
+        Assert.True(host.Submit(0, strike.Command, strike.Argument, 2));
+        AdvanceUntil(() => host.LastHit?.Source == 0);
+        Assert.True(host.LastHit!.Damage.Damage > 0);
+        partner = living;
+        host = Open(ready);
+        Assert.True(Ff7Scene.ReadAutoPlayBattleTurn(host, 0).Choice is { Command.Command: Ff7BattleCommand.Defend, TargetSlot: 0 });
+        Ff7BattleCommandOption Option() => host.PlayerMenuCommands(0).Single(choice => choice.Command == Ff7BattleCommand.Technique && choice.DisplayName == sword.Name);
+        Ff7BattleCommandOption option = Option();
+        Assert.Null(option.UnsupportedReason);
+        Assert.True(host.Submit(0, option.Command, option.Argument, 16));
+        Ff7BattleSnapshot queued = host.Capture();
+        Assert.Equal(caster.Mp, queued.Actors[0].Actor.MagicPoints);
+        host = Open(queued);
+        AdvanceUntil(() => host.PerformingTechnique == sword && host.Action is { Applied: false });
+        Ff7BattleSnapshot beforeImpact = host.Capture();
+        host = Open(beforeImpact);
+        AdvanceUntil(() => host.LastHit?.Source == 0);
+        Assert.True(host.LastHit!.Damage.Damage > 0);
+        Assert.Equal(caster.Mp - sword.Cost, host.Actors[0].Actor.MagicPoints);
+        Assert.Equal(partner.Mp, host.Actors[1].Actor.MagicPoints);
+
+        foreach (uint status in new[] { Ff7NativeBattleStatuses.Silence, Ff7NativeBattleStatuses.Small, Ff7NativeBattleActionResolver.Death })
+        {
+            host = Open(WithStatus(ready, 1, status));
+            Ff7BattleCommandOption blocked = Option();
+            Assert.NotNull(blocked.UnsupportedReason);
+            Assert.Equal(0, blocked.ValidTargets);
+            Assert.DoesNotContain(host.AutoPlayCommands(0), candidate => candidate.Command == option.Command && candidate.Argument == option.Argument);
+            NotSupportedException refusal = Assert.Throws<NotSupportedException>(() => host.Submit(0, option.Command, option.Argument, 16));
+            Assert.Equal(blocked.UnsupportedReason, refusal.Message);
+            Assert.Equal(caster.Mp, host.Actors[0].Actor.MagicPoints);
+        }
+        host = Open(WithStatus(ready, 0, Ff7NativeBattleStatuses.Small));
+        Assert.NotNull(Option().UnsupportedReason);
+        host = Open(ready with { Actors = ready.Actors.Select(actor => actor.Actor.Slot == 0 ? actor with { Actor = actor.Actor with { MagicPoints = checked((ushort)sword.Cost) } } : actor).ToArray() });
+        Assert.NotNull(Option().UnsupportedReason);
+        foreach (Ff7BattleSnapshot interrupted in new[] { WithStatus(queued, 1, Ff7NativeBattleStatuses.Silence), WithStatus(beforeImpact, 1, Ff7NativeBattleActionResolver.Death) })
+        {
+            host = Open(interrupted);
+            AdvanceUntil(() => host.ReadyPlayer == 0);
+            Assert.Equal(caster.Mp, host.Actors[0].Actor.MagicPoints);
+            Assert.NotEqual(0, host.LastHit?.Source);
+        }
+
+        static Ff7BattleSnapshot WithStatus(Ff7BattleSnapshot source, int slot, uint status)
+        {
+            Ff7BattleActorState[] actors = source.Actors.ToArray();
+            Ff7BattleAiActor actor = actors[slot].Actor;
+            actors[slot] = actors[slot] with { Actor = actor with { Statuses = status, HitPoints = status == Ff7NativeBattleActionResolver.Death ? 0u : actor.HitPoints } };
+            return source with { Actors = actors };
+        }
+
+        void AdvanceUntil(Func<bool> done)
+        {
+            for (int tick = 0; tick < 2400 && !done() && host.Outcome == Ff7BattleOutcome.Fighting; tick++)
+            {
+                host.Advance();
+            }
+            Assert.True(done(), $"Battle stopped at {host.Tick}, outcome {host.Outcome}, hit {host.LastHit}.");
+        }
+    }
+
+    [Fact]
     public void InstalledSourceOwnsTranceUnlocksWeaponPowerTheftAndMagicCosts()
     {
         string? ix = Environment.GetEnvironmentVariable("MEMORIA_FF9_GAME_DIR");

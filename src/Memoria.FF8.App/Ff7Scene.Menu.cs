@@ -233,21 +233,6 @@ internal sealed partial class Ff7Scene
             _ => guests.SelectMany(party => party.ReadAll()).ToArray()
         };
         MenuData data = Ff7PlayerMenuProjection.Create(session.Progress, session.Progress.Party, characterIdentity, menuText.ItemNames, menuText.ItemDescriptions, PlayerMenuLocation(session, playerMenu!), TimeSpan.FromSeconds(session.Clock.ElapsedSeconds), CanSave, PlayerMenuPortrait, vitals, session.Field.Scripts.JapaneseText, installation);
-        foreach (IFf7GuestFieldVitals guest in guests)
-        {
-            if (guest is not CrossoverFieldVisitors visitors)
-            {
-                continue;
-            }
-            foreach (MenuCharacter character in data.Characters)
-            {
-                if (visitors.Profile(NativeMenuCharacterId(character.Id)) is { } member)
-                {
-                    character.Stats["MP"] = member.Mp;
-                    character.Stats["Max MP"] = member.MaxMp;
-                }
-            }
-        }
         if (HasActiveGuestMenu)
         {
             data.SupportedActions.Add(SwitchPartyMenuAction);

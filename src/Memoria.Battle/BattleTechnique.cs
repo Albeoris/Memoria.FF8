@@ -6,6 +6,9 @@ public readonly record struct TechniqueTarget(int Defense, CombatCondition Sourc
 /// <summary>One unit of the source inventory is consumed for a committed order, never per target.</summary>
 public readonly record struct TechniqueStock(int SourceId, int Count);
 
+/// <summary>Source party member and conditions that prevent a combined command.</summary>
+public readonly record struct TechniquePartner(int SourceSlot, CombatCondition BlockedCaster, CombatCondition BlockedPartner);
+
 /// <summary>Source health threshold for eating an eligible monster. Eligibility belongs to the host.</summary>
 public readonly record struct TechniqueMeal(int Divisor)
 {
@@ -33,6 +36,8 @@ public sealed record BattleTechnique(string Name, string Category, CombatTargeti
 {
     public int SourceId { get; init; }
     public int Cost { get; init; }
+    public int MinimumMp { get; init; }
+    public TechniquePartner? Partner { get; init; }
     public bool Inspect { get; init; }
     public CombatTheft Theft { get; init; }
     public bool FollowWithWeapon { get; init; }

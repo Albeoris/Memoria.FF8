@@ -6,6 +6,7 @@ namespace Memoria.FF8;
 internal sealed record CrossoverVisitor(string Name, int Level, int Hp, int MaxHp, int Mp, int MaxMp, int Strength, int Attack, int Defense, int Magic, int MagicDefense, int Speed, int Evade, int MagicEvade, int Luck, bool BackRow, bool LongRange, CombatAffinities Equipment, IReadOnlyList<CombatSpell> Spells, IReadOnlyList<string> Unsupported, int Accuracy = 100)
 {
     internal IReadOnlyList<BattleTechnique> Techniques { get; init; } = [];
+    internal bool HealsWithWeapon { get; init; }
     internal CombatModifiers Modifiers { get; init; }
     internal CombatTheft Theft { get; init; }
     internal string? TheftName { get; init; }

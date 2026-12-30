@@ -59,7 +59,7 @@ internal sealed class CrossoverFf9Guest : IDisposable
         return member.HasSupport(SupportAbility.Mug) ? CombatTheft.Mug : CombatTheft.Steal;
     }
 
-    internal CrossoverVisitor Read(int slot, bool trance = false)
+    internal CrossoverVisitor Read(int slot, bool trance = false, IReadOnlyList<int>? deployedSlots = null)
     {
         PartyMember member = Member(slot);
         BattleUnit actor = session.CreateVisitor(member);
@@ -104,11 +104,13 @@ internal sealed class CrossoverFf9Guest : IDisposable
                 unsupported.Add(name);
             }
         }
-        return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, (weapon.Category & 1) == 0, equipment, spells, unsupported)
+        bool longRange = (weapon.Category & 1) == 0 || member.HasSupport(SupportAbility.LongReach);
+        return new(session.CharacterName(member), actor.Level, actor.Hp, actor.MaxHp, actor.Mp, actor.MaxMp, actor.Strength, member.Attack, actor.Defense, actor.Magic, actor.MagicDefense, actor.Dexterity, actor.Evasion, actor.MagicEvasion, actor.Spirit, actor.Row != 0, longRange, equipment, spells, unsupported)
         {
+            HealsWithWeapon = actor.HealsWithWeapon,
             Theft = Theft(slot, trance),
             TheftName = session.StealName,
-            Techniques = session.VisitorTechniques(member, trance)
+            Techniques = session.VisitorTechniques(member, trance, deployedSlots)
         };
     }
 

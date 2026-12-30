@@ -35,7 +35,7 @@ internal sealed partial class Ff7Scene
 
     private void RenderSnowboard(Ff7SnowboardRuntime snowboard, Rectangle bounds)
     {
-        snowboardPresentation = Ff7SnowboardPresentation.ForAssets(snowboardPresentation, installation, snowboard.Resources);
+        snowboardPresentation = Ff7SnowboardPresentation.ForAssets(snowboardPresentation, installation, snowboard.Resources, FieldAppearance);
         Memoria.FF8.Runtime.PixelBounds fit = Memoria.FF8.Runtime.ViewportLayout.Fit(4, 3, bounds.Width, bounds.Height);
         snowboardPresentation.Render(triangles, snowboard.Frame, fit.Width, fit.Height);
     }

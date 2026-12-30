@@ -3,6 +3,12 @@ namespace Memoria.FF9.Runtime;
 public sealed partial class GameProgress
 {
     public int StealCount { get; set; }
+
+    public void RecordSuccessfulThefts(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        StealCount = (int)Math.Min(9999, (long)StealCount + count);
+    }
 }
 
 public sealed partial class BattleUnit
@@ -38,7 +44,7 @@ public sealed partial class Ff9Battle
         }
 
         item = target.TakeStealItem(slot);
-        _progress.StealCount = Math.Min(9999, _progress.StealCount + 1);
+        _progress.RecordSuccessfulThefts(1);
         _progress.AddItem(item, 1);
         FollowMessage(12, Resources.Assets.ItemNames[item]);
 

@@ -107,7 +107,7 @@ internal abstract partial class GuestInventory : IDisposable
         Origin = actor.AppearanceGame;
         Character = actor.AppearanceCharacter;
         roster = mappings.Where(mapping => mapping.StoryGame == actor.StoryGame).ToArray();
-        Party = roster.Where(mapping => mapping.AppearanceGame == Origin).Select(mapping => mapping.AppearanceCharacter).Distinct().ToArray();
+        Party = OwnerMappings.Select(mapping => mapping.AppearanceCharacter).Distinct().ToArray();
         this.localize = localize;
         if (!Party.Contains(Character) || !source.HasWorld(Origin) || Origin == actor.StoryGame || source.Ff7?.Battle is not null || source.MixedBattlePayload is not null)
         {
@@ -116,6 +116,7 @@ internal abstract partial class GuestInventory : IDisposable
     }
 
     protected CombinedSessionSave Source { get; private set; }
+    protected IEnumerable<CharacterAppearanceMapping> OwnerMappings => roster.Where(mapping => mapping.AppearanceGame == Origin);
     internal SessionGame Origin { get; }
     protected int Character { get; }
     protected int[] Party { get; }

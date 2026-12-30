@@ -13,6 +13,8 @@ internal sealed class Ff7SnowboardPresentation
     private readonly PcSnowboardModel model;
     private readonly IReadOnlyList<Ff7SnowboardTextureBinding> bindings;
     private readonly PixelImage[] textures;
+    private IFf7ActorAppearance? appearance;
+    private Ff7SnowboardRider? rider;
 
     internal Ff7SnowboardPresentation(Ff7SnowboardAssets assets, IReadOnlyList<Ff7SnowboardTextureBinding> bindings)
     {
@@ -24,13 +26,19 @@ internal sealed class Ff7SnowboardPresentation
 
     internal Ff7SnowboardAssets Assets { get; }
 
-    internal static Ff7SnowboardPresentation ForAssets(Ff7SnowboardPresentation? current, Ff7Installation installation, Ff7SnowboardAssets assets)
+    internal static Ff7SnowboardPresentation ForAssets(Ff7SnowboardPresentation? current, Ff7Installation installation, Ff7SnowboardAssets assets, IFf7ActorAppearance? appearance = null)
     {
-        if (current is not null && ReferenceEquals(current.Assets, assets))
+        if (current is null || !ReferenceEquals(current.Assets, assets))
         {
-            return current;
+            current = new(assets, Ff7PcExecutableData.LoadSnowboardTextureBindings(installation));
         }
-        return new(assets, Ff7PcExecutableData.LoadSnowboardTextureBindings(installation));
+        if (!ReferenceEquals(current.appearance, appearance))
+        {
+            Ff7SnowboardRig? rig = (appearance as IFf7SnowboardAppearance)?.BindSnowboardRider(0);
+            current.rider = rig is null ? null : new(rig, assets, Ff7PcExecutableData.LoadSnowboardPresentationData(installation));
+            current.appearance = appearance;
+        }
+        return current;
     }
 
     public void Render(ITriangleRenderer renderer, Ff7SnowboardFrame frame, int width, int height)
@@ -40,6 +48,10 @@ internal sealed class Ff7SnowboardPresentation
         {
             foreach (Ff7SnowboardModelInstance instance in frame.Instances)
             {
+                if (rider is not null && instance.RiderPart is not (null or Ff7SnowboardRiderPart.Board))
+                {
+                    continue;
+                }
                 if ((uint)instance.ModelIndex >= model.Objects.Count)
                 {
                     throw new InvalidDataException("Snowboard draw references an invalid native model.");
@@ -85,6 +97,10 @@ internal sealed class Ff7SnowboardPresentation
                     Submit(renderer, new(vertices[a], uvA, colorA), new(vertices[b], uvB, colorB), new(vertices[c], uvC, colorC), material, width, height);
                 }
             }
+            if (rider is not null)
+            {
+                DrawRider(renderer, rider.Sample(frame.Instances), frame.View * frame.Projection, width, height);
+            }
             if (frame.OverlayArgb is uint overlay)
             {
                 TriangleMaterial material = new(null, TriangleBlend.Alpha, TriangleDepthComparison.Always, false, MinimumAlpha: 0);
@@ -94,6 +110,24 @@ internal sealed class Ff7SnowboardPresentation
         finally
         {
             renderer.End();
+        }
+    }
+
+    private static void DrawRider(ITriangleRenderer renderer, IReadOnlyList<CrossoverActorPart> parts, Matrix4x4 viewProjection, int width, int height)
+    {
+        foreach (CrossoverActorPart part in parts)
+        {
+            TriangleMaterial material = TriangleSamplingProfile.Model(part.Material.Sampler).Apply(part.Material);
+            for (int i = 0; i < part.Indices.Length; i += 3)
+            {
+                Submit(renderer, Project(i), Project(i + 1), Project(i + 2), material, width, height, cull: false);
+            }
+
+            Vertex Project(int corner)
+            {
+                int vertex = part.Indices[corner];
+                return new(Vector4.Transform(new Vector4(part.Positions[vertex], 1), viewProjection), part.Uvs[vertex], part.Color(vertex));
+            }
         }
     }
 
@@ -161,7 +195,7 @@ internal sealed class Ff7SnowboardPresentation
 
     private readonly record struct Vertex(Vector4 Clip, Vector2 Uv, Vector4 Color);
 
-    private static void Submit(ITriangleRenderer renderer, Vertex a, Vertex b, Vertex c, TriangleMaterial material, int width, int height)
+    private static void Submit(ITriangleRenderer renderer, Vertex a, Vertex b, Vertex c, TriangleMaterial material, int width, int height, bool cull = true)
     {
         Span<Vertex> first = stackalloc Vertex[12];
         Span<Vertex> second = stackalloc Vertex[12];
@@ -199,7 +233,7 @@ internal sealed class Ff7SnowboardPresentation
             TriangleVertex y = Project(first[index]);
             TriangleVertex z = Project(first[index + 1]);
             float area = (y.Position.X - x.Position.X) * (z.Position.Y - x.Position.Y) - (y.Position.Y - x.Position.Y) * (z.Position.X - x.Position.X);
-            if (area < 0)
+            if (!cull || area < 0)
             {
                 renderer.Draw(x, y, z, material);
             }
