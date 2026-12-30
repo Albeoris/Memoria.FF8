@@ -82,7 +82,7 @@ public sealed class Ff7LanguageMenuTests
     [Fact]
     public void RejectedTranslationRestoresThePreviousSelectionOnDiskAndInMemory()
     {
-        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        DirectoryInfo directory = TestResources.CreatePhysicalTempSubdirectory("memoria-ff7-language-");
         try
         {
             foreach (string target in new[] { "ru", "fr" })
@@ -121,7 +121,7 @@ public sealed class Ff7LanguageMenuTests
     [InlineData(false)]
     public void ThePickerActivatesAnExportedPackageAndTracksPublication(bool standalone)
     {
-        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        DirectoryInfo directory = TestResources.CreatePhysicalTempSubdirectory("memoria-ff7-language-");
         try
         {
             LocalizationProject project = new()

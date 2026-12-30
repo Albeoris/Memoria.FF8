@@ -22,6 +22,26 @@ internal static class TestResources
 
     public static string ArtifactDirectory => Artifacts.Value;
 
+    // Keep platform aliases outside the path validated by the installer and error reporter.
+    public static string GetPhysicalTempDirectory()
+    {
+        string temporaryDirectory = Path.GetFullPath(Path.GetTempPath());
+        string physicalDirectory = Path.GetPathRoot(temporaryDirectory)!;
+        foreach (string component in temporaryDirectory[physicalDirectory.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            DirectoryInfo directory = new(Path.Combine(physicalDirectory, component));
+            physicalDirectory = directory.ResolveLinkTarget(true)?.FullName ?? directory.FullName;
+        }
+        return physicalDirectory;
+    }
+
+    public static DirectoryInfo CreatePhysicalTempSubdirectory(string prefix)
+    {
+        string parent = GetPhysicalTempDirectory();
+        DirectoryInfo directory = Directory.CreateTempSubdirectory(prefix);
+        return new DirectoryInfo(Path.Combine(parent, directory.Name));
+    }
+
     public static string ArtifactFile(string name)
     {
         return Path.Combine(ArtifactDirectory, name);

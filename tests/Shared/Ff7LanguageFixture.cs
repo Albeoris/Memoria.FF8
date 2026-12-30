@@ -13,7 +13,7 @@ namespace Memoria.FF8.Tests;
 public sealed class Ff7LanguageFixture : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private readonly DirectoryInfo root = IO.Directory.CreateTempSubdirectory();
+    private readonly DirectoryInfo root = TestResources.CreatePhysicalTempSubdirectory("memoria-ff7-language-");
     private readonly HttpClient client;
     private readonly FixtureServer server;
     public string Directory => root.FullName;
