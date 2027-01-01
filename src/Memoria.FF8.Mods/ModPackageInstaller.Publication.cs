@@ -41,7 +41,7 @@ public sealed partial class ModPackageInstaller
     {
         RejectedApplication? failure = Read<RejectedApplication>(FailurePath(key));
         return failure is not null && failure.SourceId == entry.SourceId && failure.ModId == entry.Id &&
-            (failure.SourceId == OfficialModCatalog.SourceId || failure.Target == targetProfile) ? failure : null;
+            (failure.SourceId == OfficialModCatalog.SourceId || MatchesReceiptTarget(failure.SourceId, failure.Target)) ? failure : null;
     }
 
     /// <summary>Reclaims unused package backings while the caller owns the startup lock.</summary>

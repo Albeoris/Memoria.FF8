@@ -21,11 +21,6 @@ internal sealed partial class GameResourceHost
             return true;
         }
         List<ModDiagnostic> errors = [];
-        if (source.Descriptor.Edition != GameDataEdition.Classic)
-        {
-            diagnostics = patches.Select(patch => new ModDiagnostic("Memoria.UnsupportedFieldScriptProfile", "This field-script document requires the Classic PC JSM profile.", patch.PackageId, patch.RelativePath)).ToArray();
-            return false;
-        }
         foreach (var group in patches.SelectMany(owner => owner.Patch.Variables.Where(variable => variable.Scope == FieldScriptVariableScope.Global).Select(variable => (Owner: owner, Variable: variable)))
             .GroupBy(item => (item.Owner.PackageId, item.Variable.Name)))
         {

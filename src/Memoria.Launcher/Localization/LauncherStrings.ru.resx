@@ -1800,9 +1800,6 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Mods.LanguageHelp" xml:space="preserve">
     <value>Выберите оригинальное издание или перевод для выбранной установки.</value>
   </data>
-  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
-    <value>Для пакетов Junction сейчас требуются данные английского издания Classic.</value>
-  </data>
   <data name="Mods.LanguageKiB" xml:space="preserve">
     <value>{0:N1} КиБ</value>
   </data>

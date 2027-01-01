@@ -81,17 +81,6 @@ public sealed partial class ModRuntime
         {
             return;
         }
-        if (edition == "Remastered")
-        {
-            foreach (ModFile file in files.Where(file => file.Format == ModFormat.Junction && !JunctionEncodedResources.IsRemasteredJunctionResource(file.RelativePath)).ToArray())
-            {
-                files.Remove(file);
-                if (!JunctionEncodedResources.IsFieldMetadata(file.RelativePath))
-                {
-                    notices.Add(new("Junction.DestinationResourceUnsupported", $"Remastered has no mounting contract for '{file.RelativePath}'.", file.PackageId, file.RelativePath));
-                }
-            }
-        }
         Lazy<ModCatalogSnapshot> enemySelection = new(() => new(0, packages, JunctionEncodedResources.SelectEnemyFiles(OrderFiles(files.Where(JunctionEncodedResources.IsEnemyFile), packages).ToArray(), language)));
         Lazy<IReadOnlyDictionary<ResourceKey, EncodedResource>> selectedResources = new(() =>
         {
@@ -333,7 +322,7 @@ public sealed partial class ModRuntime
             }
 
             string? adapterVersion = installedReleases.Count > 0 ? string.Join(", ", installedReleases.Select(release => release.Id + " " + release.Latest.Version)) : null;
-            bool partial = blockedProfile || failed.Count > 0 || notices.Any(notice => notice.PackageId == package.Id && notice.Code == "Junction.DestinationResourceUnsupported")
+            bool partial = blockedProfile || failed.Count > 0
                 || !package.JunctionHextDocuments.All(document => document.IsComplete)
                 || states.Any(feature => feature.UnavailableReason is not null && !feature.IsReviewedEquivalent) || installedReleases.Count == 0 && covered.Count == 0;
             string? message = failed.Count > 0 ? failed[0] : opcodeWarning is not null ? opcodeWarning : partial

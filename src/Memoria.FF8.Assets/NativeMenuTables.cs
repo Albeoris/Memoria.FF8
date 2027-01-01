@@ -24,11 +24,10 @@ public sealed class NativeMenuTables
     public static NativeMenuTables Read(ResourceService resources)
     {
         ArgumentNullException.ThrowIfNull(resources);
-        System.Text.Encoding encoding = NativeTextEncoding.Create(resources.Source.Language);
         byte[] kernelBytes = resources.Read(new("main/kernel.bin"));
         _ = NativeKernelDirectory.Read(kernelBytes);
-        KernelData kernel = KernelData.ReadFromArray(kernelBytes, encoding);
-        MngrpArchive menu = MngrpArchive.Read(resources.Read(new("menu/mngrp.bin")), resources.Read(new("menu/mngrphd.bin")), encoding);
+        KernelData kernel = KernelData.ReadFromArray(kernelBytes, NativeTextEncoding.Create(resources.TextLanguage(new("main/kernel.bin"))));
+        MngrpArchive menu = MngrpArchive.Read(resources.Read(new("menu/mngrp.bin")), resources.Read(new("menu/mngrphd.bin")), NativeTextEncoding.Create(resources.TextLanguage(new("menu/mngrp.bin"))));
         return new(resources, kernelBytes, kernel, menu);
     }
 }

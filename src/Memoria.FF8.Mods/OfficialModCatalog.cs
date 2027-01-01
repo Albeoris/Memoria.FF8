@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 using NuGet.Versioning;
 
 namespace Memoria.FF8.Mods;
@@ -185,7 +186,14 @@ public static partial class OfficialModCatalog
         {
             return IsFf7Component(component) && LanguageMatches(component.Target, language);
         }
-        return TargetMatches(component.Target, edition, language);
+        if (IsFf7Component(component) || component.IsCompatibility || component.LanguageOffers is not null || component.IsLanguageDependency)
+        {
+            return TargetMatches(component.Target, edition, language);
+        }
+
+        // Published FFVIII targets describe the original distribution. Payload contracts govern resource compatibility.
+        return component.Target.Game == "FFVIII" && Enum.TryParse(edition, ignoreCase: true, out GameDataEdition gameEdition)
+            && gameEdition.ToString().Equals(edition, StringComparison.OrdinalIgnoreCase) && ModCompatibility.IsCompatible(gameEdition, ModFormat.Memoria);
     }
 
     public static bool TargetMatches(OfficialModTarget target, string edition, string language) =>

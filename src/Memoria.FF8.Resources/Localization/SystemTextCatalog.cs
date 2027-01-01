@@ -41,7 +41,6 @@ public static partial class SystemTextCatalog
             ["language.unsupported-base"] = "This provider has no supported native base.",
             ["language.unknown-engine-version"] = "The installed Memoria engine version is unknown.",
             ["language.unreviewed-mapping"] = "The download has no verified mapping to a package language option.",
-            ["language.junction-base"] = "Junction packages currently require Classic English game data.",
             ["language.missing-option"] = "The installed release does not declare this language option.",
             ["language.missing-dependencies"] = "Required language packages are missing or incompatible.",
             ["language.base"] = "Native resources: {0} · {1}",

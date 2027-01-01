@@ -6,12 +6,9 @@ public static class ModCompatibility
 {
     public static bool IsCompatibleWithFf7(ModFormat format) => format is ModFormat.Memoria or ModFormat.SeventhHeaven;
 
-    public static bool IsCompatible(GameDataEdition edition, ModFormat format) => format switch
+    public static bool IsCompatible(GameDataEdition edition, ModFormat format)
     {
-        ModFormat.Demaster or ModFormat.SeventhHeaven => true,
-        ModFormat.Tonberry => edition == GameDataEdition.Classic,
-        ModFormat.Junction => edition == GameDataEdition.Classic,
-        ModFormat.Memoria => edition == GameDataEdition.Classic,
-        _ => false
-    };
+        return edition is GameDataEdition.Classic or GameDataEdition.Remastered
+            && format is ModFormat.Demaster or ModFormat.SeventhHeaven or ModFormat.Tonberry or ModFormat.Junction or ModFormat.Memoria;
+    }
 }

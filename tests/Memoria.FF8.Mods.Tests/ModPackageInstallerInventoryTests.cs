@@ -5,6 +5,60 @@ namespace Memoria.FF8.Mods.Tests;
 
 public sealed partial class ModPackageInstallerTests
 {
+    [Fact]
+    public async Task ManagedJunctionOwnershipSurvivesAResourceLanguageChangeWithinTheSameInstallation()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        ModPackageInstaller InstallerFor(string game, string language) => ModLibraryProfile.CreateInstaller(Mods, game, "Remastered", language, true, Mods);
+        RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, id, "Fixture", "1.00");
+        ModPackageInstaller english = InstallerFor(root, "en");
+        ModPackageInstallPlan plan = await english.InspectAsync(Iroj(), entry, token);
+        await english.RequestInstallAsync(plan, cancellationToken: token);
+        Assert.True(Assert.Single(english.RecoverAndApply()).Installed);
+        Assert.Null(Assert.Single(english.CompleteStartupApplications([plan.PackageId])).Error);
+        Assert.False(InstallerFor(Path.Combine(root, "other"), "fr").GetStatus(entry)!.Installed);
+        ModPackageInstaller french = InstallerFor(root, "fr");
+        Assert.True(french.GetStatus(entry)!.Installed);
+        french.RequestUninstall(entry);
+        Assert.True(french.GetStatus(entry)!.PendingRemoval);
+    }
+
+    [Theory]
+    [InlineData("Classic", "fr", "French")]
+    [InlineData("Remastered", "fr", "French")]
+    [InlineData("Remastered", "it", "English")]
+    public async Task JunctionPreviewsUseTheSameLanguageBeforeAndAfterInstallation(string edition, string language, string expected)
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string profile = $"{edition}/{language}/fixture";
+        ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, profile);
+        const string variants = """
+            <GameLanguage>EN, FR</GameLanguage>
+            <ModFolder Folder="English"><ActiveWhen><GameLanguage>EN</GameLanguage></ActiveWhen></ModFolder>
+            <ModFolder Folder="French"><ActiveWhen><GameLanguage>FR</GameLanguage></ActiveWhen></ModFolder>
+            """;
+        string source = Zip(("mod.xml", Manifest(extra: variants)), ("English/data/a.bin", "English"), ("French/data/a.bin", "French"));
+        ModPackageInstallPlan download = await installer.ReviewDownloadAsync(source, Entry(), token);
+        CheckPreview(await installer.OpenPreviewAsync(download, token));
+        ModPackageInstallPlan plan = await installer.InspectAsync(source, Entry(), token);
+        CheckPreview(await installer.OpenPreviewAsync(plan, token));
+        await installer.RequestInstallAsync(plan, true, token);
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        using ModRuntime runtime = new(root, modsDirectory: Mods, watch: false, edition: edition, language: language);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        using ModLibraryService library = new(Path.Combine(State, "cache"), installer, runtime, profile, targetSupported: true);
+        CheckPreview(await library.OpenPreviewAsync(null, Assert.Single(runtime.InstalledPackages), token));
+
+        void CheckPreview(ModPreviewDocument preview)
+        {
+            using (preview)
+            {
+                Assert.Equal(expected, System.Text.Encoding.UTF8.GetString(Assert.Single(preview.PackageCatalog.Files).ReadBytes()).TrimStart('\uFEFF'));
+            }
+        }
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

@@ -300,7 +300,7 @@ public sealed partial class ModPackageInstaller
     {
         if (entry.SourceId != OfficialModCatalog.SourceId)
         {
-            return junctionSupported || entry.SourceId is SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId ? null : "Junction downloads require Classic English game data.";
+            return CatalogSourceError(entry);
         }
         if (entry.Official is not { } component)
         {
@@ -449,6 +449,6 @@ public sealed partial class ModPackageInstaller
 
     private bool MatchesTarget(Receipt receipt)
     {
-        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official, edition, language) : receipt.Target == targetProfile;
+        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official, edition, language) : MatchesReceiptTarget(receipt.SourceId, receipt.Target);
     }
 }

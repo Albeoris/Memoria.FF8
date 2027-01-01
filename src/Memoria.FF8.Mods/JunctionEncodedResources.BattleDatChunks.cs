@@ -68,7 +68,7 @@ public static partial class JunctionEncodedResources
     private static IEnumerable<BattleDatSelection> SelectBattleDatChunks(ModFile[] files, string targetLanguage, Dictionary<ResourceKey, ModFile>? fullModels = null)
     {
         var groups = files.Select(file => (File: file, Chunk: ParseBattleDatChunk(file.RelativePath)))
-            .Where(item => item.Chunk is not null && (item.Chunk.Language is null || item.Chunk.Language == targetLanguage))
+            .Where(item => item.Chunk is not null && (item.Chunk.Language is null or "en" || item.Chunk.Language == targetLanguage))
             .GroupBy(item => item.Chunk!.Key).ToArray();
         if (groups.Length == 0)
         {
@@ -82,7 +82,7 @@ public static partial class JunctionEncodedResources
             ResourceKey key = group.Key;
             ModFile? full = fullModels.GetValueOrDefault(key);
             var applied = group.Where(item => full is null || priority[item.File.PackageId] <= priority[full.PackageId])
-                .OrderBy(item => priority[item.File.PackageId]).ThenByDescending(item => item.Chunk!.Language is not null)
+                .OrderBy(item => priority[item.File.PackageId]).ThenByDescending(item => item.Chunk!.Language == targetLanguage).ThenBy(item => item.Chunk!.Language is not null)
                 .DistinctBy(item => item.Chunk!.Section).ToArray();
             if (applied.Length == 0 && (full is null || Address(full.RelativePath) is not null))
             {

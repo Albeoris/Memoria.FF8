@@ -35,6 +35,38 @@ public sealed class JunctionTranslationResourceInstalledTests
         Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
         Directory.CreateDirectory(application);
         File.Copy(package, archive);
+        if (fixture.Paired)
+        {
+            try
+            {
+                using IsolatedFieldGame? isolated = fixture.GameDirectory is null ? new() : null;
+                string directory = fixture.GameDirectory ?? isolated!.GameDirectory;
+                foreach (int value in fixture.Values)
+                {
+                    File.WriteAllText(archive + ".ini", $"enabled = 1{Environment.NewLine}option.{fixture.Option} = {value}");
+                    using GameResourceHost host = new(directory, application, watch: false, modsDirectory: mods, resourceLanguage: fixture.ResourceLanguage);
+                    WriteEvidence(value, host.Mods.Diagnostics);
+                    Assert.True(host.Mods.Catalog.Packages.Any(item => item.Id == "Junction/translation.iroj" && item.Status == ModEffectiveStatus.Active), string.Join(Environment.NewLine, host.Mods.Diagnostics.TakeLast(6)));
+                    ModFile kernel = host.Mods.Catalog.Files.First(file => JunctionTextLayer.TextPath(file) == "kernel.msd");
+                    var pairs = JunctionTextLayer.ReadPairs(kernel);
+                    using GameAssets assets = new(directory, resources: host.Resources);
+                    LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
+                    var encoding = NativeTextEncoding.Create(host.Resources.TextLanguage(new ResourceKey("main/kernel.bin")));
+                    Assert.Equal(encoding.GetString(pairs[80].Translation), menu.MagicName(1));
+                    if (host.Mods.Catalog.Files.FirstOrDefault(file => JunctionTextLayer.TextPath(file) == "card_names.msd") is { } cards)
+                    {
+                        Assert.Equal(encoding.GetString(JunctionTextLayer.ReadPairs(cards)[0].Translation), host.Resources.ReadText(StaticTextResource.CardNames, 0));
+                    }
+                    Assert.True(host.ModLibrary.View.TargetSupported);
+                    Assert.DoesNotContain(host.Mods.Diagnostics, issue => issue.Code is "Junction.InvalidEncodedResource" or "Junction.InvalidTextResource");
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+            return;
+        }
         string lower = Path.Combine(mods, "Junction", "zz-shadow");
         Directory.CreateDirectory(Path.Combine(lower, "menu"));
         File.WriteAllText(Path.Combine(lower, "mod.xml"), "<ModInfo><Name>Lower resource fixture</Name></ModInfo>");
@@ -285,5 +317,5 @@ public sealed class JunctionTranslationResourceInstalledTests
         File.WriteAllText(Path.Combine(output, value is int selection ? $"selection-{selection}.json" : "acceptance.json"), JsonSerializer.Serialize(evidence, JsonOptions));
     }
 
-    private sealed record FixtureCatalog(string Package, string Option, int[] Values, string? ScenePackage);
+    private sealed record FixtureCatalog(string Package, string Option, int[] Values, string? ScenePackage, bool Paired = false, string? GameDirectory = null, string? ResourceLanguage = null);
 }

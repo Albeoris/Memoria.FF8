@@ -30,7 +30,7 @@ public sealed partial class GameAssets
         using IFlArchive menu = LoadRefinementInput("the menu archive", () => OpenArchive("menu"));
         (byte[] kernelBytes, string kernelSource) = ReadRefinementResource(main, "main", "kernel.bin");
         string kernelHash = Convert.ToHexString(SHA256.HashData(kernelBytes));
-        var encoding = NativeTextEncoding.Create(resources.Source.Language);
+        var encoding = NativeTextEncoding.Create(resources.TextLanguage(new("main/kernel.bin")));
         int[] sections = NativeKernelDirectory.Read(kernelBytes);
         int magicRecordCount = NativeKernelDirectory.ReadMagic(kernelBytes, sections).Length / NativeKernelDirectory.MagicRecordSize;
         int itemRecordCount = NativeShopDefinitionReader.FirstFieldItemId + NativeKernelDirectory.ReadRecords(kernelBytes, sections, 8, 4, 166, 223).Length / 4;
@@ -44,7 +44,7 @@ public sealed partial class GameAssets
         string menuSources = $"{contentSource} and {headerSource}";
         NativeRefinementDefinitions definitions = LoadRefinementInput($"recipe tables in {menuSources}", () =>
         {
-            MngrpArchive archive = MngrpArchive.Read(content, header, encoding);
+            MngrpArchive archive = MngrpArchive.Read(content, header, NativeTextEncoding.Create(resources.TextLanguage(new("menu/mngrp.bin"))));
             return new NativeRefinementDefinitions(executableHash, kernelHash, abilities, NativeRefinementGroupReader.ReadTables(archive, abilities, magicRecordCount, itemRecordCount))
             {
                 TableHashes = NativeRefinementGroupReader.ReadTableHashes(content, header),

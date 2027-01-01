@@ -62,7 +62,7 @@ public sealed partial class GameAssets
         byte[] informationBytes = ReadMember(name + ".inf");
         FieldInformation information = FieldInformation.Read(informationBytes);
         byte[] rawMessages = ReadMember(name + ".msd");
-        string[] messages = MsdFile.Read(rawMessages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray();
+        string[] messages = MsdFile.Read(rawMessages, NativeTextEncoding.CreateField(resources.TextLanguage(new($"field/{name}/{name}.msd")), name)).Texts.ToArray();
         FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, rawMessages);
         scriptResources?.Apply(messages);
         NativeEncounterTables.ReadField(ReadMember(name + ".rat"), ReadMember(name + ".mrt"));

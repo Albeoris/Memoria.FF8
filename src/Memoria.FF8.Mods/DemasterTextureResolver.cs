@@ -84,11 +84,11 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
             {
                 supported |= page == 29 && HasLayout(source, "classic-world-road-region");
                 supported |= page == 14 && palette == 0 && HasLayout(source, WorldCloudLayout);
-                supported |= source.Edition == GameDataEdition.Remastered && HasLayout(source, "demaster-world-wmset");
+                supported |= HasLayout(source, "demaster-world-wmset");
             }
             if (TryWorldTarget(stem, "textures/world/dat/wmset/wmset0_", out _))
             {
-                supported |= source.Edition == GameDataEdition.Remastered && HasLayout(source, "demaster-world-wmset0");
+                supported |= HasLayout(source, "demaster-world-wmset0");
             }
             bool battleTarget = stem.StartsWith(BattlePagePrefix, StringComparison.OrdinalIgnoreCase);
             supported |= battleTarget && HasLayout(source, BattlePageLayout) && IsBattlePageTarget(stem);
@@ -105,7 +105,7 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
                 continue;
             }
             supported |= splitGfAtlasRow || IsGfAtlasImageTarget(stem) && HasLayout(source, GfAtlasLayout);
-            supported |= !battleTarget && !fieldTarget && !modelTarget && !fieldModelTarget && source.Edition == GameDataEdition.Remastered && HasLayout(source, "demaster-direct");
+            supported |= !battleTarget && !fieldTarget && !modelTarget && !fieldModelTarget && HasLayout(source, "demaster-direct");
             if (supported)
             {
                 usable.Add(file.PackageId);
@@ -217,7 +217,7 @@ public sealed partial class DemasterTextureResolver : ITextureReplacementResolve
         }
         if (context.Layout == "classic-battle")
         {
-            return TryModelSheetAddress(context, out string modelStem, out _) ? ModelSheetPaths(context.Source, modelStem) : Array.Empty<string>();
+            return TryModelSheetAddress(context, out string modelStem, out _) ? ModelSheetPaths(modelStem) : Array.Empty<string>();
         }
         if (context.Layout == "classic-field-tile")
         {

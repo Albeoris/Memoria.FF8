@@ -18,7 +18,7 @@ public static class NativeDrawPointCatalogReader
         ImmutableArray<byte> definitions = resources.ReadOptionalEncoded(DefinitionsKey) is { } selected
             ? selected.ToImmutableArray() : resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.DrawPoints ?? default;
         return Read(GameDataResources.ReadNativeMemory(resources), resources.Read(new ResourceKey("main/kernel.bin")), resources.Read(new ResourceKey("text/draw-points")),
-            resources.FindText(StaticTextResource.DrawPointMessages), resources.Source.Language, definitions);
+            resources.FindText(StaticTextResource.DrawPointMessages), resources.Source.Language, definitions, resources.TextLanguage(new("main/kernel.bin")));
     }
 
     public static NativeDrawPointCatalog Read(byte[] executable, byte[] kernel)
@@ -26,7 +26,7 @@ public static class NativeDrawPointCatalogReader
         return Read(new NativeExecutableMemory(executable), kernel, language: "en");
     }
 
-    public static NativeDrawPointCatalog Read(IGameNativeMemorySource memory, byte[] kernel, byte[]? commonMessages = null, StaticTextResource? selectedMessages = null, string? language = null, ImmutableArray<byte> drawPoints = default)
+    public static NativeDrawPointCatalog Read(IGameNativeMemorySource memory, byte[] kernel, byte[]? commonMessages = null, StaticTextResource? selectedMessages = null, string? language = null, ImmutableArray<byte> drawPoints = default, string? kernelLanguage = null)
     {
         string executableHash = memory.SourceHash;
         if (!NativeFieldRuntimeProfile.IsSupportedImage(executableHash) || kernel.Length < 228 || BinaryPrimitives.ReadUInt32LittleEndian(kernel) != 56)
@@ -71,6 +71,7 @@ public static class NativeDrawPointCatalogReader
         {
             throw new InvalidDataException("Original magic rows and names require their kernel section1/32 bounds.");
         }
+        FF8Encoding magicEncoding = kernelLanguage is null ? encoding : NativeTextEncoding.Create(kernelLanguage);
         int magicCount = magic.Length / NativeKernelDirectory.MagicRecordSize;
         ImmutableArray<string>.Builder magicNames = ImmutableArray.CreateBuilder<string>(magicCount);
         for (int id = 0; id < magicCount; id++)
@@ -87,7 +88,7 @@ public static class NativeDrawPointCatalogReader
             {
                 throw new InvalidDataException($"Original magic{id} name is outside its kernel text section.");
             }
-            magicNames.Add(encoding.GetString(kernel.AsSpan(name, zero - name)));
+            magicNames.Add(magicEncoding.GetString(kernel.AsSpan(name, zero - name)));
         }
         const int equippedCommandAbilityCount = 19;
         ReadOnlySpan<byte> commandRecords = NativeKernelDirectory.ReadRecords(kernel, sections, 12, 8, equippedCommandAbilityCount, byte.MaxValue + 1);

@@ -37,7 +37,7 @@ public sealed class DemasterBattleModelSheetTests
     }
 
     [Fact]
-    public void RemasteredWeaponsUseTheBaseDirectoryWhenTheNewDirectoryHasNoReplacement()
+    public void CompatibleWeaponSheetsUseTheBaseDirectoryWhenTheNewDirectoryHasNoReplacement()
     {
         ResourceSourceDescriptor remastered = Source with { Edition = GameDataEdition.Remastered };
         TextureBuildContext remasteredContext = Context("d0w000", 0, 32, 32, source: remastered);
@@ -50,9 +50,9 @@ public sealed class DemasterBattleModelSheetTests
         Assert.Equal(new[] { preferredPath.Replace(".png", ".dds"), preferredPath, fallbackPath.Replace(".png", ".dds"), fallbackPath }, DemasterTextureResolver.CandidatePaths(remasteredContext));
         Assert.Equal((384, 96), Size(Resolver(fallback).Resolve(remasteredContext)));
         Assert.Equal((256, 64), Size(Resolver(fallback, preferred).Resolve(remasteredContext)));
-        Assert.Null(Resolver(fallback).Resolve(classicContext));
+        Assert.Equal((384, 96), Size(Resolver(fallback).Resolve(classicContext)));
         Assert.Empty(DemasterTextureResolver.Inspect(remastered, new(1, [], [fallback])).Diagnostics);
-        Assert.Equal("demaster-unsupported-target", Assert.Single(DemasterTextureResolver.Inspect(Source, new(1, [], [fallback])).Diagnostics).Code);
+        Assert.Empty(DemasterTextureResolver.Inspect(Source, new(1, [], [fallback])).Diagnostics);
 
         static (int Width, int Height) Size(TextureReplacement? value)
         {
@@ -75,7 +75,9 @@ public sealed class DemasterBattleModelSheetTests
         Assert.Equal(Pixel(0, 0), replacement.Image[0, 0]);
         Assert.Equal(Pixel(383, height * 3 - 1), replacement.Image[383, height * 3 - 1]);
         Assert.Null(replacement.Animation);
-        Assert.Equal(new[] { Path(name, row).Replace(".png", ".dds"), Path(name, row) }, DemasterTextureResolver.CandidatePaths(context));
+        string path = Path(name, row);
+        string[] paths = name[2] == 'w' ? [path, path.Replace("/hd_new/", "/hd/")] : [path];
+        Assert.Equal(paths.SelectMany(candidate => new[] { candidate.Replace(".png", ".dds"), candidate }), DemasterTextureResolver.CandidatePaths(context));
         Assert.Null(Resolver(Image(Path(name, row == 0 ? 1 : 0))).Resolve(context));
     }
 

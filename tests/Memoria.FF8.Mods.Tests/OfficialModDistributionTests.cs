@@ -16,6 +16,30 @@ public sealed class OfficialModDistributionTests : IDisposable
     private static string Range => $"[{EngineBuildMetadata.CompatibilityVersion},)";
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData("Classic", "fr")]
+    [InlineData("Remastered", "en")]
+    [InlineData("Remastered", "ja")]
+    public async Task Ff8ArtworkInstallsAndLoadsAcrossDeclaredEditionsAndLanguages(string edition, string language)
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic"], ["en"]);
+        OfficialModComponent component = new("fixture", "Memoria", "Memoria/fixture", "fixture", "Fixture", "Test artwork", "Items", "memoria-native", "download", true, target, null);
+        var (archive, entry) = Package("1.0.0", component: component);
+        string profile = $"{edition}/{language}/fixture";
+        Assert.True(new ModCatalogScope(ModCatalogGame.Ff8, profile).Includes(entry));
+        Assert.False(OfficialModCatalog.TargetMatches(component, ModLibraryProfile.Ff9Edition, language));
+        ModPackageInstaller installer = Installer(profile);
+        Assert.Null(installer.CompatibilityError(entry));
+        ModPackageInstallPlan plan = await installer.InspectAsync(archive, entry, Token);
+        await installer.RequestInstallAsync(plan, true, Token);
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        using ModRuntime runtime = new(root, watch: false, modsDirectory: Mods, edition: edition, language: language);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        Assert.Contains(runtime.Catalog.Packages, package => package.Id == plan.PackageId && package.Status == ModEffectiveStatus.Active);
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([plan.PackageId])).Installed);
+    }
+
     [Fact]
     public void Ff7TranslationUsesTheFf7LibraryWithBothHostEditions()
     {

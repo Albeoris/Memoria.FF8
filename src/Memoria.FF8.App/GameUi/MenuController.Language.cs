@@ -254,8 +254,6 @@ public sealed partial class MenuController
                 return LanguageText("unknown-engine-version", "The installed Memoria engine version is unknown.");
             case GameLanguageRequirementKind.UnreviewedMapping:
                 return LanguageText("unreviewed-mapping", "The download has no verified mapping to a package language option.");
-            case GameLanguageRequirementKind.JunctionBase:
-                return LanguageText("junction-base", "Junction packages currently require Classic English game data.");
             case GameLanguageRequirementKind.MissingOption:
                 return LanguageText("missing-option", "The installed release does not declare this language option.");
             default:

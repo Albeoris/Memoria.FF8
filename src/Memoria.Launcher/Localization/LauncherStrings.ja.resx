@@ -1800,9 +1800,6 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Mods.LanguageHelp" xml:space="preserve">
     <value>選択したインストール先で使うオリジナル版または翻訳版を選択します。</value>
   </data>
-  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
-    <value>現在、Junction パッケージには英語版 Classic のゲームデータが必要です。</value>
-  </data>
   <data name="Mods.LanguageKiB" xml:space="preserve">
     <value>{0:N1} KiB</value>
   </data>

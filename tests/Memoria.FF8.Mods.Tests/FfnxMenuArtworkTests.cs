@@ -20,6 +20,22 @@ public sealed class FfnxMenuArtworkTests
         Assert.Equal(new Rgba32(12, 34, 56, 78), replacement.Image[511, 511]);
     }
 
+    [Theory]
+    [InlineData("fr", 30)]
+    [InlineData("de", 20)]
+    public void LocalizedArtworkUsesMatchingOrFallbackTextures(string language, byte expected)
+    {
+        ModFile english = new("english", ModFormat.Junction, "mods/textures/eng/data/eng/menu/hires/face_b00_00.png", 1, Page("face_b00", 0, 256, new(20, 0, 0, 255)).ReadBytes);
+        ModFile french = new("french", ModFormat.Junction, "mods/textures/fre/data/eng/menu/hires/face_b00_00.png", 1, Page("face_b00", 0, 256, new(30, 0, 0, 255)).ReadBytes);
+        ResourceSourceDescriptor source = Source() with { Edition = GameDataEdition.Remastered, Language = language };
+        ModCatalogSnapshot catalog = new(1, [], [english, french]);
+        FfnxTextureResolver resolver = new(catalog);
+        TextureBuildContext context = new(new(new("menu/face_b00.tex"), "atlas"), source, 1, "native-artwork", 256, 256, () => throw new InvalidOperationException());
+        TextureReplacement selected = Assert.IsType<TextureReplacement>(resolver.Resolve(context));
+        Assert.Equal(expected, selected.Image[0, 0].R);
+        Assert.Contains(language == "fr" ? "french" : "english", FfnxTextureResolver.Inspect(source, catalog).UsablePackageIds);
+    }
+
     [Fact]
     public void SparsePagesPreservePaletteSelectionNativeQuadrantsAndSuppliedAlpha()
     {

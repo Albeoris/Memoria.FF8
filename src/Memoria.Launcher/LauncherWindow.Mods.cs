@@ -412,7 +412,7 @@ internal sealed partial class LauncherWindow
         try
         {
             string profile = $"{edition}/{language}/{targetIdentity}";
-            bool junction = selected.IsCompatible(ModFormat.Junction) && language.Equals("en", StringComparison.OrdinalIgnoreCase);
+            bool junction = selected.IsCompatible(ModFormat.Junction);
             Action<ModPackageInstaller>? validate = selected.Ff9 ? target => Ff9ModMount.CompleteApplications(target, selected.Directory, language, locations) : null;
             var (installer, previousInstallers, installers) = await Task.Run(() =>
             {

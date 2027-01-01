@@ -9,7 +9,7 @@ public sealed class ModelVisualPublicationTests
 {
     [Fact]
     [Trait("Category", "GameplayRegression")]
-    public void RemasteredModelPackagesCanBeEnabledWithoutAdmittingMixedGameplayPackages()
+    public void RemasteredModelPackagesAndMixedPackagesValidateIndividualContributions()
     {
         DirectoryInfo temp = Directory.CreateTempSubdirectory("model-package-edition-");
         try
@@ -31,12 +31,14 @@ public sealed class ModelVisualPublicationTests
             Assert.True(runtime.PreparePending(force: true));
             Assert.True(runtime.CommitPending());
             Assert.True(runtime.SetEnabled("Memoria/model", true).Success);
-            Assert.False(runtime.SetEnabled("Memoria/mixed", true).Success);
+            Assert.True(runtime.SetEnabled("Memoria/mixed", true).Success);
             Assert.True(runtime.PreparePending(force: true));
             Assert.True(runtime.CommitPending());
             Assert.Contains(runtime.Catalog.Packages, package => package.Id == "Memoria/model" && package.Status == ModEffectiveStatus.Active);
-            Assert.Contains(runtime.Catalog.Packages, package => package.Id == "Memoria/mixed" && package.Status == ModEffectiveStatus.IncompatibleEdition);
-            Assert.DoesNotContain(runtime.Catalog.Files, file => file.PackageId == "Memoria/mixed");
+            Assert.Contains(runtime.Catalog.Packages, package => package.Id == "Memoria/mixed" && package.Status == ModEffectiveStatus.Active);
+            Assert.Contains(runtime.Catalog.Files, file => file.PackageId == "Memoria/mixed" && FieldScriptMods.IsFieldScript(file));
+            Assert.False(FieldScriptMods.TryPrepare(runtime.Catalog, out _, out var diagnostics));
+            Assert.Contains(diagnostics, issue => issue.PackageId == "Memoria/mixed");
         }
         finally
         {

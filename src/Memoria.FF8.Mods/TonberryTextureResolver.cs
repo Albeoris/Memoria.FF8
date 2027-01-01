@@ -73,10 +73,12 @@ public sealed class TonberryTextureResolver : ITextureReplacementResolver
         this.recognition = recognition;
     }
 
+    private static bool SupportsLayout(string layout) => layout is "classic-world-texl" or "tonberry-classic-page" or "classic-world-road-region";
+
     public static TonberryTextureResolver? Create(ResourceSourceDescriptor source, ModCatalogSnapshot catalog, out IReadOnlyList<ModDiagnostic> diagnostics, TonberryRecognitionCache? cache = null)
     {
         diagnostics = Array.Empty<ModDiagnostic>();
-        if (source.Edition != GameDataEdition.Classic || !catalog.Files.Any(file => file.Format == ModFormat.Tonberry))
+        if (!source.Layouts.Any(SupportsLayout) || !catalog.Files.Any(file => file.Format == ModFormat.Tonberry))
         {
             cache?.Clear();
             return null;
@@ -93,7 +95,7 @@ public sealed class TonberryTextureResolver : ITextureReplacementResolver
 
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
-        if (context.Source.Edition != GameDataEdition.Classic || context.Layout is not ("classic-world-texl" or "tonberry-classic-page" or "classic-world-road-region"))
+        if (!SupportsLayout(context.Layout))
         {
             return null;
         }

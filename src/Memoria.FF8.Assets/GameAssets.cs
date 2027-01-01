@@ -259,7 +259,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeShopDefinitions;
         }
-        return nativeShopDefinitions = NativeShopDefinitionReader.Read(ReadNativeMemory(), Read("menu", "shop.bin"), Read("menu", "price.bin"), Read("main", "kernel.bin"), resources.Source.Language);
+        return nativeShopDefinitions = NativeShopDefinitionReader.Read(ReadNativeMemory(), Read("menu", "shop.bin"), Read("menu", "price.bin"), Read("main", "kernel.bin"), resources.TextLanguage(new("main/kernel.bin")));
     }
 
     public NativeWeaponRecipes ReadNewGameWeaponRecipes()
@@ -277,7 +277,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeWeaponShopDefinitions;
         }
-        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.Source.Language, Read("menu", "mitem.bin"));
+        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.TextLanguage(new("main/kernel.bin")), Read("menu", "mitem.bin"));
     }
 
     public NativeShotAvailabilityState ReadNewGameShotAvailability()
@@ -394,7 +394,7 @@ public sealed partial class GameAssets : IDisposable
         byte[] encounterRates = Read(archivePath, name + ".rat");
         byte[] encounterTable = Read(archivePath, name + ".mrt");
         byte[]? movieMask = information.Length == 676 && information[14] == 1 ? Read(archivePath, name + ".msk") : null;
-        string[] fieldMessages = MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray();
+        string[] fieldMessages = MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.TextLanguage(new($"field/{name}/{name}.msd")), name)).Texts.ToArray();
         FieldScriptResources? scriptResources = ReadFieldScriptResources(name, program, messages);
         scriptResources?.Apply(fieldMessages);
         FieldAssets result = new(fieldId, name, program, fieldMessages, tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash, ScriptBindings = scriptResources?.Bindings, ScriptActors = scriptResources?.Actors ?? [] };

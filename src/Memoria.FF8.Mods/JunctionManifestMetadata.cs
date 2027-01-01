@@ -49,6 +49,7 @@ public sealed record JunctionManifestMetadata
     public IReadOnlyDictionary<string, string> PresentationHints { get; init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, int> Options { get; init; } = new Dictionary<string, int>();
     public IReadOnlyList<JunctionOptionValue> OptionValues { get; init; } = [];
+    public string? TextLanguage { get; init; }
     public IReadOnlyList<string> GameLanguages { get; init; } = [];
     public IReadOnlyList<JunctionGameplayOverride> GameplayOverrides { get; init; } = Array.Empty<JunctionGameplayOverride>();
     internal IReadOnlyList<JunctionHextSection> ReviewedHextSections { get; init; } = [];
@@ -244,7 +245,7 @@ public static partial class JunctionModImporter
             bool hint = name is "ff8_use_gamepad_icons" or "internal_resolution_scale" or "enable_bilinear";
             bool recognized = seventhHeaven
                 ? name is "use_external_music" or "external_music_path" or "external_music_ext" or "use_external_sfx" or "ff7_advanced_blinking" or "external_audio_number_of_channels" or "external_sfx_always_centered" or "ff7_footsteps" or "enable_animated_textures" or "use_animated_textures_v2" or "disable_animated_textures_on_field" or "enable_uncrop"
-                : hint || name is "enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path";
+                : hint || name is "game_language" or "enable_ffmpeg_videos" or "ffmpeg_video_ext" or "use_external_music" or "external_music_path" or "external_music_ext" or "he_bios_path";
             if (setting.Name.Namespace != XNamespace.None || !recognized)
             {
                 throw new NotSupportedException($"Unsupported FFNx setting: {setting.Name}.");
@@ -295,6 +296,19 @@ public static partial class JunctionModImporter
                 {
                     throw new NotSupportedException($"Unsupported external music extension: {value}.");
                 }
+            }
+            else if (name == "game_language")
+            {
+                value = value switch
+                {
+                    "1" => "en",
+                    "2" => "fr",
+                    "3" => "de",
+                    "4" => "es",
+                    "5" => "it",
+                    "6" => "ja",
+                    _ => throw new InvalidDataException($"Unsupported Junction game language number: {value}.")
+                };
             }
             else if (name == "internal_resolution_scale")
             {
@@ -358,6 +372,10 @@ public static partial class JunctionModImporter
                     "disable_animated_textures_on_field" => metadata with { DisabledAnimatedFields = value.Split(',', StringSplitOptions.RemoveEmptyEntries) },
                     _ => metadata
                 };
+            }
+            else if (name == "game_language")
+            {
+                metadata = metadata with { TextLanguage = value };
             }
             else if (hint)
             {

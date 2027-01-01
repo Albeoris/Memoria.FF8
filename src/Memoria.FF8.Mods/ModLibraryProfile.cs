@@ -17,7 +17,12 @@ public static class ModLibraryProfile
     public static ModPackageInstaller CreateInstaller(string root, string gameDirectory, string edition, string language, bool junctionSupported, string preferenceRoot)
     {
         string profile = $"{edition}/{language}/{Identity(root, gameDirectory, edition, language)}";
-        return new(ModPackageInstaller.StateDirectoryFor(root), root, profile, junctionSupported, preferenceRoot: preferenceRoot);
+        return new(ModPackageInstaller.StateDirectoryFor(root), root, profile, junctionSupported, preferenceRoot: preferenceRoot)
+        {
+            JunctionReceiptProfiles = edition is "Classic" or "Remastered"
+                ? GameResourceLanguages.Supported.Select(locale => $"{edition}/{locale}/{Identity(root, gameDirectory, edition, locale)}").ToHashSet(StringComparer.Ordinal)
+                : null
+        };
     }
 
     public static HashSet<string> AcceptedPackages(ModServiceView view, string root)

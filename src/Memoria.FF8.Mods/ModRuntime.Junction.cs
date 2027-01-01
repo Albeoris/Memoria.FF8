@@ -72,7 +72,7 @@ public sealed partial class ModRuntime
                 {
                     identities.Add($"{id}\0option.{option}\0{value}");
                 }
-                JunctionModPackage imported = format.Open(resourceRoot, optionOverrides);
+                JunctionModPackage imported = format.Open(resourceRoot, optionOverrides, language);
                 ValidateJunctionVersion(resourceRoot, metadataPath, metadataStamp);
                 name = imported.Name;
                 manifestMetadata = format == ModFormat.SeventhHeaven ? ModPackageInstaller.ResolveSeventhHeavenMetadata(modRoot, root, imported.Manifest) : imported.Manifest;

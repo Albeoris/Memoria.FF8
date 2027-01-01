@@ -21,6 +21,7 @@ public sealed class EncodedResource
         ExclusiveScope = exclusiveScope;
     }
 
+    public string? TextLanguage { get; init; }
     public ResourceKey Key => Content.Key;
     public ResourceContent Content { get; }
     public string Fingerprint { get; }

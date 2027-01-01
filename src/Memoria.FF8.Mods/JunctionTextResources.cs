@@ -1,6 +1,6 @@
 using System.Collections.Immutable;
 using Albeoris.Games.FF8.Msd;
-using Albeoris.Games.FF8.TextEncoding;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -17,14 +17,21 @@ public static class JunctionTextResources
         {
             try
             {
-                ResourceKey? address = StaticTextResource.Address(file.RelativePath);
+                string? table = JunctionTextLayer.TextPath(file);
+                ResourceKey? address = table is "card_names.msd" or "card_texts.msd" or "battle_scans.msd" or "draw_point.msd" or "card_locations.msd" or "new_game_names.msd"
+                    ? StaticTextResource.Address("exe/" + table)
+                    : StaticTextResource.Address(file.RelativePath);
                 if (address is not ResourceKey key || selected.ContainsKey(key))
                 {
                     continue;
                 }
-                ImmutableArray<string> texts = MsdFile.Read(file.ReadBytes(), FF8Encoding.CreateEuropean(Albeoris.Games.FF8.TextEncoding.FF8TextLanguage.EN)).Texts.Select(WithoutTerminator).ToImmutableArray();
+                string language = catalog.Packages.FirstOrDefault(package => package.Id == file.PackageId)?.JunctionMetadata?.TextLanguage ?? "en";
+                var encoding = NativeTextEncoding.Create(language);
+                ImmutableArray<string> texts = table is null
+                    ? MsdFile.Read(file.ReadBytes(), encoding).Texts.Select(WithoutTerminator).ToImmutableArray()
+                    : JunctionTextLayer.ReadPairs(file).Select(pair => WithoutTerminator(encoding.GetString([.. pair.Translation, 0]))).ToImmutableArray();
                 int? requiredCount = key == StaticTextResource.CardNames ? 110 : key == StaticTextResource.DrawPointMessages ? 9 : key == StaticTextResource.CardTexts ? 29 : null;
-                if (texts.IsEmpty || requiredCount is int count && texts.Length != count || key == StaticTextResource.BattleScans && texts.Length is < NativeBattleScanTextResources.OriginalDescriptionCount or > NativeBattleScanTextResources.MaximumDescriptionCount)
+                if (texts.IsEmpty || requiredCount is int count && texts.Length != count || key == StaticTextResource.NewGameNames && texts.Length % 21 != 0 || key == StaticTextResource.BattleScans && texts.Length is < NativeBattleScanTextResources.OriginalDescriptionCount or > NativeBattleScanTextResources.MaximumDescriptionCount)
                 {
                     throw new InvalidDataException("Static text table is empty or differs from its required identity count.");
                 }

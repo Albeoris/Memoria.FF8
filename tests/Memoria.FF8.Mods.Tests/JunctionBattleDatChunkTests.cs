@@ -36,6 +36,21 @@ public sealed class JunctionBattleDatChunkTests
     }
 
     [Theory]
+    [InlineData("de", 20, 33)]
+    [InlineData("fr", 21, 33)]
+    public void RemasteredUsesMatchingThenNeutralThenEnglishSections(string language, byte second, byte third)
+    {
+        ResourceKey key = new("battle/d0c000.dat");
+        using InstalledDat source = new(key, Dat(Enumerable.Range(1, 10).Select(value => new[] { (byte)value }).ToArray()), GameDataEdition.Remastered);
+        ModCatalogSnapshot catalog = Catalog(File("models", $"direct/lang-en/{key}.chunk.2", [22]), File("models", $"direct/{key}.chunk.2", [20]), File("models", $"direct/lang-fr/{key}.chunk.2", [21]), File("models", $"direct/lang-en/{key}.chunk.3", [33]));
+        Assert.True(JunctionEncodedResources.TryPrepare(catalog, source, language, out var files, out var issues));
+        Assert.Empty(issues);
+        byte[] replacement = Read(Assert.Single(files));
+        Assert.Equal(second, replacement[NativeBattleDatDirectory.Section(replacement, 1)]);
+        Assert.Equal(third, replacement[NativeBattleDatDirectory.Section(replacement, 2)]);
+    }
+
+    [Theory]
     [InlineData("battle/d0c000.dat")]
     [InlineData("battle/d0w000.dat")]
     public void FullDatProvidesTheBaseAndBlocksLowerPriorityChunks(string path)
@@ -112,9 +127,9 @@ public sealed class JunctionBattleDatChunkTests
         return bytes.ToArray();
     }
 
-    private sealed class InstalledDat(ResourceKey key, byte[] bytes) : IResourceSource
+    private sealed class InstalledDat(ResourceKey key, byte[] bytes, GameDataEdition edition = GameDataEdition.Classic) : IResourceSource
     {
-        public ResourceSourceDescriptor Descriptor { get; } = new("fixture", GameDataEdition.Classic, []);
+        public ResourceSourceDescriptor Descriptor { get; } = new("fixture", edition, []);
         public ResourceContent? Find(ResourceKey requested) => requested == key ? new(key, "dat", 0, "fixture", () => new MemoryStream(bytes, writable: false)) : null;
         public void Dispose()
         {

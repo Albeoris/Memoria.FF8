@@ -28,7 +28,8 @@ public sealed class ModPackageInstallPlan
     internal string? DownloadPath { get; init; }
     internal bool CanPreview { get; init; } = true;
     internal Guid Token { get; }
-    internal bool RequiresProfileAdmission { get; init; }
+    internal bool RequiresProfileAdmission => JunctionManifest?.RequiresProfileAdmission == true;
+    internal JunctionManifestMetadata? JunctionManifest { get; init; }
     public RemoteModEntry Entry { get; }
     public string TargetProfile { get; }
     public string PackageId { get; }
@@ -61,6 +62,14 @@ public sealed partial class ModPackageInstaller
 {
     public string ModsRoot => modsRoot;
     internal string TargetProfile => targetProfile;
+    internal IReadOnlySet<string>? JunctionReceiptProfiles { get; init; }
+
+    private bool MatchesReceiptTarget(string sourceId, string profile)
+    {
+        return profile == targetProfile || sourceId == RemoteModCatalogAdapter.SourceId && JunctionReceiptProfiles?.Contains(profile) == true;
+    }
+
+    internal string ResourceLanguage => language;
 
     internal bool IsProfile(GameLanguageProfile profile)
     {
@@ -162,7 +171,7 @@ public sealed partial class ModPackageInstaller
                 }
                 EnsureNoLinks(item.Root);
                 ModFormat format = item.NativeFiles is null ? CatalogPackageFormat.FormatFor(plan.Entry.SourceId) : ModFormat.Memoria;
-                return ModPreviewDocument.Open(new(plan.PackageId, plan.Entry.Name, format, null, true, ModEffectiveStatus.Active, item.Payload), cancellationToken, useInstalledOptions: false);
+                return ModPreviewDocument.Open(new(plan.PackageId, plan.Entry.Name, format, null, true, ModEffectiveStatus.Active, item.Payload), cancellationToken, useInstalledOptions: false, resourceLanguage: language);
             }
             finally
             {
@@ -209,6 +218,11 @@ public sealed partial class ModPackageInstaller
         }, cancellationToken);
     }
 
+    private string? CatalogSourceError(RemoteModEntry entry)
+    {
+        return junctionSupported || entry.SourceId is SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId ? null : "Junction downloads are unavailable for this game or mod directory.";
+    }
+
     private ModFormat ValidateCatalogEntry(RemoteModEntry entry)
     {
         if (entry.SourceId == OfficialModCatalog.SourceId)
@@ -216,9 +230,9 @@ public sealed partial class ModPackageInstaller
             ValidateNativeEntry(entry);
             return ModFormat.Memoria;
         }
-        if (!junctionSupported && entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId))
+        if (CatalogSourceError(entry) is { } error)
         {
-            throw new NotSupportedException("Junction packages are unsupported for this target edition.");
+            throw new NotSupportedException(error);
         }
         if (!string.IsNullOrWhiteSpace(entry.UnsupportedMetadata) || !string.IsNullOrWhiteSpace(entry.Requirements))
         {
@@ -337,13 +351,13 @@ public sealed partial class ModPackageInstaller
 
     private JunctionModPackage ValidatePackage(string path, RemoteModEntry entry, IReadOnlyDictionary<string, int>? options = null, bool allowVersionMismatch = false)
     {
-        if (!junctionSupported && entry.SourceId is not (SeventhHeavenCatalog.SourceId or Ff9ModCatalog.SourceId))
+        if (CatalogSourceError(entry) is { } error)
         {
-            throw new NotSupportedException("Junction packages are unsupported for this target edition.");
+            throw new NotSupportedException(error);
         }
         JunctionModPackage package = entry.SourceId == SeventhHeavenCatalog.SourceId
             ? SeventhHeavenModImporter.Open(path, options, requireReplacements: true)
-            : CatalogPackageFormat.FormatFor(entry.SourceId).Open(path, options);
+            : CatalogPackageFormat.FormatFor(entry.SourceId).Open(path, options, language);
         return ValidateManifest(package, entry, allowVersionMismatch);
     }
 

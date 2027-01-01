@@ -148,12 +148,13 @@ public sealed class NativeMagazineArtwork
     {
         ArgumentOutOfRangeException.ThrowIfNegative(imageId);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(imageId, 40);
-        if (index.Length < 4 || BinaryPrimitives.ReadUInt32LittleEndian(index) != 79 || index.Length < 4 + 79 * 4)
+        int entries = index.Length < 4 ? 0 : BinaryPrimitives.ReadInt32LittleEndian(index);
+        if (entries < 40 || entries > (index.Length - 4) / 4)
         {
-            throw new InvalidDataException("Original magazine sprite index requires its79 entries.");
+            throw new InvalidDataException("Magazine sprite index must contain a complete offset table for at least 40 illustrations.");
         }
         int offset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(index[(4 + imageId * 4)..]));
-        if (offset < 4 + 79 * 4 || offset > index.Length - 4)
+        if (offset < 4 + entries * 4 || offset > index.Length - 4)
         {
             throw new InvalidDataException("Magazine sprite offset leaves section7.");
         }

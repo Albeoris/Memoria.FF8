@@ -101,7 +101,7 @@ internal sealed partial class GameResourceHost
         string language = resourceLanguage ?? source.Descriptor.Language;
         string identity = ModLibraryProfile.Identity(legacyRoot, gameDirectory, edition, language);
         modLibraryTarget = $"{edition}/{language}/{identity}";
-        modLibrarySupported = ModCompatibility.IsCompatible(source.Descriptor.Edition, ModFormat.Junction) && language.Equals("en", StringComparison.OrdinalIgnoreCase);
+        modLibrarySupported = ModCompatibility.IsCompatible(source.Descriptor.Edition, ModFormat.Junction);
         modLibraryUnavailableReason = null;
         modLibraryCache = Path.Combine(ApplicationPaths.Current.Cache, "mod-library", identity);
         bool junctionSupported = modLibrarySupported;

@@ -105,7 +105,7 @@ public sealed partial class ModPackageInstaller
                 string? relocationRoot = relocateTo is not null && previous is { Version.Length: > 0 } && accepted.CompareVersion(previous.Version) is > 0
                     ? ValidateRelocationRoot(relocateTo)
                     : null;
-                Receipt next = new(1, previous?.InstallationId ?? Guid.NewGuid(), plan.Entry.SourceId, plan.Entry.Id, plan.Version, plan.Entry.Official is null ? targetProfile : "", name, item.Hash, Directory.Exists(item.Payload))
+                Receipt next = new(1, previous?.InstallationId ?? Guid.NewGuid(), plan.Entry.SourceId, plan.Entry.Id, plan.Version, plan.Entry.Official is null ? previous?.Target ?? targetProfile : "", name, item.Hash, Directory.Exists(item.Payload))
                 {
                     Official = plan.Entry.Official,
                     EngineVersionRange = plan.Entry.Official?.Latest?.EngineVersionRange,
@@ -362,7 +362,7 @@ public sealed partial class ModPackageInstaller
             bool canReplace = status.Installed && receipt.Version.Length > 0;
             return status with { CanReplace = canReplace, CanUninstall = canReplace && !receipt.Migrated, LastChangeError = failure?.Message };
         }
-        if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : CatalogPackageFormat.ArchiveExtension(receipt.SourceId)))
+        if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || !MatchesReceiptTarget(receipt.SourceId, receipt.Target) || receipt.DestinationName != key + (receipt.Folder ? "" : CatalogPackageFormat.ArchiveExtension(receipt.SourceId)))
         {
             return Result(receipt, false, false, "The installation receipt does not match this target.");
         }
@@ -513,7 +513,7 @@ public sealed partial class ModPackageInstaller
         EnsureNoLinks(destination);
         if (previous is not null)
         {
-            if (previous.Schema != 1 || previous.SourceId != entry.SourceId || previous.ModId != entry.Id || (entry.SourceId != OfficialModCatalog.SourceId && previous.Target != targetProfile) || previous.DestinationName != Path.GetFileName(destination))
+            if (previous.Schema != 1 || previous.SourceId != entry.SourceId || previous.ModId != entry.Id || (entry.SourceId != OfficialModCatalog.SourceId && !MatchesReceiptTarget(previous.SourceId, previous.Target)) || previous.DestinationName != Path.GetFileName(destination))
             {
                 throw new InvalidDataException("Receipt ownership or target differs from the accepted plan.");
             }
@@ -560,7 +560,7 @@ public sealed partial class ModPackageInstaller
             {
                 try
                 {
-                    if (format.Open(candidate).Manifest.Id == entry.Id)
+                    if (format.Open(candidate, language: language).Manifest.Id == entry.Id)
                     {
                         throw new InvalidDataException("A separate manual or duplicate installation has this GUID. Resolve it before installing.");
                     }
@@ -586,7 +586,7 @@ public sealed partial class ModPackageInstaller
         }
         RemoteModEntry entry = new(journal.Next.SourceId, journal.Next.ModId, "", journal.Next.Version);
         string name = ManagedName(entry);
-        bool validDestination = journal.Next.SourceId == OfficialModCatalog.SourceId ? ValidNativeReceipt(journal.Next) : journal.Next.Target == targetProfile && journal.Next.DestinationName == name + (journal.Next.Folder ? "" : CatalogPackageFormat.ArchiveExtension(journal.Next.SourceId));
+        bool validDestination = journal.Next.SourceId == OfficialModCatalog.SourceId ? ValidNativeReceipt(journal.Next) : MatchesReceiptTarget(journal.Next.SourceId, journal.Next.Target) && journal.Next.DestinationName == name + (journal.Next.Folder ? "" : CatalogPackageFormat.ArchiveExtension(journal.Next.SourceId));
         if (journal.Schema != 1 || journal.Next.Schema != 1 || !validDestination || journal.StageName != (journal.Next.Folder ? "content" : "content" + CatalogPackageFormat.ArchiveExtension(journal.Next.SourceId)) || !Path.GetFullPath(path).Equals(JournalPath(name), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Unsupported journal schema, target or destination mapping.");

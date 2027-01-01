@@ -58,15 +58,15 @@ public static partial class JunctionModImporter
     private static readonly HashSet<string> CodeExtensions = new(StringComparer.OrdinalIgnoreCase) { ".hext", ".dll", ".exe", ".com", ".bat", ".cmd", ".ps1", ".asi" };
     private static readonly HashSet<string> Languages = new(StringComparer.OrdinalIgnoreCase) { "EN", "FR", "DE", "ES", "IT", "JA", "ANY" };
 
-    public static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides = null)
+    public static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides = null, string resourceLanguage = "en")
     {
-        return Open(path, optionOverrides, ManifestMode.Junction);
+        return Open(path, optionOverrides, ManifestMode.Junction, resourceLanguage);
     }
 
-    internal static JunctionModPackage OpenForDiscovery(string path, IReadOnlyDictionary<string, int>? optionOverrides = null)
+    internal static JunctionModPackage OpenForDiscovery(string path, IReadOnlyDictionary<string, int>? optionOverrides = null, string resourceLanguage = "en")
     {
         ManifestMode mode = File.Exists(path) && path.EndsWith(".iroj", StringComparison.OrdinalIgnoreCase) ? ManifestMode.JunctionDiscovery : ManifestMode.Junction;
-        return Open(path, optionOverrides, mode);
+        return Open(path, optionOverrides, mode, resourceLanguage);
     }
 
     internal static (XElement Root, IReadOnlyList<JunctionReplacement> Files) ReadSource(string sourcePath)
@@ -99,7 +99,7 @@ public static partial class JunctionModImporter
         SeventhHeaven
     }
 
-    internal static ManifestSelection SelectManifest(XElement root, IReadOnlyList<JunctionReplacement> sourceFiles, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode)
+    internal static ManifestSelection SelectManifest(XElement root, IReadOnlyList<JunctionReplacement> sourceFiles, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode, string resourceLanguage = "en")
     {
         bool allowInertNativeDirectives = mode == ManifestMode.JunctionDiscovery;
         bool seventhHeaven = mode == ManifestMode.SeventhHeaven;
@@ -188,6 +188,14 @@ public static partial class JunctionModImporter
             }
         }
         ApplyOptionOverrides(root, options, optionOverrides);
+        if (!seventhHeaven)
+        {
+            ApplyRequiredDefaults(root, metadata, options, optionOverrides);
+            if (resourceLanguage.Equals("jp", StringComparison.OrdinalIgnoreCase))
+            {
+                resourceLanguage = "ja";
+            }
+        }
         string[] supportedLanguages = root.Elements("GameLanguage").SelectMany(element => ParseLanguages(element.Value)).ToArray();
         metadata = metadata with
         {
@@ -196,9 +204,14 @@ public static partial class JunctionModImporter
             GameLanguages = Array.AsReadOnly(supportedLanguages)
         };
         metadata = ReadResourceSettings(root, options, metadata, diagnostics, inertNativeDirectives, seventhHeaven);
-        if (supportedLanguages.Length > 0 && !supportedLanguages.Any(language => language.Equals("EN", StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase)))
+        if (seventhHeaven && supportedLanguages.Length > 0 && !supportedLanguages.Any(language => language.Equals("EN", StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase)))
         {
             throw new NotSupportedException("Junction package does not support the current English game language.");
+        }
+        // GameLanguage describes available variants. It does not restrict the destination installation.
+        if (!seventhHeaven && supportedLanguages.Length > 0 && !supportedLanguages.Contains("ANY", StringComparer.OrdinalIgnoreCase) && !supportedLanguages.Contains(resourceLanguage, StringComparer.OrdinalIgnoreCase))
+        {
+            resourceLanguage = supportedLanguages.Contains("EN", StringComparer.OrdinalIgnoreCase) ? "EN" : supportedLanguages[0];
         }
         bool Evaluate(string condition)
         {
@@ -209,7 +222,7 @@ public static partial class JunctionModImporter
         foreach (XElement folder in root.Elements("ModFolder"))
         {
             string prefix = NormalizePath(RequiredAttribute(folder, "Folder"));
-            bool active = EvaluateFolder(folder, Evaluate, allowInertNativeDirectives ? metadata.ForbiddenMods : [], seventhHeaven);
+            bool active = EvaluateFolder(folder, Evaluate, allowInertNativeDirectives ? metadata.ForbiddenMods : [], seventhHeaven, resourceLanguage);
             if (active)
             {
                 folders.Add(prefix);
@@ -258,26 +271,26 @@ public static partial class JunctionModImporter
         return IsHextPayload(path) || CodeExtensions.Contains(Path.GetExtension(path));
     }
 
-    private static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode)
+    private static JunctionModPackage Open(string path, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode, string resourceLanguage = "en")
     {
         string sourcePath = Path.GetFullPath(path);
         (XElement root, IReadOnlyList<JunctionReplacement> sourceFiles) = ReadSource(sourcePath);
-        return Open(sourcePath, root, sourceFiles, optionOverrides, mode);
+        return Open(sourcePath, root, sourceFiles, optionOverrides, mode, resourceLanguage);
     }
 
-    internal static JunctionModPackage OpenDownload(string sourcePath, IReadOnlyList<JunctionReplacement>? files)
+    internal static JunctionModPackage OpenDownload(string sourcePath, IReadOnlyList<JunctionReplacement>? files, string resourceLanguage = "en")
     {
         sourcePath = Path.GetFullPath(sourcePath);
         (XElement root, IReadOnlyList<JunctionReplacement> sourceFiles) = ReadSource(sourcePath, files);
         // Match OpenForDiscovery after installation: only a standalone IROJ permits inert native directives.
         ManifestMode mode = files is null ? ManifestMode.JunctionDiscovery : ManifestMode.Junction;
-        return Open(sourcePath, root, sourceFiles, null, mode);
+        return Open(sourcePath, root, sourceFiles, null, mode, resourceLanguage);
     }
 
-    private static JunctionModPackage Open(string sourcePath, XElement root, IReadOnlyList<JunctionReplacement> sourceFiles, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode)
+    private static JunctionModPackage Open(string sourcePath, XElement root, IReadOnlyList<JunctionReplacement> sourceFiles, IReadOnlyDictionary<string, int>? optionOverrides, ManifestMode mode, string resourceLanguage = "en")
     {
         string name = root.Element("Name")?.Value.Trim() ?? Path.GetFileNameWithoutExtension(sourcePath);
-        ManifestSelection selection = SelectManifest(root, sourceFiles, optionOverrides, mode);
+        ManifestSelection selection = SelectManifest(root, sourceFiles, optionOverrides, mode, resourceLanguage);
         JunctionManifestMetadata metadata = selection.Metadata;
         bool IsSelected(JunctionReplacement file)
         {
@@ -450,6 +463,45 @@ public static partial class JunctionModImporter
         }
     }
 
+    private static void ApplyRequiredDefaults(XElement root, JunctionManifestMetadata metadata, Dictionary<string, int> options, IReadOnlyDictionary<string, int>? overrides)
+    {
+        if (metadata.Id is not Guid id || metadata.SettingConstraints.Count == 0)
+        {
+            return;
+        }
+        HashSet<string> explicitOptions = new(overrides?.Keys ?? [], StringComparer.OrdinalIgnoreCase);
+        var pending = metadata.SettingConstraints.Where(rule => rule.ModId == id && options.ContainsKey(rule.TheirId) && !explicitOptions.Contains(rule.TheirId))
+            .GroupBy(rule => rule.TheirId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
+
+        // Only resolve dependencies whose inputs have settled. Leave cycles and conflicting requirements
+        // to the normal compatibility checks, which also enforce explicit choices and cross-package rules.
+        while (pending.Count != 0)
+        {
+            string[] ready = pending.Where(item => item.Value.All(rule => rule.MyId is null || !pending.ContainsKey(rule.MyId))).Select(item => item.Key).ToArray();
+            if (ready.Length == 0)
+            {
+                break;
+            }
+            foreach (string target in ready)
+            {
+                JunctionSettingConstraint[] active = pending[target].Where(rule => rule.MyId is null || options.TryGetValue(rule.MyId, out int value) && rule.MyValue == value).ToArray();
+                pending.Remove(target);
+                if (active.Length == 0)
+                {
+                    continue;
+                }
+                XElement option = root.Elements("ConfigOption").Single(option => string.Equals(option.Element("ID")?.Value.Trim(), target, StringComparison.OrdinalIgnoreCase));
+                IEnumerable<int> values = option.Element("Type")!.Value.Trim() == "Bool" ? [0, 1] : option.Elements("Option").Select(value => int.Parse(RequiredAttribute(value, "Value"), CultureInfo.InvariantCulture));
+                int[] allowed = values.Where(value => active.All(rule => (rule.Require is null || rule.Require == value) && !rule.Forbid.Contains(value))).Distinct().Take(2).ToArray();
+                if (allowed.Length == 1)
+                {
+                    options[target] = allowed[0];
+                }
+            }
+        }
+    }
+
     private static void ApplyOptionOverrides(XElement root, Dictionary<string, int> options, IReadOnlyDictionary<string, int>? overrides)
     {
         foreach ((string id, int value) in overrides ?? new Dictionary<string, int>())
@@ -469,7 +521,7 @@ public static partial class JunctionModImporter
         }
     }
 
-    private static bool EvaluateFolder(XElement folder, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods, bool seventhHeaven)
+    private static bool EvaluateFolder(XElement folder, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods, bool seventhHeaven, string resourceLanguage = "en")
     {
         XAttribute? attribute = folder.Attribute("ActiveWhen");
         XElement? nested = folder.Element("ActiveWhen");
@@ -491,11 +543,11 @@ public static partial class JunctionModImporter
             throw new InvalidDataException("Junction ActiveWhen requires one expression.");
         }
         // 7th Heaven reads the first expression. Validate other siblings without changing the selection.
-        bool[] expressions = nested.Elements().Select(child => EvaluateExpression(child, evaluateOption, forbiddenMods)).ToArray();
+        bool[] expressions = nested.Elements().Select(child => EvaluateExpression(child, evaluateOption, forbiddenMods, resourceLanguage)).ToArray();
         return expressions[0];
     }
 
-    private static bool EvaluateExpression(XElement expression, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods)
+    private static bool EvaluateExpression(XElement expression, Func<string, bool> evaluateOption, IReadOnlyList<Guid> forbiddenMods, string resourceLanguage)
     {
         RequireAttributes(expression);
         if (expression.Name == "Option")
@@ -506,7 +558,7 @@ public static partial class JunctionModImporter
         if (expression.Name == "GameLanguage")
         {
             RequireLeaf(expression);
-            return ParseLanguages(expression.Value).Any(language => language.Equals("EN", StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase));
+            return ParseLanguages(expression.Value).Any(language => language.Equals(resourceLanguage, StringComparison.OrdinalIgnoreCase) || language.Equals("ANY", StringComparison.OrdinalIgnoreCase));
         }
         XElement[] children = expression.Elements().ToArray();
         if (expression.Name == "Mod" && forbiddenMods.Count > 0)
@@ -519,7 +571,7 @@ public static partial class JunctionModImporter
             }
         }
         // Evaluate every branch so unsupported behavior is rejected even if another branch decides the result.
-        bool[] values = children.Select(child => EvaluateExpression(child, evaluateOption, forbiddenMods)).ToArray();
+        bool[] values = children.Select(child => EvaluateExpression(child, evaluateOption, forbiddenMods, resourceLanguage)).ToArray();
         if (expression.Name == "And" && values.Length > 0)
         {
             return values.All(value => value);

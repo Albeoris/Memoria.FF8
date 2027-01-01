@@ -752,6 +752,10 @@ public sealed partial class LiveMenuCatalog
         System.Text.Encoding encoding = NativeTextEncoding.Create(assets.Resources.Source.Language);
         string[] guardianForceNames = Enumerable.Range(0, 16).Select(id =>
         {
+            if (assets.Resources.ReadText(StaticTextResource.NewGameNames, id) is { Length: > 0 } translated)
+            {
+                return translated;
+            }
             int start = id * 68;
             int end = Array.IndexOf(initial, (byte)0, start, 12);
             return encoding.GetString(initial, start, end < 0 ? 12 : end - start);
@@ -774,7 +778,7 @@ public sealed partial class LiveMenuCatalog
         catalog.fieldCastFlags = NativeMagicMenuTables.ReadFieldCastFlags(ReadMenu("mmagic.bin"));
         catalog.magicSortOrders = NativeMagicMenuTables.ReadSortOrders(ReadMenu("magsort.bin"));
         catalog.magicSortText = NativeMagicMenuTables.ReadSortText(textArchive.GetSection<MngrpStringTableGroupSection>(1), catalog.magicSortOrders);
-        catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), encoding);
+        catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), NativeTextEncoding.Create(assets.Resources.TextLanguage(new("menu/pet_exp.msg"))));
         catalog.ReadLocations(ReadMenu("areames.dc1"), encoding, WorldMapLocations.Read(assets.Resources));
         catalog.solomonRing = assets.ReadNativeSolomonRingDefinition();
         catalog.ReadMagazines(ReadMenu("mmag.bin"), textArchive.GetSection<MngrpStringTableSection>(87).Table, assets.ReadNativeWeaponShopDefinitions(), textArchive.GetSection<MngrpOpaqueSection>(7).Content, ReadMenu("magita.TEX"), itemIconKinds);

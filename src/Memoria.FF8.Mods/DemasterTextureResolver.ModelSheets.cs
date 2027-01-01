@@ -43,7 +43,7 @@ public sealed partial class DemasterTextureResolver
                 return WithExtensions($"{name}_{row & ~1}").SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
             }
         }
-        ModFile? file = ModelSheetPaths(context.Source, stem).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
+        ModFile? file = ModelSheetPaths(stem).SelectMany(path => catalog.FindAll(ModFormat.Demaster, path)).FirstOrDefault();
         if (file is null)
         {
             RejectUnresolvedMonsterOverlap(stem, address);
@@ -507,7 +507,7 @@ public sealed partial class DemasterTextureResolver
 
     private static bool IsModelSheetTarget(ResourceSourceDescriptor source, string stem)
     {
-        if (source.Edition == GameDataEdition.Remastered && baseWeaponSheetTarget.IsMatch(stem))
+        if (baseWeaponSheetTarget.IsMatch(stem))
         {
             return true;
         }
@@ -515,10 +515,10 @@ public sealed partial class DemasterTextureResolver
         return match.Success && SupportsModelSheetName(source, match.Groups["name"].Value) && ValidModelSheetRow(match.Groups["name"].Value, match.Groups["row"].Value[0] - '0');
     }
 
-    private static IReadOnlyList<string> ModelSheetPaths(ResourceSourceDescriptor source, string stem)
+    private static IReadOnlyList<string> ModelSheetPaths(string stem)
     {
         string name = stem[ModelSheetPrefix.Length..];
-        if (source.Edition == GameDataEdition.Remastered && name[2] == 'w')
+        if (name[2] == 'w')
         {
             return WithExtensions(stem).Concat(WithExtensions(BaseModelSheetPrefix + name)).ToArray();
         }

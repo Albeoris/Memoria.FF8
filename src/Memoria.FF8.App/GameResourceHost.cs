@@ -445,7 +445,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: textDiagnostics);
         }
-        foreach (StaticTextResource text in textResources.Where(text => text.Key != StaticTextResource.CardNames && text.Key != StaticTextResource.BattleScans && text.Key != StaticTextResource.DrawPointMessages))
+        foreach (StaticTextResource text in textResources.Where(text => text.Key != StaticTextResource.NewGameNames && text.Key != StaticTextResource.CardNames && text.Key != StaticTextResource.BattleScans && text.Key != StaticTextResource.DrawPointMessages))
         {
             if (text.Key == StaticTextResource.CardTexts)
             {

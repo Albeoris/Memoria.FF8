@@ -51,7 +51,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                     ValidateEnemy(content.Key, bytes, original);
                     break;
                 case NativeDataResourceKind.NameDictionary:
-                    _ = NamedicBin.ReadStrings(bytes, NativeTextEncoding.Create(candidate.Source.Language));
+                    _ = NamedicBin.ReadStrings(bytes, NativeTextEncoding.Create(candidate.TextLanguage(content.Key)));
                     break;
                 case NativeDataResourceKind.MenuGroupData:
                 case NativeDataResourceKind.MenuGroupIndex:
@@ -61,7 +61,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                     ValidateWorldData(content.Key, bytes);
                     break;
                 case NativeDataResourceKind.WorldSettings:
-                    ValidateWorld(bytes);
+                    ValidateWorld(content.Key, bytes);
                     break;
                 case NativeDataResourceKind.MenuSpriteIndex:
                     if (content.Key.Path == "menu/icon.sp1")
@@ -174,7 +174,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
             case "menu/m003.bin":
             case "menu/m004.bin":
                 NativeMenuDataReader.ValidateRefinementLayout(bytes, key.Path[8] - '0');
-                KernelData kernel = KernelData.ReadFromArray(candidate.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(candidate.Source.Language));
+                KernelData kernel = KernelData.ReadFromArray(candidate.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(candidate.TextLanguage(new("main/kernel.bin"))));
                 NativeMenuDataReader.ValidateRefinementTable(bytes, key.Path[8] - '0', NativeShopDefinitionReader.FirstFieldItemId + kernel.FieldItems.Count, kernel.MagicSpells.Count);
                 break;
             case "menu/shop.bin":
@@ -198,12 +198,12 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 break;
             case "menu/pet_exp.bin":
             case "menu/pet_exp.msg":
-                _ = NativeAngeloTrainingDefinitionReader.Read(candidate.Read(new ResourceKey("menu/pet_exp.bin")), candidate.Read(new ResourceKey("menu/pet_exp.msg")), NativeTextEncoding.Create(candidate.Source.Language));
+                _ = NativeAngeloTrainingDefinitionReader.Read(candidate.Read(new ResourceKey("menu/pet_exp.bin")), candidate.Read(new ResourceKey("menu/pet_exp.msg")), NativeTextEncoding.Create(candidate.TextLanguage(new("menu/pet_exp.msg"))));
                 break;
             case "menu/mtmag.bin":
             case "menu/mmag.bin":
                 IGameNativeMemorySource memory = candidate.GetSource<IGameNativeMemorySource>() ?? throw new NotSupportedException("Native tutorial metadata requires its authenticated executable descriptors.");
-                _ = NativeTutorialBrowserCatalog.Read(memory, candidate.Read(new ResourceKey("menu/mngrphd.bin")), candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mtmag.bin")), candidate.Read(new ResourceKey("menu/mmag.bin")), candidate.Source.Language);
+                _ = NativeTutorialBrowserCatalog.Read(memory, candidate.Read(new ResourceKey("menu/mngrphd.bin")), candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mtmag.bin")), candidate.Read(new ResourceKey("menu/mmag.bin")), candidate.TextLanguage(new("menu/mngrp.bin")));
                 ValidateInventoryMagazines();
                 break;
             case "menu/cyocobo.bin":
@@ -214,7 +214,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 ValidateInventoryMagazines();
                 break;
             case "menu/magsort.bin":
-                MngrpStringTableGroupSection magic = (MngrpStringTableGroupSection)MngrpArchive.ReadSection(candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(candidate.Source.Language), 1);
+                MngrpStringTableGroupSection magic = (MngrpStringTableGroupSection)MngrpArchive.ReadSection(candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(candidate.TextLanguage(new("menu/mngrp.bin"))), 1);
                 _ = NativeMagicMenuTables.ReadSortText(magic, NativeMagicMenuTables.ReadSortOrders(bytes));
                 break;
             case "menu/mmagic.bin":
@@ -226,9 +226,9 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
     private void ValidateKernel(byte[] bytes)
     {
         _ = NativeKernelDirectory.Read(bytes);
-        _ = KernelData.ReadFromArray(bytes, NativeTextEncoding.Create(candidate.Source.Language));
-        _ = BattleKernelReader.Weapons(bytes, candidate.Source.Language);
-        _ = BattleActionKernelReader.ReadCatalogue(bytes, candidate.Source.Language);
+        _ = KernelData.ReadFromArray(bytes, NativeTextEncoding.Create(candidate.TextLanguage(new("main/kernel.bin"))));
+        _ = BattleKernelReader.Weapons(bytes, candidate.TextLanguage(new("main/kernel.bin")));
+        _ = BattleActionKernelReader.ReadCatalogue(bytes, candidate.TextLanguage(new("main/kernel.bin")));
         _ = NativeBattleExperienceDefinitionReader.Read(bytes);
         byte[] initial = candidate.Read(new ResourceKey("main/init.out"));
         _ = NativeEconomyInitialization.Read(initial, bytes);
@@ -302,9 +302,9 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         }
         byte[] content = candidate.Read(new ResourceKey("menu/mngrp.bin"));
         byte[] header = candidate.Read(new ResourceKey("menu/mngrphd.bin"));
-        MngrpArchive archive = MngrpArchive.Read(content, header, NativeTextEncoding.Create(candidate.Source.Language));
-        _ = NativeTutorialExamCatalog.Read(header, content, candidate.ResourceLanguage);
-        KernelData kernel = KernelData.ReadFromArray(candidate.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(candidate.Source.Language));
+        MngrpArchive archive = MngrpArchive.Read(content, header, NativeTextEncoding.Create(candidate.TextLanguage(new("menu/mngrp.bin"))));
+        _ = NativeTutorialExamCatalog.Read(header, content, candidate.TextLanguage(new("menu/mngrp.bin"), candidate.ResourceLanguage));
+        KernelData kernel = KernelData.ReadFromArray(candidate.Read(new ResourceKey("main/kernel.bin")), NativeTextEncoding.Create(candidate.TextLanguage(new("main/kernel.bin"))));
         _ = NativeRefinementGroupReader.ReadTables(archive, magicRecordCount: kernel.MagicSpells.Count, itemRecordCount: NativeShopDefinitionReader.FirstFieldItemId + kernel.FieldItems.Count);
         _ = NativeRefinementGroupReader.ReadCardDescriptions(archive);
         _ = NativeMagicMenuTables.ReadSortText(archive.GetSection<MngrpStringTableGroupSection>(1), NativeMagicMenuTables.ReadSortOrders(candidate.Read(new ResourceKey("menu/magsort.bin"))));
@@ -323,9 +323,9 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         IGameNativeMemorySource memory = candidate.GetSource<IGameNativeMemorySource>() ?? throw new NotSupportedException("Native magazine pages require authenticated weapon and item icon definitions.");
         byte[] kernel = candidate.Read(new ResourceKey("main/kernel.bin"));
         byte[] items = candidate.Read(new ResourceKey("menu/mitem.bin"));
-        NativeWeaponShopDefinitions weapons = NativeWeaponShopDefinitionReader.Read(memory, kernel, candidate.Read(new ResourceKey("menu/mwepon.bin")), candidate.Read(new ResourceKey("menu/mwepon.msg")), candidate.Source.Language, items);
-        archive ??= MngrpArchive.Read(candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(candidate.Source.Language));
-        NativeMagazineDataReader.ValidateInventoryPages(candidate.Read(new ResourceKey("menu/mmag.bin")), items, archive.GetSection<MngrpStringTableSection>(87).Table, weapons, KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(candidate.Source.Language)).ZellLimits.Count, archive.GetSection<MngrpOpaqueSection>(7).Content, candidate.Read(new ResourceKey("tables/item-icon-kinds")));
+        NativeWeaponShopDefinitions weapons = NativeWeaponShopDefinitionReader.Read(memory, kernel, candidate.Read(new ResourceKey("menu/mwepon.bin")), candidate.Read(new ResourceKey("menu/mwepon.msg")), candidate.TextLanguage(new("main/kernel.bin")), items);
+        archive ??= MngrpArchive.Read(candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(candidate.TextLanguage(new("menu/mngrp.bin"))));
+        NativeMagazineDataReader.ValidateInventoryPages(candidate.Read(new ResourceKey("menu/mmag.bin")), items, archive.GetSection<MngrpStringTableSection>(87).Table, weapons, KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(candidate.TextLanguage(new("main/kernel.bin")))).ZellLimits.Count, archive.GetSection<MngrpOpaqueSection>(7).Content, candidate.Read(new ResourceKey("tables/item-icon-kinds")));
         magazinesValidated = true;
     }
 
@@ -351,7 +351,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         }
     }
 
-    private void ValidateWorld(byte[] bytes)
+    private void ValidateWorld(ResourceKey key, byte[] bytes)
     {
         int[] sections = WorldAssetReader.ReadSections(bytes);
         _ = new WorldMapLocations(bytes);
@@ -388,7 +388,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
             {
                 throw new InvalidDataException("World message has no bounded terminator.");
             }
-            _ = NativeTextEncoding.Create(candidate.Source.Language).GetString(text.Slice(pointer, end));
+            _ = NativeTextEncoding.Create(candidate.TextLanguage(key)).GetString(text.Slice(pointer, end));
         }
     }
 

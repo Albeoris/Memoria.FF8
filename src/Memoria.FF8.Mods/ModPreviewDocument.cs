@@ -246,7 +246,7 @@ public sealed partial class ModPreviewDocument : IDisposable
 
     public static bool CanOpenInstalled(ModPackage? package) => package is { Format: ModFormat.Memoria or ModFormat.MemoriaIX or ModFormat.Junction or ModFormat.SeventhHeaven or ModFormat.Demaster, IsSettingsGroup: false };
 
-    internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null, JunctionModPackage? catalogDownload = null, IReadOnlyList<JunctionReplacement>? nativeDownload = null)
+    internal static ModPreviewDocument Open(ModPackage package, CancellationToken cancellationToken, bool useInstalledOptions = true, ModCatalogSnapshot? preferences = null, JunctionModPackage? catalogDownload = null, IReadOnlyList<JunctionReplacement>? nativeDownload = null, string resourceLanguage = "en")
     {
         List<ModFile> files = [];
         JunctionManifestMetadata? junction = null;
@@ -265,7 +265,7 @@ public sealed partial class ModPreviewDocument : IDisposable
         else if (package.Format.IsCatalogPackage())
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
-            JunctionModPackage imported = catalogDownload ?? package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
+            JunctionModPackage imported = catalogDownload ?? package.Format.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null, resourceLanguage);
             junction = imported.Manifest;
             if (package.Format == ModFormat.SeventhHeaven)
             {

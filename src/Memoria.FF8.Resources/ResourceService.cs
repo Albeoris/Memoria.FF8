@@ -46,6 +46,7 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
     }
 
     public T? GetSource<T>() where T : class => (source as IResourceSourceProvider)?.GetSource(typeof(T), this) as T ?? source as T;
+    public string TextLanguage(ResourceKey key, string? fallback = null) => Volatile.Read(ref published).Encoded.GetValueOrDefault(key)?.TextLanguage ?? fallback ?? Source.Language;
     public bool HasEncodedReplacement(ResourceKey key) => Volatile.Read(ref published).Encoded.ContainsKey(key);
     public LocalizationCatalog Localization => Volatile.Read(ref published).Localization;
     public BoundLocalizationText ResolveText(string key, string original)
@@ -767,7 +768,7 @@ public sealed partial class ResourceService : IResourceChangeFeed, IResourceLang
         }
     }
 
-    private static bool ContentChanged(ImmutableDictionary<ResourceKey, EncodedResource> before, ImmutableDictionary<ResourceKey, EncodedResource> after, ResourceKey key) => before.GetValueOrDefault(key)?.Fingerprint != after.GetValueOrDefault(key)?.Fingerprint || before.GetValueOrDefault(key)?.Content.Format != after.GetValueOrDefault(key)?.Content.Format;
+    private static bool ContentChanged(ImmutableDictionary<ResourceKey, EncodedResource> before, ImmutableDictionary<ResourceKey, EncodedResource> after, ResourceKey key) => before.GetValueOrDefault(key)?.Fingerprint != after.GetValueOrDefault(key)?.Fingerprint || before.GetValueOrDefault(key)?.Content.Format != after.GetValueOrDefault(key)?.Content.Format || before.GetValueOrDefault(key)?.TextLanguage != after.GetValueOrDefault(key)?.TextLanguage;
 
     private static bool HiddenByScope(ResourceKey key, ImmutableDictionary<ResourceKey, EncodedResource> encoded, ImmutableArray<string> exclusiveScopes) => !encoded.ContainsKey(key) && EncodedResource.IsInScope(key, exclusiveScopes);
 

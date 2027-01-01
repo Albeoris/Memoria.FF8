@@ -5,11 +5,26 @@
     "version": "1.8",
     "downloadBytes": 556654899,
     "offers": [
-      { "locale": "en", "label": "ILP retranslation", "setting": "Language", "value": 1, "nativeVariants": [{ "edition": "Classic", "language": "en" }] },
-      { "locale": "fr", "label": "ILP", "setting": "Language", "value": 2, "nativeVariants": [{ "edition": "Classic", "language": "en" }] },
-      { "locale": "es", "label": "ILP", "setting": "Language", "value": 3, "nativeVariants": [{ "edition": "Classic", "language": "en" }] },
-      { "locale": "de", "label": "ILP", "setting": "Language", "value": 4, "nativeVariants": [{ "edition": "Classic", "language": "en" }] },
-      { "locale": "it", "label": "ILP", "setting": "Language", "value": 5, "nativeVariants": [{ "edition": "Classic", "language": "en" }] }
+      { "locale": "en", "label": "ILP retranslation", "setting": "Language", "value": 1 },
+      { "locale": "fr", "label": "ILP", "setting": "Language", "value": 2 },
+      { "locale": "es", "label": "ILP", "setting": "Language", "value": 3 },
+      { "locale": "de", "label": "ILP", "setting": "Language", "value": 4 },
+      { "locale": "it", "label": "ILP", "setting": "Language", "value": 5 }
+    ]
+  },
+  {
+    "sourceId": "junction-viii",
+    "id": "3d7436a1-2cd7-4503-821a-910b0f7aa7e3",
+    "version": "2.0",
+    "allowNewer": true,
+    "offers": [
+      { "locale": "en", "label": "ILP retranslation", "option": "1", "setting": "Language", "name": "English Retranslation" },
+      { "locale": "fr", "label": "ILP", "option": "2", "setting": "Language", "name": "French" },
+      { "locale": "es", "label": "ILP", "option": "3", "setting": "Language", "name": "Spanish" },
+      { "locale": "de", "label": "ILP", "option": "4", "setting": "Language", "name": "German" },
+      { "locale": "it", "label": "ILP", "option": "5", "setting": "Language", "name": "Italian" },
+      { "locale": "ja", "label": "ILP", "option": "6", "setting": "Language", "name": "Japanese" },
+      { "locale": "vi", "label": "ILP", "option": "7", "setting": "Language", "name": "Vietnamese" }
     ]
   },
   {
@@ -18,7 +33,7 @@
     "version": "1.10",
     "downloadBytes": 1223836,
     "offers": [
-      { "locale": "en", "label": "Succession (story rewrite)", "nativeVariants": [{ "edition": "Classic", "language": "en" }] }
+      { "locale": "en", "label": "Succession (story rewrite)" }
     ]
   }
 ]

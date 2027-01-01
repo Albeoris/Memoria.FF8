@@ -9,22 +9,30 @@ public sealed partial class FfnxTextureResolver
     private const int RegionCacheCapacity = 256;
     private const long RegionCacheByteBudget = 16L * 1024 * 1024;
     private static readonly string[] EnglishTextureRoots = ["mods/textures/eng/", "mods/textures/"];
-    private static readonly string[] DefaultTextureRoots = ["mods/textures/"];
+    private static readonly string[] DefaultTextureRoots = ["mods/textures/", "mods/textures/eng/"];
+    private static readonly Dictionary<string, string[]> LocalizedTextureRoots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["fr"] = ["mods/textures/fre/", .. DefaultTextureRoots],
+        ["de"] = ["mods/textures/ger/", .. DefaultTextureRoots],
+        ["es"] = ["mods/textures/spa/", .. DefaultTextureRoots],
+        ["it"] = ["mods/textures/ita/", .. DefaultTextureRoots],
+        ["jp"] = ["mods/textures/jp/", .. DefaultTextureRoots]
+    };
     private static readonly string[] TextureExtensions = [".dds", ".png"];
     private readonly object textureCacheSync = new();
     private readonly Dictionary<RegionFileQuery, ModFile?> regionFiles = [];
-    private readonly Dictionary<(string Name, bool English), ModFile?> fallbackFiles = [];
+    private readonly Dictionary<(string Name, string Root), ModFile?> fallbackFiles = [];
     private readonly Dictionary<VramFileQuery, ModFile?> vramFiles = [];
     private readonly Dictionary<RegionImageKey, LinkedListNode<RegionImage>> regionImages = [];
     private readonly LinkedList<RegionImage> recentRegionImages = [];
     private long regionImageBytes;
 
-    private readonly record struct RegionFileQuery(string Name, int Palette, bool English, bool Fallback);
-    private readonly record struct VramFileQuery(string Name, int Page, int PaletteX, int PaletteY, bool English);
+    private readonly record struct RegionFileQuery(string Name, int Palette, string Root, bool Fallback);
+    private readonly record struct VramFileQuery(string Name, int Page, int PaletteX, int PaletteY, string Root);
     private readonly record struct RegionImageKey(ModFile File, long Revision, int X, int Y, int Width, int Height, int CanvasWidth, int CanvasHeight, int HorizontalPageWidth, int VerticalPageHeight, int LogicalWidth, int LogicalHeight, string? Language, bool NormalizedMaterial, bool NormalizeEffectAlpha, bool EffectPage);
     private sealed record RegionImage(RegionImageKey Key, TextureReplacement Replacement, long Bytes);
 
-    private static string[] LanguageRoots(string? language) => language is null or "en" ? EnglishTextureRoots : DefaultTextureRoots;
+    private static string[] LanguageRoots(string? language) => language is null or "en" ? EnglishTextureRoots : LocalizedTextureRoots.GetValueOrDefault(language == "ja" ? "jp" : language, DefaultTextureRoots);
 
     private ModFile? FindExternalFile(string[] roots, string stem)
     {
@@ -44,7 +52,7 @@ public sealed partial class FfnxTextureResolver
 
     private ModFile? FindRegionFile(string[] roots, string name, int palette, bool paletteFallback)
     {
-        RegionFileQuery key = new(name, palette, roots.Length == 2, paletteFallback);
+        RegionFileQuery key = new(name, palette, roots[0], paletteFallback);
         lock (textureCacheSync)
         {
             if (regionFiles.TryGetValue(key, out ModFile? cached))
@@ -70,7 +78,7 @@ public sealed partial class FfnxTextureResolver
 
     private ModFile? FindFallbackFile(string[] roots, string name)
     {
-        var key = (name, roots.Length == 2);
+        var key = (name, roots[0]);
         lock (textureCacheSync)
         {
             if (fallbackFiles.TryGetValue(key, out ModFile? cached))

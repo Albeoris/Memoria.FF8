@@ -427,7 +427,7 @@ internal sealed partial class LauncherWindow
         ModPackage? selected = validation.Catalog.Packages.FirstOrDefault(package => package.Id == packageId);
         if (selected?.Format == ModFormat.Junction)
         {
-            if (!JunctionEncodedResources.TryPrepare(validation.Catalog, out _, out IReadOnlyList<ModDiagnostic> encodedIssues))
+            if (!JunctionEncodedResources.TryPrepare(validation.Catalog, source, profile.ResourceLanguage, out _, out IReadOnlyList<ModDiagnostic> encodedIssues))
             {
                 throw new InvalidDataException(encodedIssues.First().Message);
             }
@@ -558,7 +558,6 @@ internal sealed partial class LauncherWindow
             { Kind: GameLanguageRequirementKind.EngineVersion } requirement => Ui.Get("Mods.LanguageNeedsEngine", requirement.MinimumEngineVersion),
             { Kind: GameLanguageRequirementKind.UnknownEngineVersion } => Ui.Get("Mods.LanguageEngineUnknown"),
             { Kind: GameLanguageRequirementKind.UnreviewedMapping } => Ui.Get("Mods.LanguageUnreviewedMapping"),
-            { Kind: GameLanguageRequirementKind.JunctionBase } => Ui.Get("Mods.LanguageJunctionBase"),
             { Kind: GameLanguageRequirementKind.MissingOption } => Ui.Get("Mods.LanguageMissingOption"),
             { Kind: GameLanguageRequirementKind.MissingDependencies } => Ui.Get("Mods.LanguageMissingDependencies"),
             _ => offer.Requirement

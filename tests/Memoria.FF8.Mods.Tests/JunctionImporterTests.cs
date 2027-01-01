@@ -173,21 +173,38 @@ public sealed class JunctionImporterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("<GameLanguage>EN</GameLanguage>", true)]
-    [InlineData("<GameLanguage>FR, EN</GameLanguage>", true)]
-    [InlineData("<GameLanguage>ANY</GameLanguage>", true)]
-    [InlineData("<GameLanguage>FR</GameLanguage>", false)]
-    public void AppliesEnglishLanguageCompatibility(string language, bool accepted)
+    [InlineData("EN")]
+    [InlineData("FR, EN")]
+    [InlineData("ANY")]
+    [InlineData("FR")]
+    public void PreservesDeclaredLanguagesWithoutRestrictingResources(string language)
     {
-        string path = Package($"<ModInfo>{language}</ModInfo>", ("movies/test.cam", [1]));
-        if (accepted)
-        {
-            Assert.Single(JunctionModImporter.Open(path).Files);
-        }
-        else
-        {
-            Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(path));
-        }
+        string path = Package($"<ModInfo><GameLanguage>{language}</GameLanguage></ModInfo>", ("movies/test.cam", [1]));
+        JunctionModPackage package = JunctionModImporter.Open(path);
+        Assert.Single(package.Files);
+        Assert.Equal(language.Split(", "), package.Manifest.GameLanguages);
+    }
+
+    [Theory]
+    [InlineData(2, "fr")]
+    [InlineData(6, "ja")]
+    [InlineData(7, "en")]
+    public void ReadsTextLanguageFromSelectedOptionIndependentlyOfInstallation(int option, string expected)
+    {
+        const string manifest = """
+            <ModInfo>
+              <ConfigOption><ID>Language</ID><Type>List</Type><Default>2</Default>
+                <Option Value="2" Name="French"/><Option Value="6" Name="Japanese"/><Option Value="7" Name="Custom"/>
+              </ConfigOption>
+              <FFNxConfig>
+                <game_language Language="2">2</game_language>
+                <game_language Language="6">6</game_language>
+                <game_language Language="7">1</game_language>
+              </FFNxConfig>
+            </ModInfo>
+            """;
+        JunctionModPackage package = JunctionModImporter.Open(Package(manifest), new Dictionary<string, int> { ["Language"] = option }, "it");
+        Assert.Equal(expected, package.Manifest.TextLanguage);
     }
 
     [Fact]

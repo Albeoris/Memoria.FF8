@@ -3,7 +3,7 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
 
-internal static class NativeKernelDirectory
+public static class NativeKernelDirectory
 {
     public const int MagicRecordSize = 60;
 
@@ -47,7 +47,7 @@ internal static class NativeKernelDirectory
         return ReadRecords(kernel, sections, 1, MagicRecordSize, NativeMagicStock.OriginalKernelRecordCount, NativeMagicStock.MaximumKernelRecordCount);
     }
 
-    public static NativeAbilityLayout ReadAbilityLayout(ReadOnlySpan<byte> kernel, int[] sections)
+    internal static NativeAbilityLayout ReadAbilityLayout(ReadOnlySpan<byte> kernel, int[] sections)
     {
         int[] counts = new int[7];
         for (int group = 0; group < counts.Length; group++)

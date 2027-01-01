@@ -109,7 +109,7 @@ public sealed partial class BattleAssets
         (Range[] callbacks, int textIndices, int text) = ReadEnemyAiCallbacks(bytes, section, end);
         byte[][] scripts = Array.ConvertAll(callbacks, range => bytes[range]);
         int loadedEnd = sections == 11 ? BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(40)) : end;
-        (string[] texts, byte[][] nameBuffers, string[] displayNames) = DecodeEnemyTextBank(bytes, textIndices, text, end, loadedEnd);
+        (string[] texts, byte[][] nameBuffers, string[] displayNames) = DecodeEnemyTextBank(bytes, textIndices, text, end, EnemyLanguage(modelId), loadedEnd);
         NativeBattleAiAbility[] abilities = new NativeBattleAiAbility[48];
         for (int index = 0; index < abilities.Length; index++)
         {
@@ -142,11 +142,11 @@ public sealed partial class BattleAssets
         return new NativeBattleAiDefinition(scripts, abilities, band, texts)
         {
             NameBuffers = nameBuffers, DisplayNames = displayNames, DeathSequenceReleasesAllocation = deathSequenceReleasesAllocation,
-            HeapTextDirectory = sections == 11 && textIndices == text && text == loadedEnd ? new(text - section, resources.Source.Language) : null
+            HeapTextDirectory = sections == 11 && textIndices == text && text == loadedEnd ? new(text - section, EnemyLanguage(modelId)) : null
         };
     }
 
-    private System.Collections.Immutable.ImmutableArray<string> ReadEnemyGraphicsTextBank(byte[] bytes)
+    private System.Collections.Immutable.ImmutableArray<string> ReadEnemyGraphicsTextBank(byte[] bytes, int modelId)
     {
         int sections = bytes.Length >= 16 ? BinaryPrimitives.ReadInt32LittleEndian(bytes) : 0;
         if (sections is not (2 or 11))
@@ -165,11 +165,11 @@ public sealed partial class BattleAssets
         {
             throw new InvalidDataException("Enemy graphics text directory leaves its original section.");
         }
-        (string[] texts, _, _) = DecodeEnemyTextBank(bytes, textIndices, text, end);
+        (string[] texts, _, _) = DecodeEnemyTextBank(bytes, textIndices, text, end, EnemyLanguage(modelId));
         return System.Collections.Immutable.ImmutableArray.CreateRange(texts);
     }
 
-    private (string[] Texts, byte[][] NameBuffers, string[] DisplayNames) DecodeEnemyTextBank(byte[] bytes, int textIndices, int text, int end, int? loadedEnd = null)
+    private (string[] Texts, byte[][] NameBuffers, string[] DisplayNames) DecodeEnemyTextBank(byte[] bytes, int textIndices, int text, int end, string language, int? loadedEnd = null)
     {
         int copyEnd = loadedEnd ?? end;
         if (copyEnd < end || copyEnd > bytes.Length)
@@ -199,27 +199,28 @@ public sealed partial class BattleAssets
             {
                 throw new InvalidDataException("Enemy AI text has no original terminator.");
             }
-            texts[index] = NativeTextEncoding.Create(resources.Source.Language).GetString(bytes.AsSpan(start, terminator));
+            texts[index] = NativeTextEncoding.Create(language).GetString(bytes.AsSpan(start, terminator));
             //37 copies24 encoded bytes from the contiguous loaded resource, across text-section boundaries.
             nameBuffers[index] = start <= copyEnd - 24 ? bytes.AsSpan(start, 24).ToArray() : [];
-            displayNames[index] = DecodeNativeNamePrefix(bytes.AsSpan(start, Math.Min(24, terminator)));
+            displayNames[index] = DecodeNativeNamePrefix(bytes.AsSpan(start, Math.Min(24, terminator)), language);
         }
         return (texts, nameBuffers, displayNames);
     }
 
-    private string DecodeNativeNamePrefix(ReadOnlySpan<byte> bytes)
+    private static string DecodeNativeNamePrefix(ReadOnlySpan<byte> bytes, string language)
     {
         int complete = 0;
         while (complete < bytes.Length && bytes[complete] != 0)
         {
             TextTagCode code = (TextTagCode)bytes[complete];
-            int width = code is TextTagCode.Char or TextTagCode.Var or TextTagCode.Key or TextTagCode.Color or TextTagCode.Pause or TextTagCode.Dialog or TextTagCode.Option or TextTagCode.Term or TextTagCode.Name ? 2 : 1;
+            bool escaped = language is "ja" or "jp" && bytes[complete] is >= 0x19 and <= 0x1C or 0x1F;
+            int width = escaped || code is TextTagCode.Char or TextTagCode.Var or TextTagCode.Key or TextTagCode.Color or TextTagCode.Pause or TextTagCode.Dialog or TextTagCode.Option or TextTagCode.Term or TextTagCode.Name ? 2 : 1;
             if (width > bytes.Length - complete)
             {
                 break;
             }
             complete += width;
         }
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(bytes[..complete]);
+        return NativeTextEncoding.Create(language).GetString(bytes[..complete]);
     }
 }

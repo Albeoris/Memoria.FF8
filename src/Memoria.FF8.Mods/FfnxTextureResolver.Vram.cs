@@ -73,7 +73,7 @@ public sealed partial class FfnxTextureResolver
 
     private ModFile? FindVramPage(string[] roots, string name, int page, int paletteX, int paletteY)
     {
-        VramFileQuery key = new(name, page, paletteX, paletteY, roots.Length == 2);
+        VramFileQuery key = new(name, page, paletteX, paletteY, roots[0]);
         lock (textureCacheSync)
         {
             if (vramFiles.TryGetValue(key, out ModFile? cached))

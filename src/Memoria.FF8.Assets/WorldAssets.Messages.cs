@@ -85,7 +85,7 @@ public sealed partial class WorldAssets
     public string ReadFuelMessage(byte remaining)
     {
         byte[] bytes = ReadFuelMessageBytes(remaining);
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(bytes.AsSpan(0, bytes.Length - 1));
+        return NativeTextEncoding.Create(resources.TextLanguage(worldSettingsKey)).GetString(bytes.AsSpan(0, bytes.Length - 1));
     }
 
     public byte[] ReadWorldChannelMessageBytes(int message)
@@ -206,7 +206,7 @@ public sealed partial class WorldAssets
     public string ReadWorldMessage(int message)
     {
         byte[] bytes = ReadWorldMessageBytes(message);
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(bytes.AsSpan(0, bytes.Length - 1));
+        return NativeTextEncoding.Create(resources.TextLanguage(worldSettingsKey)).GetString(bytes.AsSpan(0, bytes.Length - 1));
     }
 
     public string ComposeWorldMessage(int template, params string[] arguments) => ComposeWorldMessage(template, ReadWorldMessage, arguments);
@@ -253,7 +253,7 @@ public sealed partial class WorldAssets
 
     public string ReadWorldMessagePage(NativeWorldTextState text)
     {
-        return NativeTextEncoding.Create(resources.Source.Language).GetString(text.CurrentPageBytes().AsSpan());
+        return NativeTextEncoding.Create(resources.TextLanguage(worldSettingsKey)).GetString(text.CurrentPageBytes().AsSpan());
     }
 
     public short ReadWorldMessageSpeed(byte speed)

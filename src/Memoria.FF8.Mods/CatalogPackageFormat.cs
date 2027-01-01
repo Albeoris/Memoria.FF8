@@ -38,13 +38,13 @@ internal static class CatalogPackageFormat
             || ApplicationInstallation.ModPathComparer.Equals(directory, Path.Combine(root, nameof(ModFormat.SeventhHeaven)));
     }
 
-    internal static JunctionModPackage Open(this ModFormat format, string path, IReadOnlyDictionary<string, int>? options = null)
+    internal static JunctionModPackage Open(this ModFormat format, string path, IReadOnlyDictionary<string, int>? options = null, string language = "en")
     {
         return format switch
         {
             ModFormat.MemoriaIX => Ff9PackageImporter.Open(path, options),
             ModFormat.SeventhHeaven => SeventhHeavenModImporter.Open(path, options),
-            ModFormat.Junction => JunctionModImporter.OpenForDiscovery(path, options),
+            ModFormat.Junction => JunctionModImporter.OpenForDiscovery(path, options, language),
             _ => throw new ArgumentOutOfRangeException(nameof(format))
         };
     }

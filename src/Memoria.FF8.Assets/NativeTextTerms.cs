@@ -18,7 +18,7 @@ public sealed class NativeTextTerms : ITextTermSource
         this.entries = entries.ToImmutableArray();
     }
 
-    private NativeTextTerms(ResourceService resources, string[] entries) : this(resources.Source.Language, entries)
+    private NativeTextTerms(ResourceService resources, string[] entries) : this(resources.TextLanguage(new("main/namedic.bin")), entries)
     {
         this.resources = resources;
         Generation = resources.Generation;
@@ -30,7 +30,7 @@ public sealed class NativeTextTerms : ITextTermSource
     public static NativeTextTerms Read(ResourceService resources)
     {
         ArgumentNullException.ThrowIfNull(resources);
-        return new(resources, NamedicBin.ReadStrings(resources.Read(new ResourceKey("main/namedic.bin")), NativeTextEncoding.Create(resources.Source.Language)));
+        return new(resources, NamedicBin.ReadStrings(resources.Read(new ResourceKey("main/namedic.bin")), NativeTextEncoding.Create(resources.TextLanguage(new("main/namedic.bin")))));
     }
 
     public static NativeTextTerms Capture(ResourceService resources)
@@ -55,7 +55,7 @@ public sealed class NativeTextTerms : ITextTermSource
     {
         private NativeTextTerms? dictionary;
         public long Generation => resources.Generation;
-        public string Language => resources.Source.Language;
+        public string Language => resources.TextLanguage(new("main/namedic.bin"));
 
         public string Resolve(int index)
         {

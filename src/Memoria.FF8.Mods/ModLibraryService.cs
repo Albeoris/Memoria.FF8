@@ -120,11 +120,11 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         return Task.FromException<ModPreviewDocument>(new InvalidOperationException("Download and check this release to preview it."));
     }
 
-    private static ModPreviewDocument OpenInstalledPreview(ModPackage package, ModCatalogSnapshot preferences, CancellationToken cancellationToken)
+    private ModPreviewDocument OpenInstalledPreview(ModPackage package, ModCatalogSnapshot preferences, CancellationToken cancellationToken)
     {
         if (package.DirectBacking is not { } direct)
         {
-            return ModPreviewDocument.Open(package, cancellationToken, preferences: preferences);
+            return ModPreviewDocument.Open(package, cancellationToken, preferences: preferences, resourceLanguage: installer.ResourceLanguage);
         }
 
         ModPackageReadGenerations reader = new();
@@ -139,7 +139,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 cancellationToken.ThrowIfCancellationRequested();
                 package = package with { BackingPath = reader.Resolve(direct.ModsRoot, package.RootDirectory) };
             }
-            ModPreviewDocument document = ModPreviewDocument.Open(package, cancellationToken, preferences: preferences);
+            ModPreviewDocument document = ModPreviewDocument.Open(package, cancellationToken, preferences: preferences, resourceLanguage: installer.ResourceLanguage);
             document.Backing = reader;
             return document;
         }

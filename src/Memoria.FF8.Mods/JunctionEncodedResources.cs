@@ -70,7 +70,7 @@ public static partial class JunctionEncodedResources
             }
         }
         PrepareDataGroups(catalog, selected, encountered, failures, notices);
-        if (installed?.Descriptor.Edition == GameDataEdition.Classic)
+        if (installed is not null)
         {
             PrepareBattleDatChunks(catalog, installed, language, selected, encountered, failures);
         }
@@ -106,6 +106,10 @@ public static partial class JunctionEncodedResources
                 failures.Add(new("Junction.InvalidEncodedResource", exception.Message, file.PackageId, file.RelativePath));
             }
         }
+        if (failures.Count == 0 && installed is not null && !previewBattleWeapons)
+        {
+            JunctionTextLayer.Apply(catalog, installed, selected, notices, failures);
+        }
         if (failures.Count == 0)
         {
             NormalizeGuardianForceAbilityIdentities(catalog, installed, language, selected, failures);
@@ -118,12 +122,6 @@ public static partial class JunctionEncodedResources
     internal static ResourceKey? ModelPreviewAddress(string relativePath) => Address(relativePath, previewBattleWeapons: true) ?? ParseBattleDatChunk(relativePath)?.Key;
 
     public static ResourceKey? Address(string relativePath) => Address(relativePath, previewBattleWeapons: false);
-
-    /// <summary>Identifies portable archive targets that a verified destination-compatible package can preflight.</summary>
-    public static bool IsRemasteredJunctionResource(string relativePath)
-    {
-        return Address(relativePath) is ResourceKey key && (NativeDataResourceFiles.Classify(key) is not null || FieldGroup(key) is not null || ChocoboWorldPresentationResource.Address(relativePath) is not null);
-    }
 
     private static ResourceKey? Address(string relativePath, bool previewBattleWeapons)
     {

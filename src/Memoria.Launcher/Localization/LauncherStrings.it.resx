@@ -1800,9 +1800,6 @@ Origine: {4}</value>
   <data name="Mods.LanguageHelp" xml:space="preserve">
     <value>Scegli un’edizione originale o una traduzione per l’installazione selezionata.</value>
   </data>
-  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
-    <value>Al momento i pacchetti Junction richiedono i dati di gioco Classic in inglese.</value>
-  </data>
   <data name="Mods.LanguageKiB" xml:space="preserve">
     <value>{0:N1} KiB</value>
   </data>

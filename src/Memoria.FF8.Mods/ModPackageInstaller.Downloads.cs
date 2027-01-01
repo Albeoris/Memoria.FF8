@@ -37,7 +37,7 @@ public sealed partial class ModPackageInstaller
             DownloadPath = downloadPath,
             CanPreview = canPreview,
             RequiredMods = package?.Manifest.RequiredMods ?? [],
-            RequiresProfileAdmission = package?.Manifest.RequiresProfileAdmission ?? false,
+            JunctionManifest = package?.Manifest,
             RequiresConfiguration = format is ModFormat.SeventhHeaven or ModFormat.MemoriaIX && package?.Files.Count == 0,
             VersionWarning = entry.CompareVersion(version) == 0 ? null : $"The catalog lists version {entry.Version}, but the downloaded package contains version {version}."
         };
@@ -62,7 +62,7 @@ public sealed partial class ModPackageInstaller
         {
             ModFormat.MemoriaIX => Ff9PackageImporter.OpenDownload(path, entry, files!),
             ModFormat.SeventhHeaven => SeventhHeavenModImporter.OpenDownload(path, files),
-            ModFormat.Junction => JunctionModImporter.OpenDownload(path, files),
+            ModFormat.Junction => JunctionModImporter.OpenDownload(path, files, language),
             _ => throw new ArgumentOutOfRangeException(nameof(format))
         };
         return ValidateManifest(package, entry, allowVersionMismatch: true);

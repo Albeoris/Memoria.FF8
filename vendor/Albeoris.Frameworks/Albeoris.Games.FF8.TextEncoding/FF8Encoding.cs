@@ -17,6 +17,44 @@ public sealed class FF8Encoding : System.Text.Encoding
     private readonly TextEncoder _encoder;
     private readonly TextDecoder _decoder;
 
+    /// <summary>Preserves western glyphs in a Japanese FFNx string without escaping tag parameters.</summary>
+    public static Byte[] EscapeWesternGlyphs(ReadOnlySpan<Byte> text, Boolean informationLinks = false)
+    {
+        List<Byte> result = new(text.Length);
+        for (Int32 index = 0; index < text.Length; index++)
+        {
+            Byte value = text[index];
+            if (value is >= 3 and <= 15 or >= 0x19 and <= 0x1F)
+            {
+                result.Add(value);
+                if (index + 1 < text.Length)
+                {
+                    result.Add(text[++index]);
+                }
+                if (informationLinks && value == 0x0B && index + 1 < text.Length)
+                {
+                    result.Add(text[++index]);
+                }
+            }
+            else if (PackedCharacterPairs.TryGet(value, out Byte first, out Byte second))
+            {
+                result.Add(0x1F);
+                result.Add(first);
+                result.Add(0x1F);
+                result.Add(second);
+            }
+            else
+            {
+                if (value >= 0x20)
+                {
+                    result.Add(0x1F);
+                }
+                result.Add(value);
+            }
+        }
+        return result.ToArray();
+    }
+
     private FF8Encoding(Codepage codepage)
     {
         _encoder = new TextEncoder(codepage, this);
