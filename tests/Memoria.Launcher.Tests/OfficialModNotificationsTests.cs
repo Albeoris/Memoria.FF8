@@ -9,7 +9,7 @@ public sealed class OfficialModNotificationsTests : IDisposable
     [Fact]
     public void AcknowledgementUsesStableComponentAndUpdateVersionForEachProfile()
     {
-        OfficialModComponent added = Component("first", "1.0.0");
+        OfficialModComponent added = Component("first", "1.0.0") with { Target = new("FFVIII", ["Remastered"], ["fr"]) };
         OfficialModComponent updated = Component("second", "1.0.0-rc.2");
         var installed = Inventory(Installed(updated, "1.0.0-rc.1"));
         string classic = OfficialModNotifications.StateDirectory(root, root, root, "Classic", "en");
@@ -31,7 +31,7 @@ public sealed class OfficialModNotificationsTests : IDisposable
     {
         OfficialModComponent updated = Component("dependent", "2.0.0", "[2.0.0,)");
         OfficialModComponent omitted = Component("omitted", "1.0.0");
-        OfficialModComponent unrelated = Component("unrelated", "1.0.0") with { Target = new("FFVIII", ["Remastered"], ["*"]) };
+        OfficialModComponent unrelated = Component("unrelated", "1.0.0") with { RuntimePackageId = ModRuntime.Ff7EnemyIntegrationPackageId, Target = new("FFVIII", ["Remastered"], ["*"]) };
         OfficialModNotifications result = Build(root, Inventory(Installed(updated, "1.0.0"), Installed(omitted, "1.0.0")), [updated, unrelated], error: "Unavailable");
         Assert.Contains("Could not check official mods", result.Summary);
         Assert.Contains("1 mod update requires Memoria 2.0.0 or later", result.Summary);
