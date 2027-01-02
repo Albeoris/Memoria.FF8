@@ -37,6 +37,14 @@ public sealed class BestiaryPackageTests : IDisposable
     }
 
     [Fact]
+    public void TheShippedDescriptorGivesThePackageTheIdTheGameLooksFor()
+    {
+        string descriptor = File.ReadAllText(Path.Combine(BestiaryTestRules.PackageDirectory, "mod.json"));
+        Assert.Contains($"\"id\": \"{BestiaryRules.DescriptorId}\"", descriptor);
+        Assert.Equal("Memoria/" + BestiaryRules.DescriptorId, BestiaryRules.PackageId);
+    }
+
+    [Fact]
     public void AnUnbundledLookalikeDoesNotTurnTheBestiaryOn()
     {
         ModPackage package = new(BestiaryRules.PackageId, "Bestiary", ModFormat.Memoria, true, true, ModEffectiveStatus.Active, string.Empty);
@@ -72,8 +80,11 @@ public sealed class BestiaryPackageTests : IDisposable
     {
         string package = Path.Combine(root, "BundledMods", "Memoria", "Bestiary");
         Directory.CreateDirectory(Path.Combine(package, "bestiary"));
-        File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled = 0\n");
-        File.WriteAllText(Path.Combine(package, "README.md"), "Bestiary");
+        // The shipped descriptor decides the package identity, so the test uses the real files.
+        foreach (string name in new[] { "mod.ini", "mod.json", "README.md" })
+        {
+            File.Copy(Path.Combine(BestiaryTestRules.PackageDirectory, name), Path.Combine(package, name));
+        }
         string source = Path.Combine(BestiaryTestRules.PackageDirectory, "bestiary", "rules.json");
         if (rules is null)
         {

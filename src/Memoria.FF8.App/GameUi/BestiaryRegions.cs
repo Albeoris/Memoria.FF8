@@ -22,11 +22,13 @@ internal static class BestiaryRegions
 
 /// <summary>
 /// The Bestiary's FFVIII data: its regions, their unlock rules and the enemies Devour cannot take. It comes from the
-/// bundled <c>Memoria/Bestiary</c> package, so the Bestiary exists only while that package is active.
+/// bundled Bestiary package, so the Bestiary exists only while that package is active.
 /// </summary>
 internal sealed class BestiaryRules
 {
-    internal const string PackageId = "Memoria/Bestiary";
+    // A package with a mod.json descriptor is identified as Memoria/ plus the descriptor id.
+    internal const string DescriptorId = "memoria-bestiary";
+    internal const string PackageId = "Memoria/" + DescriptorId;
     internal const string DocumentPath = "bestiary/rules.json";
     private const int MaximumSize = 64 * 1024;
     private const int MaximumModel = 999;
