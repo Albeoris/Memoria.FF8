@@ -197,6 +197,52 @@ public sealed class BestiaryMenuTests
         Assert.Contains(ConfigInterfaceIds(on), id => id == "Bestiary list");
     }
 
+    [Fact]
+    public void DetailsReadTheCatalogAndPreferencesTheSameNumberOfTimesHoweverLongTheListIs()
+    {
+        (int Catalog, int Preferences) small = DetailReads(2);
+        (int Catalog, int Preferences) large = DetailReads(60);
+        Assert.Equal(small, large);
+        Assert.InRange(large.Catalog, 1, 3);
+    }
+
+    // Counts what one redraw of the details pane reads, with the last enemy of the list selected.
+    private static (int Catalog, int Preferences) DetailReads(int count)
+    {
+        BestiaryMenuEnemy[] enemies = [.. Enumerable.Range(0, count).Select(model => BiteBug with { ModelId = model })];
+        BestiaryTestProgress progress = new();
+        progress.Record(new() { Encountered = [.. Enumerable.Range(0, count)] });
+        int catalog = 0;
+        int preferences = 0;
+        UiPreferences settings = new();
+        MenuData data = new();
+        MenuController menu = new(() => data)
+        {
+            ReadBestiaryRules = () => BestiaryTestRules.Bundled,
+            ReadBestiaryCatalog = () =>
+            {
+                catalog++;
+                return enemies;
+            },
+            ReadBestiaryProgress = () => progress.Profile
+        };
+        menu.ConnectPreferences(() =>
+        {
+            preferences++;
+            return settings;
+        });
+        menu.Open();
+        menu.Push(MenuController.BestiaryListScreen);
+        menu.SelectEntry(MenuController.BestiaryListScreen, MenuController.BestiaryEntryId(count - 1));
+        Assert.Contains(Code(count - 1) + " Bite Bug", menu.BestiaryDetails()[0]);
+        catalog = 0;
+        preferences = 0;
+        menu.BestiaryDetails();
+        return (catalog, preferences);
+    }
+
+    private static string Code(int model) => model.ToString("000", System.Globalization.CultureInfo.InvariantCulture);
+
     private static string[] ConfigInterfaceIds(MenuController menu)
     {
         menu.Data.Settings["Bestiary list"] = nameof(BestiaryListMode.Found);

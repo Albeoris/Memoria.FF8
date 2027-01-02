@@ -87,7 +87,8 @@ public sealed partial class MenuController
         enemies = BestiaryRegionEnemies(enemies);
         int found = enemies.Count(enemy => Known(progress, enemy));
         string count = FormatSystemText("bestiary.found", "Found {0} / {1}", Number(found), Number(enemies.Count));
-        MenuEntry[] entries = enemies.Where(enemy => BestiaryList == BestiaryListMode.All || Known(progress, enemy)).Select(enemy => progress.Find(enemy.ModelId) is { Encountered: true } known
+        BestiaryListMode mode = BestiaryList;
+        MenuEntry[] entries = enemies.Where(enemy => mode == BestiaryListMode.All || Known(progress, enemy)).Select(enemy => progress.Find(enemy.ModelId) is { Encountered: true } known
             ? new MenuEntry(BestiaryEntryId(enemy.ModelId), Code(enemy.ModelId) + " " + enemy.Name + (enemy.IsComplete(known) ? " " + BestiaryStar : ""), count + " · " + FormatSystemText("bestiary.entry.help", "Defeated {0}", Number(known.Defeats)),
                 BestiaryEntryScreen, new MenuAction(BestiaryOpenAction, Value: enemy.ModelId.ToString(CultureInfo.InvariantCulture)))
             : new MenuEntry(BestiaryEntryId(enemy.ModelId), Code(enemy.ModelId) + " " + SystemText("bestiary.unknown.name", "???"), count + " · " + SystemText("bestiary.unknown.help", "Not yet encountered."))).ToArray();
@@ -110,8 +111,11 @@ public sealed partial class MenuController
 
     internal IReadOnlyList<string> BestiaryDetails()
     {
-        IReadOnlyList<BestiaryMenuEnemy> enemies = ReadBestiaryCatalog?.Invoke() ?? [];
-        BestiaryMenuEnemy? enemy = enemies.FirstOrDefault(candidate => BestiaryEntryId(candidate.ModelId) == SelectedEntry?.Id);
+        // The selected row is resolved once; looking it up per enemy would rebuild the list for every candidate.
+        string? selected = SelectedEntry?.Id;
+        BestiaryMenuEnemy? enemy = selected is not null && TryModel(selected, out int model)
+            ? (ReadBestiaryCatalog?.Invoke() ?? []).FirstOrDefault(candidate => candidate.ModelId == model)
+            : null;
         if (enemy is null)
         {
             return [SystemText("bestiary.select", "Select an enemy.")];
@@ -121,7 +125,7 @@ public sealed partial class MenuController
         {
             return [Code(enemy.ModelId) + " " + SystemText("bestiary.unknown.name", "???"), SystemText("bestiary.unknown.detail", "Encounter this enemy to add it to the Bestiary.")];
         }
-        lastBestiaryEntryId = SelectedEntry!.Id;
+        lastBestiaryEntryId = selected;
         string unknown = SystemText("bestiary.unknown.name", "???");
         string none = SystemText("bestiary.none", "None");
         List<string> lines =

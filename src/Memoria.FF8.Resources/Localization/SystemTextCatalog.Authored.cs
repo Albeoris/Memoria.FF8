@@ -848,10 +848,10 @@ public static partial class SystemTextCatalog
         defaults["bestiary.page.mug"] = "Mug";
         defaults["bestiary.page.draw"] = "Draw";
         defaults["bestiary.count"] = "{0}/{1}";
-        defaults["bestiary.hint.level"] = "Left / Right: Level";
-        defaults["bestiary.hint.page"] = "L1 / R1: Page · Up / Down: Enemy";
+        defaults["bestiary.hint.level"] = "{0} / {1}: Level";
+        defaults["bestiary.hint.page"] = "{0} / {1}: Page · {2} / {3}: Enemy";
         defaults["bestiary.hint.party"] = "Showing your party's level";
-        defaults["bestiary.hint.reset"] = "Card: Back to your party's level";
+        defaults["bestiary.hint.reset"] = "{0}: Back to your party's level";
         defaults["bestiary.yes"] = "Yes";
         defaults["bestiary.no"] = "No";
         defaults["bestiary.record.progress"] = "Progress";
@@ -868,7 +868,7 @@ public static partial class SystemTextCatalog
         defaults["bestiary.detail.devour"] = "Devour: {0}";
         defaults["bestiary.record.devour"] = "Devoured";
         defaults["bestiary.devour.none"] = "N/A";
-        defaults["bestiary.hint.turn"] = "Confirm: Stop / start turning";
+        defaults["bestiary.hint.turn"] = "{0}: Stop / start turning";
         defaults["bestiary.detail.found.items"] = "Drops found: {0} / {1} · Mug items found: {2} / {3}";
         defaults["bestiary.record.mug"] = "Mug items";
         defaults["bestiary.record.complete"] = "Complete ★";

@@ -272,12 +272,14 @@ public sealed partial class MenuController
         return new(heading, summary, sections)
         {
             CurrentLabel = SystemText("battle.scan.current", "Current"),
+            // The keys come from the player's bindings for the current device, so remapped controls and gamepads read right.
             Hints =
             [
-                SystemText("bestiary.hint.level", "Left / Right: Level"),
-                SystemText("bestiary.hint.page", "L1 / R1: Page · Up / Down: Enemy"),
-                bestiaryLevel is null ? SystemText("bestiary.hint.party", "Showing your party's level") : SystemText("bestiary.hint.reset", "Card: Back to your party's level"),
-                .. progress.Scanned ? [SystemText("bestiary.hint.turn", "Confirm: Stop / start turning")] : Array.Empty<string>()
+                FormatSystemText("bestiary.hint.level", "{0} / {1}: Level", CurrentBindingText(ControlAction.MoveLeft), CurrentBindingText(ControlAction.MoveRight)),
+                FormatSystemText("bestiary.hint.page", "{0} / {1}: Page · {2} / {3}: Enemy", CurrentBindingText(ControlAction.RotateLeft), CurrentBindingText(ControlAction.RotateRight),
+                    CurrentBindingText(ControlAction.MoveUp), CurrentBindingText(ControlAction.MoveDown)),
+                bestiaryLevel is null ? SystemText("bestiary.hint.party", "Showing your party's level") : FormatSystemText("bestiary.hint.reset", "{0}: Back to your party's level", CurrentBindingText(ControlAction.Card)),
+                .. progress.Scanned ? [FormatSystemText("bestiary.hint.turn", "{0}: Stop / start turning", CurrentBindingText(ControlAction.Confirm))] : Array.Empty<string>()
             ]
         };
 

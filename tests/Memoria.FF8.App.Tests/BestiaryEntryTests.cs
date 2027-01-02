@@ -63,7 +63,12 @@ public sealed class BestiaryEntryTests
         Assert.Equal(3, menu.BestiaryScanData()!.Side!.Hints.Count);
 
         progress.Record(new() { Scanned = [28] });
-        Assert.Equal("Confirm: Stop / start turning", menu.BestiaryScanData()!.Side!.Hints[^1]);
+        // The hint names the bound Confirm key (X on the default keyboard), not the word "Confirm".
+        // Its key name may carry invisible prompt markers, so compare the visible parts.
+        string turning = menu.BestiaryScanData()!.Side!.Hints[^1];
+        Assert.EndsWith(": Stop / start turning", turning);
+        Assert.Contains("X", turning);
+        Assert.DoesNotContain("Confirm", turning);
         Assert.True(menu.BestiaryModelTurning);
         menu.Navigate(MenuInput.Confirm);
         Assert.False(menu.BestiaryModelTurning);
@@ -234,6 +239,27 @@ public sealed class BestiaryEntryTests
         menu.Navigate(MenuInput.Cancel);
         Assert.Equal(MenuController.BestiaryListScreen, menu.ScreenId);
         Assert.Equal(MenuController.BestiaryEntryId(40), menu.SelectedEntry?.Id);
+    }
+
+    [Fact]
+    public void HintsNameThePlayersOwnKeysAndFollowTheCurrentDevice()
+    {
+        BestiaryTestProgress progress = new();
+        progress.Record(new() { Encountered = [28] });
+        MenuController menu = Open(progress, out _);
+        ControlDevice device = ControlDevice.Keyboard;
+        ControlsProfile controls = ControlsProfile.CreateDefault()
+            .WithBinding(ControlAction.MoveLeft, ControlDevice.Keyboard, new InputChord([Microsoft.Xna.Framework.Input.Keys.J], []), replaceConflicts: true);
+        menu.ConnectControls(() => controls, _ => { }, inputDevice: () => device);
+
+        IReadOnlyList<string> keyboard = menu.BestiaryScanData()!.Side!.Hints;
+        Assert.Contains("J", keyboard[0]);
+        Assert.All(keyboard, hint => Assert.DoesNotContain("{", hint));
+
+        device = ControlDevice.Controller;
+        IReadOnlyList<string> controller = menu.BestiaryScanData()!.Side!.Hints;
+        Assert.DoesNotContain("J", controller[0]);
+        Assert.NotEqual(keyboard[0], controller[0]);
     }
 
     [Fact]

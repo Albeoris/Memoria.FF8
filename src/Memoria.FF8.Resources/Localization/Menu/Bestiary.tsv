@@ -37,11 +37,11 @@ bestiary.page.mug	Mug	Dépouiller	Plündern	Ruba	Robar	ぶんどる	Грабёж
 bestiary.page.draw	Draw	Voler	Ziehen	Assimila	Extraer	ドロー	Извлечение
 bestiary.page.devour	Devour	Dévorer	Fressen	Divora	Devorar	たべる	Пожирание
 bestiary.count	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}	{0}/{1}
-bestiary.hint.level	Left / Right: Level	Gauche / Droite : niveau	Links / Rechts: Stufe	Sinistra / Destra: livello	Izquierda / Derecha: nivel	左右：レベル	Влево / вправо: уровень
-bestiary.hint.page	L1 / R1: Page · Up / Down: Enemy	L1 / R1 : page · Haut / Bas : ennemi	L1 / R1: Seite · Hoch / Runter: Gegner	L1 / R1: pagina · Su / Giù: nemico	L1 / R1: página · Arriba / Abajo: enemigo	L1・R1：ページ　上下：敵	L1 / R1: страница · вверх / вниз: враг
+bestiary.hint.level	{0} / {1}: Level	{0} / {1} : niveau	{0} / {1}: Stufe	{0} / {1}: livello	{0} / {1}: nivel	{0}・{1}：レベル	{0} / {1}: уровень
+bestiary.hint.page	{0} / {1}: Page · {2} / {3}: Enemy	{0} / {1} : page · {2} / {3} : ennemi	{0} / {1}: Seite · {2} / {3}: Gegner	{0} / {1}: pagina · {2} / {3}: nemico	{0} / {1}: página · {2} / {3}: enemigo	{0}・{1}：ページ　{2}・{3}：敵	{0} / {1}: страница · {2} / {3}: враг
 bestiary.hint.party	Showing your party's level	Niveau de votre équipe	Stufe deiner Gruppe	Livello del tuo gruppo	Nivel de tu grupo	パーティーのレベルを表示中	Показан уровень вашего отряда
-bestiary.hint.turn	Confirm: Stop / start turning	Confirmer : arrêter / tourner	Bestätigen: Drehen an / aus	Conferma: ferma / ruota	Confirmar: detener / girar	決定：回転の停止／再開	Подтвердить: стоп / вращение
-bestiary.hint.reset	Card: Back to your party's level	Carte : revenir au niveau de l’équipe	Karte: zurück zur Gruppenstufe	Carta: torna al livello del gruppo	Carta: volver al nivel del grupo	カード：パーティーのレベルに戻す	Карта: вернуть уровень отряда
+bestiary.hint.turn	{0}: Stop / start turning	{0} : arrêter / tourner	{0}: Drehen an / aus	{0}: ferma / ruota	{0}: detener / girar	{0}：回転の停止／再開	{0}: стоп / вращение
+bestiary.hint.reset	{0}: Back to your party's level	{0} : revenir au niveau de l’équipe	{0}: zurück zur Gruppenstufe	{0}: torna al livello del gruppo	{0}: volver al nivel del grupo	{0}：パーティーのレベルに戻す	{0}: вернуть уровень отряда
 bestiary.yes	Yes	Oui	Ja	Sì	Sí	済み	Да
 bestiary.no	No	Non	Nein	No	No	未	Нет
 bestiary.record.progress	Progress	Progression	Fortschritt	Progressi	Progreso	進行状況	Прогресс
